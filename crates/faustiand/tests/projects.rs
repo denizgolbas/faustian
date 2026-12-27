@@ -1,7 +1,8 @@
 //! Work-item projects (dvvkc0): the hub reads the files v2 keeps and answers as v2 does.
 //!
 //! `fixtures/projects/v2-golden.json` holds v2's own answers on the fixture (made by
-//! `fixtures/projects/v2-golden.js` from a v2 checkout); the hub must give the same.
+//! `fixtures/projects/v2-golden.js` from a v2 checkout); the hub must give the same, and write an
+//! item's file as v2 writes it where a case records the file.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -217,6 +218,22 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
                 }
             }
             (got, _, _) => wrong.push(format!("{said}: v3 {got:?}, v2 {case}")),
+        }
+        // An item's file after the call, as v2 writes it (v2's `updated` is another moment).
+        if let (Some(id), Some(want)) = (case["file"].as_str(), case["text"].as_str()) {
+            let file = base.join(format!("repo/.faustian/project/items/{id}.md"));
+            let text = std::fs::read_to_string(&file).unwrap();
+            let text: Vec<String> = text
+                .split('\n')
+                .map(|l| match l.starts_with("updated: ") {
+                    true => "updated: @NOW@".to_string(),
+                    false => l.to_string(),
+                })
+                .collect();
+            let text = text.join("\n");
+            if text != want {
+                wrong.push(format!("{said}: the file is\n{text}\nv2 wrote\n{want}"));
+            }
         }
     }
     stop(c, &root).await;
@@ -1636,4 +1653,301 @@ fn a_status_on_each_of_this_plans_items_leaves_every_other_byte() {
         changed += 1;
     }
     assert!(changed >= 200, "{changed} items written");
+}
+
+/// The lines an edit of the title and flags changes, with its updated and rev.
+const EDIT_LINES: [&str; 4] = ["title", "flags", "updated", "rev"];
+
+/// Editing an item through the app (`item.edit`): the lines it changes and nothing else of the
+/// front matter, the body written as v2 writes it, CRLF kept (a missing updated line put where
+/// v2 puts it), one log line saying which fields, v2's brief back, and the snapshot says it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_is_written_in_place_and_logged() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let before = (read("t6v7w8"), log("t6v7w8"));
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let edited = c
+        .call_raw(
+            "item.edit",
+            json!({"item": "t6v7w8", "expectRev": 2, "title": " Windows, edited ",
+                "flags": ["Win", "Needs Design"], "description": "Written on\nWindows.",
+                "criteria": [{"text": "Read the same.", "done": true}, "Written the same."]}),
+        )
+        .await
+        .unwrap();
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(
+        edited,
+        json!({"project": "fixt01", "id": "t6v7w8", "number": "3.3", "title": "Windows, edited",
+            "status": "toReview", "flags": ["win", "needs-design"], "rev": 3})
+    );
+    let crlf = read("t6v7w8");
+    assert!(
+        !crlf.replace("\r\n", "").contains('\n'),
+        "CRLF kept: {crlf:?}"
+    );
+    let head = |t: &str| t.split("\r\n---\r\n").next().unwrap().to_string();
+    assert_eq!(
+        untouched(&head(&crlf), &EDIT_LINES),
+        untouched(&head(&before.0), &EDIT_LINES),
+        "only title, flags, updated and rev change in the front matter"
+    );
+    assert!(
+        crlf.contains("\r\ntitle: \"Windows, edited\"\r\n")
+            && crlf.contains("\r\nflags: [win, needs-design]\r\n")
+            && crlf.contains("created: 2026-12-24T12:00:00Z\r\nupdated: ")
+            && crlf.ends_with(
+                "\r\nrev: 3\r\n---\r\nWritten on\r\nWindows.\r\n\r\n## Acceptance\r\n\r\n\
+                 - [x] Read the same.\r\n- [ ] Written the same.\r\n"
+            ),
+        "{crlf:?}"
+    );
+    let new_line = log("t6v7w8");
+    let new_line = new_line
+        .strip_prefix(&before.1)
+        .expect("the log only grows");
+    let entry: Value = serde_json::from_str(new_line.trim_end()).unwrap();
+    assert_eq!(
+        (&entry["by"], &entry["kind"], &entry["fields"]),
+        (
+            &json!("user"),
+            &json!("edit"),
+            &json!(["title", "description", "criteria", "flags"])
+        )
+    );
+    assert!(new_line.ends_with('\n') && new_line.matches('\n').count() == 1);
+    let it = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "t6v7w8")
+        .unwrap();
+    assert_eq!(
+        (&it["title"], &it["rev"], &it["criteria"][1]["text"]),
+        (
+            &json!("Windows, edited"),
+            &json!(3),
+            &json!("Written the same.")
+        )
+    );
+}
+
+/// What is refused writes nothing: a stale expectRev (CONFLICT, with the item as it is), no
+/// title, an item waiting for itself, a cycle of dependencies, a dependency on no item, a file
+/// that cannot be read (never written over), and any connection but the app's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_edit_writes_nothing() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let all = || {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&items)
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                (p.to_string_lossy().into_owned(), std::fs::read(&p).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let before = all();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut said = Vec::new();
+    for args in [
+        json!({"item": "d4e5f6", "title": "stale", "expectRev": 4}),
+        json!({"item": "d4e5f6", "title": " \t "}),
+        json!({"item": "d4e5f6", "blockedBy": ["a1b2c3", "d4e5f6"]}),
+        json!({"item": "a1b2c3", "blockedBy": ["d4e5f6"]}),
+        json!({"item": "d4e5f6", "blockedBy": ["nothing here"]}),
+        json!({"item": "bad002", "title": "over a broken file"}),
+    ] {
+        match c.call_raw("item.edit", args.clone()).await {
+            Err(LinkError::Hub {
+                code,
+                message,
+                detail,
+                ..
+            }) => said.push((code, message, detail)),
+            other => panic!("{args}: {other:?}"),
+        }
+    }
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let not_app = cli
+        .call_raw(
+            "item.edit",
+            json!({"item": "d4e5f6", "title": "from the CLI"}),
+        )
+        .await;
+    cli.close().await;
+    stop(c, &root).await;
+    use faustian_proto::ErrorCode::*;
+    let codes: Vec<_> = said.iter().map(|s| (s.0, s.1.as_str())).collect();
+    assert_eq!(
+        codes,
+        vec![
+            (
+                Some(Conflict),
+                "changed meanwhile (revision 5, not 4); here is the current text"
+            ),
+            (Some(BadArgs), "a title is needed"),
+            (Some(BadArgs), "an item cannot wait for itself"),
+            (Some(BadArgs), "these dependencies would make a cycle"),
+            (Some(NotFound), "no item nothing here"),
+            (
+                Some(Failed),
+                "the file of item bad002 cannot be read (title: list is not closed); fix it by hand"
+            ),
+        ]
+    );
+    let current = &said[0].2.as_ref().unwrap()["current"];
+    assert_eq!(
+        (&current["id"], &current["rev"]),
+        (&json!("d4e5f6"), &json!(5))
+    );
+    match not_app {
+        Err(LinkError::Hub { code, detail, .. }) => {
+            assert_eq!(code, Some(Refused));
+            assert_eq!(detail.unwrap()["code"], "item_edit_ui_only");
+        }
+        other => panic!("the CLI edits an item: {other:?}"),
+    }
+    assert!(before == all(), "no file changed");
+}
+
+/// Every item of this repository's own plan (a copy; the real files are only read): a title
+/// edit changes its title, updated and rev lines and not one other byte, and keeps its line
+/// endings; giving its own body back reads back the same body.
+#[test]
+fn an_edit_on_each_of_this_plans_items_leaves_the_rest() {
+    let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.faustian/project");
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&plan, &base.join("repo/.faustian/project"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let home = base.join("home");
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    let items = base.join("repo/.faustian/project/items");
+    let mut ids: Vec<String> = std::fs::read_dir(&items)
+        .unwrap()
+        .filter_map(|e| {
+            let n = e.unwrap().file_name().to_string_lossy().into_owned();
+            n.strip_suffix(".md").map(String::from)
+        })
+        .collect();
+    ids.sort();
+    let args = |v: Value| v.as_object().unwrap().clone();
+    let edit = |a: Value| {
+        faustiand::projects::call("item.edit", &args(a), Some(&home), true)
+            .unwrap_or_else(|e| panic!("{}", e.message))
+    };
+    let crlf = |t: &str| t.matches("\r\n").count() == t.matches('\n').count();
+    let mut changed = 0;
+    for id in &ids {
+        let file = items.join(format!("{id}.md"));
+        let before = std::fs::read_to_string(&file).unwrap();
+        let read = faustiand::projects::model::read_item(&before, id, "", "");
+        let Some(item) = read.item() else { continue };
+        edit(json!({"item": id, "title": format!("{} (edited)", item.title), "folders": [repo]}));
+        let after = std::fs::read_to_string(&file).unwrap();
+        let lines = ["title", "updated", "rev"];
+        assert_eq!(
+            untouched(&after, &lines),
+            untouched(&before, &lines),
+            "{id}: only title, updated and rev change"
+        );
+        assert_eq!(crlf(&after), crlf(&before), "{id}: line endings kept");
+        let criteria: Vec<Value> = item
+            .body
+            .criteria
+            .iter()
+            .map(|(text, done)| json!({"text": text, "done": done}))
+            .collect();
+        edit(json!({"item": id, "description": item.body.description,
+            "criteria": criteria, "result": item.body.result, "folders": [repo]}));
+        let again = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(crlf(&again), crlf(&before), "{id}: line endings kept");
+        let again = faustiand::projects::model::read_item(&again, id, "", "");
+        let again = again.item().unwrap_or_else(|| panic!("{id}: reads back"));
+        assert_eq!(
+            (&again.title, again.rev),
+            (&format!("{} (edited)", item.title), item.rev + 2),
+            "{id}"
+        );
+        // As v2 keeps them: a criterion at most 1000 UTF-16 units, trimmed.
+        let mut want = item.body.clone();
+        for (text, _) in &mut want.criteria {
+            let cut = faustiand::projects::edit::text(Some(&json!(text)), 1000);
+            *text = faustiand::projects::frontmatter::js_trim(&cut).to_string();
+        }
+        assert_eq!(again.body, want, "{id}: its body reads back the same");
+        changed += 1;
+    }
+    assert!(changed >= 200, "{changed} items written");
+}
+
+/// The file as it is on disk when it is written, not as it was read: one broken meanwhile (by
+/// hand, or a write half done elsewhere) is refused and never written over, and one changed
+/// meanwhile is checked against `expectRev` as it is now.
+#[test]
+fn a_file_broken_after_it_was_read_is_never_written_over() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let home = base.join("home");
+    let file = base.join("repo/.faustian/project/items/d4e5f6.md");
+    let args = |v: Value| v.as_object().unwrap().clone();
+    let all = faustiand::projects::Projects::discover(Some(&home), &[]);
+    let good = std::fs::read_to_string(&file).unwrap();
+    let broken = good.replace("flags: [p1, hub, opus]", "flags: [p1, hub");
+    std::fs::write(&file, &broken).unwrap();
+    let e = faustiand::projects::edit::call(
+        &all,
+        "item.edit",
+        &args(json!({"item": "d4e5f6", "title": "over a broken file"})),
+    )
+    .unwrap_err();
+    assert_eq!(
+        (e.code, e.message.as_str()),
+        (
+            faustian_proto::ErrorCode::Failed,
+            "the file of item d4e5f6 cannot be read (flags: list is not closed); fix it by hand"
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        broken,
+        "not written"
+    );
+
+    std::fs::write(&file, good.replace("rev: 5", "rev: 6")).unwrap();
+    let e = faustiand::projects::edit::call(
+        &all,
+        "item.edit",
+        &args(json!({"item": "d4e5f6", "title": "stale", "expectRev": 5})),
+    )
+    .unwrap_err();
+    assert_eq!(e.code, faustian_proto::ErrorCode::Conflict);
+    assert_eq!(e.detail.unwrap()["current"]["rev"], 6);
 }

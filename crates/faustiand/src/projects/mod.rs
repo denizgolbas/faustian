@@ -13,6 +13,7 @@
 //! not followed ([`plain`]), and only the Faustian app (the `ui` connection) may give `folders`
 //! to look in, so an agent cannot have the hub read a folder of its choosing.
 
+pub mod edit;
 pub mod frontmatter;
 pub mod git;
 pub mod model;
@@ -29,7 +30,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 8] = [
+pub const OPS: [&str; 9] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -38,6 +39,7 @@ pub const OPS: [&str; 8] = [
     "item.accept",
     "item.reopen",
     "item.drop",
+    "item.edit",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -796,6 +798,16 @@ pub fn call(
     ui: bool,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
+    if !ui && edit::OPS.contains(&op) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            "Only the Faustian app edits an item for now.",
+        );
+        e.detail = json!({"code": "item_edit_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
     let all = Projects::discover(home, &folders_of(args));
     let s = |k: &str| args.get(k).and_then(Value::as_str);
     match op {
@@ -817,6 +829,7 @@ pub fn call(
             Ok(p.detail(p.item_of(s("item"))?))
         }
         op if write::OPS.contains(&op) => write::call(&all, op, args),
+        op if edit::OPS.contains(&op) => edit::call(&all, op, args),
         other => Err(HubError::new(
             ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),

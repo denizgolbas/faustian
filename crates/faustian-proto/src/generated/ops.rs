@@ -1938,6 +1938,9 @@ pub struct ItemEditArgs {
     #[serde(rename = "expectRev")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expect_rev: Option<u64>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.move` arguments.
@@ -5015,6 +5018,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "pr", kind: "string", required: false, cli: false, description: "The pull request link." },
             ArgInfo { name: "size", kind: "string", required: false, cli: false, description: "The size: S, M or L (empty to clear)." },
             ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The revision the edit was made from." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },

@@ -39,6 +39,7 @@ const V3_ADDS = {
   'item.drop': { args: ['expectRev'] },
   'item.start': { args: ['expectRev', 'folders'] },
   'item.continue': { args: ['folders'] },
+  'item.edit': { args: ['folders'] },
 };
 // Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
 const V3_CHANGES = {

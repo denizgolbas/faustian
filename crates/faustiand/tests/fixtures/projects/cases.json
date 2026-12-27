@@ -24,5 +24,17 @@
   {"op": "item.start", "args": {"item": "m0n1p2", "account": "claude"}},
   {"op": "item.start", "args": {"item": "t6v7w8", "account": "claude", "folder": "main"}},
   {"op": "item.continue", "args": {"item": "d4e5f6"}},
-  {"op": "item.continue", "args": {"item": "a1b2c3"}}
+  {"op": "item.continue", "args": {"item": "a1b2c3"}},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "title": "  Hub: projects service, edited  ", "flags": ["Needs Design", "risky!!", "", 0, "p1"], "size": " m ", "pr": " https://example.com/pull/1 "}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "description": "  New words.\n\nTwo paragraphs.  ", "criteria": ["One", {"text": "Two\n  lines", "done": true}, "", {"text": "  "}], "result": "It works."}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "a1b2c3", "blockedBy": ["d4e5f6"]}, "file": "a1b2c3"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "pr": "", "size": "XL", "blockedBy": ["a1b2c3", "2", "a1b2c3"]}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "blockedBy": [], "result": "", "criteria": []}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6"}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "expectRev": 5, "title": "stale"}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "title": "   "}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "blockedBy": ["d4e5f6"]}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "d4e5f6", "blockedBy": ["nothing here"]}, "file": "d4e5f6"},
+  {"op": "item.edit", "args": {"item": "g0al00", "title": "The goal, edited", "expectRev": 3}, "file": "g0al00"},
+  {"op": "item.edit", "args": {"item": "bad002", "title": "over a broken file"}, "file": "bad002"}
 ]
