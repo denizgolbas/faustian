@@ -101,12 +101,12 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         13,
         "chat.read by nickname: last page",
-        Here("a_chats_row_has_its_key_nickname_and_state_and_is_read_by_its_nickname"),
+        Here("the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments"),
     ),
     (
         14,
         "chat.read by key, the page before",
-        Test(TEAM_TOOLS, PAGES),
+        Here("the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments"),
     ),
     (
         15,
@@ -121,20 +121,17 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         17,
         "an unknown chat is an error",
-        Test(
-            "crates/faustiand/tests/team.rs",
-            "a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere",
-        ),
+        Here("the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments"),
     ),
     (
         18,
         "arguments are checked against the table",
-        Here("a_team_tools_arguments_are_checked_against_the_table"),
+        Here("the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments"),
     ),
     (
         19,
         "unknown arguments are refused",
-        Here("a_team_tools_arguments_are_checked_against_the_table"),
+        Here("the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments"),
     ),
     (
         20,
@@ -635,5 +632,70 @@ async fn a_local_client_is_the_users_terminal_and_says_its_grants() {
         c.call_raw("whoami", json!({})).await.unwrap()["client"]
     );
     app.close().await;
+    stop(c, &root).await;
+}
+
+/// 13, 14, 17, 18, 19: the user's own client reads a chat with v2's `chat.read`: by its
+/// nickname the last page, by its key the page before; a name no chat has is "no chat named",
+/// and the arguments are checked against the table in v2's words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_users_own_client_reads_a_chat_a_page_at_a_time_with_v2s_arguments() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = start(&c, &dir.path().join("w"), "hello").await;
+    for text in ["one", "two", "three", "four"] {
+        said(&c, &chat, text).await;
+    }
+    c.call_raw(
+        "chat.rename",
+        json!({"chat": chat, "nickname": "Deli Recep"}),
+    )
+    .await
+    .unwrap();
+    let read = |args: Value| c.call_raw("chat.read", args);
+
+    let page = read(json!({"chat": "Deli Recep", "limit": 4}))
+        .await
+        .unwrap();
+    let items = page["items"].as_array().unwrap();
+    let total = page["total"].as_u64().unwrap();
+    assert_eq!(items.len(), 4, "{page}");
+    assert_eq!(page["chat"], chat.as_str());
+    assert!(
+        items[3]["text"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("echo: four")),
+        "the newest last: {page}"
+    );
+    assert_eq!(items[3]["at"], total - 1, "{page}");
+    let before = page["nextBefore"].as_u64().expect("a page before");
+    assert_eq!(page["more"], true);
+
+    let earlier = read(json!({"chat": chat, "before": before, "limit": 4}))
+        .await
+        .unwrap();
+    let items = earlier["items"].as_array().unwrap();
+    assert!(!items.is_empty(), "{earlier}");
+    assert!(
+        items.iter().all(|i| i["at"].as_u64().unwrap() < before),
+        "only items before {before}: {earlier}"
+    );
+    assert_eq!(items.last().unwrap()["at"], before - 1, "{earlier}");
+
+    let refused = |r: Result<Value, faustian_link::LinkError>| match r {
+        Err(faustian_link::LinkError::Hub { code, message, .. }) => (code, message),
+        other => panic!("refused, not {other:?}"),
+    };
+    use faustian_proto::ErrorCode;
+    let (code, message) = refused(read(json!({"chat": "Nobody"})).await);
+    assert_eq!(code, Some(ErrorCode::NotFound));
+    assert_eq!(message, "no chat named Nobody");
+    let (code, message) = refused(read(json!({"chat": "Deli Recep", "limit": 1000})).await);
+    assert_eq!(code, Some(ErrorCode::BadArgs));
+    assert!(message.contains("at most 100"), "{message}");
+    let (code, message) = refused(read(json!({"chat": "Deli Recep", "nope": 1})).await);
+    assert_eq!(code, Some(ErrorCode::BadArgs));
+    assert!(message.contains("unknown argument nope"), "{message}");
     stop(c, &root).await;
 }
