@@ -3334,6 +3334,7 @@ impl Handler for Hub {
                     &jiff::Zoned::now(),
                 )
             })),
+            "accounts.add" => me.add_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
                 // starts at once, not at the daemon's next look.
@@ -3491,6 +3492,55 @@ impl Hub {
             }
         }
         rows
+    }
+
+    /// `accounts.add {label}`: a Claude account of its own, as v2's "Hesap ekle" makes one (its
+    /// card in accounts.json, then its folder, [`crate::accounts::add`]); the answer is its
+    /// `accounts.list` row, which says how to sign in, and `accounts.changed` says it too.
+    fn add_account(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let label = args
+            .get("label")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("accounts.add needs label"))?;
+        if let Some(tool) = args.get("tool").and_then(Value::as_str)
+            && tool != "claude"
+        {
+            return Err(bad(format!(
+                "accounts.add: only claude accounts, not {tool:?}"
+            )));
+        }
+        let id = crate::accounts::add(&self.root, label).map_err(|e| match e {
+            crate::accounts::AddError::NoName => {
+                bad("accounts.add needs a label that is not empty")
+            }
+            crate::accounts::AddError::Taken(id) => refused(
+                ErrorCode::Conflict,
+                Notice::new(
+                    "account_exists",
+                    json!({"id": id}),
+                    format!("there is an account {id:?} already"),
+                ),
+            ),
+            crate::accounts::AddError::Unreadable => refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "accounts_file_unreadable",
+                    json!({"file": crate::accounts::FILE}),
+                    "accounts.json is there but is not a list of accounts; it is not written over",
+                ),
+            ),
+            crate::accounts::AddError::Io(e) => HubError::new(
+                ErrorCode::Internal,
+                format!("the account could not be written: {e}"),
+            ),
+        })?;
+        let row = self
+            .accounts()
+            .into_iter()
+            .find(|r| r["id"] == id.as_str())
+            .unwrap_or_else(|| json!({"id": id}));
+        self.accounts_looked(true);
+        Ok(json!({"account": row}))
     }
 
     /// The closed chats' rows, newest first.

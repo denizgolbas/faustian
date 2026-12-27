@@ -1000,6 +1000,43 @@ pub struct AccountsListData {
     pub setup: Option<Vec<SetupNeed>>,
 }
 
+/// `accounts.add` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsAddArgs {
+    /// Its name (trimmed, one line, at most 40 characters; not empty).
+    pub label: String,
+    /// Its tool: claude (the only one so far; claude when not given).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<AccountsAddArgsTool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AccountsAddArgsTool {
+    #[serde(rename = "claude")]
+    Claude,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl AccountsAddArgsTool {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AccountsAddArgsTool::Claude => "claude",
+            AccountsAddArgsTool::Unknown => "",
+        }
+    }
+}
+
+/// `accounts.add` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsAddData {
+    /// Its accounts.list row.
+    pub account: serde_json::Map<String, serde_json::Value>,
+}
+
 /// `usage.history` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UsageHistoryArgs {
@@ -3770,6 +3807,28 @@ pub const OPS: &[OpInfo] = &[
         cli: Cli::Path(&["accounts"]),
         description: "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. Its label is its name: its Faustian 2 card's (accounts.json in the data root, read as it is) or else its folder's; color (#rrggbb), group, defaultModel and defaultEffort are its card's, when it says them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models. An account's rateLimit {status: allowed, allowed_warning or rejected; type: five_hour, seven_day…; utilization: its type's window's; resetsAt (ms); windows: each window by its type, {utilization?, resetsAt? (ms), status?}; seenAt (ms)} is what its agents last said of its rate limit since Faustian started (Claude Code's own rate limit events; nothing is read from the service), allowed again without utilization once its resetsAt has passed, and each window on its own; limit and resetsAt say an account whose last turn stopped at its limit. signedIn is what its agents last said (auth {kind: account, api_key, gateway, external or none; label: their own words, such as Claude Max}: Claude Code's own `_auth/status_update`, no keychain read) while its folder's .claude.json is unchanged since, else what that file says; one not signed in has signIn {command, then?}. `setup` lists what this computer still lacks to run an agent (Node.js, Claude Code's ACP adapter, the claude command), in the order to install it, each with the command to paste in a terminal or the page that says how; empty when nothing is missing.",
         args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "accounts.add",
+        area: "accounts",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the accounts page's Hesap ekle only"),
+        description: "Adds a Claude account of its own, as Faustian 2's Hesap ekle does: its card at the end of accounts.json in the data root (id claude-<the name as a folder name, as v2 makes it>, its name, tool claude, its folder, isDefault false, a colour no other card has; the other cards as they were; the file 0600) and its folder accounts/<id> (0700), then accounts.changed. The answer is its accounts.list row, not signed in, with signIn {command, then?}: the command to paste in a terminal. Nothing of the user's own Claude Code folder is shared into it. A refusal carries detail {code, args}: account_exists {id} (CONFLICT: a card or a folder has that id); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts, so it is not written over). An empty name is BAD_ARGS.",
+        args: &[
+            ArgInfo { name: "label", kind: "string", required: true, cli: false, description: "Its name (trimmed, one line, at most 40 characters; not empty)." },
+            ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "Its tool: claude (the only one so far; claude when not given)." },
+        ],
         has_data: true,
     },
     OpInfo {

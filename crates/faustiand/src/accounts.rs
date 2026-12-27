@@ -7,9 +7,18 @@
 //! and an entry with no folder is left out (a tool v3 does not run, such as Codex).
 //!
 //! A missing, unreadable or malformed file is no entry; one entry's bad field is left out alone.
+//!
+//! `accounts.add` ([`add`]) writes a card as v2 does (`extension.js` `addAccount`): the id is the
+//! tool and the name made a folder name (`claude-is-hesabi` for "İş Hesabı"), the colour one no
+//! other card has, the file 0600 through a temporary file and a rename, every other card kept as
+//! it was. A file that is there but cannot be read as a list is not written over. Unlike v2,
+//! nothing of the user's own Claude Code folder (its settings and skills) is linked into the new
+//! one: the hub does not touch the home's `~/.claude`.
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::io::{self, Write as _};
 use std::path::Path;
+use std::sync::Mutex;
 
 /// The file, in the data root.
 pub const FILE: &str = "accounts.json";
@@ -23,19 +32,145 @@ const NAME_MAX: usize = 40;
 /// A default model's or effort's id at most, in characters.
 const ID_MAX: usize = 100;
 
+/// v2's colour of a Claude card, then the ones it gives further cards (`extension.js`
+/// `TOOL_COLORS.claude`, `ACCOUNT_COLORS`).
+const COLOURS: [&str; 9] = [
+    "#d97757", "#e5b93c", "#e06c9f", "#3fbfbf", "#a3c94a", "#c98b5e", "#7f8cf5", "#d95f5f",
+    "#5fb0d9",
+];
+
+/// One `accounts.add` at a time writes the file.
+static WRITING: Mutex<()> = Mutex::new(());
+
 /// The entries of `<root>/accounts.json`, as v2 wrote them; none when it is not there or not a
 /// list.
 pub fn entries(root: &Path) -> Vec<Value> {
+    read(root).unwrap_or_default()
+}
+
+/// The file's entries: none when it is not there; `Err` when it is there but is not a list one
+/// can read (too big, not JSON, not an array), so it is not written over.
+fn read(root: &Path) -> Result<Vec<Value>, ()> {
     let path = root.join(FILE);
-    let small = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= FILE_MAX);
-    if !small {
-        return Vec::new();
+    let meta = match std::fs::metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return Err(()),
+    };
+    if !meta.is_file() || meta.len() > FILE_MAX {
+        return Err(());
     }
     std::fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
+        .ok_or(())
+}
+
+/// A name made a folder name, exactly as v2's `slug` makes it (so a name gives the same id in
+/// both): `ç ğ ı ö ş ü İ` as their plain letters, then lower case, every run of other characters
+/// one `-`, none at the ends; `account` when nothing is left. (v2 maps only those: a capital `Ç`
+/// lowers to `ç`, which is then one of the others.)
+pub fn slug(text: &str) -> String {
+    let mut out = String::new();
+    let mut dash = false;
+    let plain = text.chars().map(|c| match c {
+        'ç' => 'c',
+        'ğ' => 'g',
+        'ı' | 'İ' => 'i',
+        'ö' => 'o',
+        'ş' => 's',
+        'ü' => 'u',
+        c => c,
+    });
+    for c in plain.flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            if dash && !out.is_empty() {
+                out.push('-');
+            }
+            dash = false;
+            out.push(c);
+        } else {
+            dash = true;
+        }
+    }
+    if out.is_empty() {
+        "account".into()
+    } else {
+        out
+    }
+}
+
+/// Why `accounts.add` did not add.
+#[derive(Debug)]
+pub enum AddError {
+    /// The name is empty once trimmed.
+    NoName,
+    /// A card or a folder has the id already.
+    Taken(String),
+    /// `accounts.json` is there but is not a list one can read.
+    Unreadable,
+    Io(io::Error),
+}
+
+/// Adds a Claude account named `label` (trimmed, one line, at most 40 characters): its card at
+/// the end of `<root>/accounts.json`, then its folder `<root>/accounts/<id>` (0700). Returns its
+/// id.
+pub fn add(root: &Path, label: &str) -> Result<String, AddError> {
+    let label = clean(&json!(label), NAME_MAX).ok_or(AddError::NoName)?;
+    let id = format!("claude-{}", slug(&label));
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cards = read(root).map_err(|()| AddError::Unreadable)?;
+    let dir = root.join("accounts").join(&id);
+    if dir.symlink_metadata().is_ok() || cards.iter().any(|c| c["id"].as_str() == Some(&id)) {
+        return Err(AddError::Taken(id));
+    }
+    let taken: Vec<String> = cards
+        .iter()
+        .filter_map(|c| c["color"].as_str().map(str::to_ascii_lowercase))
+        .collect();
+    let colour = COLOURS
+        .iter()
+        .find(|c| !taken.iter().any(|t| t == *c))
+        .unwrap_or(&COLOURS[0]);
+    cards.push(json!({
+        "id": id,
+        "tool": "claude",
+        "label": label,
+        "directory": dir.to_string_lossy(),
+        "isDefault": false,
+        "color": colour,
+    }));
+    let body = serde_json::to_vec_pretty(&cards).map_err(|e| AddError::Io(e.into()))?;
+    write(root, &body).map_err(AddError::Io)?;
+    faustian_hub_life::paths::ensure_private_dir(&root.join("accounts")).map_err(AddError::Io)?;
+    faustian_hub_life::paths::ensure_private_dir(&dir).map_err(AddError::Io)?;
+    Ok(id)
+}
+
+/// Writes `<root>/accounts.json` as a 0600 file, through a temporary file and a rename.
+fn write(root: &Path, body: &[u8]) -> io::Result<()> {
+    faustian_hub_life::paths::ensure_private_dir(root)?;
+    let tmp = root.join(format!("{FILE}.{}.tmp", std::process::id()));
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    {
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(&tmp)?;
+        f.write_all(body)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, root.join(FILE)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// One line, spaces made one, trimmed, at most `max` characters; none when empty.
@@ -84,7 +219,76 @@ pub fn dress(rows: &mut [Value], entries: &[Value]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    #[test]
+    fn a_name_is_made_a_folder_name_as_v2_does() {
+        assert_eq!(slug("İş Hesabı"), "is-hesabi");
+        assert_eq!(slug("  Work / Client A  "), "work-client-a");
+        assert_eq!(slug("Çay çay"), "ay-cay", "as v2: only small ç is mapped");
+        assert_eq!(slug("Iğdır 2"), "igdir-2");
+        assert_eq!(slug("***"), "account");
+        assert_eq!(slug("日本"), "account");
+    }
+
+    /// A card goes at the end, as v2 writes it, the others as they were; then its folder. The
+    /// same name again, a folder already there, or a file that is not a list are refused and
+    /// nothing is written.
+    #[test]
+    fn an_account_is_added_as_v2_adds_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("h");
+        let kept = json!({"id": "codex-default", "tool": "codex", "label": "Codex",
+            "directory": "~/.codex", "isDefault": true, "color": "#d97757", "extra": [1]});
+        faustian_hub_life::paths::ensure_private_dir(&root).unwrap();
+        std::fs::write(root.join(FILE), serde_json::to_vec(&json!([kept])).unwrap()).unwrap();
+
+        assert_eq!(add(&root, "  İş   Hesabı ").unwrap(), "claude-is-hesabi");
+        let cards = entries(&root);
+        assert_eq!(cards[0], kept, "another card as it was");
+        let folder = root.join("accounts/claude-is-hesabi");
+        assert_eq!(
+            cards[1],
+            json!({"id": "claude-is-hesabi", "tool": "claude", "label": "İş Hesabı",
+                "directory": folder.to_string_lossy(), "isDefault": false,
+                "color": "#e5b93c"}),
+            "the next free colour"
+        );
+        assert!(folder.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!((mode(&root.join(FILE)), mode(&folder)), (0o600, 0o700));
+        }
+
+        assert!(
+            matches!(add(&root, "iş hesabı"), Err(AddError::Taken(id)) if id == "claude-is-hesabi")
+        );
+        std::fs::create_dir_all(root.join("accounts/claude-home")).unwrap();
+        assert!(
+            matches!(add(&root, "Home"), Err(AddError::Taken(_))),
+            "a folder with no card"
+        );
+        assert!(matches!(add(&root, "   "), Err(AddError::NoName)));
+        assert_eq!(entries(&root).len(), 2, "nothing written by a refusal");
+
+        std::fs::write(root.join(FILE), "{not a list").unwrap();
+        assert!(matches!(add(&root, "Other"), Err(AddError::Unreadable)));
+        assert_eq!(
+            std::fs::read_to_string(root.join(FILE)).unwrap(),
+            "{not a list",
+            "kept"
+        );
+        assert!(!root.join("accounts/claude-other").exists());
+
+        let fresh = dir.path().join("fresh");
+        assert_eq!(add(&fresh, "Work").unwrap(), "claude-work");
+        assert_eq!(
+            entries(&fresh)[0]["color"],
+            "#d97757",
+            "the first card: Claude's colour"
+        );
+    }
 
     fn row(id: &str) -> Value {
         json!({"id": id, "label": id, "tool": "claude", "signedIn": false})
