@@ -4701,10 +4701,10 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
     r.end(steps, "quit");
 }
 
-/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Bu ajan diğer
-/// ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." Turned on, the agent
+/// The new agent dialog's "Ekip" is off when it opens, and says what it gives: "Ekibe kat: bu
+/// ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir." Turned on, the agent
 /// starts with its team (`agent.start {team: true}`): it has the team's tools (the stand-in's
-/// "team-tools" lists them).
+/// "team-tools" lists them). A picture of the dialog goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_team() {
     let s = Scratch::new();
@@ -4730,10 +4730,16 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         assert_eq!(team["on"], "false", "{team}");
         assert!(
             team["text"].as_str().unwrap_or_default().contains(
-                "Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir."
+                "Ekibe kat: bu ajan ekibin işinden sayılır; ekip ajanları ona sormadan yazabilir."
             ),
             "{team}"
         );
+        if let Some(look) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": std::path::Path::new(&look).join("dialog-team.png")}),
+            )?;
+        }
         let on = shell(
             "document.querySelector('.na-modal .team [role=switch]').click(); \
              return document.querySelector('.na-modal .team [role=switch]').getAttribute('aria-checked');",

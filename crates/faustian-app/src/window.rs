@@ -1544,12 +1544,21 @@ impl AppWindow {
                 }
             }
             // "Giriş yap": the pane shows the hub's sign-in command in the dialog, on a line to
-            // copy; the app starts nothing for the user.
+            // copy; and the drawer opens on a terminal of its own for the sign-in, where the
+            // command is typed and run (`term::run`). The keyboard goes there.
             PaneApp::SignIn(account) => {
                 report(
                     "sign_in",
                     json!({"ms": ms(self.started), "account": account}),
                 );
+                if !self.term.as_ref().is_some_and(|t| t.open) {
+                    self.toggle_drawer(window, cx);
+                } else if self.term.as_ref().is_some_and(|t| t.page.ready) {
+                    self.focus_state.focus_term();
+                }
+                if let Some(t) = &self.term {
+                    let _ = t.to_pane.send(term::PageIn::SignIn(account));
+                }
             }
             // "Klasör seç…" (or ⌘O in the dialog): the system's folder picker; what it gives goes
             // to the pane ([`Self::folder_picked`]). Under the test driver no panel opens: the

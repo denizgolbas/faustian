@@ -2,7 +2,9 @@
 //! the chat list changes (the hub looks every 150 ms), so a client needs no polling; `chat.gone
 //! {chat}` when a chat is deleted (`chat.forget`), before the list without it; `accounts.changed
 //! {accounts}` when an account is signed in or out ([`crate::signins`]), added or removed, or
-//! when its agents say something new of its rate limit (at most once each 2 s).
+//! when its agents say something new of its rate limit (at most once each 2 s); `projects.changed
+//! {project, items}` when a project's files changed ([`crate::projects::watch`]): its id and the
+//! ids of its items that changed, none when its own file did (read it all), never what is in them.
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -100,6 +102,14 @@ impl Events {
         let mut data = Map::new();
         data.insert("accounts".into(), Value::Array(accounts));
         self.push("accounts.changed", data);
+    }
+
+    /// Files of `project` changed: its `items` (none: read it all).
+    pub fn projects(&mut self, project: &str, items: Vec<String>) {
+        let mut data = Map::new();
+        data.insert("project".into(), json!(project));
+        data.insert("items".into(), json!(items));
+        self.push("projects.changed", data);
     }
 
     /// Chat `key` was deleted.
