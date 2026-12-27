@@ -1532,26 +1532,27 @@
     },
     {
       "name": "chat.flag",
-      "grant": "control",
-      "agents": false,
+      "grant": "message",
+      "tool": "set_chat_flag",
+      "agents": true,
       "since": "v3",
       "cli": {
         "path": [
           "flag"
         ]
       },
-      "description": "Sets or clears one of a chat's marks: starred (followed) or important. Saved with the chat; its row (ChatSummary starred, important) says so.",
+      "description": "Marks a chat for the user, or clears the mark: starred (followed: it stays in the Takipte group at the top of the user's chat list) or important (a flag: it comes first in its group). list_chats gives both as starred and important. Mark a chat when the user asks for it, or when it plainly needs their attention. Saved with the chat; its row (ChatSummary starred, important) says so.",
       "args": {
         "type": "object",
         "properties": {
           "chat": {
             "type": "string",
-            "description": "The chat: its key or its nickname.",
+            "description": "The chat: its nickname or its key.",
             "maxLength": 10000
           },
           "flag": {
             "type": "string",
-            "description": "The mark.",
+            "description": "starred or important.",
             "enum": [
               "starred",
               "important"
@@ -1559,7 +1560,7 @@
           },
           "on": {
             "type": "boolean",
-            "description": "Set (true) or clear (false)."
+            "description": "Set the mark (true) or clear it (false)."
           }
         },
         "required": [

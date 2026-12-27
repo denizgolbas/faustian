@@ -250,3 +250,116 @@ async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it
     assert!(refused(&r, "wait_reply", "team_unknown_message"), "{r}");
     stop(c, &root).await;
 }
+
+/// The user's chat list row of `chat` (`chats.list`).
+async fn row(c: &HubClient, chat: &str) -> Value {
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == json!(chat))
+        .cloned()
+        .unwrap_or_else(|| panic!("no row {chat}: {rows}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let b = start(&c, &dir.path().join("b"), "hello b", true).await;
+    let outside = start(&c, &dir.path().join("o"), "hello o", false).await;
+
+    // Another team chat starred, its own marked important: the user's list says so, and so
+    // does the team's.
+    let r = said(
+        &c,
+        &a,
+        &call(
+            "set_chat_flag",
+            json!({"chat": b, "flag": "starred", "on": true}),
+        ),
+    )
+    .await;
+    assert_eq!(
+        result(&r, "set_chat_flag"),
+        json!({"chat": b, "flag": "starred", "on": true})
+    );
+    let r = said(
+        &c,
+        &a,
+        &call(
+            "set_chat_flag",
+            json!({"chat": a, "flag": "important", "on": true}),
+        ),
+    )
+    .await;
+    assert_eq!(result(&r, "set_chat_flag")["on"], true, "{r}");
+    let (rb, ra) = (row(&c, &b).await, row(&c, &a).await);
+    assert_eq!(
+        (&rb["starred"], &rb["important"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(
+        (&ra["starred"], &ra["important"]),
+        (&json!(false), &json!(true))
+    );
+    let listed = said(&c, &a, &call("list_chats", json!({}))).await;
+    let listed = result(&listed, "list_chats");
+    let mark = |key: &str| {
+        let r = listed["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["chat"] == json!(key))
+            .unwrap();
+        (r["starred"].clone(), r["important"].clone())
+    };
+    assert_eq!(mark(&b), (json!(true), json!(false)), "{listed}");
+    assert_eq!(mark(&a), (json!(false), json!(true)), "{listed}");
+
+    // Cleared the same way.
+    let r = said(
+        &c,
+        &a,
+        &call(
+            "set_chat_flag",
+            json!({"chat": b, "flag": "starred", "on": false}),
+        ),
+    )
+    .await;
+    assert_eq!(result(&r, "set_chat_flag")["on"], false, "{r}");
+    assert_eq!(row(&c, &b).await["starred"], false);
+
+    // Refused: a chat outside the team (as one that is not there), a closed one, a mark that
+    // is not one; nothing changes.
+    let closed = start(&c, &dir.path().join("d"), "hello d", true).await;
+    c.call_raw("chat.close", json!({"chat": closed}))
+        .await
+        .unwrap();
+    for (args, code) in [
+        (
+            json!({"chat": outside, "flag": "starred", "on": true}),
+            "team_unknown_chat",
+        ),
+        (
+            json!({"chat": closed, "flag": "starred", "on": true}),
+            "team_closed",
+        ),
+        (
+            json!({"chat": b, "flag": "pinned", "on": true}),
+            "team_bad_args",
+        ),
+        (
+            json!({"chat": b, "flag": "starred", "on": "yes"}),
+            "team_bad_args",
+        ),
+    ] {
+        let r = said(&c, &a, &call("set_chat_flag", args.clone())).await;
+        assert!(refused(&r, "set_chat_flag", code), "{args}: {r}");
+    }
+    assert_eq!(row(&c, &outside).await["starred"], false);
+    assert_eq!(row(&c, &b).await["starred"], false);
+    stop(c, &root).await;
+}

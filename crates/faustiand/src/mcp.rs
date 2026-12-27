@@ -86,33 +86,40 @@ pub fn tools() -> Value {
         },
         from_ops("reply.wait"),
         from_ops("chat.stop"),
+        from_ops("chat.flag"),
     ])
 }
 
-/// The MCP tool of hub op `name` as the op table (`schema/ops.json`) has it, so its name,
-/// arguments and words are v2's: the arguments for the user's terminal only are left out, and
-/// the team's limits are put on the ones that have them.
+/// The op table (`schema/ops.json`), as the hub's `hub.ops` gives it.
+const OPS_JSON: &str = include_str!("../../../schema/ops.json");
+
+/// The MCP tool of hub op `name` as the op table has it, so its name, arguments, limits and
+/// words are the table's (v2's, for a v2 op): the arguments for the user's terminal only
+/// (`x-cli`) are left out.
 fn from_ops(name: &str) -> Value {
-    let op = faustian_proto::generated::ops::op(name).expect("an op of the table");
-    let mut properties = serde_json::Map::new();
-    let mut required = Vec::new();
-    for a in op.args.iter().filter(|a| !a.cli) {
-        let mut p = json!({"type": a.kind, "description": a.description});
-        if a.name == "timeoutSeconds" {
-            p["minimum"] = json!(1);
-            p["maximum"] = json!(team::limits::WAIT_MAX);
-        }
-        properties.insert(a.name.into(), p);
-        if a.required {
-            required.push(a.name);
-        }
+    static TABLE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| serde_json::from_str(OPS_JSON).expect("schema/ops.json"));
+    let op = table["ops"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|o| o["name"] == name)
+        .expect("an op of the table");
+    let mut schema = op["args"].clone();
+    let cli: Vec<String> = schema["properties"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, p)| p["x-cli"] == true)
+        .map(|(k, _)| k.clone())
+        .collect();
+    if let Some(props) = schema["properties"].as_object_mut() {
+        props.retain(|k, _| !cli.contains(k));
     }
-    json!({
-        "name": op.tool.expect("an op with a tool"),
-        "description": op.description,
-        "inputSchema": {"type": "object", "properties": properties, "required": required,
-            "additionalProperties": false},
-    })
+    if let Some(required) = schema["required"].as_array_mut() {
+        required.retain(|r| r.as_str().is_none_or(|r| !cli.iter().any(|c| c == r)));
+    }
+    json!({"name": op["tool"], "description": op["description"], "inputSchema": schema})
 }
 
 /// The hub op behind a tool.
@@ -124,6 +131,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "start_agent" => Some("team.start"),
         "wait_reply" => Some("team.wait"),
         "stop" => Some("team.stopTurn"),
+        "set_chat_flag" => Some("team.flag"),
         _ => None,
     }
 }
@@ -258,7 +266,7 @@ mod tests {
     use super::*;
 
     /// Each tool is a tool of the op table (v2's name) and reaches a hub op; the ones made from
-    /// the table take what it says, as v2's tools did.
+    /// the table take what it says, as v2's tools did, without the terminal's arguments.
     #[test]
     fn the_tools_are_v2s_tools_and_each_reaches_the_hub() {
         let tools = tools();
@@ -270,21 +278,21 @@ mod tests {
                 .iter()
                 .find(|o| o.tool == Some(name))
                 .unwrap_or_else(|| panic!("{name} is no tool of the op table"));
-            if ["wait_reply", "stop"].contains(&name) {
-                let props = t["inputSchema"]["properties"].as_object().unwrap();
-                let args: Vec<&str> = op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
-                assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), {
-                    let mut a = args.clone();
-                    a.sort_unstable();
-                    a
-                });
+            if ["wait_reply", "stop", "set_chat_flag"].contains(&name) {
+                let schema = &t["inputSchema"];
+                let mut args: Vec<&str> =
+                    op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
+                args.sort_unstable();
+                let props = schema["properties"].as_object().unwrap();
+                assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), args);
                 let required: Vec<&str> = op
                     .args
                     .iter()
                     .filter(|a| a.required)
                     .map(|a| a.name)
                     .collect();
-                assert_eq!(t["inputSchema"]["required"], json!(required), "{name}");
+                assert_eq!(schema["required"], json!(required), "{name}");
+                assert_eq!(schema["additionalProperties"], false, "{name}");
                 assert_eq!(t["description"], op.description, "{name}");
             }
             assert!(!names.contains(&name), "{name} twice");
@@ -298,8 +306,25 @@ mod tests {
                 "send_message",
                 "start_agent",
                 "wait_reply",
-                "stop"
+                "stop",
+                "set_chat_flag"
             ]
         );
+        // The table's limits come along: the team waits as long as they say at most.
+        let wait = &tools[4]["inputSchema"]["properties"]["timeoutSeconds"];
+        assert_eq!(wait["maximum"], json!(team::limits::WAIT_MAX));
+        let flag = &tools[6]["inputSchema"]["properties"]["flag"];
+        assert_eq!(flag["enum"], json!(["starred", "important"]));
+    }
+
+    /// An argument for the user's terminal only is not the agent's.
+    #[test]
+    fn a_terminals_argument_is_left_out_of_a_tool() {
+        let send = from_ops("chat.send");
+        assert!(
+            send["inputSchema"]["properties"].get("queue").is_none(),
+            "{send}"
+        );
+        assert!(send["inputSchema"]["properties"].get("text").is_some());
     }
 }
