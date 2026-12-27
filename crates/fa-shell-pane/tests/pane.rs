@@ -1380,6 +1380,10 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
         Ask::Continue("hub:3".into())
     );
     assert_eq!(
+        a(json!({"op": "act", "act": "stop", "chat": "hub:3"})),
+        Ask::Stop("hub:3".into())
+    );
+    assert_eq!(
         a(json!({"op": "act", "act": "handover", "chat": "hub:3"})),
         Ask::Handover("hub:3".into())
     );
@@ -1462,6 +1466,19 @@ fn the_host_row_menus_names_and_a_rows_continue_are_carried_out() {
             ..
         }]
     ));
+
+    // The head's "Durdur": the chat's turn stopped.
+    let out = p.on_page(&area(json!({"op": "act", "act": "stop", "chat": "hub:3"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("chat.stop", &json!({"chat": "hub:3"}))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3"})),
+    });
+    assert_eq!(apps(&out), vec![&done("chat.stop", "hub:3")]);
 }
 
 #[test]
