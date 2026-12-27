@@ -27,6 +27,18 @@ pub struct Manifest {
     /// Further suites registered with the oracle (headless E2E, the parity CLI column…).
     #[serde(default)]
     pub registered: Vec<Registered>,
+    /// Hub tests that cannot be equivalent against one hub, and why (link-hub against v3's hub,
+    /// which serves no v2 windows). Such a file is run as any other but never counts green for
+    /// that hub: its note says why. Only `rust` may be named (the Node SEA is v2's own hub).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_equivalent: Vec<NotEquivalent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NotEquivalent {
+    pub path: String,
+    pub hub: String,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -174,6 +186,26 @@ pub fn verify_files(manifest: &Manifest, ext: &Path) -> Vec<Problem> {
             ),
         });
     }
+    for n in &manifest.not_equivalent {
+        let problem = if n.hub != "rust" {
+            Some(format!(
+                "not equivalent for hub {:?}: only the rust hub may be named",
+                n.hub
+            ))
+        } else if !manifest.hub_tests().any(|t| t == n.path) {
+            Some("not equivalent, but not a hub test of the manifest".into())
+        } else if n.why.trim().is_empty() {
+            Some("not equivalent without a reason".into())
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            out.push(Problem {
+                path: n.path.clone(),
+                problem,
+            });
+        }
+    }
     if manifest.hub_tests().count() == 0 {
         out.push(Problem {
             path: "-".into(),
@@ -230,6 +262,7 @@ mod tests {
             files,
             quarantine: vec![],
             registered: vec![],
+            not_equivalent: vec![],
         };
         (dir, m)
     }
@@ -256,6 +289,49 @@ mod tests {
         let (dir, m) = fixture();
         std::fs::remove_file(dir.join("test/fakes.js")).unwrap();
         assert_eq!(verify_files(&m, &dir)[0].problem, "missing");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A not-equivalent entry must name a hub test of the manifest, the rust hub and a reason.
+    #[test]
+    fn a_not_equivalent_entry_names_a_hub_test_the_rust_hub_and_why() {
+        let (dir, mut m) = fixture();
+        let ok = NotEquivalent {
+            path: "test/a.test.js".into(),
+            hub: "rust".into(),
+            why: "v2's window protocol".into(),
+        };
+        m.not_equivalent.push(ok.clone());
+        assert!(verify_files(&m, &dir).is_empty());
+        for (bad, says) in [
+            (
+                NotEquivalent {
+                    hub: "node".into(),
+                    ..ok.clone()
+                },
+                "only the rust hub",
+            ),
+            (
+                NotEquivalent {
+                    path: "test/fakes.js".into(),
+                    ..ok.clone()
+                },
+                "not a hub test",
+            ),
+            (
+                NotEquivalent {
+                    why: " ".into(),
+                    ..ok.clone()
+                },
+                "without a reason",
+            ),
+        ] {
+            let mut m = m.clone();
+            m.not_equivalent = vec![bad];
+            let p = verify_files(&m, &dir);
+            assert_eq!(p.len(), 1, "{p:?}");
+            assert!(p[0].problem.contains(says), "{p:?}");
+        }
         std::fs::remove_dir_all(dir).ok();
     }
 

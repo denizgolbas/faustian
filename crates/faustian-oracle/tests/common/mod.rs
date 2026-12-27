@@ -118,6 +118,7 @@ pub fn fixture_with(tag: &str, extra: &[(&str, &str)]) -> (PathBuf, PathBuf, Pat
         files,
         quarantine: vec![],
         registered: vec![],
+        not_equivalent: vec![],
     };
     let mp = root.join("manifest.json");
     m.save(&mp).unwrap();

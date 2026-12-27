@@ -284,6 +284,32 @@ pub fn evidence(log: &str) -> Evidence {
     e
 }
 
+/// The manifest's not-equivalent files for `hub` (crate::manifest::NotEquivalent): each one's
+/// result says why and never counts green; red and its other notes stay as they are.
+pub fn not_equivalent(
+    results: &mut [FileResult],
+    hub: Hub,
+    list: &[crate::manifest::NotEquivalent],
+) {
+    for r in results.iter_mut() {
+        let Some(n) = list
+            .iter()
+            .find(|n| n.hub == hub.name() && base(&n.path) == r.file)
+        else {
+            continue;
+        };
+        let why = format!("not equivalent: {}", n.why);
+        r.evidence.not_equivalent.push(n.why.clone());
+        r.note = Some(match r.note.take() {
+            Some(old) => format!("{why}; {old}"),
+            None => why,
+        });
+        if r.status == Status::Green {
+            r.status = Status::Transit;
+        }
+    }
+}
+
 fn base(file: &str) -> &str {
     file.rsplit(['/', '\\']).next().unwrap_or(file)
 }
@@ -462,6 +488,61 @@ pub fn all_v2_tests(ext: &Path) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn result(file: &str, status: Status) -> FileResult {
+        FileResult {
+            file: file.into(),
+            status,
+            passed: 3,
+            failed: 0,
+            exit: Some(0),
+            seconds: 1,
+            hub_spawns: 1,
+            evidence: Evidence::default(),
+            failures: Vec::new(),
+            note: None,
+        }
+    }
+
+    /// A file the manifest names not equivalent for the rust hub never counts green there, and
+    /// says why; the same file on another hub, and other files, are left as they were.
+    #[test]
+    fn a_not_equivalent_file_is_never_green_for_its_hub() {
+        let list = vec![crate::manifest::NotEquivalent {
+            path: "test/link-hub.test.js".into(),
+            hub: "rust".into(),
+            why: "v2's window protocol".into(),
+        }];
+        let mut rust = vec![
+            result("link-hub.test.js", Status::Green),
+            result("cli.test.js", Status::Green),
+        ];
+        not_equivalent(&mut rust, Hub::Rust, &list);
+        assert_eq!(rust[0].status, Status::Transit);
+        assert_eq!(
+            rust[0].note.as_deref(),
+            Some("not equivalent: v2's window protocol")
+        );
+        assert_eq!(rust[0].evidence.not_equivalent, ["v2's window protocol"]);
+        assert_eq!(
+            (rust[1].status, rust[1].note.as_deref()),
+            (Status::Green, None)
+        );
+        let mut node = vec![result("link-hub.test.js", Status::Green)];
+        not_equivalent(&mut node, Hub::Node, &list);
+        assert_eq!(
+            (node[0].status, node[0].note.as_deref()),
+            (Status::Green, None)
+        );
+        let mut red = vec![result("link-hub.test.js", Status::Red)];
+        red[0].note = Some("no summary line".into());
+        not_equivalent(&mut red, Hub::Rust, &list);
+        assert_eq!(red[0].status, Status::Red);
+        assert_eq!(
+            red[0].note.as_deref(),
+            Some("not equivalent: v2's window protocol; no summary line")
+        );
+    }
 
     #[test]
     fn reads_the_runner_summary() {
