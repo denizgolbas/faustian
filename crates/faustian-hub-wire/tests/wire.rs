@@ -568,3 +568,41 @@ async fn an_aborted_connection_ends_with_no_bye() {
     assert!(conn.is_closed());
     hub.stop();
 }
+
+/// The handler hears of a connection once it is let in (`opened`), before its first call; one
+/// whose answer to the cookie is wrong is never opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connection_is_opened_to_the_handler_once_it_is_let_in() {
+    use faustian_hub_wire::{Conn, Handler};
+    use std::sync::{Arc, Mutex};
+    struct Seen(Mutex<Vec<String>>);
+    impl Handler for Seen {
+        fn call(&self, conn: &Conn, call: faustian_proto::Call) {
+            let line = format!("call {} {}", conn.name(), call.op);
+            self.0.lock().unwrap().push(line);
+            conn.reply(call.id, Ok(json!({})));
+        }
+        fn opened(&self, conn: &Conn) {
+            let line = format!("opened {}", conn.name());
+            self.0.lock().unwrap().push(line);
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let cookie = vec![7u8; 32];
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    let seen = Arc::new(Seen(Mutex::new(Vec::new())));
+    let hub = TestHub::start_at(root.address(), o, seen.clone()).await;
+
+    let mut bad = Raw::open(&hub.target(), Framing::Ndjson).await;
+    bad.hello(Role::Cli, Some(4), "wrong", Some(&[8u8; 32]))
+        .await;
+    bad.drain().await;
+    let mut ok = Raw::open(&hub.target(), Framing::Ndjson).await;
+    ok.hello(Role::Cli, Some(4), "right", Some(&cookie)).await;
+    ok.call(1, "echo", json!({})).await;
+    ok.next().await.unwrap();
+    assert_eq!(*seen.0.lock().unwrap(), ["opened right", "call right echo"]);
+    hub.stop();
+}

@@ -2081,6 +2081,56 @@ impl Hub {
         Ok(started.answer(&chat, &nickname))
     }
 
+    /// `plan.start` and `review.start` ([`crate::projects::roles`]), the app's only: the item
+    /// checked and its planner's or reviewer's first message made, the chat started in the
+    /// project's folder (a reviewer's in the item's worktree when it is there), then written in
+    /// the item's runtime entry and log; a chat whose writes fail is forgotten.
+    fn helper_start(
+        self: &Arc<Self>,
+        conn: &Conn,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        use crate::projects::roles;
+        if conn.role() != Role::Ui {
+            let (code, who) = if op == "plan.start" {
+                ("plan_start_ui_only", "planner")
+            } else {
+                ("review_start_ui_only", "reviewer")
+            };
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    code,
+                    json!({}),
+                    format!("Only the Faustian app starts an item's {who}."),
+                ),
+            ));
+        }
+        let home = places::home();
+        let all = tokio::task::block_in_place(|| {
+            crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
+        });
+        let account_ok = |account: &str| self.item_account_ok(account);
+        let asked = tokio::task::block_in_place(|| roles::check(&all, op, args, account_ok))?;
+        let (chat, nickname, _) = self.new_chat(
+            &asked.account,
+            &asked.cwd.to_string_lossy(),
+            false,
+            None,
+            Some(&asked.prompt),
+            Vec::new(),
+            Vec::new(),
+            |_| {},
+        )?;
+        if let Err(e) = tokio::task::block_in_place(|| roles::write(&asked, &chat, &nickname)) {
+            let _ = self.forget_chat(json!({"chat": chat}).as_object().expect("an object"));
+            return Err(e);
+        }
+        self.bind_item_chat(&chat, asked.bound());
+        Ok(asked.answer(&chat, &nickname))
+    }
+
     /// Whether an item's agent may start with `account`, as a chat's start asks it, before
     /// anything is made: its name, the `claude` command and what the adapter needs, then its
     /// sign-in.
@@ -4320,6 +4370,7 @@ impl Handler for Hub {
             "places.list" => Ok(self.places(&args)),
             "item.start" => me.item_start(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
+            op @ ("plan.start" | "review.start") => me.helper_start(conn, op, &args),
             // A reopened item's comment goes to its agent too.
             op @ ("item.reopen" | "item.setStatus") => self
                 .projects_op(conn, op, &args)
@@ -4390,6 +4441,16 @@ impl Handler for Hub {
             )),
         };
         conn.reply(call.id, r);
+    }
+
+    /// Said in the hub's log as v2 says it: `client connected` with the connection's label, the
+    /// name its hello gave (cut at 80 characters) and its role; never a token, a cookie or a path.
+    fn opened(&self, conn: &Conn) {
+        let name: String = conn.name().chars().take(80).collect();
+        (self.say)(
+            "client connected",
+            json!({"client": conn.label(), "name": name, "role": conn.role()}),
+        );
     }
 
     fn closed(&self, conn: &Conn) {
@@ -4842,11 +4903,19 @@ impl Hub {
         }
         let Some(found) = agent::which(tool.program) else {
             if tool.id != agent::CLAUDE.id {
+                let mut args = json!({"tool": tool.id, "name": tool.name, "program": tool.program});
+                // A tool that runs on another one's program (DeepSeek on OpenCode's) names that.
+                if let Some(on) = agent::TOOLS
+                    .iter()
+                    .find(|t| t.id == tool.program && t.id != tool.id)
+                {
+                    args["via"] = json!(on.name);
+                }
                 return Err(refused(
                     ErrorCode::Refused,
                     Notice::new(
                         "sign_in_no_program",
-                        json!({"tool": tool.id, "name": tool.name, "program": tool.program}),
+                        args,
                         format!(
                             "{} is not installed: no {} program",
                             tool.name, tool.program

@@ -313,10 +313,14 @@ export interface TermState {
   code?: number;
   /** exited: the signal that ended the program, when one did. */
   signal?: string;
-  /** failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with). */
-  why?: "sign_in_no_claude" | (string & {});
+  /** failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with; sign_in_no_program: no program of the account's tool, named in tool). */
+  why?: "sign_in_no_claude" | "sign_in_no_program" | (string & {});
   /** failed, sign_in_no_claude: the command that installs Claude Code, for the user to run. */
   command?: string;
+  /** failed, sign_in_no_program: the tool whose program is not installed, as the user reads it (Codex). */
+  tool?: string;
+  /** failed, sign_in_no_program: the tool whose program it runs on, when another one's (DeepSeek on OpenCode). */
+  via?: string;
 }
 export interface TermTabs {
   tabs: TermTab[];

@@ -430,7 +430,7 @@ fn brief(p: &Project, it: &Item, status: &str, rev: i64) -> Value {
 
 /// Sets the item's status (`to`) and logs it, as v2's `setStatus` does: the file only when the
 /// status changes, the log always.
-fn set_status(
+pub(super) fn set_status(
     all: &Projects,
     p: &Project,
     it: &Item,

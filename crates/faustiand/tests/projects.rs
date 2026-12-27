@@ -333,6 +333,16 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                         wrong.push(format!("{said}: no again"));
                     }
                 }
+                // v3 starts the planner or reviewer itself: its chat and nickname come with
+                // v2's answer.
+                if ["plan.start", "review.start"].contains(&op) {
+                    let o = v.as_object_mut().unwrap();
+                    for k in ["chat", "nickname"] {
+                        if o.remove(k).is_none_or(|c| !c.is_string()) {
+                            wrong.push(format!("{said}: no {k}"));
+                        }
+                    }
+                }
                 // v3 opens the chat itself: the chat to open, and how it was taken up.
                 if op == "item.continue" {
                     let o = v.as_object_mut().unwrap();
@@ -2723,6 +2733,11 @@ fn a_workers_context_is_what_v2_gives_it() {
     }
     let cases: Vec<Value> =
         serde_json::from_slice(&std::fs::read(fixture().join("prompts.json")).unwrap()).unwrap();
+    // A worker's: the inputs with no kind.
+    let cases: Vec<Value> = cases
+        .into_iter()
+        .filter(|c| c["input"].get("kind").is_none())
+        .collect();
     assert_eq!(cases.len(), 4, "the contexts are there");
     let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let mut texts = Vec::new();
@@ -2899,10 +2914,12 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
 
 /// A planner's drafts as v2 takes them: accepted (todo, the next `rev`, no `draft` line),
 /// discarded with everything under them (files, logs, runtime entries), each logged once on the
-/// item; and the draft's versions kept beside the runtime file, the same one not twice.
+/// item; the draft's versions kept beside the runtime file, the same one not twice; and a
+/// planner's or reviewer's chat started with v2's first message and label, a done item going
+/// to toReview when its review starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_is_accepted_discarded_and_kept_as_v2_does_it() {
-    answers_as_v2(&fixture().join("plan"), 16).await;
+    answers_as_v2(&fixture().join("plan"), 21).await;
     // Only the app takes a plan, for now: the CLI is refused each op, and nothing is written.
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
@@ -2919,6 +2936,8 @@ async fn a_plan_is_accepted_discarded_and_kept_as_v2_does_it() {
         "plan.versions",
         "plan.saveVersion",
         "plan.dropVersion",
+        "plan.start",
+        "review.start",
     ] {
         let args = json!({"item": "pb0001", "items": [{"title": "x"}]});
         match cli.call_raw(op, args).await {
@@ -2972,4 +2991,184 @@ async fn projects_are_made_as_v2_makes_them() {
         !base.join("repo/.faustian").exists(),
         "the CLI made nothing"
     );
+}
+
+/// A planner's and a reviewer's first message are v2's, word for word: the goal or the item,
+/// where it belongs, what is under it; the criteria with what the agent said of each, its
+/// summary cut from the middle, the files its branch changed, whether the verdict is applied;
+/// each cut to its limit as v2 cuts it.
+#[test]
+fn a_planners_and_a_reviewers_context_is_what_v2_gives_them() {
+    use faustiand::projects::prompt::{
+        Changed, Claim, Named, Planner, Reviewer, planner, reviewer,
+    };
+    let cases: Vec<Value> =
+        serde_json::from_slice(&std::fs::read(fixture().join("prompts.json")).unwrap()).unwrap();
+    fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+        v[k].as_str().unwrap_or("")
+    }
+    let named = |v: &'static Value| Named {
+        number: v["number"].as_str().unwrap_or(""),
+        title: v["title"].as_str().unwrap_or(""),
+        status: v["status"].as_str().unwrap_or(""),
+        description: v["description"].as_str().unwrap_or(""),
+        result: v["result"].as_str().unwrap_or(""),
+    };
+    let mut kinds = Vec::new();
+    for case in cases {
+        let case: &'static Value = Box::leak(Box::new(case));
+        let c = &case["input"];
+        let Some(kind) = c["kind"].as_str() else {
+            continue;
+        };
+        let criteria: Vec<&str> = c["item"]["criteria"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| s(x, "text"))
+            .collect();
+        let item = Named {
+            number: s(c, "number"),
+            ..named(&c["item"])
+        };
+        let limit = c["limit"].as_u64().unwrap() as usize;
+        let list = |k: &str| c[k].as_array().unwrap().iter();
+        let got = match kind {
+            "planner" => planner(&Planner {
+                project_title: s(&c["project"], "title"),
+                item,
+                criteria,
+                is_root: c["isRoot"].as_bool().unwrap(),
+                ancestors: list("ancestors").map(named).collect(),
+                children: list("children").map(named).collect(),
+                limit,
+            }),
+            "reviewer" => reviewer(&Reviewer {
+                project_title: s(&c["project"], "title"),
+                item,
+                criteria,
+                claims: list("claims")
+                    .map(|x| {
+                        x.is_object().then(|| Claim {
+                            met: x["met"].as_bool().unwrap_or(false),
+                            evidence: s(x, "evidence"),
+                        })
+                    })
+                    .collect(),
+                branch: s(c, "branch"),
+                base: s(c, "base"),
+                files: list("files")
+                    .map(|f| Changed {
+                        status: s(f, "status"),
+                        path: s(f, "path"),
+                    })
+                    .collect(),
+                may_accept: c["mayAccept"].as_bool().unwrap(),
+                limit,
+            }),
+            other => panic!("no such kind: {other}"),
+        };
+        let want = case["text"].as_str().unwrap();
+        assert!(
+            got == want,
+            "{kind}, limit {limit}: v3 says\n{got}\n\nv2 says\n{want}"
+        );
+        kinds.push(kind);
+    }
+    assert_eq!(
+        kinds,
+        ["planner", "planner", "reviewer", "reviewer", "reviewer"]
+    );
+}
+
+/// A planner's and a reviewer's chat are kept as v2's window binds them (`item.bind`): a row in
+/// the item's runtime entry with its role (a reviewer's `mayAccept` too) and v3's `chat`, and
+/// the item's log saying the start (`plan`, `review started`), then the chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out_set(&fixture().join("plan"), &base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let review = c
+        .call_raw(
+            "review.start",
+            json!({"item": "pc0001", "account": "claude", "mayAccept": true}),
+        )
+        .await
+        .unwrap();
+    let plan = c
+        .call_raw("plan.start", json!({"item": "pb0001", "account": "claude"}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+    let runtime: Value = serde_json::from_slice(
+        &std::fs::read(base.join("home/.faustian/projects/plid01/runtime.json")).unwrap(),
+    )
+    .unwrap();
+    let items = base.join("repo/.faustian/project/items");
+    let log = |id: &str| -> Vec<Value> {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl")))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    for (id, answer, role) in [
+        ("pc0001", &review, "reviewer"),
+        ("pb0001", &plan, "planner"),
+    ] {
+        let row = runtime["items"][id]["chats"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_object()
+            .unwrap();
+        let mut keys = vec![
+            "machine",
+            "account",
+            "sessionId",
+            "nickname",
+            "role",
+            "started",
+            "ended",
+        ];
+        if role == "reviewer" {
+            keys.push("mayAccept");
+        }
+        keys.push("chat");
+        assert_eq!(row.keys().map(String::as_str).collect::<Vec<_>>(), keys);
+        assert_eq!(row["role"], role);
+        assert_eq!(row["account"], "claude");
+        assert_eq!(row["chat"], answer["chat"]);
+        assert_eq!(row["nickname"], answer["nickname"]);
+        assert!(row["started"].is_u64() && row["ended"].is_null());
+        let said = log(id);
+        let kinds: Vec<&str> = said.iter().map(|e| e["kind"].as_str().unwrap()).collect();
+        let last = &said[said.len() - 1];
+        assert_eq!(last["role"], role);
+        assert_eq!(last["nickname"], answer["nickname"]);
+        assert_eq!(last["account"], "claude");
+        if role == "reviewer" {
+            assert_eq!(row["mayAccept"], true);
+            assert_eq!(
+                kinds[kinds.len() - 3..],
+                ["status", "review started", "chat"]
+            );
+            assert_eq!(
+                (&said[said.len() - 3]["from"], &said[said.len() - 3]["to"]),
+                (&json!("done"), &json!("toReview"))
+            );
+            assert_eq!(said[said.len() - 2]["mayAccept"], true);
+            assert_eq!(last["mayAccept"], true);
+        } else {
+            assert_eq!(kinds[kinds.len() - 2..], ["plan", "chat"]);
+            assert_eq!(said[said.len() - 2]["account"], "claude");
+            assert!(last.get("mayAccept").is_none());
+        }
+    }
 }

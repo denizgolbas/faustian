@@ -167,6 +167,11 @@ enum Waiting {
         dialog: bool,
     },
     Close(String),
+    /// An answer given in Bekleyenler: its chat and its question's item.
+    Decide {
+        chat: String,
+        item: String,
+    },
     Forget(String),
     Rename {
         chat: String,
@@ -210,6 +215,8 @@ enum Waiting {
     ItemMove(String),
     /// `project.create` ("Yeni proje"'s "Oluştur").
     ProjectCreate,
+    /// `plan.accept` or `plan.discard` of the drafts under an item of this project.
+    Plan(String),
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -923,6 +930,12 @@ impl ShellPane {
             out.extend(self.read_reach());
             out.extend(self.read_accounts_again());
         }
+        // Bekleyenler opens without what its last refused answer said; its list is the chats'
+        // rows, nothing to read.
+        if route == Route::Pending && opened {
+            self.shell.pending.note = None;
+            out = self.state().into_iter().collect();
+        }
         // The review reads what each open chat changed, the ones that did something since.
         if route == Route::Review {
             out.extend(self.read_reviews());
@@ -1364,6 +1377,29 @@ impl ShellPane {
                 json!({ "chat": chat }),
                 Waiting::Stop(chat.clone()),
             )],
+            // Bekleyenler's answer: its row says it is on its way and waits (pressed again, it is
+            // not sent twice) until the hub's chats list no longer has the question open.
+            Ask::Decide { chat, item, option } => {
+                let view = &mut self.shell.pending;
+                if view.writing.contains(&item) {
+                    return vec![];
+                }
+                view.writing.push(item.clone());
+                if view
+                    .note
+                    .as_ref()
+                    .is_some_and(|n| n["item"] == item.as_str())
+                {
+                    view.note = None;
+                }
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "permission.answer",
+                    json!({ "chat": chat, "item": item, "option": option }),
+                    Waiting::Decide { chat, item },
+                ));
+                out
+            }
             Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
             Ask::TeamOff(chat) => vec![self.call(
                 "chat.team",
@@ -1776,6 +1812,36 @@ impl ShellPane {
                 out.push(self.call("item.move", args, Waiting::ItemMove(project)));
                 out
             }
+            // The drafts under a good item of the project shown (the goal too: a plan of the
+            // whole project).
+            Ask::Plan { item, accept } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let op = if accept {
+                    "plan.accept"
+                } else {
+                    "plan.discard"
+                };
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(op, args, Waiting::Plan(project)));
+                out
+            }
             Ask::ItemContinue { item } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -1897,7 +1963,8 @@ impl ShellPane {
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
                         | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemAdd(p)
-                        | Waiting::ItemDelete(p) | Waiting::ItemMove(p) if *p == project)
+                        | Waiting::ItemDelete(p) | Waiting::ItemMove(p) | Waiting::Plan(p)
+                        if *p == project)
                 });
                 if !shown || waiting {
                     return vec![];
@@ -2384,7 +2451,8 @@ impl ShellPane {
                     (
                         Waiting::ItemStatus(project)
                         | Waiting::ItemEdit(project)
-                        | Waiting::ItemMove(project),
+                        | Waiting::ItemMove(project)
+                        | Waiting::Plan(project),
                         result,
                     ) => {
                         let pj = &mut self.shell.projects;
@@ -2683,6 +2751,20 @@ impl ShellPane {
                         vec![called("chat.stop", &key_in(&v, &chat), None)]
                     }
                     (Waiting::Stop(chat), Err(e)) => vec![called("chat.stop", &chat, Some(e))],
+                    // Answered: the row goes with the hub's next chats list (the question is no
+                    // longer open in it), not before.
+                    (Waiting::Decide { chat, .. }, Ok(v)) => {
+                        vec![called("permission.answer", &key_in(&v, &chat), None)]
+                    }
+                    // Refused: the row can be answered again, with why under it.
+                    (Waiting::Decide { chat, item }, Err(e)) => {
+                        let view = &mut self.shell.pending;
+                        view.writing.retain(|w| *w != item);
+                        view.note = Some(json!({ "item": item, "error": e }));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(called("permission.answer", &chat, Some(e)));
+                        out
+                    }
                     (Waiting::Start { mut start, dialog }, result) => {
                         self.starting = false;
                         // In a new worktree the chat works in the hub's folder, not the one picked.

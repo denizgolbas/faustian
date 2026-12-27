@@ -530,6 +530,16 @@ mod on {
                     let Some(island) = w.island_named(Some(&name)) else {
                         return false;
                     };
+                    // A pane beside that is not drawn (the stack's and focus's others) has no
+                    // picture: its web view is hidden, and WebView2 never answers a hidden one's
+                    // `CapturePreview` (the Windows runner's call waited out its time). The
+                    // answer says it is not drawn, with no file.
+                    if name.starts_with("side") && place.is_none() {
+                        let answer = json!({"ok": {"path": null, "w": 0, "h": 0, "place": null}});
+                        answers.lock().unwrap().push((re, answer.to_string()));
+                        faustian_app::wake::wake();
+                        return true;
+                    }
                     island.snapshot(move |png| {
                         let answer = png
                             .and_then(|png| {

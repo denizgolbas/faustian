@@ -111,6 +111,9 @@ pub trait Handler: Send + Sync + 'static {
     /// A call arrived. Answer with [`Conn::reply`], now or later (spawn for slow work: this runs
     /// on the connection's reader task).
     fn call(&self, conn: &Conn, call: Call);
+    /// A connection was let in: its hello was taken and, when the hub has a cookie, its answer
+    /// to the cookie's nonce was right. Before its first call.
+    fn opened(&self, _conn: &Conn) {}
     /// The connection ended.
     fn closed(&self, _conn: &Conn) {}
 }
@@ -514,6 +517,7 @@ impl Server {
 
         if authed {
             reader.lift_cap();
+            self.0.handler.opened(&conn);
             loop {
                 let item = tokio::select! {
                     item = reader.next() => item,

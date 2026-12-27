@@ -1371,3 +1371,80 @@ fn a_message_that_is_not_the_users_own_is_named_by_whose_it_is() {
         Ok(())
     });
 }
+
+/// Bekleyenler (⌘I, UI-1.21): the queue is a named listbox with the keyboard when it opens, the
+/// question in it an option that is selected (the listbox's active descendant); the picked one
+/// is a named region with its card a group named by the question, and its answers are buttons
+/// named by their words (the key letter beside each is hidden from a reader). The two the hub
+/// does not take yet are off and say why in their title. The rail's place says how many wait.
+#[test]
+fn bekleyenler_says_what_a_screen_reader_needs() {
+    driven(|d| {
+        d.start_chat()?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "permission please"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "button[data-act=\"decide\"].pri")?;
+        d.there(
+            "shell",
+            "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+        )?;
+        d.key(if cfg!(target_os = "macos") {
+            "cmd-i"
+        } else {
+            "ctrl-i"
+        })?;
+        d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
+        let mut focus = Value::Null;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < until {
+            focus = d.shell(
+                "return document.activeElement === document.querySelector('#root .fa-wq .fa-wq-lb');",
+            )?;
+            if focus == true {
+                break;
+            }
+        }
+        assert_eq!(focus, true, "the list has not the keyboard");
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "Bekleyenler");
+        node(&tree, "heading", "Bekleyenler");
+        // (The tree's names join an element's parts with spaces: "Bekleyenler , 1".)
+        let place = node(&tree, "button", "Bekleyenler")["name"].clone();
+        assert!(
+            place.as_str().is_some_and(|n| n.ends_with(", 1")),
+            "{place}"
+        );
+        let list = node(&tree, "listbox", "Bekleyen kararlar");
+        assert_eq!(list["focusable"], true, "{list}");
+        let option = node(&tree, "option", "Dosya yazmak istiyor");
+        assert_eq!(option["st"]["selected"], "true", "{option}");
+        node(&tree, "region", "Kuyruk");
+        node(&tree, "region", "Seçili istek");
+        node(&tree, "group", "İzin ve soru · 1");
+        node(&tree, "group", "Dosya yazmak istiyor");
+        node(&tree, "note", "Kuyruk kısayolları");
+        for name in ["Bir kez izin ver", "Reddet", "Sohbeti aç"] {
+            let b = node(&tree, "button", name);
+            assert_eq!(
+                (&b["name"], &b["focusable"]),
+                (&json!(name), &json!(true)),
+                "{b}"
+            );
+        }
+        let off = d.shell(
+            "return JSON.stringify(['a', 's'].map((k) => { const b = document.querySelector(`#root .fa-wq [data-k=\"${k}\"]`); return [b.textContent, b.disabled, b.title]; }));",
+        )?;
+        let off: Value = serde_json::from_str(off.as_str().unwrap_or("[]")).unwrap_or_default();
+        assert_eq!(
+            off,
+            json!([
+                ["Hep izin verA", true, "Hub bunu şimdilik desteklemiyor"],
+                ["SorS", true, "Hub bunu şimdilik desteklemiyor"]
+            ])
+        );
+        Ok(())
+    });
+}

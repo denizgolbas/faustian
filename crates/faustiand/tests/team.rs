@@ -430,3 +430,79 @@ async fn a_chats_mcp_server_costs_at_most_half_of_v2s() {
     server.wait().unwrap();
     stop(c, &root).await;
 }
+
+/// A team chat waiting on its permission question: the app's list says the question (Bekleyenler,
+/// `chats.list`), but another agent's `list_chats` and `read_chat` say nothing of it, neither the
+/// command or file it is about (`detail`) nor its options (its state, "permission", is listed as
+/// every chat's is).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_sees_no_permission_question_of_another_chat() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let [a, b] = ["a", "b"].map(|n| dir.path().join(n));
+    for d in [&a, &b] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let mine = start(&c, &a, "hello a", true).await;
+    let peer = start(&c, &b, "notes from b", true).await;
+
+    // The peer's agent asks to touch a file and waits: the app's row has the question.
+    c.call_raw(
+        "chat.send",
+        json!({"chat": peer, "text": "permission please"}),
+    )
+    .await
+    .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let asked = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let l = c.call_raw("chats.list", json!({})).await.unwrap();
+            let row = l
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|r| r["key"] == peer.as_str())
+                .cloned();
+            if let Some(p) = row.and_then(|r| r.get("permission").cloned()) {
+                return p;
+            }
+        }
+    })
+    .await
+    .expect("the peer's row says its question");
+    assert_eq!(asked["detail"], "/tmp/stub-file", "{asked}");
+
+    let listed = said(
+        &c,
+        &mine,
+        Some("team-call list_chats"),
+        "team-call list_chats",
+    )
+    .await;
+    assert!(listed.contains(&format!("\"chat\":\"{peer}\"")), "{listed}");
+    let ask = format!("team-call read_chat {}", json!({"chat": peer}));
+    let read = said(&c, &mine, Some(&ask), &ask).await;
+    assert!(read.contains("\"text\":\"notes from b\""), "{read}");
+    for (what, got) in [("list_chats", &listed), ("read_chat", &read)] {
+        for word in [
+            "/tmp/stub-file",
+            "askedAt",
+            "toolKind",
+            "allow_once",
+            "reject_once",
+        ] {
+            assert!(!got.contains(word), "{what} says {word:?}: {got}");
+        }
+    }
+
+    let item = asked["item"].clone();
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": peer, "item": item, "option": "reject"}),
+    )
+    .await
+    .unwrap();
+    stop(c, &root).await;
+}

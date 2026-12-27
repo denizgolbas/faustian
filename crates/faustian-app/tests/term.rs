@@ -1195,6 +1195,100 @@ fn the_terminal_outlives_the_window() {
     assert_eq!(s.hub_pid(), Some(hub), "the same hub, the same terminal");
 }
 
+/// "Giriş yap" on the card of another tool's account (Codex, from its Faustian 2 card) opens the
+/// drawer on the hub's sign-in terminal running that tool's own sign-in (`codex login
+/// --device-auth`) with its variable set to the account's own folder (`CODEX_HOME`). Without the
+/// program the drawer says the tool is not installed, in its name, and Enter gives the user's
+/// terminal. `codex` here is the test's own file in the test's own folder of programs: it fails
+/// on any other folder, says what it got, and leaves a sign-in file as Codex would (empty), so
+/// the hub says the account signed in and the card has no button left.
+#[test]
+fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
+    let s = Scratch::new();
+    let account = s.home().join("accounts").join("codex-work");
+    std::fs::create_dir_all(&account).unwrap();
+    s.sign_in("claude");
+    std::fs::write(
+        s.home().join("accounts.json"),
+        json!([{"id": "codex-work", "tool": "codex", "label": "İş · Codex"}]).to_string(),
+    )
+    .unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut env = quiet_shell(&s);
+    for (k, v) in s.tools() {
+        env.push((k, v.to_string_lossy().into_owned()));
+    }
+    let codex = s.dir.path().join("bin").join("codex");
+    let shell_quote = |t: &str| format!("'{}'", t.replace('\'', r"'\''"));
+    let stand_in = format!(
+        "#!/bin/sh\n\
+         case \"$CODEX_HOME\" in {}) ;; *) echo \"not its folder: $CODEX_HOME\"; exit 3 ;; esac\n\
+         : > \"$CODEX_HOME/auth.json\"\n\
+         echo \"giriş: $CODEX_HOME $*\"\n",
+        shell_quote(&account.display().to_string())
+    );
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        let card = "#root .fa-ac .fa-ac-card[data-account=\"codex-work\"]";
+        let sign = format!("{card} button.fa-ac-sign");
+        d.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": sign, "text": "Giriş yap",
+                   "timeout_ms": WAIT_MS}),
+        )?;
+        let shown = d.shell(&format!(
+            "return document.querySelector('{card} .cmd code').textContent;"
+        ))?;
+        // (Its folder is not in the test's home: no `$HOME` to say; the pane's test says it.)
+        assert!(
+            shown.as_str().is_some_and(|c| c.starts_with("CODEX_HOME=")
+                && c.contains("codex-work")
+                && c.ends_with(" codex login --device-auth")),
+            "its tool's own command: {shown}"
+        );
+        // No codex: the hub refuses, and the drawer says so in the tool's name.
+        let t = d.last_seq()?;
+        d.call("island.click", json!({"island": "shell", "selector": sign}))?;
+        d.event("drawer", t)?;
+        d.event("term_ready", t)?;
+        d.owner(t, "term")?;
+        in_term(d, WATCH_JS)?;
+        let text = shows(d, "Codex kurulu değil.")?;
+        assert!(!text.contains("Claude Code"), "{text}");
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        shows(d, "$")?;
+        // With it: its own sign-in, in the account's folder.
+        std::fs::write(&codex, &stand_in).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let t = d.last_seq()?;
+        d.call("island.click", json!({"island": "shell", "selector": sign}))?;
+        let text = shows(
+            d,
+            &format!("giriş: {} login --device-auth", account.display()),
+        )?;
+        assert!(!text.contains("not its folder"), "{text}");
+        // Its sign-in file is there: the hub says it, and the card has no button left.
+        d.event("accounts_changed", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-ac",
+                   "until": format!("return document.querySelector('{sign}') ? null : true;"),
+                   "timeout_ms": WAIT_MS}),
+        )?;
+        Ok(())
+    });
+}
+
 /// "Claude ile giriş yap" on the first screen and "Giriş yap" on the accounts view's card of an
 /// account that is not signed in: each asks the window for the account's sign-in (`sign_in`, as
 /// the new agent dialog's "Giriş yap"), and the drawer opens with the keyboard on the hub's
@@ -1314,6 +1408,104 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
         let left =
             d.shell("return document.querySelectorAll('#root .fa-ac button.fa-ac-sign').length;")?;
         assert_eq!(left, 0, "no sign-in button once signed in");
+        Ok(())
+    });
+}
+
+/// Bekleyenler's answer keys (Y allow once, A always, N reject; UI-1.21) answer a permission only
+/// while Bekleyenler's queue or card has the keyboard. A question open, they are pressed in the
+/// chat's composer, in the terminal, and in the shell page's search box with Bekleyenler open:
+/// none answers it (the composer and the terminal get the letters as text). Then Y on
+/// Bekleyenler's queue (⌘I, from the terminal) allows it once: the agent says it was allowed,
+/// so nothing before answered it (an N would have rejected it, and Bekleyenler would have had
+/// no question left).
+#[test]
+fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text_box() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        new_chat(d)?;
+        d.call(
+            "island.type",
+            json!({"selector": "#input", "text": "permission one"}),
+        )?;
+        d.call("island.click", json!({"selector": "#go"}))?;
+        d.there("chat", "button[data-act=\"decide\"].pri")?;
+        d.there(
+            "shell",
+            "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+        )?;
+        let start = d.last_seq()?;
+        let keys = [("y", "KeyY", 89), ("a", "KeyA", 65), ("n", "KeyN", 78)];
+
+        // The composer: the letters are its text.
+        d.chat(
+            "const i = document.querySelector('#input'); i.value = ''; i.focus(); return true;",
+        )?;
+        for (k, code, _) in keys {
+            d.chat(&press(k, code, ""))?;
+        }
+        // The terminal: the letters go to its program.
+        open_drawer(d)?;
+        shows(d, "$")?;
+        let typed: Vec<String> = keys
+            .iter()
+            .map(|(k, code, n)| format!("key('{k}', '{code}', {n});"))
+            .collect();
+        in_term(d, &format!("{TYPE_JS} {} return true;", typed.join(" ")))?;
+        assert_eq!(in_term(d, "return window.__sent.join('');")?, json!("yan"));
+
+        // ⌘I from the terminal: Bekleyenler with the question; the shell's search box first.
+        d.key("cmd-i")?;
+        d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
+        d.shell(
+            "const i = document.querySelector('#root .ajan .search input'); i.focus(); return true;",
+        )?;
+        for (k, code, _) in keys {
+            d.shell(&press(k, code, ""))?;
+        }
+        // None of it answered: no answer was sent, the card is still open, the row is there.
+        let events = d.call("events", json!({}))?;
+        let since = |name: &str| -> Vec<Value> {
+            events
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|e| e["seq"].as_u64().is_some_and(|n| n > start) && e["name"] == name)
+                .cloned()
+                .collect()
+        };
+        // (The events are read: the drawer's opening is among them.)
+        assert!(!since("drawer").is_empty(), "{events}");
+        let answered: Vec<Value> = since("chat_call")
+            .into_iter()
+            .filter(|e| e["data"]["method"] == "permission.answer")
+            .collect();
+        assert!(answered.is_empty(), "{answered:?}");
+        let open =
+            d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
+        assert_eq!(open, json!(1), "the card is still open");
+        assert_eq!(
+            d.shell(
+                "return document.querySelectorAll('#root .fa-wq .fa-wq-lb [role=option]').length;"
+            )?,
+            json!(1)
+        );
+
+        // Y on the queue: allowed once.
+        d.shell(
+            "document.querySelector('#root .fa-wq .fa-wq-lb').dispatchEvent(new KeyboardEvent('keydown', \
+               { key: 'y', bubbles: true, cancelable: true })); return true;",
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "chat", "selector": "#log", "text": "echo: permission one (allowed)",
+                "timeout_ms": WAIT_MS}),
+        )?;
         Ok(())
     });
 }

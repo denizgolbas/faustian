@@ -265,3 +265,7 @@ again. v2 itself (`main`) is not touched.
   line only when the list has no chat; with chats in the list, v2's own `flagNoChat` ("Önde açık
   bir sohbet yok", without its full stop as a heading) and "Ajana iş ver". The column's key has
   which of the two it is.
+- `areas/ajanlar.js`, Bekleyenler (⌘I, n0da5z): the rail's first place is "Bekleyenler" (`route:
+  "pending"`, its count `areaData.pendingCount` as İnceleme's is, in `railKey`), with Lucide's
+  `inbox` icon; the route draws `pendingPage` (the app's `assets/shell/pending.js`) beside the rail,
+  its list given the keyboard when it opens, and Escape leaves it as the other places.

@@ -152,5 +152,177 @@
       "limit": 700
     },
     "text": "You are working on item 2.1 \"Cart\" of the project \"Shop\", which Faustian keeps as a tree of work items.\nYou are in your own git worktree /w2, on the branch faustian/cart-x. Commit your work on this branch. Do not edit anything under .faustian/project/: Faustian keeps the project there and reads your item through its tools.\n\n## Your item\nAdd a cart.\n\n## Acceptance criteria\n1. Shows the total.\n\n\n[…]\n\n\nHow to report: if you have the `faustian` MCP tools (set_status, attach_result, request_review, ask_user, set_flags), use them.\nOtherwise end your reply with lines like these, each on its own line at the very end:\n`ITEM: done: <a one-line summary of what you did>` when the item is finished,\n`ITEM"
+  },
+  {
+    "input": {
+      "kind": "planner",
+      "project": {
+        "title": "Örnek"
+      },
+      "item": {
+        "title": "Hedef",
+        "description": "",
+        "criteria": []
+      },
+      "isRoot": true,
+      "number": "",
+      "ancestors": [],
+      "children": [
+        {
+          "number": "1",
+          "title": "Var olan",
+          "status": "todo"
+        },
+        {
+          "number": "2",
+          "title": "Bitti 🙂",
+          "status": "accepted"
+        }
+      ],
+      "limit": 12000
+    },
+    "text": "You are planning the project \"Örnek\". Break its goal below into a tree of work items. Do not change any files.\n\n## Goal: Hedef\n(no description)\n\n## Items already under it\n- 1 Var olan (todo)\n- 2 Bitti 🙂 (accepted)\n\n## How to size items\n- A leaf is work for one agent chat, roughly an hour or two.\n- At most four levels under the item.\n- Every leaf has acceptance criteria that can be checked.\n- Dependencies only where order matters.\n- Give each leaf a size: S (under an hour), M (an hour or two) or L (more; consider splitting it).\n\n## How to answer\nIf you have the `faustian` MCP tools, use create_items. Otherwise end your reply with one fenced block like this (two spaces per level):\n```faustian-items\n- Login page\n  Email and password sign-in on the web app.\n  - [ ] Signing in with a valid account lands on the dashboard.\n  size: M\n  after: Auth API\n  - Form validation\n    - [ ] A wrong password shows an error under the field.\n- Auth API\n  - [ ] The API returns a session token.\n```\nYour items arrive as drafts. The user edits them and accepts the plan; when the user asks you to change the plan, answer with the whole block again.\nWhen you must ask the user to choose before planning further, end your reply with a block like this, one question per line, its options after `|`:\n```faustian-choices\n1. How do customers pay by card? | POS device | Payment link | Both\n```"
+  },
+  {
+    "input": {
+      "kind": "planner",
+      "project": {
+        "title": "Örnek"
+      },
+      "item": {
+        "title": "Giriş sayfası",
+        "description": "E-posta ve parola ile giriş.",
+        "criteria": [
+          {
+            "text": "Doğru parola panele götürür."
+          },
+          {
+            "text": "Yanlış parola hata gösterir."
+          }
+        ]
+      },
+      "isRoot": false,
+      "number": "2.1",
+      "ancestors": [
+        {
+          "title": "Hedef"
+        },
+        {
+          "title": "Faz 🙂"
+        }
+      ],
+      "children": [],
+      "limit": 700
+    },
+    "text": "You are planning an item of the project \"Örnek\". Break the item below into a tree of work items. Do not change any files.\n\n## Item 2.1: Giriş sayfası\nE-posta ve parola ile giriş.\n\nAcceptance criteria:\n1. Doğru parola panele götürür.\n2. Yanlış parola hata gösterir.\n\n## Where it belongs\n- Hedef\n- Faz 🙂\n\n## How to size items\n- A leaf is wor\n[…]\nm and accepts the plan; when the user asks you to change the plan, answer with the whole block again.\nWhen you must ask the user to choose before planning further, end your reply with a block like this, one question per line, its options after `|`:\n```faustian-choices\n1. How do customers pay by card? | POS device | Payment link | Both\n```"
+  },
+  {
+    "input": {
+      "kind": "reviewer",
+      "project": {
+        "title": "Örnek"
+      },
+      "item": {
+        "title": "Giriş sayfası",
+        "description": "E-posta ve parola ile giriş.",
+        "criteria": [
+          {
+            "text": "Doğru parola panele götürür."
+          },
+          {
+            "text": "Yanlış parola hata gösterir."
+          },
+          {
+            "text": "Kilitlenme yok."
+          }
+        ],
+        "result": "Özet satırı: çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. "
+      },
+      "number": "2.1",
+      "branch": "faustian/giris-sayfasi-ab12cd",
+      "base": "main",
+      "files": [
+        {
+          "status": "M",
+          "path": "src/login.rs"
+        },
+        {
+          "status": "R",
+          "from": "old.rs",
+          "path": "new.rs"
+        },
+        {
+          "status": "A",
+          "path": "tests/ğ.rs"
+        }
+      ],
+      "claims": [
+        {
+          "met": true,
+          "evidence": "cargo test geçti"
+        },
+        null,
+        {
+          "met": false,
+          "evidence": ""
+        }
+      ],
+      "mayAccept": true,
+      "limit": 12000
+    },
+    "text": "You are reviewing item 2.1 \"Giriş sayfası\" of the project \"Örnek\". Another agent did the work on the branch faustian/giris-sayfasi-ab12cd, compared with main. You are in its worktree; read the code and run what helps, but do not change files.\n\n## The item\nE-posta ve parola ile giriş.\n\n## Acceptance criteria\n1. Doğru parola panele götürür. (the agent says: met, cargo test geçti)\n2. Yanlış parola hata gösterir.\n3. Kilitlenme yok. (the agent says: not met)\n\n## The agent's summary\nÖzet satırı: çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalış\n[…]\nıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. çalışıyor, test geçti. \n\n## Files changed\nM src/login.rs\nR new.rs\nA tests/ğ.rs\n\n## How to answer\nIf you have the `faustian` MCP tools, use submit_review. Otherwise end your reply with lines like these:\n`ITEM: finding: high src/login.js:42 The error is shown as a toast, not under the field.` (severity: high, medium or low)\n`ITEM: verdict: accept` or `ITEM: verdict: reopen: <what must change>`\nYour verdict is applied."
+  },
+  {
+    "input": {
+      "kind": "reviewer",
+      "project": {
+        "title": "Örnek"
+      },
+      "item": {
+        "title": "Dalsız",
+        "description": "",
+        "criteria": [],
+        "result": ""
+      },
+      "number": "3",
+      "branch": "",
+      "base": "main",
+      "files": [],
+      "claims": [],
+      "mayAccept": false,
+      "limit": 12000
+    },
+    "text": "You are reviewing item 3 \"Dalsız\" of the project \"Örnek\". Another agent did the work. You are in its worktree; read the code and run what helps, but do not change files.\n\n## The item\n(no description)\n\n## How to answer\nIf you have the `faustian` MCP tools, use submit_review. Otherwise end your reply with lines like these:\n`ITEM: finding: high src/login.js:42 The error is shown as a toast, not under the field.` (severity: high, medium or low)\n`ITEM: verdict: accept` or `ITEM: verdict: reopen: <what must change>`\nYour verdict is a recommendation; the user decides."
+  },
+  {
+    "input": {
+      "kind": "reviewer",
+      "project": {
+        "title": "Örnek"
+      },
+      "item": {
+        "title": "Kısa sınır",
+        "description": "Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 ",
+        "criteria": [
+          {
+            "text": "Bir"
+          }
+        ],
+        "result": "Bitti."
+      },
+      "number": "4",
+      "branch": "",
+      "base": "main",
+      "files": [],
+      "claims": [
+        {
+          "met": true,
+          "evidence": "görüldü"
+        }
+      ],
+      "mayAccept": false,
+      "limit": 900
+    },
+    "text": "You are reviewing item 4 \"Kısa sınır\" of the project \"Örnek\". Another agent did the work. You are in its worktree; read the code and run what helps, but do not change files.\n\n## The item\nAçıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 Açıklama 🙂 A\n[…]\nria\n1. Bir (the agent says: met, görüldü)\n\n## The agent's summary\nBitti.\n\n## How to answer\nIf you have the `faustian` MCP tools, use submit_review. Otherwise end your reply with lines like these:\n`ITEM: finding: high src/login.js:42 The error is shown as a toast, not under the field.` (severity: high, medium or low)\n`ITEM: verdict: accept` or `ITEM: verdict: reopen: <what must change>`\nYour verdict is a recommendation; the user decides."
   }
 ]

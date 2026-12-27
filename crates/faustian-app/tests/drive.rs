@@ -9922,6 +9922,17 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 "{layout}: larger than a cell: {page_at:?} {a:?}"
             );
             assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
+            // One not drawn has no picture, and the driver says so at once: WebView2 never
+            // answers a hidden web view's `CapturePreview`.
+            let none = r.call(
+                "island.snapshot",
+                json!({"island": "side", "path": s.dir.path().join("none.png"), "timeout_ms": 2000}),
+            )?;
+            assert_eq!(
+                (&none["path"], &none["place"]),
+                (&Value::Null, &Value::Null),
+                "{layout}: {none}"
+            );
         }
         let after = r.seq()?;
         r.call("key", json!({"keys": chord("alt-cmd-1", "alt-shift-1")}))?;
@@ -10798,6 +10809,148 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
     r.end(steps, "quit");
 }
 
+/// A shown chat whose agent went to sleep and woke again keeps its log, each item once
+/// (F-CHAT-4). It sleeps the way a chat does today: the hub the test started ends under the open
+/// app (by its pid) and the next one reads the chat back from the disk with no agent behind it.
+/// The page then has the same items as before, in their order, none twice, one to one with the
+/// hub's `chat.page`, and its half-written message back; the next message wakes it (its agent
+/// takes up the session, `session/load`), and what that replays is not drawn again.
+#[test]
+fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        // The page's items as [id, text], in their order.
+        let items = || -> Result<Vec<(String, String)>, String> {
+            let got = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > [data-id]')]\
+                    .map((n) => [n.dataset.id, n.textContent]));"}),
+            )?;
+            serde_json::from_str(got.as_str().unwrap_or("[]")).map_err(|e| e.to_string())
+        };
+        let once = |list: &[(String, String)]| {
+            let mut ids: Vec<&String> = list.iter().map(|(id, _)| id).collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), list.len(), "an item twice: {list:?}");
+        };
+        // The hub's items of the chat, by their ids, in their order.
+        let hub_ids = |chat: &str| -> Result<Vec<String>, String> {
+            let hub = s.client(&rt);
+            let page = rt.block_on(hub.call_raw("chat.page", json!({"chat": chat})));
+            rt.block_on(hub.close());
+            let page = page.map_err(|e| e.to_string())?;
+            Ok(page["items"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|i| i["id"].as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default())
+        };
+        let page_ids = |list: &[(String, String)]| -> Vec<String> {
+            list.iter().map(|(id, _)| id.clone()).collect()
+        };
+        let turn_over = || {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+            )
+        };
+        // A log of several kinds: messages, a thought, two tool cards, the answers.
+        let chat_key = chat(&r, "önce")?;
+        send(&r, "think run-tools sonra")?;
+        drawn(&r, "echo: think run-tools sonra")?;
+        turn_over()?;
+        let before = items()?;
+        once(&before);
+        assert!(before.len() >= 6, "{before:?}");
+        assert_eq!(
+            page_ids(&before),
+            hub_ids(&chat_key)?,
+            "the page is the hub's"
+        );
+        // A half-written message.
+        let draft = "yarım kalan mesaj";
+        r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        if !draft_kept_within(&s.home(), draft, Duration::from_secs(10)) {
+            return Err("the draft was not kept on disk".into());
+        }
+        assert!(
+            holds_within(
+                &s.home().join("chats").join("1.json"),
+                "echo: think run-tools sonra",
+                Duration::from_secs(10)
+            ),
+            "the hub wrote the chat"
+        );
+        // Asleep: its hub ends (as a crash would) and the next one has it from the disk.
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        let after = r.seq()?;
+        assert!(Scratch::kill(old), "the hub {old} was not ended");
+        r.event("hub_lost", after)?;
+        r.event("hub_back", after)?;
+        let hub = s.client(&rt);
+        let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+        rt.block_on(hub.close());
+        let listed = listed.map_err(|e| e.to_string())?;
+        assert_eq!(listed[0]["sleeping"], json!(true), "{listed}");
+        // The page has the items it had, once each, in their order.
+        let want = serde_json::to_string(&before).map_err(|e| e.to_string())?;
+        let until = format!(
+            "return JSON.stringify([...document.querySelectorAll('#log > [data-id]')]\
+               .map((n) => [n.dataset.id, n.textContent])) === {want:?} || null;"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "until": until, "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            format!(
+                "the log after its sleep is not as it was: {e} {:?}",
+                items()
+            )
+        })?;
+        assert_eq!(
+            page_ids(&before),
+            hub_ids(&chat_key)?,
+            "the new hub's are the same"
+        );
+        let until = format!("return document.getElementById('input').value === {draft:?} || null;");
+        r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the draft is not back: {e}"))?;
+        // Woken by the next message: the items before, then the new ones, none twice, and
+        // nothing the agent replayed.
+        send(&r, "uyan")?;
+        drawn(&r, "echo: uyan")?;
+        turn_over()?;
+        let woke = items()?;
+        once(&woke);
+        assert_eq!(&woke[..before.len()], &before[..], "{woke:?}");
+        assert_eq!(
+            page_ids(&woke),
+            hub_ids(&chat_key)?,
+            "the page is the hub's"
+        );
+        assert!(
+            woke.iter().all(|(_, text)| !text.contains("replayed")),
+            "the replayed history is drawn again: {woke:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's error for a start that failed (a folder gone by "Başlat") goes once
 /// another folder is picked: it was about the other try (the app's `dialog.js`; v2 kept it
 /// until "Başlat"). Picking the failed folder again shows it again; the next start goes on.
@@ -11083,6 +11236,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
         assert_eq!(
             rail["places"],
             json!([
+                ["Bekleyenler", null],
                 ["Ajanlar", "page"],
                 ["İnceleme", null],
                 ["Projeler", null],
@@ -11462,6 +11616,7 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
         assert_eq!(
             places,
             json!([
+                ["Bekleyenler", null],
                 ["Ajanlar", null],
                 ["İnceleme", null],
                 ["Projeler", "page"],
@@ -12632,6 +12787,108 @@ fn the_projects_view_makes_a_project_in_a_folder() {
     r.end(steps, "quit");
 }
 
+/// A planner's drafts through the real hub (dvvkc0's `plan.accept`, `plan.discard`), as files:
+/// "Hepsi" says how many drafts the project has over the list; a phase in view says its own,
+/// with v2's "Planı kabul et" (each to do) and "Taslakları sil", which asks first (v2's "…
+/// altındaki bütün taslaklar silinsin mi?"; "İptal" deletes nothing), then deletes each draft
+/// with what is under it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`projects-plan.png`).
+#[test]
+fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects/plan");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/plid01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let items = s.work().join(".faustian/project/items");
+    let draft = |id: &str| -> Option<bool> {
+        let text = std::fs::read_to_string(items.join(format!("{id}.md"))).ok()?;
+        Some(text.lines().any(|l| l.trim() == "draft: true"))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let plan = format!("{pj} .fa-pj-main > .fa-pj-plan");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{sel} with {text:?}: {e}"))
+        };
+        // A click where a user scrolls to first.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+        };
+
+        // "Hepsi": the project's drafts, under the goal.
+        wait(format!("{plan} .fa-pj-draftn"), "5 taslak iş")?;
+
+        // Phase B's: taken, each to do.
+        click(format!("{pj} [data-view=\"phase:pb0001\"]"))?;
+        wait(format!("{plan} .fa-pj-draftn"), "2 taslak iş")?;
+        click(format!("{plan} .fa-pj-accept"))?;
+        gone(plan.clone())?;
+        assert_eq!(
+            (draft("pe0001"), draft("pe0002")),
+            (Some(false), Some(false))
+        );
+
+        // Phase A's: asked first; "İptal" deletes nothing; then each with what is under it.
+        click(format!("{pj} [data-view=\"phase:pa0001\"]"))?;
+        wait(format!("{plan} .fa-pj-draftn"), "3 taslak iş")?;
+        click(format!("{plan} .fa-pj-discard"))?;
+        wait(
+            format!("{plan} .fa-pj-q"),
+            "Phase A altındaki bütün taslaklar silinsin mi?",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-plan.png")}),
+        )?;
+        click(format!("{plan} .fa-pj-no"))?;
+        gone(format!("{plan} .fa-pj-q"))?;
+        assert_eq!(draft("pd0001"), Some(true));
+        click(format!("{plan} .fa-pj-discard"))?;
+        click(format!("{plan} .fa-pj-go"))?;
+        gone(plan.clone())?;
+        for id in ["pd0001", "pd0002", "pd0004", "pk0003"] {
+            assert_eq!(draft(id), None, "{id} deleted");
+        }
+        assert_eq!(draft("pn0005"), Some(false), "not a draft: kept");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
@@ -13752,12 +14009,12 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         }
         assert_eq!(
             narrow["words"],
-            json!([false, false, false, false]),
+            json!([false, false, false, false, false]),
             "{narrow}"
         );
         assert_eq!(
             narrow["names"],
-            json!(["Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
+            json!(["Bekleyenler", "Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
             "{narrow}"
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
@@ -13779,7 +14036,11 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         assert_eq!(back, 56, "the rail once its search is left");
         let wide = rail(1000.0)?;
         assert_eq!(wide["w"], 240, "{wide}");
-        assert_eq!(wide["words"], json!([true, true, true, true]), "{wide}");
+        assert_eq!(
+            wide["words"],
+            json!([true, true, true, true, true]),
+            "{wide}"
+        );
         assert_eq!(wide["dot"], "none fa-rdot dot done", "{wide}");
         assert_eq!(wide["row"], Value::Null, "{wide}");
         r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
@@ -14220,6 +14481,175 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             st["kept"], true,
             "a row that did not change was drawn again: {st}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// F-PERM (UI-1.21): a permission question is in its chat as a card and in Bekleyenler (⌘I) at
+/// once, and answering it in either one closes the other. ⌘I opens Bekleyenler with the keyboard
+/// on its list, the question there in design/'s words ("Dosya yazmak istiyor") with its chat,
+/// what it would do and its answers; Y answers it (allow once): the row goes, and back in the
+/// chat its card is answered and the agent goes on. Then a second question, answered on its
+/// card in the chat: the rail's count beside "Bekleyenler" goes, and Bekleyenler says nothing
+/// waits ("Her şey yolunda").
+///
+/// With `FAUSTIAN_LOOK_DIR` set, the shell page with the question in Bekleyenler and after it
+/// was answered are saved there (`pending-0-before.png`, `pending-1-after.png`).
+#[test]
+fn an_answer_in_bekleyenler_closes_the_chats_card_and_one_on_the_card_takes_its_row_away() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let open = if cfg!(target_os = "macos") {
+        "cmd-i"
+    } else {
+        "ctrl-i"
+    };
+    let shell = |js: &str| -> Result<Value, String> {
+        let v = r.call("island.eval", json!({"island": "shell", "js": js}))?;
+        serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+    };
+    let picture = |name: &str| -> Result<(), String> {
+        if let Some(l) = look.as_ref() {
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": l.join(name), "timeout_ms": 20000}),
+            )?;
+        }
+        Ok(())
+    };
+    const ALLOW: &str = "button[data-act=\"decide\"].pri";
+    const ROW: &str = "#root .ajan.fa-wqpage .fa-wq-lb .fa-wq-it";
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "permission one")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        // The rail counts it beside "Bekleyenler".
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+                "text": "1", "timeout_ms": 20000}),
+        )?;
+
+        // ⌘I: Bekleyenler, its list with the keyboard, the question in it.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": open}))?;
+        r.event("pending_asked", after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ROW, "text": "Dosya yazmak istiyor", "timeout_ms": 20000}),
+        )?;
+        let mut seen = Value::Null;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < until {
+            seen = shell(
+                "const lb = document.querySelector('#root .fa-wq .fa-wq-lb'); \
+                 const row = lb.querySelector('[role=option]'); \
+                 const btn = (k) => { const b = document.querySelector(`#root .fa-wq [data-k=\"${k}\"]`); return b ? [b.textContent, b.disabled, b.title] : null; }; \
+                 return JSON.stringify({ focus: document.activeElement === lb, rows: lb.querySelectorAll('[role=option]').length, \
+                   active: lb.getAttribute('aria-activedescendant') === row.id, selected: row.getAttribute('aria-selected'), \
+                   sub: row.querySelector('.sub').textContent, who: document.querySelector('#root .fa-wq-who h2').textContent, \
+                   cmd: (document.querySelector('#root .fa-wq-cmd') || {}).textContent || null, \
+                   y: btn('y'), a: btn('a'), n: btn('n'), s: btn('s'), \
+                   place: document.querySelector('#root .ajan .fa-place[data-route=\"pending\"]').getAttribute('aria-current') });",
+            )?;
+            if seen["focus"] == true {
+                break;
+            }
+        }
+        assert_eq!(
+            (
+                &seen["focus"],
+                &seen["rows"],
+                &seen["active"],
+                &seen["selected"]
+            ),
+            (&json!(true), &json!(1), &json!(true), &json!("true")),
+            "{seen}"
+        );
+        assert_eq!(seen["place"], "page", "{seen}");
+        assert_eq!(seen["cmd"], "/tmp/stub-file", "{seen}");
+        assert!(
+            seen["sub"]
+                .as_str()
+                .is_some_and(|t| t.ends_with(" · /tmp/stub-file"))
+                && seen["who"].as_str().is_some_and(|t| !t.is_empty()),
+            "{seen}"
+        );
+        assert_eq!(seen["y"], json!(["Bir kez izin verY", false, ""]), "{seen}");
+        assert_eq!(seen["n"], json!(["ReddetN", false, ""]), "{seen}");
+        for off in ["a", "s"] {
+            assert_eq!(seen[off][1], true, "the hub takes it not yet: {seen}");
+            assert!(
+                seen[off][2].as_str().is_some_and(|t| !t.is_empty()),
+                "{seen}"
+            );
+        }
+        picture("pending-0-before.png")?;
+
+        // Y on the list: allowed once. The row goes; nothing waits.
+        let after = r.seq()?;
+        shell(
+            "const lb = document.querySelector('#root .fa-wq .fa-wq-lb'); \
+             lb.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true, cancelable: true })); \
+             return 'true';",
+        )?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["chat"], &call["error"]),
+            (&json!("permission.answer"), &json!(chat), &Value::Null),
+            "{call}"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-wq .fa-wq-none", "timeout_ms": 20000}),
+        )?;
+        picture("pending-1-after.png")?;
+        // Back in the chat (Escape, as from the other places): its card is answered, the agent
+        // went on.
+        shell(
+            "document.querySelector('#root .fa-wq').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); \
+             return 'true';",
+        )?;
+        drawn(&r, "echo: permission one (allowed)")?;
+        let left = r.call("island.query", json!({"selector": ALLOW}))?;
+        assert_eq!(
+            left.as_array().map(Vec::len),
+            Some(0),
+            "the card is answered: {left}"
+        );
+
+        // A second question, answered on its card: the rail's count goes, and Bekleyenler is
+        // empty.
+        send(&r, "permission two")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+                "text": "1", "timeout_ms": 20000}),
+        )?;
+        r.call("island.click", json!({"selector": ALLOW}))?;
+        drawn(&r, "echo: permission two (allowed)")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"pending\"]:not(:has(.fa-count))",
+                "timeout_ms": 20000}),
+        )?;
+        r.call("key", json!({"keys": open}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-wq .fa-wq-none", "text": "Her şey yolunda",
+                "timeout_ms": 20000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");

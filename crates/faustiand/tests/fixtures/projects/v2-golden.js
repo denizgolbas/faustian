@@ -122,9 +122,11 @@ async function answer(dir) {
  * prompts.json beside it: the first is v2's own context test's.
  */
 function prompts() {
-  const { workerPrompt } = require(path.join(path.resolve(v2), 'workitems', 'prompts.js'));
+  const said = require(path.join(path.resolve(v2), 'workitems', 'prompts.js'));
+  // Each input to the prompt its kind names: a worker's (no kind), a planner's, a reviewer's.
+  const of = { worker: said.workerPrompt, planner: said.plannerPrompt, reviewer: said.reviewerPrompt };
   const inputs = require('./prompts-cases.json');
-  const text = JSON.stringify(inputs.map((input) => ({ input, text: workerPrompt(input) })), null, 2) + '\n';
+  const text = JSON.stringify(inputs.map((input) => ({ input, text: of[input.kind || 'worker'](input) })), null, 2) + '\n';
   const file = path.join(here, 'prompts.json');
   if (process.argv.includes('--check')) {
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) { console.error('prompts.json differs from what v2 says'); process.exitCode = 1; return; }

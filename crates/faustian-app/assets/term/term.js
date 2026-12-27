@@ -29,6 +29,8 @@
       againFailed: "Terminal açılamadı. Yeni terminal için Enter'a bas.",
       noClaude:
         "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor. Enter'a basınca açılan terminalde şunu çalıştır, sonra yeniden \"Giriş yap\"a bas:",
+      noProgram: (t) => `${t} kurulu değil.`,
+      noProgramVia: (t, p) => `${t}, ${p} ile çalışır ve ${p} kurulu değil. Önce ${p} kur.`,
       terminals: "Terminaller",
       newTerm: "Yeni terminal",
       tabEnded: "bitti",
@@ -58,6 +60,8 @@
       againFailed: "The terminal did not open. Press Enter for a new terminal.",
       noClaude:
         'Claude Code is not installed on this computer; signing in runs it. Press Enter for a terminal, run this there, then press "Sign in" again:',
+      noProgram: (t) => `${t} is not installed.`,
+      noProgramVia: (t, p) => `${t} runs on ${p}, which is not installed. Install ${p} first.`,
       terminals: "Terminals",
       newTerm: "New terminal",
       tabEnded: "ended",
@@ -404,8 +408,15 @@
         // No Claude Code to sign in with: what installs it, on a line of its own (the hub's
         // text, with no control character, so it cannot move the cursor or colour anything).
         const command = typeof b.command === "string" ? b.command.replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "";
+        // Another tool's program is not here: its name (and the one it runs on), as the hub says.
+        const name = (v) => (typeof v === "string" ? v.replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "");
+        const tool = name(b.tool);
+        const via = name(b.via);
         if (b.why === "sign_in_no_claude" && command) {
           term.write(`\r\n\x1b[2m${W.noClaude}\x1b[0m\r\n\r\n  ${command}\r\n`);
+        } else if (b.why === "sign_in_no_program" && tool) {
+          const said = via ? W.noProgramVia(tool, via) : W.noProgram(tool);
+          term.write(`\r\n${said}\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
         } else {
           term.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
         }

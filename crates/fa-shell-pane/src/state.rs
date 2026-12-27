@@ -300,6 +300,9 @@ pub struct Shell {
     pub settings: SettingsView,
     /// The review's ([`Route::Review`]).
     pub review: ReviewView,
+    /// Bekleyenler's ([`Route::Pending`]): the decisions being written, and why the last one
+    /// was refused.
+    pub pending: PendingView,
     /// Chats in panes (the window's ⌘\\, two to [`MAX_PANES`]): in their order, the one at work
     /// and how they are laid out (`areaData.panes`); none with one chat.
     pub panes: Option<Panes>,
@@ -341,6 +344,7 @@ impl Default for Shell {
             projects: Projects::default(),
             settings: SettingsView::default(),
             review: ReviewView::default(),
+            pending: PendingView::default(),
             panes: None,
             git_picked: Vec::new(),
             real_paths: Vec::new(),
@@ -411,6 +415,57 @@ pub enum Route {
     /// The review (v2's `review`): the open chats whose agents changed files, one of them with
     /// its changes line by line, its test commands and the notes left on its lines.
     Review,
+    /// Bekleyenler (design/'s `bekleyenler`, ⌘I), beside the rail: the permission questions the
+    /// open chats wait on, oldest first, each answered there as on its card in the chat.
+    Pending,
+}
+
+/// Bekleyenler's own ([`Route::Pending`]). Its list is the chats' rows ([`pending_of`]); here
+/// only what the page cannot read from them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PendingView {
+    /// The questions (their item ids) whose answer is on its way: each one's row says so and
+    /// waits, until the hub's chats list no longer has it open.
+    pub writing: Vec<String>,
+    /// The last refused answer: `{item, error}`.
+    pub note: Option<Value>,
+}
+
+/// The permission questions the open chats wait on, as Bekleyenler lists them, oldest first:
+/// each one's chat (`chat`, `name`, `project`), the question (`item`, `title`, `detail`,
+/// `toolKind`, `askedAt`, `options`), whether its answer is on its way (`writing`) and why the
+/// last answer to it was refused (`error`). A row whose question has no option to answer with
+/// is not listed.
+pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
+    let mut list: Vec<Value> = rows
+        .iter()
+        .filter_map(|c| {
+            let p = &c["permission"];
+            let item = p["item"].as_str().filter(|i| !i.is_empty())?;
+            let options: Vec<Value> = p["options"]
+                .as_array()?
+                .iter()
+                .filter(|o| o["id"].is_string() && o["kind"].is_string())
+                .map(|o| json!({"id": o["id"], "name": o["name"], "kind": o["kind"]}))
+                .collect();
+            if options.is_empty() {
+                return None;
+            }
+            let error = view
+                .note
+                .as_ref()
+                .filter(|n| n["item"] == item)
+                .map_or(Value::Null, |n| n["error"].clone());
+            Some(json!({
+                "chat": c["key"], "name": c["nickname"], "project": c["project"],
+                "item": item, "title": p["title"], "detail": p["detail"],
+                "toolKind": p["toolKind"], "askedAt": p["askedAt"], "options": options,
+                "writing": view.writing.iter().any(|w| w == item), "error": error,
+            }))
+        })
+        .collect();
+    list.sort_by_key(|q| q["askedAt"].as_u64().unwrap_or(u64::MAX));
+    list
 }
 
 /// The review's own ([`Route::Review`]): the chat picked in its queue, and what each open chat
@@ -947,6 +1002,7 @@ impl Shell {
                     Route::Accounts => "accounts",
                     Route::Settings => "settings",
                     Route::Review => "review",
+                    Route::Pending => "pending",
                 },
                 "chat": self.shown,
                 "held": [],
@@ -995,6 +1051,13 @@ impl Shell {
                 },
                 // The rail's count beside "İnceleme", on every page.
                 "reviewFiles": self.review_files(),
+                // Bekleyenler's list while it is shown; its count beside it in the rail, on
+                // every page.
+                "pending": match self.route {
+                    Route::Pending => Value::Array(pending_of(&self.chats, &self.pending)),
+                    _ => Value::Null,
+                },
+                "pendingCount": pending_of(&self.chats, &self.pending).len(),
                 // The page lays the chats in panes out, each under its own head.
                 "panes": match (&self.route, &self.panes) {
                     (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused,
@@ -1610,25 +1673,38 @@ pub fn sign_in_text(sign_in: Option<&Value>) -> String {
 /// The hub's sign-in command with the user's home folder said as `$HOME`, so the line on screen
 /// does not spell it out and still runs as it is: `CLAUDE_CONFIG_DIR='<home>/x' claude` becomes
 /// `CLAUDE_CONFIG_DIR="$HOME/x" claude`, PowerShell's `$env:CLAUDE_CONFIG_DIR='<home>\x'; claude`
-/// becomes `$env:CLAUDE_CONFIG_DIR="$HOME\x"; claude` (the rest escaped for double quotes). A
-/// command of another shape, or a folder outside `home`, is left as it is.
+/// becomes `$env:CLAUDE_CONFIG_DIR="$HOME\x"; claude` (the rest escaped for double quotes), and
+/// so for every tool's variable and sign-in (`CODEX_HOME='<home>/x' codex login`). A command of
+/// another shape (Antigravity's, with no folder), or a folder outside `home`, is left as it is.
 pub fn from_home(command: &str, home: &str) -> String {
     let home = home.trim_end_matches(['/', '\\']);
     if home.is_empty() {
         return command.to_string();
     }
-    // (start, end, how the hub escapes a quote, how a double-quoted string escapes, folder case)
+    // (before the variable, after the folder's quote, how the hub escapes a quote, how a
+    // double-quoted string escapes, folder case)
     let forms: [(&str, &str, &str, char, bool); 2] = [
-        ("CLAUDE_CONFIG_DIR='", "' claude", r"'\''", '\\', false),
-        ("$env:CLAUDE_CONFIG_DIR='", "'; claude", "''", '`', true),
+        ("", "' ", r"'\''", '\\', false),
+        ("$env:", "'; ", "''", '`', true),
     ];
-    for (start, end, quote, esc, any_case) in forms {
-        let Some(inner) = command
-            .strip_prefix(start)
-            .and_then(|c| c.strip_suffix(end))
+    for (pre, close, quote, esc, any_case) in forms {
+        let Some((var, after)) = command.strip_prefix(pre).and_then(|c| c.split_once("='")) else {
+            continue;
+        };
+        let named = !var.is_empty()
+            && var
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        // The sign-in after the folder: a program and its words, with no quote of its own.
+        let Some((inner, run)) = after
+            .rsplit_once(close)
+            .filter(|(_, r)| !r.is_empty() && !r.contains('\''))
         else {
             continue;
         };
+        if !named {
+            continue;
+        }
         let dir = inner.replace(quote, "'");
         let head = dir.get(..home.len());
         let same = head.is_some_and(|h| {
@@ -1654,8 +1730,7 @@ pub fn from_home(command: &str, home: &str) -> String {
                 e.into_iter().chain(std::iter::once(c))
             })
             .collect();
-        let var = &start[..start.len() - 1];
-        return format!("{var}\"$HOME{rest}\"{}", &end[1..]);
+        return format!("{pre}{var}=\"$HOME{rest}\"{}{run}", &close[1..]);
     }
     command.to_string()
 }
@@ -1734,6 +1809,13 @@ pub enum PaneOp {
 pub enum Ask {
     /// Show this chat (a row clicked; the pano's "go to chat").
     Show(String),
+    /// Answer a chat's permission question with one of its options (Bekleyenler's
+    /// `pendingDecide {chat, item, option}`; the hub's `permission.answer`).
+    Decide {
+        chat: String,
+        item: String,
+        option: String,
+    },
     /// The review, with this chat picked in its queue (`route: "review", chat?`).
     ReviewPick(Option<String>),
     /// The review's notes on a chat's lines, sent to its agent as one message (`reviewSend`).
@@ -1806,6 +1888,10 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// The detail's v2 "Planı kabul et" (`planAccept {item}`: the hub's `plan.accept`, every
+    /// draft under the item to do) or "Taslakları sil", once asked (`planDiscard {item}`:
+    /// `plan.discard`, each draft under it with what is under it).
+    Plan { item: String, accept: bool },
     /// The new project's "Klasör seç…" (`projectFolder`): the window's folder picker, its
     /// answer the new project's folder ([`Projects::folder`]), not a new agent's.
     ProjectFolder,
@@ -2017,8 +2103,18 @@ pub fn ask(m: &Value) -> Ask {
                     Some("accounts") => Ask::Route(Route::Accounts),
                     Some("settings") => Ask::Route(Route::Settings),
                     Some("review") => Ask::ReviewPick(text(&a["chat"])),
+                    Some("pending") => Ask::Route(Route::Pending),
                     _ => Ask::Nothing,
                 },
+                // An answer given in Bekleyenler: the option's id, as `permission.answer` takes it.
+                Some("pendingDecide") => {
+                    match (text(&a["chat"]), text(&a["item"]), text(&a["option"])) {
+                        (Some(chat), Some(item), Some(option)) => {
+                            Ask::Decide { chat, item, option }
+                        }
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some("reviewSend") => match (text(&a["chat"]), a["text"].as_str()) {
                     (Some(chat), Some(t)) if !t.trim().is_empty() => Ask::ReviewSend {
                         chat,
@@ -2053,6 +2149,13 @@ pub fn ask(m: &Value) -> Ask {
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
                 Some("projectFolder") => Ask::ProjectFolder,
+                Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
+                    Some(item) => Ask::Plan {
+                        item,
+                        accept: op == "planAccept",
+                    },
+                    None => Ask::Nothing,
+                },
                 Some("projectCreate") => match (text(&a["folder"]), text(&a["title"])) {
                     (Some(folder), Some(title)) => Ask::ProjectCreate {
                         folder,
