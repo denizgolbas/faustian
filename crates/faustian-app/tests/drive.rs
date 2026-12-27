@@ -321,6 +321,24 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
     Ok(key)
 }
 
+/// The window at the size it opens at on a large screen, 1280 × 800, once the shell page has it:
+/// on a smaller screen it opens smaller (the CI's macOS: about 1000 px wide), and the panes'
+/// grid has room for fewer columns of 360 px.
+fn opening_size(r: &Run) -> Result<(), String> {
+    r.event("ready", 0)?;
+    r.call("window.resize", json!({"w": 1280.0, "h": 800.0}))?;
+    for _ in 0..500 {
+        let w = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return innerWidth;"}),
+        )?;
+        if w.as_f64().is_some_and(|w| (w - 1280.0).abs() < 1.0) {
+            return Ok(());
+        }
+    }
+    Err("the shell page did not get the window's 1280 px".into())
+}
+
 /// The agent's words keep their lines: an answer whose lines are "1", "2", "3" is drawn on three
 /// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space); a line ended by
 /// Markdown's hard break (two spaces, a backslash) is drawn the same, the backslash not shown.
@@ -8472,6 +8490,7 @@ fn two_chats_are_shown_side_by_side() {
         .unwrap_or_else(|| s.dir.path().join("look"));
     std::fs::create_dir_all(&look).unwrap();
     let steps = (|| {
+        opening_size(&r)?;
         let first = chat(&r, "birinci")?;
         let second = chat(&r, "ikinci")?;
         assert_ne!(first, second);
@@ -8950,6 +8969,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
         }
     };
     let steps = (|| {
+        opening_size(&r)?;
         let place = |island: &str, step: &str| -> Result<Option<[f64; 4]>, String> {
             let path = match look.as_ref() {
                 Some(l) => {
@@ -9046,10 +9066,10 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             )
             .map_err(|e| e.to_string())?;
         }
-        // The first two rows tall: its top the second's, its bottom the third's.
-        assert_eq!(
-            (a[1], a[1] + a[3]),
-            (b[1], c[1] + c[3]),
+        // The first two rows tall: its top the second's, its bottom the third's (to a pixel:
+        // the page's places are each rounded).
+        assert!(
+            a[1] == b[1] && (a[1] + a[3] - (c[1] + c[3])).abs() <= 1.0,
             "the shown one as tall as the two: {a:?} {b:?} {c:?}"
         );
         assert!(a[0] + a[2] <= b[0], "side by side: {a:?} {b:?}");

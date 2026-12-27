@@ -10,7 +10,7 @@ body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 296px 268px minmax(0, 1
 }
 @media (max-width: 959.98px) {
   body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 56px 220px minmax(0, 1fr); }
-  body .ajanlar.ajan.rv.fa-rvpage:has(.inbox.fa-wide) { grid-template-columns: 240px 220px minmax(0, 1fr); }
+  body.fa-railwide .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 240px 220px minmax(0, 1fr); }
 }
 
 /* The rail's count beside "İnceleme": the files waiting in the review's queue (design/'s quiet
