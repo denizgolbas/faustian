@@ -82,7 +82,16 @@ impl AppHub {
         })?;
         let home = faustian_link::discover::home_from_env();
         refuse_v2(root.path(), home.as_deref())?;
-        Ok(HubOpts::new(root, APP_NAME).may_start(true).keep_hub(true))
+        Ok(Self::opts_for(root))
+    }
+
+    /// The app's options for `root`: it connects as the app itself (role `ui`: the ops only the
+    /// window may call, such as `term.*`, and the app's 32 MB outbound cap), may start the hub
+    /// and keeps it.
+    pub fn opts_for(root: Root) -> HubOpts {
+        let mut o = HubOpts::new(root, APP_NAME).may_start(true).keep_hub(true);
+        o.link.role = faustian_proto::Role::Ui;
+        o
     }
 
     /// [`AppHub::opts`], then [`AppHub::open_with`].
@@ -282,6 +291,16 @@ pub fn started_of(v: Value) -> Result<StartedChat, LinkError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The app connects as the app (`ui`), so the hub lets it reach terminals (fpbz85).
+    #[test]
+    fn the_app_connects_as_the_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let o = AppHub::opts_for(Root::from_flag(dir.path().join("h")));
+        assert_eq!(o.link.role, faustian_proto::Role::Ui);
+        assert_eq!(o.link.name, APP_NAME);
+        assert!(o.may_start && o.keep_hub);
+    }
 
     #[test]
     fn the_v2_folder_is_never_a_preview_root() {
