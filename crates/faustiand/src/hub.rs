@@ -4600,7 +4600,8 @@ impl Hub {
             .iter()
             .map(|(a, b)| [a.as_str(), b.as_str()])
             .collect();
-        json!({"reach": r.saved.reach.word(), "always": always, "mayStart": r.saved.may_start})
+        json!({"reach": r.saved.reach.word(), "always": always, "mayStart": r.saved.may_start,
+            "mayCreateProjects": r.saved.may_create_projects})
     }
 
     /// `reach.get`: [`Hub::reach_now`] and the chats in its pairs (`chats: [{chat, nickname,
@@ -4649,9 +4650,9 @@ impl Hub {
         ))
     }
 
-    /// `reach.set {reach?, mayStart?}`: the user's only. Refused to any connection but the app's
-    /// own (role `ui`): an agent, the CLI or an MCP client never changes whom agents may reach,
-    /// nor lets agents start agents.
+    /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused to any
+    /// connection but the app's own (role `ui`): an agent, the CLI or an MCP client never
+    /// changes whom agents may reach, nor lets agents start agents or make projects.
     fn set_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         Self::reach_ui_only(conn)?;
         let reach = match args.get("reach") {
@@ -4677,8 +4678,15 @@ impl Hub {
                     .ok_or_else(|| bad("reach.set's mayStart is true or false"))?,
             ),
         };
-        if reach.is_none() && may_start.is_none() {
-            return Err(bad("reach.set needs reach or mayStart"));
+        let may_create = match args.get("mayCreateProjects") {
+            None => None,
+            Some(m) => Some(
+                m.as_bool()
+                    .ok_or_else(|| bad("reach.set's mayCreateProjects is true or false"))?,
+            ),
+        };
+        if reach.is_none() && may_start.is_none() && may_create.is_none() {
+            return Err(bad("reach.set needs reach, mayStart or mayCreateProjects"));
         }
         // One write at a time; the file gets the pairs the user allowed for good as they are.
         let _saving = team_ops::ask::SAVING
@@ -4687,11 +4695,13 @@ impl Hub {
         let mut saved = self.reach.lock().unwrap().saved.clone();
         saved.reach = reach.unwrap_or(saved.reach);
         saved.may_start = may_start.unwrap_or(saved.may_start);
+        saved.may_create_projects = may_create.unwrap_or(saved.may_create_projects);
         crate::reach_file::save(&self.root, &saved).map_err(reach_save_error)?;
         {
             let mut now = self.reach.lock().unwrap();
             now.saved.reach = saved.reach;
             now.saved.may_start = saved.may_start;
+            now.saved.may_create_projects = saved.may_create_projects;
         }
         let mut said = Map::new();
         if let Some(r) = reach {
@@ -4699,6 +4709,9 @@ impl Hub {
         }
         if let Some(m) = may_start {
             said.insert("mayStart".into(), json!(m));
+        }
+        if let Some(m) = may_create {
+            said.insert("mayCreateProjects".into(), json!(m));
         }
         (self.say)("reach.set", Value::Object(said));
         self.reach_changed();

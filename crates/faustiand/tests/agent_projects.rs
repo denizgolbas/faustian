@@ -1,0 +1,288 @@
+//! An agent makes a work-item project (`create_project`, v2's `createForAgent`): only while the
+//! user lets agents make projects (`mayCreateProjects`, off until the app turns it on; the CLI
+//! never does), and only in its own folder, one inside it, or a folder the user's chats work
+//! in; never the home itself, Faustian's own data, or a folder that is not there. What it makes
+//! names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent and its
+//! chat in the goal's log.
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use faustian_link::LinkError;
+use faustian_proto::Role;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fp")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root, home: &Path, role: Role) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            .env("HOME", home)
+            .env("USERPROFILE", home),
+    );
+    o.link.role = role;
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// The chat's latest agent text starting with `start`, once the chat is idle.
+async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            let found = p["items"].as_array().unwrap().iter().rev().find_map(|i| {
+                i["text"]
+                    .as_str()
+                    .filter(|t| i["kind"] == "agent" && t.starts_with(start))
+                    .map(str::to_string)
+            });
+            if let (true, Some(text)) = (p["meta"]["state"] == "idle", found) {
+                return text;
+            }
+            last = p;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time; the page: {last}"))
+}
+
+/// A new chat in `folder` with `prompt`: its key and nickname.
+async fn start(c: &HubClient, folder: &Path, prompt: &str) -> (String, String) {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
+                "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(c, &chat, &format!("echo: {prompt}")).await;
+    (chat, r["nickname"].as_str().unwrap().to_string())
+}
+
+/// The agent of `chat` calls `create_project` with `args`: what its echo says of it.
+async fn create(c: &HubClient, chat: &str, args: Value) -> String {
+    let text = format!("team-call create_project {args}");
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    answered(c, chat, &format!("echo: {text}")).await
+}
+
+/// The project the echo carries.
+fn made(echo: &str) -> Value {
+    let key = "[team create_project: ";
+    let at = echo
+        .find(key)
+        .unwrap_or_else(|| panic!("no project made: {echo}"));
+    serde_json::Deserializer::from_str(&echo[at + key.len()..])
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+fn refused(echo: &str, code: &str) -> bool {
+    echo.contains(&format!("[team create_project refused: {code}: "))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let home = base.join("home");
+    let proj = home.join("work/proj");
+    for d in ["work/proj/sub", "other", "known"] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+    }
+    let root = Root::from_flag(base.join("data"));
+    let app = HubClient::connect(opts(&root, &home, Role::Ui))
+        .await
+        .unwrap();
+    let (a, nickname) = start(&app, &proj, "hello").await;
+    // A folder the user's chats work in: a known project.
+    start(&app, &home.join("known"), "hello known").await;
+    let proj_text = proj.to_string_lossy().into_owned();
+
+    // Off until the user turns it on: nothing is made.
+    assert_eq!(
+        app.call_raw("reach.get", json!({})).await.unwrap()["mayCreateProjects"],
+        false
+    );
+    let echo = create(&app, &a, json!({"folder": proj_text, "title": "Shop"})).await;
+    assert!(refused(&echo, "project_create_off"), "{echo}");
+    assert!(
+        echo.contains("agents may not create projects (faustian.projects.agentsMayCreate is off)"),
+        "v2's words: {echo}"
+    );
+    assert!(!proj.join(".faustian").exists(), "nothing made");
+
+    // Only the app turns it on: the CLI is refused, and it stays off.
+    let cli = HubClient::connect(opts(&root, &home, Role::Cli))
+        .await
+        .unwrap();
+    match cli
+        .call_raw("reach.set", json!({"mayCreateProjects": true}))
+        .await
+    {
+        Err(LinkError::Hub { detail, .. }) => {
+            assert_eq!(detail.unwrap()["code"], "reach_ui_only");
+        }
+        other => panic!("the CLI let agents make projects: {other:?}"),
+    }
+    cli.close().await;
+    let echo = create(&app, &a, json!({"folder": proj_text, "title": "Shop"})).await;
+    assert!(refused(&echo, "project_create_off"), "{echo}");
+    let on = app
+        .call_raw("reach.set", json!({"mayCreateProjects": true}))
+        .await
+        .unwrap();
+    assert_eq!(on["mayCreateProjects"], true);
+    let kept: Value =
+        serde_json::from_slice(&std::fs::read(base.join("data/reach.json")).unwrap()).unwrap();
+    assert_eq!(kept["mayCreateProjects"], true, "kept in reach.json");
+
+    // In its own folder: made, and named as its maker.
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": proj_text, "title": "Shop", "goal": "Sell shoes."}),
+    )
+    .await;
+    let snap = made(&echo);
+    assert_eq!(snap["title"], "Shop");
+    assert_eq!(snap["personal"], false);
+    let goal = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == snap["rootId"])
+        .unwrap();
+    assert_eq!(goal["createdBy"], json!(nickname));
+    assert_eq!(goal["description"], "Sell shoes.");
+    let dir_made = proj.join(".faustian/project");
+    let config: Value =
+        serde_json::from_slice(&std::fs::read(dir_made.join("project.json")).unwrap()).unwrap();
+    assert_eq!(
+        config["createdBy"],
+        json!({"agent": nickname, "chat": a}),
+        "project.json names the agent and its chat"
+    );
+    let keys: Vec<&str> = config
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys.last(), Some(&"createdBy"), "after v2's keys");
+    let root_id = snap["rootId"].as_str().unwrap();
+    let log = std::fs::read_to_string(dir_made.join(format!("items/{root_id}.log.jsonl"))).unwrap();
+    let line: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        (&line["by"], &line["kind"], &line["chat"]),
+        (
+            &json!(format!("agent {nickname}")),
+            &json!("created"),
+            &json!(a)
+        )
+    );
+
+    // Inside its folder, and in a known project: made too.
+    for folder in [proj.join("sub"), home.join("known")] {
+        let echo = create(
+            &app,
+            &a,
+            json!({"folder": folder.to_string_lossy(), "title": "More"}),
+        )
+        .await;
+        assert_eq!(made(&echo)["title"], "More", "{folder:?}: {echo}");
+    }
+
+    // Elsewhere: refused, in v2's words, and nothing made.
+    let other = home.join("other");
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": other.to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_outside"), "{echo}");
+    assert!(
+        echo.contains(&format!(
+            "not allowed: an agent creates a project only in its own folder ({proj_text}) or a folder inside it, or in a folder open in Faustian (list_projects)"
+        )),
+        "{echo}"
+    );
+    assert!(!other.join(".faustian").exists());
+    let echo = create(&app, &a, json!({"folder": "~", "title": "No"})).await;
+    assert!(refused(&echo, "project_create_home"), "{echo}");
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": base.join("data").to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_data"), "{echo}");
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": proj.join("nope").to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_refused"), "{echo}");
+    assert!(
+        echo.contains("an agent cannot create folders for a project, so pick one that exists"),
+        "{echo}"
+    );
+
+    // Off again: refused again.
+    app.call_raw("reach.set", json!({"mayCreateProjects": false}))
+        .await
+        .unwrap();
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": other.to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_off"), "{echo}");
+    stop(app, &root).await;
+}

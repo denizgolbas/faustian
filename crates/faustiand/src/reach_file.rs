@@ -3,11 +3,13 @@
 //! `{"v": 1, "reach": "ask" | "linked" | "all", "always": [["hub:1", "hub:3"], …], "mayStart":
 //! true}`: the setting, the pairs of chats the user let reach each other for good ("Always
 //! allow" on a card: the file is the user's to read and change), and whether agents may start
-//! agents (v2's `faustian.mcp.agentsMayStart`, on unless the user turned it off). Only the app's own connection (role `ui`) changes
+//! agents (v2's `faustian.mcp.agentsMayStart`, on unless the user turned it off), and whether
+//! agents may make work-item projects (`"mayCreateProjects": true`, v2's
+//! `faustian.projects.agentsMayCreate`; off unless the user turns it on). Only the app's own connection (role `ui`) changes
 //! it (`reach.set`, a card's answer): no agent, no MCP tool and no CLI does. A file that is
-//! missing is the default (`ask`, no pairs, agents may start agents); one unreadable or that says
-//! something else is `ask`, no pairs and no agent starting agents: a broken file never lets an
-//! agent do more. One that is there but cannot be read is not written over
+//! missing is the default (`ask`, no pairs, agents may start agents, no agent makes a project);
+//! one unreadable or that says something else is `ask`, no pairs, no agent starting agents and
+//! none making a project: a broken file never lets an agent do more. One that is there but cannot be read is not written over
 //! ([`SaveError::Unreadable`]): it stays as it is for the user to see.
 
 use crate::reach::Reach;
@@ -37,6 +39,8 @@ pub struct Saved {
     pub always: BTreeSet<Pair>,
     /// Agents may start agents (`start_agent`); v2's default is on.
     pub may_start: bool,
+    /// Agents may make work-item projects (`create_project`); off unless the user turns it on.
+    pub may_create_projects: bool,
 }
 
 impl Default for Saved {
@@ -45,6 +49,7 @@ impl Default for Saved {
             reach: Reach::default(),
             always: BTreeSet::new(),
             may_start: true,
+            may_create_projects: false,
         }
     }
 }
@@ -79,10 +84,13 @@ fn read(root: &Path) -> Result<Option<Saved>, String> {
         None => true,
         Some(m) => m.as_bool() == Some(true),
     };
+    // Only `true` lets agents make projects.
+    let may_create_projects = v.get("mayCreateProjects").and_then(Value::as_bool) == Some(true);
     Ok(Some(Saved {
         reach,
         always,
         may_start,
+        may_create_projects,
     }))
 }
 
@@ -114,7 +122,8 @@ pub fn save(root: &Path, saved: &Saved) -> Result<(), SaveError> {
         .map(|(a, b)| [a.as_str(), b.as_str()])
         .collect();
     let body = serde_json::to_vec_pretty(&json!({"v": 1, "reach": saved.reach.word(),
-        "always": always, "mayStart": saved.may_start}))
+        "always": always, "mayStart": saved.may_start,
+        "mayCreateProjects": saved.may_create_projects}))
     .map_err(|e| SaveError::Io(e.into()))?;
     crate::private_file::write_private(&root.join(FILE), &body).map_err(SaveError::Io)
 }
@@ -128,6 +137,7 @@ mod tests {
             reach,
             always: always.iter().map(|(a, b)| pair(a, b)).collect(),
             may_start: true,
+            may_create_projects: false,
         }
     }
 
@@ -172,6 +182,22 @@ mod tests {
         assert_eq!(v["mayStart"], false);
         std::fs::write(root.join(FILE), r#"{"reach": "ask", "mayStart": "yes"}"#).unwrap();
         assert!(!load(&root).may_start, "not true or false: off");
+        // Agents making projects: off unless the file says true.
+        assert!(!load(&root).may_create_projects, "not said: off");
+        let on = Saved {
+            may_create_projects: true,
+            ..with(Reach::Ask, &[])
+        };
+        save(&root, &on).unwrap();
+        assert_eq!(load(&root), on);
+        let v: Value = serde_json::from_slice(&std::fs::read(root.join(FILE)).unwrap()).unwrap();
+        assert_eq!(v["mayCreateProjects"], true);
+        std::fs::write(
+            root.join(FILE),
+            r#"{"reach": "ask", "mayStart": false, "mayCreateProjects": "yes"}"#,
+        )
+        .unwrap();
+        assert!(!load(&root).may_create_projects, "not true: off");
         // A broken file: ask, no pairs, and no agent starts agents.
         for broken in ["", "{", r#"{"reach": "everything"}"#, r#"{"reach": 1}"#] {
             std::fs::write(root.join(FILE), broken).unwrap();
