@@ -1174,6 +1174,13 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "an unused account's key: {}",
         list.description
     );
+    assert!(
+        list.description
+            .contains("quotaWarn {at, name, group?, percent, resetsAt}")
+            && list.description.contains("80 and 95 by default"),
+        "a quota warning: {}",
+        list.description
+    );
     // Who its agents said it is signed in as rides in the row too.
     let auth = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
         "signedIn": true, "auth": {"kind": "api_key", "label": "Anthropic API key"}}]});

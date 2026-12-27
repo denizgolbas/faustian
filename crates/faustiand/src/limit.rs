@@ -201,6 +201,35 @@ pub fn usage_windows(rl: &serde_json::Value) -> Vec<serde_json::Value> {
     out.into_iter().map(|(_, _, row)| row).collect()
 }
 
+/// The warning an account's usage windows ([`usage_windows`]) call for at the shares `warn`
+/// (percent, `accounts.quotaWarn`): of the windows at or past a share, the one past the
+/// highest share (the more used one where two are past the same), as `{at, name, group?,
+/// percent, resetsAt}` with `at` that share. `None` when no window is past one: a use not said
+/// is no warning.
+pub fn quota_warning(usage: &[serde_json::Value], warn: &[i64]) -> Option<serde_json::Value> {
+    usage
+        .iter()
+        .filter_map(|w| {
+            let percent = w["percent"].as_f64()?;
+            let at = warn
+                .iter()
+                .copied()
+                .filter(|s| percent >= *s as f64)
+                .max()?;
+            Some((at, percent, w))
+        })
+        .max_by(|a, b| {
+            (a.0, a.1)
+                .partial_cmp(&(b.0, b.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(at, _, w)| {
+            let mut out = w.clone();
+            out["at"] = serde_json::json!(at);
+            out
+        })
+}
+
 /// Whether a turn's error is the usage limit (its last line: what comes before is often
 /// retries that later passed).
 pub fn is_limit_error(text: &str) -> bool {
@@ -430,5 +459,33 @@ mod tests {
         assert_eq!(resets_at("usage limit reached", now), None);
         assert_eq!(resets_at("it resets 5 times", now), None);
         assert_eq!(resets_at("resets 13pm (UTC)", now), None);
+    }
+
+    #[test]
+    fn a_window_past_a_share_calls_for_a_warning_at_the_highest_share_it_passed() {
+        use serde_json::json;
+        let w = |name: &str, percent: f64| json!({"name": name, "percent": percent, "resetsAt": 1});
+        let warn = [80, 95];
+        assert_eq!(quota_warning(&[], &warn), None, "no use said");
+        assert_eq!(quota_warning(&[w("win5h", 79.999)], &warn), None);
+        assert_eq!(
+            quota_warning(&[w("win5h", 80.0)], &warn),
+            Some(json!({"name": "win5h", "percent": 80.0, "resetsAt": 1, "at": 80}))
+        );
+        assert_eq!(
+            quota_warning(&[w("win5h", 96.0), w("winWeek", 85.0)], &warn).unwrap()["at"],
+            95
+        );
+        // Two past the same share: the more used one.
+        let mut opus = w("winWeek", 90.0);
+        opus["group"] = json!("Opus");
+        let got = quota_warning(&[w("win5h", 82.0), opus.clone(), w("winWeek", 20.0)], &warn);
+        assert_eq!(got.as_ref().unwrap()["group"], "Opus");
+        assert_eq!(got.unwrap()["at"], 80);
+        // Other shares, as accounts.quotaWarn sets them.
+        assert_eq!(
+            quota_warning(&[w("win5h", 60.0)], &[50, 70]).unwrap()["at"],
+            50
+        );
     }
 }

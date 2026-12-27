@@ -1,0 +1,179 @@
+//! An account is warned when a usage window its agent said passes a share of the limit
+//! registry's `accounts.quotaWarn` (plan/18: 80% and 95%): its `accounts.list` row has
+//! `quotaWarn` (the window, past the highest share), and the chat whose agent said it has one
+//! notice `quota_warn` per share in a window's period; a higher share is said again, a new
+//! period starts over, and a use not said is no warning. Only the stand-in agent, in a scratch
+//! data root.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use serde_json::{Value, json};
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fq")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_OPS", "1")
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn page(c: &HubClient, chat: &str) -> Value {
+    c.call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap()
+}
+
+/// Sends `text` and waits until its turn has ended (the stand-in's echo of it).
+async fn said(c: &HubClient, chat: &str, text: &str) {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    let echo = format!("echo: {text}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = page(c, chat).await;
+            if p["meta"]["state"] == "idle"
+                && p["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|i| i["text"] == echo)
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no answer to {text}"));
+}
+
+/// The chat's `quota_warn` notices, oldest first.
+async fn warnings(c: &HubClient, chat: &str) -> Vec<Value> {
+    page(c, chat).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "notice" && i["code"] == "quota_warn")
+        .cloned()
+        .collect()
+}
+
+async fn row(c: &HubClient, id: &str) -> Value {
+    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    r["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no account {id}: {r}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("a");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(
+        root.path().join("accounts.json"),
+        json!([{"id": "claude", "tool": "claude", "label": "Work"}]).to_string(),
+    )
+    .unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": work.to_string_lossy()}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+
+    // No use said: no warning, none in the row.
+    said(&c, &chat, "hello").await;
+    assert!(row(&c, "claude").await.get("quotaWarn").is_none());
+    // Below 80%: none.
+    said(&c, &chat, "rate-use:five_hour:0.5").await;
+    assert!(row(&c, "claude").await.get("quotaWarn").is_none());
+    assert!(warnings(&c, &chat).await.is_empty());
+
+    // Past 80%: said once, in the row and in the chat.
+    said(&c, &chat, "rate-use:five_hour:0.82").await;
+    let warned = json!({"name": "win5h", "percent": 82.0, "resetsAt": 1_830_297_600_000_i64,
+        "at": 80});
+    assert_eq!(row(&c, "claude").await["quotaWarn"], warned);
+    let w = warnings(&c, &chat).await;
+    assert_eq!(w.len(), 1, "{w:?}");
+    let mut args = warned.clone();
+    args["account"] = json!("claude");
+    assert_eq!(w[0]["args"], args);
+    assert_eq!(
+        w[0]["text"],
+        "Work has used 82% of its 5-hour limit (the warning is at 80%); it resets at \
+         2028-01-01 00:00 UTC."
+    );
+    // More of it, still under 95%: not again.
+    said(&c, &chat, "rate-use:five_hour:0.9").await;
+    assert_eq!(row(&c, "claude").await["quotaWarn"]["percent"], 90.0);
+    assert_eq!(warnings(&c, &chat).await.len(), 1, "once at 80%");
+
+    // Past 95%: said again, once.
+    said(&c, &chat, "rate-use:five_hour:0.96").await;
+    assert_eq!(row(&c, "claude").await["quotaWarn"]["at"], 95);
+    said(&c, &chat, "rate-use:five_hour:0.98").await;
+    let w = warnings(&c, &chat).await;
+    assert_eq!(w.len(), 2, "once at 95%: {w:?}");
+    assert_eq!(w[1]["args"]["at"], 95);
+
+    // A new period (another reset): 80% is said again.
+    said(&c, &chat, "rate-use:five_hour:0.81:1830301200").await;
+    let w = warnings(&c, &chat).await;
+    assert_eq!(w.len(), 3, "{w:?}");
+    assert_eq!(
+        (&w[2]["args"]["at"], &w[2]["args"]["resetsAt"]),
+        (&json!(80), &json!(1_830_301_200_000_i64))
+    );
+
+    // Other shares, as the registry sets them: at once.
+    c.call_raw(
+        "test.limit",
+        json!({"key": "accounts.quotaWarn", "value": [50]}),
+    )
+    .await
+    .unwrap();
+    said(&c, &chat, "rate-use:seven_day:0.6").await;
+    let w = warnings(&c, &chat).await;
+    assert_eq!(w.len(), 4, "{w:?}");
+    assert_eq!(
+        (&w[3]["args"]["name"], &w[3]["args"]["at"]),
+        (&json!("winWeek"), &json!(50))
+    );
+    assert!(
+        c.call_raw(
+            "test.limit",
+            json!({"key": "accounts.quotaWarn", "value": [40]}),
+        )
+        .await
+        .is_err(),
+        "out of its range"
+    );
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}
