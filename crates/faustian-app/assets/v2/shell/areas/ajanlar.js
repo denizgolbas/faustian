@@ -456,8 +456,11 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const col = el('aside', 'panel inbox rail');
     // The narrow rail is wide again while its search is used or a row's menu is open (rail.css):
     // the rail says so itself (`fa-wide`), and the body for the grid around it (`fa-railwide`).
+    // The search in use is also the one with the keyboard (`document.activeElement`) and one just
+    // pressed: a window without the system's focus (Windows) gives the page no focus event.
     const wide = (on) => { col.classList.toggle('fa-wide', on); document.body.classList.toggle('fa-railwide', on); };
-    wide(Boolean(inboxQuery || rowMenu));
+    const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
+    wide(Boolean(inboxQuery || rowMenu || searching()));
     const head = el('div', 'fa-rail-top');
     const add = btn('', 'fa-new', () => post({ op: 'newAgent' }));
     add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
@@ -468,6 +471,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     input.placeholder = 'Sohbetlerde ara';
     input.value = inboxQuery;
     input.addEventListener('focus', () => wide(true));
+    input.addEventListener('pointerdown', () => wide(true));
     input.addEventListener('blur', () => { if (!inboxQuery.trim() && !rowMenu) { wide(false); } });
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));

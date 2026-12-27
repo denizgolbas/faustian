@@ -235,8 +235,9 @@ again. v2 itself (`main`) is not touched.
   review's queue as last read (`areaData.reviewFiles`; the app's `assets/shell/review.css`).
 - `areas/ajanlar.js`, the narrow rail (the app's own `assets/shell/rail.css`, under 960 px): each
   chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
-  avatar), and the rail gets `fa-wide` (the body `fa-railwide`) while its search has focus or a
-  query, or a row's menu is open, so the rail is wide again then. v2's rail went to a row above the
+  avatar), and the rail gets `fa-wide` (the body `fa-railwide`) while its search has focus (or
+  was pressed: a window without the system's focus gives no focus event) or a query, or a row's
+  menu is open, so the rail is wide again then. v2's rail went to a row above the
   chat under 900 px.
 - `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
   it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
