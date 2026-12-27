@@ -886,6 +886,16 @@ impl AppWindow {
                 // `focus.*` and `key.*` are the window's, not the pane's. Of the chat
                 // beside the shown one only its chords count (the handover knows one chat
                 // island).
+                // Its page took the keyboard (a click in it): the keyboard's pane is it now.
+                Inbound::App(env) if side && env.t == s1_focus::msg::CHANGED => {
+                    if env.b.as_ref().is_some_and(|b| b["has"] == true) {
+                        report(
+                            "pane_focus",
+                            json!({"ms": ms(self.started), "chat": c.chat}),
+                        );
+                        let _ = self.to_shell.send(ShellIn::Show(c.chat.clone()));
+                    }
+                }
                 Inbound::App(env)
                     if side
                         && (env.t.starts_with("focus.") || env.t.starts_with("key."))
@@ -1278,6 +1288,22 @@ impl AppWindow {
         split_slot([r.x, r.y, right - r.x, r.h])
     }
 
+    /// With the window split, the keyboard to the chat beside the shown one (⌥⌘→ / ⌥⌘←, or
+    /// a click in it): the shell page shows it ([`ShellIn::Show`], its row the list's), and its
+    /// answer swaps the two (the shown one is the left one, under the shell page's full head).
+    pub(crate) fn focus_side(&mut self) {
+        let Some(chat) = self
+            .side
+            .as_ref()
+            .and_then(Pane::chat)
+            .map(|c| c.chat.clone())
+        else {
+            return;
+        };
+        report("pane_focus", json!({"ms": ms(self.started), "chat": chat}));
+        let _ = self.to_shell.send(ShellIn::Show(chat));
+    }
+
     /// A chat with the defaults on `account` (the smoke run's): the pane starts an agent in
     /// the app's folder.
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
@@ -1331,6 +1357,10 @@ impl AppWindow {
                         .map(|c| c.chat.clone());
                     self.shown = None;
                     self.hub.ask(ToHub::Shown(chat.clone()));
+                    // The chat island the handover knows is this one now: the keyboard goes to
+                    // it, where it was in it last (its composer, the first time).
+                    self.focus_state.page_changed();
+                    self.focus_state.focus_chat();
                     report(
                         "chat_side",
                         json!({"ms": ms(self.started), "chat": self.before, "swapped": true}),

@@ -403,6 +403,9 @@ impl AppWindow {
             // The terminal drawer opens or closes (with the next tick: making its island
             // wants the window's context).
             Some(AppAction::ToggleDrawer) => self.drawer_wanted = true,
+            // With the window split, the chat beside the shown one is shown: the keyboard goes
+            // to it, the two change places (the shown one is the left one).
+            Some(AppAction::OtherPane) => self.focus_side(),
             // Carried out with the next tick, like what a page asks for.
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();
