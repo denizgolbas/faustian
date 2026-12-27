@@ -33,6 +33,8 @@
 //!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
 //!   the caller is closed or deleted), `team_start_failed {error}`.
 //!
+//! - `team.wait` (`wait_reply`) and `team.stopTurn` (`stop`): see [`tools`].
+//!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
 //! The user's ops (the hub's own socket): `chat.team {chat, on}` turns a chat's team on (its
@@ -42,6 +44,8 @@
 //!
 //! Its limits are [`crate::team::limits`]; a chain of agents' messages is counted as
 //! [`crate::team`] says.
+
+mod tools;
 
 use super::{Entry, Hub, Waiting, bad, cancel_perms, check_folder, set_waiting};
 use crate::chats::Notice;
@@ -509,6 +513,8 @@ impl Hub {
             "team.read" => read(&self.chats.lock().unwrap(), args).map(Answer::Now),
             "team.send" => self.team_send(&me, args),
             "team.start" => self.team_start(&me, args),
+            "team.wait" => self.team_wait(&me, args),
+            "team.stopTurn" => self.team_stop_turn(&me, args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -545,7 +551,7 @@ async fn waited(
             }
             sent["status"] = json!("waiting");
             sent["note"] = json!(format!(
-                "No answer within {seconds} s; it comes to your chat as a new message when it is ready."
+                "No answer within {seconds} s; it comes to your chat as a new message when it is ready, or call wait_reply with this messageId."
             ));
             Ok(sent)
         }
@@ -760,13 +766,14 @@ impl Hub {
         drop(chats);
         self.next_turn(to);
         self.with_chat(to, set_waiting);
-        let mut sent = json!({"messageId": id, "chat": to, "nickname": to_name,
+        let mut sent = json!({"messageId": id.to_string(), "chat": to, "nickname": to_name,
             "status": if queued { "queued" } else { "sent" }});
         match (rx, wait) {
             (Some(rx), Some(seconds)) => Ok(Answer::Wait { rx, seconds, sent }),
             _ => {
-                sent["note"] =
-                    json!("Its answer comes to your chat as a new message when it is ready.");
+                sent["note"] = json!(
+                    "Its answer comes to your chat as a new message when it is ready; or call wait_reply with this messageId."
+                );
                 Ok(Answer::Now(sent))
             }
         }
@@ -783,7 +790,7 @@ impl Hub {
         let name = chats
             .get(key)
             .map_or_else(|| key.to_string(), |e| e.chat.nickname.clone());
-        let answer = json!({"messageId": msg, "chat": key, "nickname": name,
+        let answer = json!({"messageId": msg.to_string(), "chat": key, "nickname": name,
             "status": "answered", "answer": text});
         if let Some(w) = p.waiter
             && w.send(Ok(answer)).is_ok()

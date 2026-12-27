@@ -4712,7 +4712,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         r.event("chat_ready", after)?;
         drawn(
             &r,
-            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent]",
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop]",
         )
         .map_err(|e| format!("the agent started without its team: {e}"))?;
         Ok(())
@@ -7616,7 +7616,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
                group: c.querySelector('.list .grp .h-label').textContent, \
                row: !!c.querySelector('.list .grp + .it .nm'), \
                use: [...c.querySelectorAll('.fa-rail-foot .fa-u')].map(u => [u.querySelector('.nm').textContent, u.querySelector('.pc').textContent]), \
-               hub: c.querySelector('.fa-rail-foot .fa-hub').hidden };",
+               hub: (() => { const h = c.querySelector('.fa-rail-foot .fa-hub'); return h.hidden ? null : h.textContent; })() };",
         )?;
         assert_eq!(rail["top"], "+ Yeni ajan", "{rail}");
         assert_eq!(
@@ -7630,10 +7630,8 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
             "{rail}"
         );
         assert_eq!(rail["use"], json!([["claude", "—"]]), "{rail}");
-        assert_eq!(
-            rail["hub"], true,
-            "no hub line before the window said: {rail}"
-        );
+        // The window said where the hub is once the page was ready (#694): ready.
+        assert_eq!(rail["hub"], "hub hazır", "{rail}");
         // The window says where the hub is: ready, then lost with its words.
         let hub = |msg: Value| {
             shell(&format!(
@@ -7715,6 +7713,36 @@ fn the_dialog_keeps_the_worktree_picked_when_its_folder_is_read_again() {
         // Another folder: anew.
         shell(&place("/w/other"))?;
         picked("Otomatik")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The rail's row says what its chat is about: the title the agent gave it once it gave one
+/// (the stand-in's "titled" cue, as Claude's adapter's `session_info_update`), in place of the
+/// first message; the name stays "Sohbet N".
+#[test]
+fn a_rows_second_line_is_the_title_its_agent_gave() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "titled")?;
+        let row = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .list .it .l2",
+                "text": "Fix the login page", "timeout_ms": 20000}),
+        )?;
+        let shown = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')]\
+                .find((i) => i.querySelector('.l2').textContent === 'Fix the login page'); \
+                return it ? it.querySelector('.nm').textContent : null;"}),
+        )?;
+        assert!(
+            shown.as_str().is_some_and(|n| n.starts_with("Sohbet ")),
+            "{shown:?} {row:?}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
