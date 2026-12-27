@@ -8589,7 +8589,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
 
 /// More panes than `ui.liveIslands` (here 2, set as the limit registry will): the one used
 /// longest ago sleeps. Its picture is taken, its page saves its draft, its web view goes, and its
-/// place shows the picture with "uyuyor" (the window's own layer draws it). ⌥⌘→ shows it: it
+/// place shows the picture with "duraklatıldı" (the window's own layer draws it). ⌥⌘→ shows it: it
 /// wakes with its chat and its draft, and the one used longest ago now sleeps instead. A limit
 /// out of range is refused with the range; raised again, every pane is live.
 #[test]
