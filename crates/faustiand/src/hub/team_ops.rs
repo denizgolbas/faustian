@@ -2,8 +2,11 @@
 //! and the ops its agent calls through `faustiand mcp`.
 //!
 //! - `team.list {}` → `{chats: [{chat, nickname, state, account, folder, closed, you, starred,
-//!   important, options}]}` (`options`: its settings as `chat.page` gives them): the
-//!   team chats (started with the team on); a chat without it is not there.
+//!   important, team, canMessage, sameWork?, options?, startedBy?}]}`: the team chats (started
+//!   with the team on; `options`: their settings as `chat.page` gives them) and every other open
+//!   chat of this computer, each with whether the caller may reach it and why it is on the same
+//!   work ([`crate::reach`]; the user's setting is "ask" until it can be set). Of a chat
+//!   outside the team nothing written in it: its name, folder, account, state and marks only.
 //! - `team.send {chat, text, wait?, timeoutSeconds?}` → `{messageId, chat, nickname, status}`:
 //!   the text goes to another open team chat as a message, its user item saying whose
 //!   (`label`: the sender's nickname, `from`: its key), waiting its turn as the user's would
@@ -21,8 +24,11 @@
 //!   more}`: a team chat's latest messages (user and agent texts; a message another agent or
 //!   the hub wrote says `from`) and the titles of its tool calls; never a permission question,
 //!   an attachment or a kept image's place. At most [`limits::READ_TAIL`] items and
-//!   [`limits::READ_CHARS`] characters; `more` when earlier ones were left out. A chat that is
-//!   not a team chat is refused as one that does not exist (`team_unknown_chat {chat}`).
+//!   [`limits::READ_CHARS`] characters; `more` when earlier ones were left out.
+//!
+//! An op naming a chat outside the team is refused `reach_not_yet {chat}` (asking the user to
+//! let an agent reach one is the next slice), one that does not exist `team_unknown_chat
+//! {chat}`.
 //!
 //! - `team.start {prompt, folder?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
 //!   status}` as `team.send`: a new team chat with the caller's account, in its folder or one
@@ -51,6 +57,7 @@ mod tools;
 
 use super::{Entry, Hub, Waiting, bad, cancel_perms, check_folder, set_waiting};
 use crate::chats::Notice;
+use crate::reach;
 use crate::team::{self, LINE_MAX, limits};
 use faustian_hub_wire::{HubError, Listener};
 use faustian_link::discover::Address;
@@ -324,22 +331,86 @@ fn team_chat<'a>(chats: &'a BTreeMap<String, Entry>, name: &str) -> Option<&'a E
     })
 }
 
+/// The team chat an op names; a chat outside the team is refused as one the team cannot reach
+/// yet (it is in `team.list`, so it is not said to be missing), one that is not there as such.
+fn target<'a>(chats: &'a BTreeMap<String, Entry>, name: &str) -> Result<&'a Entry, Notice> {
+    if let Some(e) = team_chat(chats, name) {
+        return Ok(e);
+    }
+    let other = chats
+        .get(name)
+        .or_else(|| chats.values().find(|e| e.chat.nickname == name));
+    match other {
+        Some(e) => Err(Notice::new(
+            "reach_not_yet",
+            json!({"chat": e.chat.key}),
+            format!(
+                "{} is not on the team: Faustian does not ask the user yet to let you reach a chat \
+                 outside it. Ask the user to turn its team on, or to pass your words on.",
+                e.chat.key
+            ),
+        )),
+        None => Err(unknown_chat(name)),
+    }
+}
+
 fn number(key: &str) -> u64 {
     crate::store::number_of(key).unwrap_or(u64::MAX)
 }
 
+/// What the reach rules read of a chat, its folder as `real` gives it.
+fn view<'a>(e: &'a Entry, real: &'a BTreeMap<&str, String>) -> reach::Chat<'a> {
+    let folder = real
+        .get(e.chat.key.as_str())
+        .map_or(e.chat.folder.as_str(), String::as_str);
+    reach::Chat {
+        key: e.chat.key.as_str(),
+        folder,
+        team: e.chat.team,
+        started_by: starter(e),
+    }
+}
+
 fn list(chats: &BTreeMap<String, Entry>, me: &str) -> Value {
-    let mut rows: Vec<&Entry> = chats.values().filter(|e| e.chat.team).collect();
+    // The team's chats as they were (closed ones among them), and every other open chat of this
+    // computer, each saying whether the caller may reach it (crate::reach).
+    let mut rows: Vec<&Entry> = chats
+        .values()
+        .filter(|e| e.chat.team || !e.chat.closed)
+        .collect();
     rows.sort_by_key(|e| number(&e.chat.key));
+    // Each folder as the system has it (a link, /tmp on macOS), once: the same folder written two
+    // ways is one work.
+    let real: BTreeMap<&str, String> = chats
+        .values()
+        .filter_map(|e| {
+            let p = std::fs::canonicalize(&e.chat.folder).ok()?;
+            Some((e.chat.key.as_str(), plain(p)))
+        })
+        .collect();
+    let views: Vec<reach::Chat> = chats.values().map(|e| view(e, &real)).collect();
+    let mine = chats.get(me).map(|e| view(e, &real));
     let rows: Vec<Value> = rows
         .into_iter()
         .map(|e| {
             let c = &e.chat;
+            // Of a chat outside the team, nothing of what was written in it: its name, folder,
+            // account, state and marks only.
             let mut row = json!({"chat": c.key, "nickname": c.nickname, "state": c.state,
                 "account": c.account, "folder": c.folder, "closed": c.closed, "you": c.key == me,
-                "starred": c.starred, "important": c.important, "options": c.options});
-            if let Some(by) = &c.started_by {
-                row["startedBy"] = by.clone();
+                "starred": c.starred, "important": c.important, "team": c.team});
+            if c.team {
+                row["options"] = json!(c.options);
+                if let Some(by) = &c.started_by {
+                    row["startedBy"] = by.clone();
+                }
+            }
+            if let Some(mine) = &mine {
+                let to = view(e, &real);
+                row["canMessage"] = reach::can_message(reach::Reach::default(), &views, mine, &to);
+                if let Some(why) = reach::same_work(&views, mine, &to) {
+                    row["sameWork"] = json!(why);
+                }
             }
             row
         })
@@ -366,7 +437,7 @@ fn read_item(i: &Value) -> Option<Value> {
 
 fn read(chats: &BTreeMap<String, Entry>, args: &Map<String, Value>) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-    let e = team_chat(chats, name).ok_or_else(|| unknown_chat(name))?;
+    let e = target(chats, name)?;
     let tail = args
         .get("tail")
         .and_then(Value::as_u64)
@@ -575,7 +646,7 @@ impl Hub {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let wait = wait_of(args);
         let mut chats = self.chats.lock().unwrap();
-        let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
+        let target = target(&chats, name)?;
         let to = target.chat.key.clone();
         if to == me {
             return Err(Notice::new(

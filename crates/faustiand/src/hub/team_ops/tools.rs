@@ -32,7 +32,7 @@
 //!   folder, email, token or sign-in command); one not signed in says so in words
 //!   (`signInNote`).
 
-use super::{Answer, Hub, closed, limits, team_chat, team_off, unknown_chat};
+use super::{Answer, Hub, closed, limits, target, team_off};
 use crate::chats::Notice;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
@@ -159,7 +159,7 @@ impl Hub {
                 .get(me)
                 .map(|e| e.chat.nickname.clone())
                 .ok_or_else(team_off)?;
-            let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
+            let target = target(&chats, name)?;
             if target.chat.key == me {
                 return Err(Notice::new(
                     "team_own_chat",
@@ -210,7 +210,7 @@ impl Hub {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let key = {
             let chats = self.chats.lock().unwrap();
-            let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
+            let target = target(&chats, name)?;
             if target.chat.closed {
                 return Err(closed(&target.chat.key));
             }
@@ -257,7 +257,7 @@ impl Hub {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let (key, agent, sid, rows) = {
             let chats = self.chats.lock().unwrap();
-            let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
+            let target = target(&chats, name)?;
             let key = target.chat.key.clone();
             if target.chat.closed {
                 return Err(closed(&key));

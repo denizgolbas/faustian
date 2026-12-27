@@ -41,6 +41,7 @@ pub mod mcp;
 pub mod options;
 pub mod places;
 pub mod projects;
+pub mod reach;
 pub mod search;
 pub mod signins;
 pub mod store;
