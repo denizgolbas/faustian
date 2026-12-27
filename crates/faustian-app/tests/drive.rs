@@ -12838,6 +12838,184 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
     r.end(steps, "quit");
 }
 
+/// An item's planner and reviewer started from the projects view through the real hub
+/// (dvvkc0's `plan.start`, `review.start`), with v2's words: "Bir ajanla planla" over the list
+/// (the goal's; "Parçala" a phase's in view, which "İptal" closes) asks "Hangi hesap
+/// planlasın?", and "Bir ajana incelet" on a done item asks "Hangi hesap incelesin?" and
+/// whether it may accept or reopen. Each starts its chat, which is shown; the hub keeps it in
+/// the item's runtime entry with its role, and the done item goes to review. Pictures go to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`projects-planner.png`, `projects-reviewer.png`).
+#[test]
+fn the_projects_view_starts_an_items_planner_and_reviewer() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects/plan");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/plid01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    // A repository of its own (the reviewer is told what changed), with none of the machine's
+    // git settings.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&work)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "start"]);
+    let chats = |id: &str| -> Vec<Value> {
+        let text = std::fs::read_to_string(&runtime).unwrap_or_default();
+        let v: Value = serde_json::from_str(&text).unwrap_or_default();
+        v["items"][id]["chats"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
+    let status = |id: &str| -> Option<String> {
+        let text =
+            std::fs::read_to_string(work.join(format!(".faustian/project/items/{id}.md"))).ok()?;
+        text.lines()
+            .find_map(|l| l.strip_prefix("status: ").map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{sel} with {text:?}: {e}"))
+        };
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+            .map_err(|e| format!("{sel} still there: {e}"))
+        };
+        // Started: its chat is shown, in the chats' view (else what the box said).
+        let shown = |t: u64| -> Result<(), String> {
+            gone("#root .fa-pjpage".into()).map_err(|e| {
+                let note = shell(&format!(
+                    "const n = document.querySelector('{pj} .fa-pj-helper .fa-pj-note'); return n ? n.textContent : null;"
+                ))
+                .unwrap_or_default();
+                format!("the chats' view did not come back: {e}; the box said {note}")
+            })?;
+            r.event("chat_ready", t).map(|_| ())
+        };
+        let helper = format!("{pj} .fa-pj-helper");
+
+        // A phase's: "Parçala"; "İptal" starts nothing.
+        go_to(&r, "projects")?;
+        wait(format!("{pj} [data-view=\"phase:pa0001\"]"), "Phase A")?;
+        click(format!("{pj} [data-view=\"phase:pa0001\"]"))?;
+        wait(format!("{pj} .fa-pj-bar .fa-pj-plan-agent"), "Parçala")?;
+        click(format!("{pj} .fa-pj-bar .fa-pj-plan-agent"))?;
+        wait(format!("{helper} label"), "Hangi hesap planlasın?")?;
+        click(format!("{helper} .fa-pj-no"))?;
+        gone(helper.clone())?;
+        assert!(chats("pa0001").is_empty(), "nothing started");
+
+        // The goal's: "Bir ajanla planla", with the account picked.
+        click(format!("{pj} [data-view=\"all\"]"))?;
+        wait(
+            format!("{pj} .fa-pj-bar .fa-pj-plan-agent"),
+            "Bir ajanla planla",
+        )?;
+        click(format!("{pj} .fa-pj-bar .fa-pj-plan-agent"))?;
+        wait(format!("{helper} label"), "Hangi hesap planlasın?")?;
+        let account = shell(&format!(
+            "return document.querySelector('{helper} select').value;"
+        ))?;
+        let account = account.as_str().unwrap_or_default().to_string();
+        assert!(!account.is_empty(), "an account to pick");
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-planner.png")}),
+        )?;
+        let t = r.seq()?;
+        click(format!("{helper} .fa-pj-go"))?;
+        shown(t)?;
+        let planner = chats("pl0000");
+        assert_eq!(planner.len(), 1, "{planner:?}");
+        assert_eq!(
+            (planner[0]["role"].as_str(), planner[0]["account"].as_str()),
+            (Some("planner"), Some(account.as_str()))
+        );
+
+        // A done item's: "Bir ajana incelet", which may decide.
+        go_to(&r, "projects")?;
+        let row = format!("{pj} tbody tr[data-item=\"pc0001\"]");
+        wait(row.clone(), "Phase C, done")?;
+        click(format!("{row} .nm"))?;
+        let det = format!("{pj} .fa-pj-det");
+        wait(format!("{det} .fa-pj-review-agent"), "Bir ajana incelet")?;
+        click(format!("{det} .fa-pj-review-agent"))?;
+        wait(
+            format!("{det} .fa-pj-helper label"),
+            "Hangi hesap incelesin? (çalışandan başka biri)",
+        )?;
+        wait(
+            format!("{det} .fa-pj-helper legend"),
+            "Bu inceleyen kabul edebilsin ya da geri gönderebilsin mi?",
+        )?;
+        click(format!("{det} .fa-pj-helper input[value=\"yes\"]"))?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-reviewer.png")}),
+        )?;
+        let t = r.seq()?;
+        click(format!("{det} .fa-pj-helper .fa-pj-go"))?;
+        shown(t)?;
+        let reviewer = chats("pc0001");
+        assert_eq!(reviewer.len(), 1, "{reviewer:?}");
+        assert_eq!(
+            (reviewer[0]["role"].as_str(), &reviewer[0]["mayAccept"]),
+            (Some("reviewer"), &json!(true))
+        );
+        assert_eq!(status("pc0001").as_deref(), Some("toReview"));
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each

@@ -1692,6 +1692,40 @@ impl ShellPane {
                 out.push(self.call("item.start", args, Waiting::ItemStart(project)));
                 out
             }
+            Ask::HelperStart {
+                item,
+                review,
+                account,
+                may_accept,
+            } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "account": account,
+                    "folders": self.project_folders(),
+                });
+                if review {
+                    args["mayAccept"] = json!(may_accept);
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let op = if review { "review.start" } else { "plan.start" };
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                // Answered as an item's agent's start: its chat shown, or why not.
+                out.push(self.call(op, args, Waiting::ItemStart(project)));
+                out
+            }
             Ask::ItemEdit { item, fields, rev } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -2511,6 +2545,7 @@ impl ShellPane {
                         };
                         let pj = &mut self.shell.projects;
                         let item = pj.writing.take();
+                        pj.start_answers += 1;
                         let mine = pj.pick.as_deref() == Some(project.as_str());
                         let chat = result.as_ref().ok().and_then(|v| {
                             v["chat"]

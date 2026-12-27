@@ -6289,6 +6289,153 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts() {
     assert_eq!(calls(&out)[0].op, "project.snapshot");
 }
 
+/// The detail's "Bir ajanla planla" / "Parçala" (`planStart`) and "Bir ajana incelet"
+/// (`reviewStart`) with the account picked: the hub's `plan.start` or `review.start` (a
+/// reviewer's `mayAccept` said either way); never with no account, for an item the project has
+/// not, nor while another write is under way. Started: its chat is shown and the project read
+/// again; refused: why, by the item. Each answer is counted (`startAnswers`).
+#[test]
+fn the_projects_view_starts_an_items_planner_or_reviewer() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "planStart", "item": " r ", "account": "w"})),
+        Ask::HelperStart {
+            item: "r".into(),
+            review: false,
+            account: "w".into(),
+            may_accept: false
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "reviewStart", "item": "k1", "account": "o", "mayAccept": true})),
+        Ask::HelperStart {
+            item: "k1".into(),
+            review: true,
+            account: "o".into(),
+            may_accept: true
+        }
+    );
+    // A planner never decides; no account, nothing.
+    assert_eq!(
+        a(json!({"op": "planStart", "item": "r", "account": "w", "mayAccept": true})),
+        Ask::HelperStart {
+            item: "r".into(),
+            review: false,
+            account: "w".into(),
+            may_accept: false
+        }
+    );
+    assert_eq!(a(json!({"op": "planStart", "item": "r"})), Ask::Nothing);
+    assert_eq!(
+        a(json!({"op": "reviewStart", "item": "r", "account": " "})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let list = json!([{"id": "p2", "title": "w", "folder": "/w"}]);
+    let snap = json!({"id": "p2", "rootId": "r", "items": [
+        {"id": "r", "title": "Goal"},
+        {"id": "k1", "title": "Done", "parent": "r", "status": "done"},
+        {"id": "bad", "error": "no front matter"}]});
+    let open = |p: &mut ShellPane| -> Value {
+        let out = p.route(Route::Projects);
+        let mut last = Value::Null;
+        for c in calls(&out) {
+            let result = if c.op == "project.list" {
+                list.clone()
+            } else {
+                snap.clone()
+            };
+            let out = p.on_hub(HubIn::Reply {
+                tag: c.tag.unwrap(),
+                result: Ok(result),
+            });
+            for c in calls(&out) {
+                let out = p.on_hub(HubIn::Reply {
+                    tag: c.tag.unwrap(),
+                    result: Ok(snap.clone()),
+                });
+                last = state_of(&out)["areaData"]["projects"].clone();
+            }
+        }
+        last
+    };
+    assert_eq!(open(&mut p)["startAnswers"], 0);
+    for item in ["nope", "bad"] {
+        assert!(
+            p.on_page(&area(
+                json!({"op": "planStart", "item": item, "account": "w"})
+            ))
+            .is_empty()
+        );
+    }
+    let out = p.on_page(&area(
+        json!({"op": "planStart", "item": "r", "account": "w"}),
+    ));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "plan.start",
+            &json!({"project": "p2", "item": "r", "account": "w", "folders": ["/w"]})
+        )
+    );
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "r");
+    // One at a time.
+    assert!(
+        p.on_page(&area(
+            json!({"op": "reviewStart", "item": "k1", "account": "o"})
+        ))
+        .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(
+            json!({"project": "p2", "item": "r", "chat": "w:c7", "nickname": "Planlayıcı",
+            "role": "planner"}),
+        ),
+    });
+    assert!(
+        apps(&out).contains(&&App::Show("w:c7".into())),
+        "its chat is shown: {out:?}"
+    );
+    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(snap.clone()),
+    });
+
+    // The reviewer's, refused: why, by the item; counted all the same.
+    assert_eq!(open(&mut p)["startAnswers"], 1);
+    let out = p.on_page(&area(
+        json!({"op": "reviewStart", "item": "k1", "account": "o", "mayAccept": false}),
+    ));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "review.start",
+            &json!({"project": "p2", "item": "k1", "account": "o", "mayAccept": false,
+                "folders": ["/w"]})
+        )
+    );
+    let out = p.on_hub(HubIn::Refused {
+        tag: c.tag.unwrap(),
+        text: "no item k1".into(),
+        detail: json!({"code": "item_unknown", "args": {"ref": "k1"}}),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "no item k1"
+    } else {
+        "\"k1\" diye bir madde bu projede yok; bu arada silinmiş olabilir."
+    };
+    assert_eq!(pj["note"], json!({"item": "k1", "text": text}));
+    assert_eq!(pj["startAnswers"], 2);
+    assert_eq!(pj["writing"], Value::Null);
+}
+
 /// The detail moves an item ("Şunun altına taşı…", "Yukarı", "Aşağı": `itemMove`) with the
 /// hub's `item.move`: under another item, before or after one beside it; never the goal, nor
 /// to an item the project has not. Then the project is read again. Refused: why, by the item,
