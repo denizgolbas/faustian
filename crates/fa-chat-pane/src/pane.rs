@@ -113,6 +113,11 @@ pub struct ChatPane {
 /// over: `{chat, from}`, the new chat to show.
 pub const HANDED_OVER: &str = "chat.handedOver";
 
+/// The page's envelope (never posted to it; the window takes it) asking for a chat to be shown:
+/// `{chat}`, opened again first when it is closed (a handed-over chat's note, "Sohbeti aç": the
+/// one it took the work over from).
+pub const OPEN_CHAT: &str = "chat.openChat";
+
 /// The accounts v2's page offers to hand the chat to (its account pill's menu, "Başka hesapla" on
 /// a limit): `accounts.list`'s but the chat's own, one signed out and one at its usage limit
 /// (`limit`: it could not go on either; v2's menu has no way to show one that cannot be
@@ -852,6 +857,18 @@ impl ChatPane {
                 args: json!({ "chat": self.chat }),
                 tag: None,
             })],
+            // The note of a chat handed over to this one: its "Sohbeti aç" shows the chat it took
+            // the work over from (closed by then, so opened again).
+            "chat.openHandedFrom" => self
+                .model
+                .as_ref()
+                .and_then(|m| m.meta["handedFrom"]["chat"].as_str())
+                .map(|chat| {
+                    let b = json!({ "chat": chat });
+                    Out::Page(Envelope::event(OPEN_CHAT, Some(b)))
+                })
+                .into_iter()
+                .collect(),
             // A waiting message's ✕: taken back; its ↑: sent into the running turn. Each with
             // its text, so one sent meanwhile is not taken in its stead.
             "chat.unqueue" => self.queued_call("chat.unqueue", b),

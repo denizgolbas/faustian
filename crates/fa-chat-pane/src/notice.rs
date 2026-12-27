@@ -53,6 +53,11 @@ pub fn for_page(item: &Value) -> Value {
         detail(&mut out, &words);
         return out;
     }
+    // The chat this one took the work over from: its note has v2's "Sohbeti aç"
+    // (`openHandedFrom`), which the pane answers from the chat's meta.
+    if item["code"] == "handed_from" {
+        out["handedFrom"] = Value::Bool(true);
+    }
     let said = item["code"]
         .as_str()
         .and_then(|code| words_in(language(), code, &item["args"]));

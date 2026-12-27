@@ -2360,6 +2360,118 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
     r.end(steps, "quit");
 }
 
+/// A chat handed over says at its head which chat it took the work over from, with v2's
+/// "Sohbeti aç": once the old chat has closed, the click opens it again and shows it, listed
+/// beside the new one, its agent not started by it. One deleted meanwhile: the shell's alert
+/// line says why nothing opened.
+#[test]
+fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    const OPEN: &str = "button[data-act=\"openHandedFrom\"]";
+    let steps = (|| {
+        let old = chat(&r, "fix the login page")?;
+        let old_name = list_until(&r, "showed the chat", "rows.length === 1")?[0]
+            .0
+            .clone();
+        let after = r.seq()?;
+        hand_over_by_transcript(&r, "claude-2")?;
+        let new = handed_over(&r, after, &old)?;
+        drawn(&r, "fix the login page")?;
+        list_until(
+            &r,
+            "lost the old chat",
+            &format!("rows.length === 1 && rows[0][0] !== {}", json!(old_name)),
+        )?;
+        let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+        if let Some(dir) = &look {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#log > .notice", "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("handed-from-note.png")}),
+            )?;
+        }
+        r.call(
+            "island.wait_for",
+            json!({"selector": OPEN, "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        r.call("island.click", json!({"selector": OPEN}))?;
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(old), "{back}");
+        let rows = list_until(&r, "listed the old chat again", "rows.length === 2")?;
+        assert!(
+            rows.iter().any(|(n, shown)| *n == old_name && *shown),
+            "the old chat is the shown one: {rows:?} (new {new})"
+        );
+        if let Some(dir) = &look {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#log", "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("handed-from-opened.png")}),
+            )?;
+        }
+        let new_name = rows
+            .iter()
+            .find(|(n, _)| *n != old_name)
+            .map(|(n, _)| n.clone())
+            .unwrap_or_default();
+        // Only shown: its agent is not started again by it.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let hub = s.client(&rt);
+        let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+        let row = listed
+            .as_ref()
+            .ok()
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|c| c["key"] == json!(old)).cloned())
+            .unwrap_or_default();
+        assert_eq!(
+            (&row["state"], &row["sleeping"]),
+            (&json!("idle"), &json!(true)),
+            "the old chat's agent is not started: {row}"
+        );
+        // Deleted meanwhile: the click says why nothing opened.
+        let forgot = rt.block_on(hub.call_raw("chat.forget", json!({"chat": old})));
+        rt.block_on(hub.close());
+        forgot.map_err(|e| e.to_string())?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!(
+                "[...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}).click(); return true;",
+                json!(new_name)
+            )}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": OPEN, "timeout_ms": 20000}),
+        )?;
+        r.call("island.click", json!({"selector": OPEN}))?;
+        let said = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".fa-notice[role=alert]", "timeout_ms": 20000}),
+        )?;
+        let said = said["text"].as_str().unwrap_or_default();
+        assert!(said.starts_with("Sohbet yeniden açılmadı: "), "{said}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat handed over whose new chat did not get going stays open and says so (#365): the old
 /// chat's transcript asks for a long answer, so the new chat's first turn is one; stopped from
 /// its page, the old chat stays in the list past the close delay, and shown again its page says

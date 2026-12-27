@@ -379,6 +379,7 @@ export interface PageToHost {
   "chat.mcpRefresh": Empty;
   "chat.restart": Empty;
   "chat.handover": ChatHandover;
+  "chat.openHandedFrom": Empty;
   "chat.showSubagent": ChatItemRef;
   "chat.revert": ChatItemRef;
   "chat.openAt": ChatItemRef;
