@@ -306,7 +306,8 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
 
 /// The chat as design/ draws it (ajanlar): your message a bubble on the right, the agent's words
 /// and steps with no head over them ("Sen", the agent's name and mark), a tool call a step on a
-/// line (its verb and what it worked on, a dot on the line), not a chip.
+/// line (its verb and what it worked on, a dot on the line, how long it took at its end), not a
+/// chip.
 #[test]
 fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
     let s = Scratch::new();
@@ -328,7 +329,9 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
                   left: Math.round(box.left - log.left), \
                   head: [getComputedStyle(user, '::before').content, getComputedStyle(user, '::after').content, getComputedStyle(user.querySelector('time')).display], \
                   step: [st.display, st.borderLeftWidth, Math.round(step.getBoundingClientRect().width) >= Math.round(log.width * 0.8), getComputedStyle(step, '::before').content], \
-                  verb: step.querySelector('.head b').textContent });"}),
+                  verb: step.querySelector('.head b').textContent, \
+                  took: (() => { const t = step.querySelector('.head > .t'); if (!t) return null; \
+                    return [t.textContent, Math.round(step.getBoundingClientRect().right - t.getBoundingClientRect().right)]; })() });"}),
         )?;
         let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {seen}"))?;
@@ -343,6 +346,21 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
         // A step: a line across, with its dot.
         assert_eq!(seen["step"], json!(["flex", "1px", true, "\"\""]), "{seen}");
         assert_eq!(seen["verb"], "Alt ajan başlattı", "{seen}");
+        // How long it took (the hub's `endedAt`), at the line's right end ("<0,1 sn", "0,3 sn").
+        let took = seen["took"][0].as_str().unwrap_or("");
+        let figure = took.strip_suffix(" sn").unwrap_or("x");
+        assert!(
+            figure == "<0,1"
+                || figure
+                    .split_once(',')
+                    .is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.len() == 1)
+                || figure.parse::<u32>().is_ok(),
+            "{seen}"
+        );
+        assert!(
+            seen["took"][1].as_i64().is_some_and(|d| d.abs() <= 2),
+            "{seen}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
