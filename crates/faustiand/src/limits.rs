@@ -3,6 +3,12 @@
 //! | Key | Default | Range | Unit | Class |
 //! |---|---|---|---|---|
 //! | `accounts.parallelPerAccount` | none (no limit) | 1–32 | agents | K |
+//! | `accounts.usageInterval` | 5 | 1–60 | min | N |
+//!
+//! `accounts.usageInterval` is v2's interval between reads of an account's usage (usage.js). The
+//! hub reads no usage on a timer: what it shows is what each agent said
+//! ([`crate::limit::usage_windows`]), so the row is kept, set and checked like the others, and
+//! nothing uses it yet.
 //!
 //! The registry itself is item 0zx3k0 (not written yet). The hub reads it only through
 //! [`LimitSource`], as the island manager does (`fa-islands`' `limits`), so the registry plugs in
@@ -32,7 +38,17 @@ pub const PARALLEL_PER_ACCOUNT: Spec = Spec {
     unit: "agents",
 };
 
-const ALL: [Spec; 1] = [PARALLEL_PER_ACCOUNT];
+/// v2's interval between reads of an account's usage, in minutes: kept, and not used (see the
+/// module text).
+pub const USAGE_INTERVAL: Spec = Spec {
+    key: "accounts.usageInterval",
+    default: Some(5),
+    min: 1,
+    max: 60,
+    unit: "min",
+};
+
+const ALL: [Spec; 2] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL];
 
 /// What the hub needs from the limit registry: the current value of a key, or `None` when the
 /// user never set it (the default applies).
@@ -167,6 +183,12 @@ mod tests {
         );
         l.reset(PARALLEL_PER_ACCOUNT.key).unwrap();
         assert_eq!(parallel_per_account(&l), Ok(None), "back to the default");
+        // Kept and checked, though nothing reads it yet.
+        l.set(USAGE_INTERVAL.key, 60).unwrap();
+        assert!(l.set(USAGE_INTERVAL.key, 0).is_err());
+        assert_eq!(read(&l, USAGE_INTERVAL), Ok(Some(60)));
+        l.reset(USAGE_INTERVAL.key).unwrap();
+        assert_eq!(read(&l, USAGE_INTERVAL), Ok(Some(5)), "v2's five minutes");
         assert_eq!(
             l.set("accounts.nope", 1),
             Err(LimitError::UnknownKey("accounts.nope".into()))

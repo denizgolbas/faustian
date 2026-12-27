@@ -202,6 +202,10 @@ enum Waiting {
     ItemEdit(String),
     /// `item.continue` for an item of this project ("Sürdür", "Sohbete git").
     ItemContinue(String),
+    /// `items.create` of an item in this project ("Yeni madde", "Alt iş ekle").
+    ItemAdd(String),
+    /// `item.delete` of an item of this project ("Sil").
+    ItemDelete(String),
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -1634,6 +1638,59 @@ impl ShellPane {
                 out.push(self.call("item.edit", args, Waiting::ItemEdit(project)));
                 out
             }
+            Ask::ItemAdd { parent, title } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == parent.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let args = json!({
+                    "project": project,
+                    "parent": parent,
+                    "items": [{"title": title}],
+                    "folders": self.project_folders(),
+                });
+                self.shell.projects.writing = Some(parent);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("items.create", args, Waiting::ItemAdd(project)));
+                out
+            }
+            // One that could not be read too (the hub deletes its file all the same); never the
+            // goal.
+            Ask::ItemDelete {
+                item,
+                with_children,
+            } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let snap = pj.snapshot.as_ref();
+                let known = snap.and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| l.iter().any(|i| i["id"] == item.as_str()))
+                    || snap.is_some_and(|s| s["rootId"] == item.as_str())
+                {
+                    return vec![];
+                }
+                let args = json!({
+                    "project": project,
+                    "item": item,
+                    "withChildren": with_children,
+                    "folders": self.project_folders(),
+                });
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.delete", args, Waiting::ItemDelete(project)));
+                out
+            }
             Ask::ItemContinue { item } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -1754,7 +1811,8 @@ impl ShellPane {
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
-                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) if *p == project)
+                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemAdd(p)
+                        | Waiting::ItemDelete(p) if *p == project)
                 });
                 if !shown || waiting {
                     return vec![];
@@ -1845,6 +1903,9 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemEdit(_)));
+                let made = self.waiting.iter().any(|(t, w)| {
+                    *t == tag && matches!(w, Waiting::ItemAdd(_) | Waiting::ItemDelete(_))
+                });
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -1872,6 +1933,8 @@ impl ShellPane {
                     why
                 } else if let Some(why) = edit.then(|| state::item_edit_refusal(&detail)).flatten()
                 {
+                    why
+                } else if let Some(why) = made.then(|| state::item_add_refusal(&detail)).flatten() {
                     why
                 } else {
                     state::refusal(&detail).unwrap_or(text)
@@ -2190,6 +2253,30 @@ impl ShellPane {
                             Err(text) => Some(text),
                         };
                         pj.note = said.map(|text| json!({"item": item, "text": text}));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(self.read_snapshot(project));
+                        out
+                    }
+                    // Made or deleted, or not: the project is read again. Made, the page picks the
+                    // new item once it is there; refused, why, by the item asked about.
+                    (waiting @ (Waiting::ItemAdd(_) | Waiting::ItemDelete(_)), result) => {
+                        let (Waiting::ItemAdd(project) | Waiting::ItemDelete(project)) = &waiting
+                        else {
+                            unreachable!("an add or a delete")
+                        };
+                        let project = project.clone();
+                        let pj = &mut self.shell.projects;
+                        let item = pj.writing.take();
+                        if pj.pick.as_deref() != Some(project.as_str()) {
+                            return vec![];
+                        }
+                        match (&waiting, result) {
+                            (Waiting::ItemAdd(_), Ok(v)) => {
+                                pj.made = v["items"][0]["id"].as_str().map(str::to_string);
+                            }
+                            (_, Ok(_)) => {}
+                            (_, Err(text)) => pj.note = Some(json!({"item": item, "text": text})),
+                        }
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         out.push(self.read_snapshot(project));
                         out

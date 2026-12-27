@@ -10988,6 +10988,9 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // At the size it opens at on a large screen: the CI's macOS opens it smaller, where
+        // the projects' columns leave the rows and the buttons out of sight.
+        opening_size(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         go_to(&r, "projects")?;
         let said = r.call(
@@ -11685,6 +11688,188 @@ fn the_projects_detail_writes_an_items_flags_and_what_it_waits_for_into_its_file
     r.end(steps, "quit");
 }
 
+/// The projects view adds and deletes items through the real hub (`items.create`,
+/// `item.delete`), as files: "Yeni madde" in the bar adds one under the goal (v2's "… altındaki
+/// yeni işin başlığı"), picked once made; the detail's "Alt iş ekle" one under the item picked.
+/// "Sil" asks first (v2's "… silinsin mi?", with how many items go with it; "Vazgeç" and Esc
+/// delete nothing), then deletes the file and its log, the items under it too; one that could
+/// not be read is deleted the same way. Pictures go to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`projects-item-add.png`, `projects-item-delete.png`).
+#[test]
+fn the_projects_view_adds_and_deletes_items_as_files() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let items = s.work().join(".faustian/project/items");
+    // The id of the item file whose title is `title`, if there is one.
+    let file_of = |title: &str| -> Option<String> {
+        std::fs::read_dir(&items).ok()?.flatten().find_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let id = name.strip_suffix(".md")?.to_string();
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            text.lines()
+                .any(|l| l.starts_with("title: ") && l.trim_matches(|c| c == '"').ends_with(title))
+                .then_some(id)
+        })
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let det = format!("{pj} .fa-pj-det");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        // A click where a user scrolls to first.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let pick = |id: &str| click(format!("{pj} tbody tr[data-item=\"{id}\"] .nm"));
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+        };
+        wait(format!("{pj} tbody tr[data-item=\"h7j8k9\"]"), "")?;
+
+        // "Yeni madde": under the goal, picked once made.
+        click(format!("{pj} .fa-pj-bar .fa-pj-new"))?;
+        wait(
+            format!("{pj} .fa-pj-main > .fa-pj-adder label"),
+            "Örnek proje: v2 ile aynı okuma altındaki yeni işin başlığı",
+        )?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": format!("{pj} .fa-pj-main > .fa-pj-adder input"),
+                "text": "Yeni bir iş"}),
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-add.png")}),
+        )?;
+        shell(&format!(
+            "document.querySelector('{pj} .fa-pj-main > .fa-pj-adder input').dispatchEvent(new KeyboardEvent('keydown', {{key: 'Enter', bubbles: true}})); return true;"
+        ))?;
+        wait(format!("{det} h2"), "Yeni bir iş")?;
+        gone(format!("{pj} .fa-pj-adder"))?;
+        let top = file_of("Yeni bir iş").ok_or("no file for the new item")?;
+        let parent = |id: &str| -> Option<String> {
+            std::fs::read_to_string(items.join(format!("{id}.md")))
+                .ok()?
+                .lines()
+                .find_map(|l| l.strip_prefix("parent: ").map(str::to_string))
+        };
+        assert_eq!(parent(&top).as_deref(), Some("g0al00"));
+
+        // "Alt iş ekle" under it, and one under that.
+        click(format!("{det} .fa-pj-child"))?;
+        wait(
+            format!("{det} .fa-pj-adder label"),
+            "Yeni bir iş altındaki yeni işin başlığı",
+        )?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-adder input"), "text": "Onun altı"}),
+        )?;
+        click(format!("{det} .fa-pj-adder .fa-pj-go"))?;
+        wait(format!("{det} h2"), "Onun altı")?;
+        let mid = file_of("Onun altı").ok_or("no file for the child")?;
+        assert_eq!(parent(&mid).as_deref(), Some(top.as_str()));
+        click(format!("{det} .fa-pj-child"))?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-adder input"), "text": "En alt"}),
+        )?;
+        click(format!("{det} .fa-pj-adder .fa-pj-go"))?;
+        wait(format!("{det} h2"), "En alt")?;
+        let low = file_of("En alt").ok_or("no file for the grandchild")?;
+        assert_eq!(parent(&low).as_deref(), Some(mid.as_str()));
+
+        // "Sil" asks, with what goes with it; "Vazgeç" and Esc delete nothing.
+        pick(&mid)?;
+        wait(format!("{det} h2"), "Onun altı")?;
+        click(format!("{det} .fa-pj-del"))?;
+        wait(
+            format!("{det} .fa-pj-deleting .fa-pj-q"),
+            "Onun altı ve altındaki 1 iş silinsin mi?",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-delete.png")}),
+        )?;
+        click(format!("{det} .fa-pj-deleting .fa-pj-no"))?;
+        gone(format!("{det} .fa-pj-deleting"))?;
+        click(format!("{det} .fa-pj-del"))?;
+        shell(&format!(
+            "document.querySelector('{det} .fa-pj-deleting').dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true}})); return true;"
+        ))?;
+        gone(format!("{det} .fa-pj-deleting"))?;
+        assert!(items.join(format!("{mid}.md")).exists());
+        // Deleted with the one under it.
+        click(format!("{det} .fa-pj-del"))?;
+        click(format!("{det} .fa-pj-deleting .fa-pj-go"))?;
+        gone(format!("{pj} tbody tr[data-item=\"{mid}\"]"))?;
+        gone(format!("{pj} tbody tr[data-item=\"{low}\"]"))?;
+        for id in [&mid, &low] {
+            assert!(!items.join(format!("{id}.md")).exists(), "{id}.md");
+            assert!(
+                !items.join(format!("{id}.log.jsonl")).exists(),
+                "{id}.log.jsonl"
+            );
+        }
+
+        // The first, with nothing under it now; then one that could not be read.
+        pick(&top)?;
+        wait(format!("{det} h2"), "Yeni bir iş")?;
+        click(format!("{det} .fa-pj-del"))?;
+        wait(
+            format!("{det} .fa-pj-deleting .fa-pj-q"),
+            "Yeni bir iş silinsin mi?",
+        )?;
+        click(format!("{det} .fa-pj-deleting .fa-pj-go"))?;
+        gone(format!("{pj} tbody tr[data-item=\"{top}\"]"))?;
+        assert!(!items.join(format!("{top}.md")).exists());
+        pick("bad001")?;
+        click(format!("{det} .fa-pj-del"))?;
+        wait(
+            format!("{det} .fa-pj-deleting .fa-pj-q"),
+            "bad001 silinsin mi?",
+        )?;
+        click(format!("{det} .fa-pj-deleting .fa-pj-go"))?;
+        gone(format!("{pj} tbody tr[data-item=\"bad001\"]"))?;
+        assert!(!items.join("bad001.md").exists());
+        wait(format!("{pj} .fa-pj-banner"), "1 madde okunamadı")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
@@ -11732,7 +11917,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
             json!({"island": "shell", "selector": format!("{row} .nm")}),
         )?;
         let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
-        // The row's status once the hub's answer is drawn, and the detail's buttons then.
+        // The row's status once the hub's answer is drawn, and the detail's status buttons then.
         let status_is = |words: &str| -> Result<Value, String> {
             r.call(
                 "island.wait_for",
@@ -11745,7 +11930,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
                     "timeout_ms": 20000}),
             )?;
             shell(&format!(
-                "return [...document.querySelectorAll('{det} .fa-pj-acts .fa-pj-btn')].map(b => [b.dataset.to || '', b.textContent, b.disabled]);"
+                "return [...document.querySelectorAll('{det} .fa-pj-acts .fa-pj-btn[data-to]')].map(b => [b.dataset.to, b.textContent, b.disabled]);"
             ))
         };
         let press = |to: &str| -> Result<(), String> {
@@ -11928,6 +12113,9 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // At the size it opens at on a large screen: the CI's macOS opens it smaller, where
+        // the projects' columns leave the rows and the buttons out of sight.
+        opening_size(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let projects = || go_to(&r, "projects");
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";

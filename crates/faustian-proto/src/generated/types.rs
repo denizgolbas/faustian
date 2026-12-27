@@ -1950,7 +1950,7 @@ pub struct ChatSummary {
     /// Started with the team on (agent.start team); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
-    /// The permission question the chat waits on (state permission): its title (at most 120 characters) and its item id (permission.answer's item); absent when none is open.
+    /// The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<ChatSummaryPermission>,
 }
@@ -1964,9 +1964,27 @@ pub struct ChatSummaryStartedBy {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSummaryPermissionOptions {
+    pub id: String,
+    pub name: String,
+    /// allow_once, allow_always, reject_once or reject_always.
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSummaryPermission {
     pub title: String,
     pub item: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(rename = "askedAt")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at: Option<i64>,
+    #[serde(rename = "toolKind")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<ChatSummaryPermissionOptions>>,
 }
 
 /// A chat item in short text (v2 link/transcript.js compact()).
