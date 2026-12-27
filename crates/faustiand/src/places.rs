@@ -73,15 +73,27 @@ fn tidy(p: &Path) -> PathBuf {
     out
 }
 
-/// `p` as the same folder is said whichever way it was reached: on Unix its real path (git
-/// writes a worktree's link to its repository so, `/private/tmp` for `/tmp` on a Mac), else
-/// tidied; as it was when it cannot be read.
+/// `p` as the same folder is said whichever way it was reached: its real path (git writes a
+/// worktree's link to its repository so: `/private/tmp` for `/tmp` on a Mac, the long name for
+/// a short 8.3 one on Windows), on Windows without the `\\?\` it is read with; tidied when it
+/// cannot be read.
 pub fn real(p: &Path) -> PathBuf {
-    #[cfg(unix)]
-    if let Ok(r) = std::fs::canonicalize(p) {
-        return r;
+    std::fs::canonicalize(p).map_or_else(|_| tidy(p), plain)
+}
+
+/// A path as read on Windows (`\\?\C:\…`, `\\?\UNC\host\…`) as it is said elsewhere
+/// (`C:\…`, `\\host\…`); elsewhere as it is.
+fn plain(p: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
     }
-    tidy(p)
+    p
 }
 
 /// The project a chat's folder is in, as `chats.list` says it (`project`): the git repository
@@ -341,6 +353,30 @@ mod tests {
             (plain.to_string_lossy().as_ref(), "notes", None)
         );
         assert_eq!(Project::of_with("", None), None, "no folder");
+    }
+
+    #[test]
+    fn a_real_path_is_said_without_windows_prefix() {
+        let t = tempfile::tempdir().unwrap();
+        let r = real(t.path()).to_string_lossy().into_owned();
+        assert!(!r.starts_with(r"\\?\"), "{r}");
+        assert!(Path::new(&r).is_dir(), "{r}");
+        if cfg!(windows) {
+            assert_eq!(
+                plain(PathBuf::from(r"\\?\C:\a\b")),
+                PathBuf::from(r"C:\a\b")
+            );
+            assert_eq!(
+                plain(PathBuf::from(r"\\?\UNC\host\share\x")),
+                PathBuf::from(r"\\host\share\x")
+            );
+        } else {
+            assert_eq!(plain(PathBuf::from("/a/b")), PathBuf::from("/a/b"));
+        }
+        assert_eq!(
+            real(Path::new("/no/such/./x/../y")),
+            tidy(Path::new("/no/such/y"))
+        );
     }
 
     #[test]
