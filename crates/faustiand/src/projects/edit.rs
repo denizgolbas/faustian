@@ -6,17 +6,22 @@
 //! was read, nothing through a link; a file that cannot be read is never written. The log gets
 //! `{kind: edit, fields}`.
 //!
-//! For now the Faustian app's only (`item_edit_ui_only` to any other connection, refused in
-//! [`super::call`]): what an agent may change of an item comes with v2's permissions, later.
+//! Moving an item (`item.move`) and a list of changes (`items.update`) are v2's too, written the
+//! same way, each item it changes logged.
+//!
+//! For now the Faustian app's only (`item_edit_ui_only`, `item_move_ui_only`,
+//! `items_update_ui_only` to any other connection, refused in [`super::call`]): what an agent
+//! may change of an item comes with v2's permissions, later.
 
-use super::model::{self, Item};
+use super::model::{self, Entry, Item, Items};
 use super::write::{self, bad_coded, conflict, failed};
-use super::{Projects, frontmatter, plain};
+use super::{Project, Projects, frontmatter, plain};
 use faustian_hub_wire::HubError;
 use serde_json::{Map, Value, json};
+use std::path::PathBuf;
 
 /// The ops this module answers.
-pub const OPS: [&str; 1] = ["item.edit"];
+pub const OPS: [&str; 3] = ["item.edit", "item.move", "items.update"];
 
 /// v2's `str(v, max)`: a string argument cut to `max` UTF-16 units, as JavaScript counts them
 /// (a pair split there is left out whole, where v2 would keep half of it); anything else is
@@ -222,9 +227,9 @@ fn changes(p: &super::Project, now: &Item, args: &Map<String, Value>) -> Result<
     Ok(c)
 }
 
-/// v2's `brief` of the item as it is now.
-fn brief(p: &super::Project, it: &Item) -> Value {
-    let idx = model::index(&p.items, &p.root_id());
+/// v2's `brief` of an item, numbered as `items` has it.
+fn brief_in(p: &Project, items: &Items, it: &Item) -> Value {
+    let idx = model::index(items, &p.root_id());
     let mut m = Map::new();
     m.insert("project".into(), json!(p.id));
     m.insert("id".into(), json!(it.id));
@@ -242,61 +247,330 @@ fn brief(p: &super::Project, it: &Item) -> Value {
     Value::Object(m)
 }
 
-/// Answers one of [`OPS`].
-pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
-    if op != "item.edit" {
-        return Err(HubError::new(
-            faustian_proto::ErrorCode::UnknownOp,
-            format!("unknown operation: {op}"),
-        ));
-    }
-    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let p = all.project_for_item(args)?;
-    let it = p.item_of(args.get("item").and_then(Value::as_str))?;
-    write::writable(p, &it.id)?;
-    let file = p.dir.join("items").join(format!("{}.md", it.id));
+/// An item's file as it is on disk now, not as the call began: its path, bytes and what it says.
+/// One that cannot be read is refused, and so never written over.
+struct Now {
+    file: PathBuf,
+    old: Vec<u8>,
+    item: Item,
+}
+
+fn read_now(p: &Project, id: &str) -> Result<Now, HubError> {
+    write::writable(p, id)?;
+    let file = p.dir.join("items").join(format!("{id}.md"));
     let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
-    let Ok(text_now) = std::str::from_utf8(&old) else {
+    let Ok(text) = std::str::from_utf8(&old) else {
         return Err(failed("the item's file is not UTF-8; it is not written"));
     };
-    // The file as it is now, not as the call began; one that cannot be read is never written.
-    let now = match model::read_item(text_now, &it.id, "", "") {
-        model::Entry::Item(i) => i,
-        model::Entry::Error { error, .. } => {
-            return Err(failed(format!(
-                "the file of item {} cannot be read ({error}); fix it by hand",
-                it.id
-            )));
+    match model::read_item(text, id, "", "") {
+        Entry::Item(item) => Ok(Now {
+            item: *item,
+            file,
+            old,
+        }),
+        Entry::Error { error, .. } => Err(failed(format!(
+            "the file of item {id} cannot be read ({error}); fix it by hand"
+        ))),
+    }
+}
+
+impl Now {
+    /// Writes `lines`, then `updated` and the next revision, and the body as `body` says when
+    /// given; what the item says then.
+    fn write(
+        self,
+        mut lines: Vec<(&str, Value)>,
+        body: Option<&frontmatter::Body>,
+    ) -> Result<Item, HubError> {
+        let text = std::str::from_utf8(&self.old).expect("read as UTF-8");
+        let mut item = self.item;
+        item.rev += 1;
+        lines.push(("updated", json!(write::now_iso())));
+        lines.push(("rev", json!(item.rev)));
+        let mut new = write::set_fields(text, &lines)?;
+        if let Some(b) = body {
+            new = write::set_body(&new, b)?;
+            item.body = b.clone();
         }
-    };
+        write::replace(&self.file, Some(&self.old), &new)?;
+        Ok(item)
+    }
+}
+
+fn log(p: &Project, id: &str, kind: &str, more: Map<String, Value>) -> Result<(), HubError> {
+    let mut entry = Map::new();
+    entry.insert("by".into(), json!("user"));
+    entry.insert("kind".into(), json!(kind));
+    entry.extend(more);
+    write::append_log(&p.dir, id, entry)
+}
+
+fn edit(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+    let it = p.item_of(args.get("item").and_then(Value::as_str))?;
+    let now = read_now(p, &it.id)?;
     if let Some(want) = args.get("expectRev").and_then(Value::as_i64)
-        && want != now.rev
+        && want != now.item.rev
     {
         let mut e = conflict(format!(
             "changed meanwhile (revision {}, not {want}); here is the current text",
-            now.rev
+            now.item.rev
         ));
-        e.detail = json!({"current": p.detail(&now)}).as_object().cloned();
+        e.detail = json!({"current": p.detail(&now.item)}).as_object().cloned();
         return Err(e);
     }
-    let mut c = changes(p, &now, args)?;
+    let c = changes(p, &now.item, args)?;
     if c.fields.is_empty() {
-        return Ok(brief(p, &now));
+        return Ok(brief_in(p, &p.items, &now.item));
     }
-    c.item.rev = now.rev + 1;
-    c.lines.push(("updated", json!(write::now_iso())));
-    c.lines.push(("rev", json!(c.item.rev)));
-    let mut new = write::set_fields(text_now, &c.lines)?;
-    if c.body {
-        new = write::set_body(&new, &c.item.body)?;
+    let mut item = now.write(c.lines, c.body.then_some(&c.item.body))?;
+    item = Item {
+        rev: item.rev,
+        ..c.item
+    };
+    let mut more = Map::new();
+    more.insert("fields".into(), json!(c.fields));
+    log(p, &item.id, "edit", more)?;
+    Ok(brief_in(p, &p.items, &item))
+}
+
+/// v2's `move`: under `parent` (its own by default), before or after a sibling there (the end by
+/// default), never under itself. Its order key goes between its new neighbours'; when there is no
+/// room between them (keys written by hand), the siblings are numbered again (v2's `spread`), and
+/// each whose key changes is written too.
+fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+    let root = p.root_id();
+    let it = p.item_of(args.get("item").and_then(Value::as_str))?;
+    if it.id == root {
+        return Err(bad_coded(
+            "item_goal_kept",
+            json!({}),
+            "the project's goal cannot be moved",
+        ));
     }
-    write::replace(&file, Some(&old), &new)?;
-    let mut entry = Map::new();
-    entry.insert("by".into(), json!("user"));
-    entry.insert("kind".into(), json!("edit"));
-    entry.insert("fields".into(), json!(c.fields));
-    write::append_log(&p.dir, &it.id, entry)?;
-    Ok(brief(p, &c.item))
+    let named = |k: &str| args.get(k).filter(|v| super::truthy(v)).map(js_string);
+    let parent = match named("parent") {
+        Some(r) => p.item_of(Some(&r))?.id.clone(),
+        None => match &it.parent {
+            Some(id) if p.items.contains_key(id) => id.clone(),
+            _ => root.clone(),
+        },
+    };
+    if parent == it.id || model::ancestors(&p.items, &parent, &root).contains(&it.id) {
+        return Err(bad_coded(
+            "item_under_itself",
+            json!({}),
+            "an item cannot move under itself",
+        ));
+    }
+    let idx = model::index(&p.items, &root);
+    let siblings: Vec<&Item> = idx
+        .children_of(&parent)
+        .iter()
+        .filter(|id| **id != it.id)
+        .filter_map(|id| p.items.get(id).and_then(Entry::item))
+        .collect();
+    let place = |r: String| -> Result<Option<usize>, HubError> {
+        let x = p.item_of(Some(&r))?;
+        Ok(siblings.iter().position(|s| s.id == x.id))
+    };
+    let at = if let Some(b) = named("before") {
+        place(b)?.ok_or_else(|| not_sibling("before"))?
+    } else if let Some(a) = named("after") {
+        place(a)?.ok_or_else(|| not_sibling("after"))? + 1
+    } else {
+        siblings.len()
+    };
+    let lo = if at > 0 {
+        siblings[at - 1].order.as_str()
+    } else {
+        ""
+    };
+    let hi = siblings.get(at).map_or("", |s| s.order.as_str());
+    // Its file first: one that cannot be read stops the move before any sibling is written.
+    let now = read_now(p, &it.id)?;
+    let mut items = p.items.clone();
+    let order = match model::between(lo, hi) {
+        Some(o) => o,
+        None => {
+            // No room between these keys (written by hand): the siblings are numbered again.
+            let keys = model::spread(siblings.len() + 1);
+            for (i, s) in siblings.iter().enumerate() {
+                let key = &keys[if i < at { i } else { i + 1 }];
+                if s.order != *key {
+                    let x = read_now(p, &s.id)?.write(vec![("order", json!(key))], None)?;
+                    let x = Item {
+                        order: key.clone(),
+                        ..x
+                    };
+                    items.insert(x.id.clone(), Entry::Item(Box::new(x)));
+                }
+            }
+            keys[at].clone()
+        }
+    };
+    let from = now.item.parent.clone();
+    let mut lines = Vec::new();
+    if from.as_deref() != Some(parent.as_str()) {
+        lines.push(("parent", json!(parent)));
+    }
+    lines.push(("order", json!(order)));
+    let moved = now.write(lines, None)?;
+    let moved = Item {
+        parent: Some(parent.clone()),
+        order,
+        ..moved
+    };
+    items.insert(moved.id.clone(), Entry::Item(Box::new(moved.clone())));
+    let mut more = Map::new();
+    more.insert("from".into(), json!(from));
+    more.insert("to".into(), json!(parent));
+    log(p, &moved.id, "move", more)?;
+    Ok(brief_in(p, &items, &moved))
+}
+
+/// v2's refusal of a `before` or `after` that is no sibling under the new parent.
+fn not_sibling(side: &str) -> HubError {
+    bad_coded(
+        "item_not_sibling",
+        json!({"side": side}),
+        format!("{side}: not a sibling there"),
+    )
+}
+
+/// v2's `updateItems`: a list of changes, each to one item, each written (its revision counted)
+/// and logged with the keys it gave. An empty title is no change. A change refused after others
+/// were written leaves them written, as v2 does, and says which.
+fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+    let Some(Value::Array(specs)) = args.get("items") else {
+        return Err(bad_coded(
+            "items_not_a_list",
+            json!({}),
+            "items must be a list",
+        ));
+    };
+    let mut out = Vec::new();
+    match update_each(p, specs, &mut out) {
+        Ok(()) => Ok(json!({"items": out})),
+        // v2 keeps what was written before a change it refuses: the refusal says which
+        // (`written`, their briefs), for the page to say what was not.
+        Err(mut e) if !out.is_empty() => {
+            e.detail
+                .get_or_insert_with(Map::new)
+                .insert("written".into(), Value::Array(out));
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Each change of [`update`] in turn, its brief in `out` once written.
+fn update_each(p: &Project, specs: &[Value], out: &mut Vec<Value>) -> Result<(), HubError> {
+    let mut items = p.items.clone();
+    for spec in specs {
+        let Value::Object(spec) = spec else {
+            return Err(bad_coded(
+                "item_not_an_object",
+                json!({}),
+                "every change must be an object",
+            ));
+        };
+        let at = with_items(p, items.clone());
+        let id = at
+            .item_of(spec.get("item").map(js_string).as_deref())?
+            .id
+            .clone();
+        let now = read_now(p, &id)?;
+        let mut it = now.item.clone();
+        let mut lines: Vec<(&str, Value)> = Vec::new();
+        let mut body = false;
+        if spec.contains_key("title") {
+            let t = frontmatter::js_trim(&text(spec.get("title"), 200)).to_string();
+            if !t.is_empty() {
+                lines.push(("title", json!(t)));
+                it.title = t;
+            }
+        }
+        if spec.contains_key("description") {
+            it.body.description = text(spec.get("description"), 10000);
+            body = true;
+        }
+        if spec.contains_key("appendDescription") {
+            let add = frontmatter::js_trim(&text(spec.get("appendDescription"), 10000)).to_string();
+            if !add.is_empty() {
+                it.body.description = if it.body.description.is_empty() {
+                    add
+                } else {
+                    format!("{}\n\n{add}", it.body.description)
+                };
+                body = true;
+            }
+        }
+        if spec.contains_key("criteria") {
+            it.body.criteria = criteria(spec.get("criteria"));
+            body = true;
+        }
+        if spec.contains_key("flags") {
+            it.flags = match spec.get("flags") {
+                Some(Value::Array(l)) => l
+                    .iter()
+                    .map(flag_word)
+                    .filter(|f| !f.is_empty())
+                    .take(20)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            lines.push(("flags", json!(it.flags)));
+        }
+        if spec.contains_key("size") {
+            it.size = size_word(spec.get("size"));
+            let v = if it.size.is_empty() {
+                Value::Null
+            } else {
+                json!(it.size)
+            };
+            lines.push(("size", v));
+        }
+        let written = now.write(lines, body.then_some(&it.body))?;
+        let it = Item {
+            rev: written.rev,
+            ..it
+        };
+        let keys: Vec<&String> = spec.keys().filter(|k| *k != "item").collect();
+        let mut more = Map::new();
+        more.insert("fields".into(), json!(keys));
+        log(p, &it.id, "edit", more)?;
+        items.insert(it.id.clone(), Entry::Item(Box::new(it.clone())));
+        out.push(brief_in(p, &items, &it));
+    }
+    Ok(())
+}
+
+/// The project as it is with `items` instead of its own.
+pub(super) fn with_items(p: &Project, items: Items) -> Project {
+    Project {
+        id: p.id.clone(),
+        dir: p.dir.clone(),
+        folder: p.folder.clone(),
+        personal: p.personal,
+        config: p.config.clone(),
+        runtime: p.runtime.clone(),
+        items,
+    }
+}
+
+/// Answers one of [`OPS`].
+pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let p = all.project_for_item(args)?;
+    match op {
+        "item.edit" => edit(p, args),
+        "item.move" => move_item(p, args),
+        "items.update" => update(p, args),
+        other => Err(HubError::new(
+            faustian_proto::ErrorCode::UnknownOp,
+            format!("unknown operation: {other}"),
+        )),
+    }
 }
 
 #[cfg(test)]

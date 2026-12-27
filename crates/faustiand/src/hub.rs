@@ -1842,6 +1842,19 @@ impl Hub {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
         });
         let last = tokio::task::block_in_place(|| start::last_worker(&all, args))?;
+        let (chat, nickname, resumed) = self.item_chat(&last)?;
+        Ok(last.answer(&chat, &nickname, resumed))
+    }
+
+    /// The item's last worker chat ([`crate::projects::start::last_worker`]) as the hub can give
+    /// it now: its key, nickname and how it was taken up. The hub's chat as it is, opened again
+    /// when closed ("open", "reopened"); else a new chat taking up its session in its worktree,
+    /// with its name when free ("new"; the runtime row then names it).
+    fn item_chat(
+        self: &Arc<Self>,
+        last: &crate::projects::start::Last,
+    ) -> Result<(String, String, &'static str), HubError> {
+        use crate::projects::start;
         // The hub's chat, as it is: opened again when closed.
         if let Some(key) = &last.chat {
             let found = {
@@ -1854,7 +1867,7 @@ impl Hub {
                 }
                 self.bind_item_chat(key, last.bound.clone());
                 let resumed = if closed { "reopened" } else { "open" };
-                return Ok(last.answer(key, &nickname, resumed));
+                return Ok((key.clone(), nickname, resumed));
             }
         }
         if last.session_id.is_empty() {
@@ -1889,12 +1902,137 @@ impl Hub {
             Some(last.session_id.clone()),
             |_| {},
         )?;
-        if let Err(e) = tokio::task::block_in_place(|| start::rebind(&last, &chat)) {
+        if let Err(e) = tokio::task::block_in_place(|| start::rebind(last, &chat)) {
             let _ = self.forget_chat(json!({"chat": chat}).as_object().expect("an object"));
             return Err(e);
         }
         self.bind_item_chat(&chat, last.bound.clone());
-        Ok(last.answer(&chat, &nickname, "new"))
+        Ok((chat, nickname, "new"))
+    }
+
+    /// A reopened item's comment goes to its last worker chat, as v2's `deliver` does
+    /// (`item.reopen`, and `item.setStatus` to reopened): the chat taken up as [`Hub::item_chat`]
+    /// takes it, and the comment sent there as the user's message. The answer says where
+    /// (`sent: {chat, resumed}`), or `sent: null` when the item has no worker chat. The status is
+    /// written already: a comment that could not be sent says why (`notSent: {message, detail}`).
+    fn tell_reopened(
+        self: &Arc<Self>,
+        op: &str,
+        args: &Map<String, Value>,
+        mut answer: Value,
+    ) -> Value {
+        use crate::projects::{edit, frontmatter, start};
+        let reopened =
+            op == "item.reopen" || args.get("status").and_then(Value::as_str) == Some("reopened");
+        if !reopened {
+            return answer;
+        }
+        // The comment as v2 logs it: item.reopen's trimmed and at most 8000, setStatus's 10000.
+        let comment = if op == "item.reopen" {
+            frontmatter::js_trim(&edit::text(args.get("comment"), 8000)).to_string()
+        } else {
+            edit::text(args.get("comment"), 10000)
+        };
+        let home = places::home();
+        let all = tokio::task::block_in_place(|| {
+            crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
+        });
+        let code_of = |e: &HubError| {
+            e.detail
+                .as_ref()
+                .and_then(|d| d.get("code"))
+                .and_then(Value::as_str)
+                .map(String::from)
+        };
+        let sent = match tokio::task::block_in_place(|| start::last_worker(&all, args)) {
+            // No worker chat: no one to tell (v2 delivers nothing).
+            Err(e) if code_of(&e).as_deref() == Some("item_no_chat") => Ok(Value::Null),
+            Err(e) => Err(e),
+            Ok(last) => self.item_chat(&last).and_then(|(chat, _, resumed)| {
+                self.chat_send(
+                    json!({"chat": chat, "text": comment})
+                        .as_object()
+                        .expect("an object"),
+                )?;
+                Ok(json!({"chat": chat, "resumed": resumed}))
+            }),
+        };
+        if let Some(o) = answer.as_object_mut() {
+            match sent {
+                Ok(s) => {
+                    o.insert("sent".into(), s);
+                }
+                Err(e) => {
+                    o.insert("sent".into(), Value::Null);
+                    o.insert(
+                        "notSent".into(),
+                        json!({"message": e.message, "detail": e.detail}),
+                    );
+                }
+            }
+        }
+        answer
+    }
+
+    /// An accepted item's last worker chat says so, as v2's `deliver` of a notice does: a line
+    /// `accepted: <title>` (`item_accepted {title}`) in that chat when the hub has it open, said
+    /// to no agent. A chat closed, gone or never started gets nothing, as in v2.
+    fn tell_accepted(&self, args: &Map<String, Value>, answer: Value) -> Value {
+        use crate::projects::start;
+        let title = answer["title"].as_str().unwrap_or_default().to_string();
+        let home = places::home();
+        let last = tokio::task::block_in_place(|| {
+            let all = crate::projects::Projects::discover(
+                home.as_deref(),
+                &crate::projects::folders_of(args),
+            );
+            start::last_worker(&all, args)
+        });
+        if let Ok(start::Last {
+            chat: Some(key), ..
+        }) = last
+        {
+            let told = {
+                let mut chats = self.chats.lock().unwrap();
+                Self::find(&mut chats, &key)
+                    .filter(|e| !e.chat.closed)
+                    .map(|e| {
+                        e.chat.notice(&Notice::new(
+                            "item_accepted",
+                            json!({"title": title}),
+                            format!("accepted: {title}"),
+                        ))
+                    })
+                    .is_some()
+            };
+            if told {
+                self.poke();
+            }
+        }
+        answer
+    }
+
+    /// One of the projects' ops ([`crate::projects::call`]), read and written off the hub's
+    /// threads.
+    fn projects_op(
+        &self,
+        conn: &Conn,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        tokio::task::block_in_place(|| {
+            let ui = conn.role() == Role::Ui;
+            let r = crate::projects::call(op, args, places::home().as_deref(), ui);
+            // The projects the page shows are the ones watched: the app's folders, and the
+            // home's again each time it lists them (one added there meanwhile).
+            if ui && r.is_ok() {
+                self.projects_follow(
+                    (op == "project.list" || args.contains_key("folders"))
+                        .then(|| crate::projects::folders_of(args)),
+                );
+            }
+            r
+        })
     }
 
     /// Chat `chat` works on the item `b` keeps: its session id goes in its runtime row once
@@ -3844,19 +3982,14 @@ impl Handler for Hub {
             "places.list" => Ok(self.places(&args)),
             "item.start" => me.item_start(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
-            op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
-                let ui = conn.role() == Role::Ui;
-                let r = crate::projects::call(op, &args, places::home().as_deref(), ui);
-                // The projects the page shows are the ones watched: the app's folders, and the
-                // home's again each time it lists them (one added there meanwhile).
-                if ui && r.is_ok() {
-                    self.projects_follow(
-                        (op == "project.list" || args.contains_key("folders"))
-                            .then(|| crate::projects::folders_of(&args)),
-                    );
-                }
-                r
-            }),
+            // A reopened item's comment goes to its agent too.
+            op @ ("item.reopen" | "item.setStatus") => self
+                .projects_op(conn, op, &args)
+                .map(|answer| me.tell_reopened(op, &args, answer)),
+            "item.accept" => self
+                .projects_op(conn, "item.accept", &args)
+                .map(|answer| me.tell_accepted(&args, answer)),
+            op if crate::projects::OPS.contains(&op) => self.projects_op(conn, op, &args),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
             "chat.unqueue" => self.unqueue(&args),

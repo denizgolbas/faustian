@@ -93,7 +93,8 @@ fn opts(a: &Args, hub: Hub, hub_bin: Option<PathBuf>, ext: PathBuf) -> RunOpts {
         .get("expect-build")
         .map(str::to_string)
         .unwrap_or_else(|| match hub {
-            Hub::Rust => "rust".into(),
+            // What faustiand writes in its hub.json (crates/faustiand/src/daemon.rs).
+            Hub::Rust => "dev".into(),
             _ => "node-sea".into(),
         });
     RunOpts {
@@ -263,7 +264,11 @@ fn discover(a: &Args) -> ExitCode {
             .as_ref()
             .map(|o| o.quarantine.clone())
             .unwrap_or_default(),
-        registered: old.map(|o| o.registered).unwrap_or_default(),
+        registered: old
+            .as_ref()
+            .map(|o| o.registered.clone())
+            .unwrap_or_default(),
+        not_equivalent: old.map(|o| o.not_equivalent).unwrap_or_default(),
     };
     let n = m.hub_tests().count();
     let differs = manifest::against_pinned(
@@ -394,7 +399,9 @@ fn run_cmd(a: &Args) -> ExitCode {
             files.len(),
             a.jobs()
         );
-        run::run_files(&opts(a, hub, hub_bin.clone(), ext), &files)
+        let mut results = run::run_files(&opts(a, hub, hub_bin.clone(), ext), &files);
+        run::not_equivalent(&mut results, hub, &m.not_equivalent);
+        results
     };
     let result = RunResult {
         oracle: 1,

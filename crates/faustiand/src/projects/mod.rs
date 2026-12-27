@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 11] = [
+pub const OPS: [&str; 13] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -41,6 +41,8 @@ pub const OPS: [&str; 11] = [
     "item.reopen",
     "item.drop",
     "item.edit",
+    "item.move",
+    "items.update",
     "items.create",
     "item.delete",
 ];
@@ -568,7 +570,14 @@ impl Project {
             }
         }
         match found {
-            None => Err(not_found("item", format!("no item {text}"))),
+            None => {
+                let mut e = not_found("item", format!("no item {text}"));
+                if let Some(d) = e.detail.as_mut() {
+                    d.insert("code".into(), json!("item_unknown"));
+                    d.insert("args".into(), json!({"ref": text}));
+                }
+                Err(e)
+            }
             Some((id, Entry::Error { error, .. })) => Err(HubError::new(
                 ErrorCode::Failed,
                 format!("the file of item {id} cannot be read ({error}); fix it by hand"),
@@ -801,8 +810,8 @@ pub fn call(
     ui: bool,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
-    // Items are made, edited and deleted by the app only, for now: `item_edit_ui_only`,
-    // `items_create_ui_only`, `item_delete_ui_only`.
+    // Items are made, changed and deleted by the app only, for now: `item_edit_ui_only`,
+    // `item_move_ui_only`, `items_update_ui_only`, `items_create_ui_only`, `item_delete_ui_only`.
     if !ui && (edit::OPS.contains(&op) || create::OPS.contains(&op)) {
         let mut e = HubError::new(
             ErrorCode::Refused,

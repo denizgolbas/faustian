@@ -231,7 +231,8 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
         }
         match (got, case.get("data"), case.get("error")) {
             (Ok(v), Some(want), None) => {
-                let v = normal(&v, &base.to_string_lossy(), op != "items.create");
+                let made_or_changed = ["items.create", "items.update"].contains(&op);
+                let v = normal(&v, &base.to_string_lossy(), !made_or_changed);
                 let mut v: Value = serde_json::from_str(&hide_ids(v.to_string(), &fresh)).unwrap();
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
@@ -271,10 +272,29 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
         }
         // An item's file after the call, as v2 writes it (v2's `updated` is another moment).
         let item_file = |id: &str| base.join(format!("repo/.faustian/project/items/{id}.md"));
-        if let (Some(id), Some(want)) = (case["file"].as_str(), case["text"].as_str()) {
-            let text = golden_text(&item_file(id), &["updated"], &fresh);
-            if text != want {
-                wrong.push(format!("{said}: the file is\n{text}\nv2 wrote\n{want}"));
+        // An item a batch made is named as the golden file names it; its created line is now.
+        let named = |id: &str| -> String {
+            let real = fresh.iter().find(|(_, n)| n == id).map(|(r, _)| r.as_str());
+            let keys: &[&str] = match real {
+                Some(_) => &["updated", "created"],
+                None => &["updated"],
+            };
+            golden_text(&item_file(real.unwrap_or(id)), keys, &fresh)
+        };
+        let files: Vec<&str> = match &case["file"] {
+            Value::String(id) => vec![id.as_str()],
+            Value::Array(l) => l.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let wants: Vec<&str> = match &case["text"] {
+            Value::String(t) => vec![t.as_str()],
+            Value::Array(l) => l.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        for (id, want) in files.iter().zip(&wants) {
+            let text = named(id);
+            if text != *want {
+                wrong.push(format!("{said}: {id}'s file is\n{text}\nv2 wrote\n{want}"));
             }
         }
         // The files a batch made, as v2 writes new items.
@@ -2168,4 +2188,361 @@ async fn items_are_made_and_deleted_with_their_logs_and_runtime() {
         }
     }
     assert!(items.join("t6v7w8.md").exists(), "the CLI deleted nothing");
+}
+
+/// Moving where two siblings' keys leave no room (written by hand): the siblings are numbered
+/// again as v2 numbers them (what v2 gives on the same files: gn, nb, tn), each written whose key
+/// changes (CRLF kept), and the move logged. A list of changes logs the keys each gave. A move or
+/// a list v2 refuses is refused with a code (`detail {code, args}`), an item not found with
+/// `item_unknown {ref}`. Any connection but the app's is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_with_no_room_numbers_the_siblings_again() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let m = read("m0n1p2").replace("\norder: t\n", "\norder: w\n");
+    std::fs::write(items.join("m0n1p2.md"), m).unwrap();
+    let log = |id: &str| -> Value {
+        let text = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
+        serde_json::from_str(text.lines().last().unwrap()).unwrap()
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let moved = c
+        .call_raw("item.move", json!({"item": "h7j8k9", "after": "m0n1p2"}))
+        .await
+        .unwrap();
+    let updated = c
+        .call_raw(
+            "items.update",
+            json!({"items": [{"item": "t6v7w8", "title": "Windows, again", "size": "s"}]}),
+        )
+        .await
+        .unwrap();
+    // The second change names no item: the first stays written, and the refusal says so.
+    let half = c
+        .call_raw(
+            "items.update",
+            json!({"items": [{"item": "a1b2c3", "flags": ["half"]}, {"item": "nothing here"}]}),
+        )
+        .await;
+    // Refused with a code for the page to say each in its own words; nothing written.
+    let mut refused = Vec::new();
+    for (op, args) in [
+        ("item.move", json!({"item": "g0al00", "after": "m0n1p2"})),
+        ("item.move", json!({"item": "d4e5f6", "parent": "h7j8k9"})),
+        ("item.move", json!({"item": "h7j8k9", "before": "a1b2c3"})),
+        ("item.move", json!({"item": "h7j8k9", "after": "a1b2c3"})),
+        ("items.update", json!({"items": "h7j8k9"})),
+        ("items.update", json!({"items": [3]})),
+    ] {
+        match c.call_raw(op, args).await {
+            Err(LinkError::Hub { code, detail, .. }) => {
+                let d = Value::Object(detail.unwrap_or_default());
+                refused.push((code, json!({"code": d["code"], "args": d["args"]})));
+            }
+            other => panic!("{op} is not refused: {other:?}"),
+        }
+    }
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let cli_move = cli
+        .call_raw("item.move", json!({"item": "h7j8k9", "before": "m0n1p2"}))
+        .await;
+    let cli_update = cli
+        .call_raw(
+            "items.update",
+            json!({"items": [{"item": "h7j8k9", "size": "L"}]}),
+        )
+        .await;
+    cli.close().await;
+    stop(c, &root).await;
+
+    assert_eq!(
+        (&moved["number"], &moved["rev"]),
+        (&json!("3.2"), &json!(2))
+    );
+    let key = |id: &str| {
+        let t = read(id);
+        let order = t
+            .lines()
+            .find_map(|l| l.strip_prefix("order: "))
+            .unwrap()
+            .to_string();
+        let rev = t
+            .lines()
+            .find_map(|l| l.strip_prefix("rev: "))
+            .unwrap()
+            .to_string();
+        (order.trim_end().to_string(), rev.trim_end().to_string())
+    };
+    assert_eq!(
+        (key("m0n1p2"), key("h7j8k9")),
+        (
+            ("gn".to_string(), "5".to_string()),
+            ("nb".to_string(), "2".to_string())
+        )
+    );
+    // t6v7w8 renumbered (tn, rev 3), then updated (rev 4).
+    assert_eq!(key("t6v7w8"), ("tn".to_string(), "4".to_string()));
+    let crlf = read("t6v7w8");
+    assert!(
+        !crlf.replace("\r\n", "").contains('\n'),
+        "CRLF kept: {crlf:?}"
+    );
+    assert!(
+        crlf.contains("\r\ntitle: \"Windows, again\"\r\n") && crlf.contains("\r\nsize: S\r\n"),
+        "{crlf:?}"
+    );
+    let l = log("h7j8k9");
+    assert_eq!(
+        (&l["by"], &l["kind"], &l["from"], &l["to"]),
+        (
+            &json!("user"),
+            &json!("move"),
+            &json!("d4e5f6"),
+            &json!("d4e5f6")
+        )
+    );
+    assert_eq!(updated["items"][0]["title"], "Windows, again");
+    let l = log("t6v7w8");
+    assert_eq!(
+        (&l["kind"], &l["fields"]),
+        (&json!("edit"), &json!(["title", "size"]))
+    );
+    for (got, code) in [
+        (cli_move, "item_move_ui_only"),
+        (cli_update, "items_update_ui_only"),
+    ] {
+        match got {
+            Err(LinkError::Hub {
+                code: c, detail, ..
+            }) => {
+                assert_eq!(c, Some(faustian_proto::ErrorCode::Refused));
+                assert_eq!(detail.unwrap()["code"], code);
+            }
+            other => panic!("{code}: {other:?}"),
+        }
+    }
+    assert_eq!(key("h7j8k9").0, "nb", "the CLI moved nothing");
+    match half {
+        Err(LinkError::Hub {
+            code,
+            message,
+            detail,
+            ..
+        }) => {
+            let d = detail.unwrap();
+            assert_eq!(
+                (code, message.as_str(), &d["what"]),
+                (
+                    Some(faustian_proto::ErrorCode::NotFound),
+                    "no item nothing here",
+                    &json!("item")
+                )
+            );
+            assert_eq!(
+                (&d["written"][0]["id"], &d["written"][0]["flags"]),
+                (&json!("a1b2c3"), &json!(["half"]))
+            );
+            assert_eq!(
+                (d.get("code"), d.get("args")),
+                (
+                    Some(&json!("item_unknown")),
+                    Some(&json!({"ref": "nothing here"}))
+                )
+            );
+        }
+        other => panic!("a half-done list is not refused: {other:?}"),
+    }
+    assert!(
+        read("a1b2c3").contains("\nflags: [half]\n"),
+        "the first change is written"
+    );
+    let bad = Some(faustian_proto::ErrorCode::BadArgs);
+    let coded = |code: &str, args: Value| (bad, json!({"code": code, "args": args}));
+    assert_eq!(
+        refused,
+        [
+            coded("item_goal_kept", json!({})),
+            coded("item_under_itself", json!({})),
+            coded("item_not_sibling", json!({"side": "before"})),
+            coded("item_not_sibling", json!({"side": "after"})),
+            coded("items_not_a_list", json!({})),
+            coded("item_not_an_object", json!({})),
+        ]
+    );
+}
+
+/// A reopened item's comment goes to its agent, as v2 delivers it: `item.reopen` (trimmed) and
+/// `item.setStatus` to reopened send it to the item's last worker chat as the user's message, a
+/// closed chat opened again for it, and the answer says where. Another status sends nothing; an
+/// item with no worker chat has no one to tell (`sent: null`); a comment that cannot be sent
+/// (no account to take the session up with) says why, the status written all the same.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reopened_items_comment_goes_to_its_agent() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let status_of = |id: &str| {
+        let t = std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+        t.lines()
+            .find_map(|l| l.strip_prefix("status: "))
+            .unwrap()
+            .trim_end()
+            .to_string()
+    };
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item 3.2").await;
+    let open = c
+        .call_raw(
+            "item.reopen",
+            json!({"item": "m0n1p2", "comment": "  Show the error under the field.  "}),
+        )
+        .await
+        .unwrap();
+    answered(&snap, &mut events, "echo: Show the error under the field.").await;
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let closed = c
+        .call_raw(
+            "item.setStatus",
+            json!({"item": "m0n1p2", "status": "reopened", "comment": "Again, please."}),
+        )
+        .await
+        .unwrap();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: Again, please.").await;
+    let done = c
+        .call_raw(
+            "item.setStatus",
+            json!({"item": "m0n1p2", "status": "done"}),
+        )
+        .await
+        .unwrap();
+    let no_chat = c
+        .call_raw(
+            "item.reopen",
+            json!({"item": "a1b2c3", "comment": "Look again."}),
+        )
+        .await
+        .unwrap();
+    // A row with a session to take up but no account to take it up with.
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    r["items"]["t6v7w8"] = json!({"chats": [{"role": "worker", "sessionId": "s-gone",
+        "chat": "hub:999", "started": 1}]});
+    std::fs::write(&runtime_file, serde_json::to_string_pretty(&r).unwrap()).unwrap();
+    let unsent = c
+        .call_raw(
+            "item.reopen",
+            json!({"item": "t6v7w8", "comment": "Fix it."}),
+        )
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(
+        (&open["status"], &open["sent"]),
+        (
+            &json!("reopened"),
+            &json!({"chat": chat, "resumed": "open"})
+        )
+    );
+    assert_eq!(closed["sent"], json!({"chat": chat, "resumed": "reopened"}));
+    assert!(done.get("sent").is_none(), "done tells no one: {done}");
+    assert_eq!(
+        (&no_chat["status"], &no_chat["sent"], no_chat.get("notSent")),
+        (&json!("reopened"), &Value::Null, None)
+    );
+    assert_eq!(status_of("a1b2c3"), "reopened");
+    assert_eq!(unsent["sent"], Value::Null);
+    assert_eq!(unsent["notSent"]["detail"]["code"], "account_missing");
+    assert_eq!(status_of("t6v7w8"), "reopened", "written all the same");
+}
+
+/// An accepted item says so in its agent's chat, as v2's notice does: `accepted: <title>`
+/// (`item_accepted {title}`) in its last worker chat while that is open, said to no agent. A
+/// closed chat gets nothing, nor does an item with no chat; each is accepted all the same.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accepted_item_says_so_in_its_agents_chat() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let _repo = in_git(&base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item 3.2").await;
+    let accepted = c
+        .call_raw("item.accept", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    let notices = |snap: &Value| -> Vec<Value> {
+        snap["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["kind"] == "notice" && i["code"] == "item_accepted")
+            .map(|i| json!({"text": i["text"], "args": i["args"]}))
+            .collect()
+    };
+    let (snap, _) = c.subscribe_chat(&chat).await.unwrap();
+    let said = notices(&snap);
+    // Closed, and accepted again: nothing more.
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "toReview"}),
+    )
+    .await
+    .unwrap();
+    let again = c
+        .call_raw("item.accept", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    let no_chat = c
+        .call_raw("item.accept", json!({"item": "a1b2c3"}))
+        .await
+        .unwrap();
+    let (snap, _) = c.subscribe_chat(&chat).await.unwrap();
+    let after = notices(&snap);
+    stop(c, &root).await;
+
+    let title = accepted["title"].as_str().unwrap();
+    assert_eq!(
+        said,
+        [json!({"text": format!("accepted: {title}"), "args": {"title": title}})]
+    );
+    assert_eq!(after, said, "a closed chat gets nothing");
+    assert_eq!(
+        (&accepted["status"], &again["status"], &no_chat["status"]),
+        (&json!("accepted"), &json!("accepted"), &json!("accepted"))
+    );
 }

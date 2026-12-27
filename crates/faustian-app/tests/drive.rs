@@ -301,6 +301,18 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
+/// drawn it, as a user waits for it to show: a slow machine draws the shell's chats view a moment
+/// after the chat's page is ready (no element yet, on the CI's).
+fn go_to(r: &Run, route: &str) -> Result<Value, String> {
+    let sel = format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": sel, "timeout_ms": 20000}),
+    )?;
+    r.call("island.click", json!({"island": "shell", "selector": sel}))
+}
+
 /// Waits until the chat page's transcript holds `text`; the transcript.
 fn drawn(r: &Run, text: &str) -> Result<String, String> {
     let drawn = r
@@ -2066,11 +2078,7 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("it is not closed: {e}"))?;
-        r.call(
-            "island.click",
-            json!({"island": "shell",
-                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         in_shell("#root .hs-list .items", "merhaba")?;
         // "echo" is in the agent's answer only: not the chat's title or name.
         r.call(
@@ -2135,16 +2143,7 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
         };
         let hepsi =
             || shell("return document.querySelector('#root .hs-list .flt > span').textContent;");
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan button.fa-place[data-route=\"history\"]",
-                "timeout_ms": 20000}),
-        )?;
-        r.call(
-            "island.click",
-            json!({"island": "shell",
-                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         // 7 days at first.
         listed(json!(["bugünkü iş"]))?;
         assert_eq!(hepsi()?, "Hepsi · 1");
@@ -4048,11 +4047,7 @@ fn a_notice_that_no_longer_holds_is_not_shown() {
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .list .it button.x"}),
         )?;
-        r.call(
-            "island.click",
-            json!({"island": "shell",
-                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .hs-list .items .hc", "timeout_ms": 20000}),
@@ -10391,10 +10386,7 @@ fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
         )?;
 
         // A turn that says the use; the accounts are read again as it ends.
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"chat\"]"}),
-        )?;
+        go_to(&r, "chat")?;
         send(&r, "rate-windows")?;
         drawn(&r, "echo: rate-windows")?;
         accounts()?;
@@ -10482,10 +10474,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
             json!([false, "fa-hub lost", "hizmet bağlantısı koptu"])
         );
         // "Geçmiş" opens the history.
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .hs", "timeout_ms": 20000}),
@@ -10814,10 +10803,7 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         let said = r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3",
@@ -11083,10 +11069,7 @@ fn the_projects_view_follows_an_items_file_changed_by_hand() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         r.call(
             "island.wait_for",
@@ -11165,10 +11148,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         r.call(
             "island.wait_for",
@@ -11376,12 +11356,7 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        let projects = || {
-            r.call(
-                "island.click",
-                json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-            )
-        };
+        let projects = || go_to(&r, "projects");
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
         let pick = || -> Result<(), String> {
@@ -11640,10 +11615,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj",
@@ -12180,6 +12152,12 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         open_chat(&r)?;
         send(&r, "bir")?;
         drawn(&r, "echo: bir")?;
+        // The turn's end reached the list too (the chat's page draws its answer first).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l3", "text": "Bitti",
+                "timeout_ms": 20000}),
+        )?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let was = r.call("window.place", json!({}))?;
         let rail = |w: f64| -> Result<Value, String> {
@@ -12548,6 +12526,152 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
         );
         laid(after, &[true, true, true, true])?;
         shots("raised", &["shell", "chat", "side", "side:2", "side:3"])?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Fifty agents in the rail (UI-1.7): all fifty rows are in its list, which scrolls through
+/// them, each step laid out well within a frame (16.7 ms) and the page doing nothing else as it
+/// scrolls. An agent that starts working while the list is scrolled to its end shows it in its
+/// row in the same turn of the page as the hub's word comes (well within a frame), and the
+/// list stays where it was scrolled to (it is drawn anew for a row's state).
+#[test]
+fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
+    const N: usize = 50;
+    let s = Scratch::new();
+    s.sign_in("claude");
+    std::fs::create_dir_all(s.work()).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let mut agents = Vec::new();
+        for i in 1..=N {
+            let started = rt
+                .block_on(hub.call_raw(
+                    "agent.start",
+                    json!({"account": "claude", "folder": s.work().display().to_string(),
+                        "prompt": format!("ajan {i}")}),
+                ))
+                .map_err(|e| format!("agent.start {i}: {e}"))?;
+            let chat = started["chat"].as_str().ok_or("no chat")?.to_string();
+            let name = started["nickname"]
+                .as_str()
+                .ok_or("no nickname")?
+                .to_string();
+            agents.push((chat, name));
+        }
+        // All fifty in the list, each done with its first turn.
+        let count = "const l = document.querySelector('#root .ajan .inbox .list'); \
+            if (!l) return null; const rows = [...l.querySelectorAll('.it')]; \
+            return { rows: rows.length, done: rows.filter((it) => it.querySelector('.l3').textContent === '✓ Bitti').length, \
+              scroll: l.scrollHeight, view: l.clientHeight };";
+        for selector in [
+            format!("#root .ajan .inbox .list .it:nth-child({N} of .it)"),
+            "#root .ajan .inbox .list:not(:has(.dot.run))".to_string(),
+        ] {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 60000}),
+            )?;
+        }
+        let seen = shell(count)?;
+        assert_eq!(
+            (&seen["rows"], &seen["done"]),
+            (&json!(N), &json!(N)),
+            "{seen}"
+        );
+        assert!(
+            seen["scroll"].as_f64() > seen["view"].as_f64().map(|v| v * 2.0),
+            "the list is longer than its view: {seen}"
+        );
+
+        // Scrolled through in steps of 40 px, as a wheel does: each step laid out (its rows'
+        // places read) in well under a frame, the page's nodes untouched by the scrolling, and
+        // the last row in view at the end.
+        let scrolled = shell(
+            "const l = document.querySelector('#root .ajan .inbox .list'); let changed = 0; \
+             const o = new MutationObserver((ms) => { changed += ms.length; }); \
+             o.observe(document.querySelector('#root'), { childList: true, subtree: true, attributes: true }); \
+             let worst = 0, steps = 0; l.scrollTop = 0; \
+             while (l.scrollTop + l.clientHeight < l.scrollHeight - 1) { \
+               const t = performance.now(); l.scrollTop += 40; \
+               for (const it of l.querySelectorAll('.it')) { it.getBoundingClientRect(); } \
+               worst = Math.max(worst, performance.now() - t); steps++; if (steps > 1000) break; } \
+             changed += o.takeRecords().length; o.disconnect(); \
+             const last = [...l.querySelectorAll('.it')].pop().getBoundingClientRect(), box = l.getBoundingClientRect(); \
+             return { worst, steps, changed, end: l.scrollTop, lastIn: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 };",
+        )?;
+        eprintln!("scrolled: {scrolled}");
+        assert!(
+            scrolled["steps"].as_u64().is_some_and(|n| n >= 10),
+            "{scrolled}"
+        );
+        assert!(
+            scrolled["worst"].as_f64().is_some_and(|ms| ms < 16.7),
+            "a step of the scroll took longer than a frame: {scrolled}"
+        );
+        assert_eq!(scrolled["changed"], 0, "{scrolled}");
+        assert_eq!(scrolled["lastIn"], true, "{scrolled}");
+        let end = scrolled["end"].clone();
+
+        // One of them works again while the list is at its end: the hub's word (the shell's
+        // state with that chat running) and its row's change are timed in the page.
+        let (chat, name) = agents[N / 2].clone();
+        shell(&format!(
+            "window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
+             addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
+               if (window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
+                 {{ window.__st.word = performance.now(); }} }}, true); \
+             window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
+               const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
+               if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); }} }}); \
+             window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); return true;",
+            chat = json!(chat),
+            name = json!(name)
+        ))?;
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .list .it:has(.l3 .dot.run) .nm",
+                "text": name, "timeout_ms": 20000}),
+        )?;
+        let st = shell(
+            "const l = document.querySelector('#root .ajan .inbox .list'); \
+             return { ...window.__st, top: l ? l.scrollTop : null };",
+        )?;
+        shell("window.__stObs.disconnect(); return true;")?;
+        rt.block_on(hub.close());
+        if let Some(l) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&l).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": l.join("fifty-shell.png"), "timeout_ms": 20000}),
+            )?;
+        }
+        eprintln!("state: {st}");
+        let (word, row) = (st["word"].as_f64(), st["row"].as_f64());
+        let (Some(word), Some(row)) = (word, row) else {
+            return Err(format!("no word or no row change: {st}"));
+        };
+        assert!(
+            row >= word && row - word < 16.7,
+            "the row changed {} ms after the hub's word: {st}",
+            row - word
+        );
+        assert_eq!(
+            st["top"], end,
+            "the list stays where it was scrolled to: {st}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

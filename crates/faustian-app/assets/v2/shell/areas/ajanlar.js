@@ -573,11 +573,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (!c) {
       const none = el('div', 'none');
       // design/'s empty state: its mark, "Henüz ajan yok", what happens, "Ajana iş ver ⌘N".
+      // With chats in the list but none in front, v2's own words for that (`flagNoChat`).
       const mark = el('div', 'fa-mark');
       mark.append(icon('spark', 18));
       const go = btn('Ajana iş ver ', 'primary', () => post({ op: 'newAgent' }));
       go.append(el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
-      none.append(mark, el('h1', null, 'Henüz ajan yok'), el('div', null, 'Bir işi anlat; Faustian uygun hesabı, modeli ve çalışma yerini seçer. Seçtiklerini burada görür, istersen değiştirirsin.'), go);
+      if ((s.chats || []).length) { none.append(mark, el('h1', null, word('flagNoChat', 'Önde açık bir sohbet yok.').replace(/\.$/, '')), go); }
+      else { none.append(mark, el('h1', null, 'Henüz ajan yok'), el('div', null, 'Bir işi anlat; Faustian uygun hesabı, modeli ve çalışma yerini seçer. Seçtiklerini burada görür, istersen değiştirirsin.'), go); }
       col.append(none);
       return col;
     }
@@ -780,7 +782,18 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       pages[name] = { main, keys };
       return main;
     }
-    keys.forEach((k, i) => { if (k !== p.keys[i]) { p.main.children[i].replaceWith(makers[i]()); } });
+    keys.forEach((k, i) => {
+      if (k === p.keys[i]) { return; }
+      // The rail's list drawn anew (a row's state, with fifty agents many times a minute) stays
+      // where it was scrolled to: a new list starts at its top.
+      const old = p.main.children[i];
+      const was = old.classList.contains('inbox') ? old.querySelector('.list') : null;
+      const top = was ? was.scrollTop : 0;
+      const fresh = makers[i]();
+      old.replaceWith(fresh);
+      const list = top ? fresh.querySelector('.list') : null;
+      if (list) { list.scrollTop = top; }
+    });
     p.keys = keys;
     return p.main;
   }
@@ -807,7 +820,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     }
     const keys = [
       railKey(s),
-      JSON.stringify([drawn, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
+      JSON.stringify([drawn, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id), !c && !!(s.chats || []).length]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, null), () => contextColumn(c)], keys);

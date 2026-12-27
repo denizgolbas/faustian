@@ -239,6 +239,9 @@ again. v2 itself (`main`) is not touched.
   was pressed: a window without the system's focus gives no focus event) or a query, or a row's
   menu is open, so the rail is wide again then. v2's rail went to a row above the
   chat under 900 px.
+- `areas/ajanlar.js`, `columns`: the rail drawn anew (any chat's state changes its key) keeps its
+  list where it was scrolled to; v2's new list started at its top, so with many agents the list
+  jumped back up whenever one of them started or finished.
 - `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
   it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
   part of a streamed answer: v2 drew the column again every 150 ms then (726 nodes for 60 lines).
@@ -250,3 +253,7 @@ again. v2 itself (`main`) is not touched.
   another chat asks to reach this one), a "Sohbeti aç" (`T('handedFromOpen')`) after its line,
   `data-act="openFrom"`, which posts `{type: "openFrom", item}`: the chat that asks is shown.
   Its `aria-label` names that chat ("Sohbeti aç: Sohbet 2", from `args.fromName`).
+- `areas/ajanlar.js`, the chats' middle column with no chat in front: "Henüz ajan yok" and its
+  line only when the list has no chat; with chats in the list, v2's own `flagNoChat` ("Önde açık
+  bir sohbet yok", without its full stop as a heading) and "Ajana iş ver". The column's key has
+  which of the two it is.

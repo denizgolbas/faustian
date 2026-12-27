@@ -52,8 +52,10 @@ setTimeout(() => { console.log('PASS the hub ran'); process.exit(0); }, 1500);
 
 pub const FAKE_HUB: &str = r#"#!/usr/bin/env node
 // A hub that answers by writing hub.json as faustiand does; FAKE_BUILD picks the build it names.
+// FAKE_V3: its data root is v3's, FAUSTIAN_HOME or else ~/.faustian-preview (faustian-hub-life).
 const fs = require('fs'); const path = require('path');
-const run = path.join(process.env.HOME, '.faustian', 'run');
+const root = process.env.FAKE_V3 ? process.env.FAUSTIAN_HOME || path.join(process.env.HOME, '.faustian-preview') : path.join(process.env.HOME, '.faustian');
+const run = path.join(root, 'run');
 fs.mkdirSync(run, { recursive: true });
 fs.writeFileSync(path.join(run, 'hub.json'), JSON.stringify({ v: 1, pid: process.pid, build: process.env.FAKE_BUILD || 'node-sea', state: 'ready' }));
 setTimeout(() => {}, 3000);
@@ -116,6 +118,7 @@ pub fn fixture_with(tag: &str, extra: &[(&str, &str)]) -> (PathBuf, PathBuf, Pat
         files,
         quarantine: vec![],
         registered: vec![],
+        not_equivalent: vec![],
     };
     let mp = root.join("manifest.json");
     m.save(&mp).unwrap();

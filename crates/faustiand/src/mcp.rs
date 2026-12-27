@@ -94,9 +94,7 @@ const OPS_JSON: &str = include_str!("../../../schema/ops.json");
 /// words are the table's (v2's, for a v2 op): the arguments for the user's terminal only
 /// (`x-cli`) are left out.
 fn from_ops(name: &str) -> Value {
-    static TABLE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| table_ops(TABLE_OPS));
-    let op = table
+    let op = kept_ops()
         .iter()
         .find(|o| o["name"] == name)
         .expect("an op of the table");
@@ -116,6 +114,12 @@ fn from_ops(name: &str) -> Value {
     }
     let description = agents_words(name).map_or_else(|| op["description"].clone(), |d| json!(d));
     json!({"name": op["tool"], "description": description, "inputSchema": schema})
+}
+
+/// What the server keeps of the op table: [`TABLE_OPS`]' ops, read once, nothing else.
+fn kept_ops() -> &'static [Value] {
+    static TABLE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| table_ops(TABLE_OPS))
 }
 
 /// The ops of the table the tools are made of ([`from_ops`]).
@@ -382,6 +386,34 @@ async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Once the tools are listed, what the server keeps of the op table is the ops its tools are
+    /// made of, each once, and no other op: a chat's server does not hold the whole table.
+    #[test]
+    fn the_tools_keep_only_their_ops_of_the_table() {
+        let tools = tools();
+        let mut kept: Vec<&str> = kept_ops()
+            .iter()
+            .map(|o| o["name"].as_str().unwrap())
+            .collect();
+        kept.sort_unstable();
+        let mut wanted = TABLE_OPS.to_vec();
+        wanted.sort_unstable();
+        assert_eq!(kept, wanted);
+        assert!(kept.len() < faustian_proto::generated::ops::OPS.len());
+        // Each kept op is one a listed tool is made of.
+        for op in TABLE_OPS {
+            let tool = faustian_proto::generated::ops::OPS
+                .iter()
+                .find(|o| o.name == *op)
+                .and_then(|o| o.tool)
+                .unwrap_or_else(|| panic!("{op} has no tool"));
+            assert!(
+                tools.as_array().unwrap().iter().any(|t| t["name"] == tool),
+                "{op} is kept, but no tool {tool} is listed"
+            );
+        }
+    }
 
     /// Each tool is a tool of the op table (v2's name) and reaches a hub op; the ones made from
     /// the table take what it says, as v2's tools did, without the terminal's arguments.
