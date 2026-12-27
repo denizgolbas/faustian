@@ -93,6 +93,32 @@
   const criteria = (it) => { const c = Array.isArray(it.criteria) ? it.criteria : []; return [c.filter((x) => x && x.done).length, c.length]; };
   // An unreadable item's file, from the project's folder on (the hub gives its whole path).
   const shortFile = (f) => { const s = String(f || '').replace(/\\/g, '/'); const i = s.lastIndexOf('/.faustian/project/'); return i >= 0 ? s.slice(i + '/.faustian/project/'.length) : s; };
+  /** Where an item that could not be read went wrong: its file from the project's folder on (the
+   * hub's `path`, else its `file` cut there) and the line, as design/ says it ("items/x.md · satır 7"). */
+  const whereBad = (it) => {
+    const f = (typeof it.path === 'string' && it.path) || shortFile(it.file) || it.id;
+    return Number.isInteger(it.line) && it.line > 0 ? `${f} · satır ${it.line}` : f;
+  };
+  /** Why, in the page's words from the hub's `code` and `args`; a code not known here: the hub's `error`. */
+  const whyBad = (it) => {
+    const a = it.args && typeof it.args === 'object' ? it.args : {};
+    const q = (v) => `"${String(v == null ? '' : v)}"`;
+    switch (it.code) {
+      case 'no_front_matter': return 'Dosyanın başında üst bilgi yok: ilk satır --- olmalı.';
+      case 'not_closed': return 'Üst bilgi kapanmamış: ikinci --- satırı yok.';
+      case 'nested': return 'İç içe ya da birden çok satırlık değerler okunmuyor; her alan tek satırda "ad: değer" olmalı.';
+      case 'bad_line': return `Bu satır okunamadı: ${q(a.text)}. Her alan "ad: değer" biçiminde olmalı.`;
+      case 'given_twice': return `${q(a.key)} alanı iki kez verilmiş.`;
+      case 'yaml_not_read': return `Bu YAML okunmuyor: ${q(a.text)}.`;
+      case 'list_not_closed': return `${q(a.key)} alanındaki liste kapanmamış: "]" eksik.`;
+      case 'unexpected_text': return `Beklenmeyen yazı: ${q(a.text)}.`;
+      case 'unclosed_quote': return 'Bir tırnak kapanmamış.';
+      case 'bad_quote': return 'Tırnak içindeki değer okunamadı.';
+      case 'id_not_file_name': return `Kimliği ${q(a.id)}, dosyanın adıyla aynı değil.`;
+      case 'unknown_status': return `Bilinmeyen durum ${q(a.status)}.${Array.isArray(a.valid) && a.valid.length ? ` Olabilecekler: ${a.valid.join(', ')}.` : ''}`;
+      default: return it.error || '';
+    }
+  };
   const prNumber = (url) => { const m = /\/pull\/(\d+)/.exec(url || '') || /\/merge_requests\/(\d+)/.exec(url || ''); return m ? `#${m[1]}` : url ? 'PR' : ''; };
   const VIEWS = [
     ['review', 'diff', 'İncelemem gereken', (it) => it.status === 'toReview'],
@@ -133,8 +159,8 @@
     name.type = 'button';
     name.addEventListener('click', () => { picked = it.id; FS.redraw(); });
     const sub = el('span', 'fa-pj-sub');
-    sub.append(el('span', 'mono', it.error ? (shortFile(it.file) || it.id) : it.id));
-    if (it.error) { sub.append(el('span', 'ell err', it.error)); }
+    sub.append(el('span', 'mono', it.error ? whereBad(it) : it.id));
+    if (it.error) { sub.append(el('span', 'ell err', whyBad(it))); }
     else {
       const w = worker(it);
       sub.append(el('span', 'ell', w ? w.name : 'Atanmadı'));
@@ -192,7 +218,7 @@
     if (it.error) {
       const box = el('div', 'fa-pj-err');
       box.setAttribute('role', 'alert');
-      box.append(el('b', null, shortFile(it.file) || it.id), el('span', null, it.error));
+      box.append(el('b', null, whereBad(it)), el('span', null, whyBad(it)));
       inner.append(box);
       a.append(inner);
       return a;

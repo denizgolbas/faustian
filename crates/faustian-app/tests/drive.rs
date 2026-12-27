@@ -8273,8 +8273,11 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
         let subs = seen["subs"].as_array().unwrap();
         assert_eq!(subs[0], "k3x9paÖdeme akışı", "{seen}");
         assert_eq!(subs[2], "p4c7wzAtanmadı· 1 maddeyi bekliyor", "{seen}");
-        assert!(
-            subs[8].as_str().unwrap().contains("bilinmeyen durum"),
+        // One that could not be read: where (its file and line) and why, in the page's words.
+        assert_eq!(
+            subs[8],
+            "items/h9e4ld.md · satır 7Bilinmeyen durum \"review\". Olabilecekler: todo, \
+             running, done, toReview, accepted, reopened, dropped.",
             "{seen}"
         );
         assert_eq!(seen["sel"], json!(["k3x9pa"]), "{seen}");
@@ -8407,7 +8410,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                groups: q('.fa-pj-grp td').map(t => t.textContent), \
                rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
                banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
-               bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub .mono').map(m => m.textContent), \
+               bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub').map(m => [m.querySelector('.mono').textContent, m.querySelector('.err').textContent]), \
                det: det ? [det.querySelector('h2').textContent, det.querySelectorAll('.crit').length, (det.querySelector('.fa-pj-who .nm') || {}).textContent || null] : null };",
         )?;
         r.call(
@@ -8461,10 +8464,21 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                 .is_some_and(|b| b.starts_with("2 madde okunamadı.")),
             "{seen}"
         );
-        // The file of one that could not be read, from the project's folder on.
+        // Where one that could not be read went wrong (its file from the project's folder on,
+        // the line) and why, in the page's words from the hub's code.
         assert_eq!(
             seen["bad"],
-            json!(["items/bad001.md", "items/bad002.md"]),
+            json!([
+                [
+                    "items/bad001.md · satır 5",
+                    "Bilinmeyen durum \"later\". Olabilecekler: todo, running, done, toReview, \
+                     accepted, reopened, dropped."
+                ],
+                [
+                    "items/bad002.md · satır 3",
+                    "\"title\" alanındaki liste kapanmamış: \"]\" eksik."
+                ]
+            ]),
             "{seen}"
         );
         assert_eq!(
