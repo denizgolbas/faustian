@@ -4712,11 +4712,26 @@ fn the_review_reads_the_open_chats_changes_and_sends_the_notes_to_their_agent() 
     assert_eq!(edits[0]["item"], "i2");
     assert_eq!(edits[1]["item"], "i20");
 
-    // Chat 4 did something: only it is read again.
+    // Chat 4 did something: only it is read again, once its turn ended (at work, each part of
+    // its answer makes its lastActivity new).
     let mut list = p.shell().chats.clone();
     for c in &mut list {
         if c["key"] == "hub:4" {
             c["lastActivity"] = json!(1_700_000_009_000u64);
+        }
+    }
+    assert_eq!(
+        list.iter().find(|c| c["key"] == "hub:4").unwrap()["state"],
+        "running"
+    );
+    assert!(
+        calls(&p.on_hub(HubIn::List(list.clone()))).is_empty(),
+        "not with each part of an answer"
+    );
+    for c in &mut list {
+        if c["key"] == "hub:4" {
+            c["state"] = json!("idle");
+            c["lastActivity"] = json!(1_700_000_009_500u64);
         }
     }
     let out = p.on_hub(HubIn::List(list.clone()));

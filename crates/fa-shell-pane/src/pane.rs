@@ -884,32 +884,38 @@ impl ShellPane {
 
     /// The review's reads (`chat.page`, [`Waiting::Review`]) of the open chats not read since
     /// they last did something, none twice at once; the reads of chats no longer open are
-    /// dropped. Nothing outside the review.
+    /// dropped. A chat at work that was read is read again when its turn ends, not with each
+    /// part of its answer (its `lastActivity` is new every 150 ms then). Nothing outside the
+    /// review.
     fn read_reviews(&mut self) -> Vec<Out> {
         if self.shell.route != Route::Review {
             return vec![];
         }
-        let open: Vec<(String, u64)> = self
+        let open: Vec<(String, u64, bool)> = self
             .shell
             .chats
             .iter()
             .filter_map(|c| {
                 let key = c["key"].as_str()?.to_string();
-                Some((key, c["lastActivity"].as_u64().unwrap_or(0)))
+                let busy = matches!(
+                    c["state"].as_str(),
+                    Some("starting" | "running" | "permission")
+                );
+                Some((key, c["lastActivity"].as_u64().unwrap_or(0), busy))
             })
             .collect();
         self.shell
             .review
             .read
-            .retain(|(k, _, _)| open.iter().any(|(o, _)| o == k));
+            .retain(|(k, _, _)| open.iter().any(|(o, _, _)| o == k));
         let mut out = Vec::new();
-        for (chat, at) in open {
+        for (chat, at, busy) in open {
             let read = self
                 .shell
                 .review
                 .read
                 .iter()
-                .any(|(k, a, _)| *k == chat && *a == at);
+                .any(|(k, a, _)| *k == chat && (*a == at || busy));
             let out_now = self
                 .waiting
                 .iter()
