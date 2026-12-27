@@ -198,7 +198,9 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
         d.there("chat", "button[data-act=\"decide\"]")?;
-        let line = said(d, "chat", "touch a file")?;
+        // The card is named by what it wants (design/'s head: the stand-in asks to edit a file).
+        let wants = word("Dosya düzenlemek istiyor", "Wants to edit a file");
+        let line = said(d, "chat", wants)?;
         let tree = d.chat(AX_JS)?;
         sound(&tree, "a chat that asks for permission");
         let answers = names(&tree, "button");
@@ -207,23 +209,36 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
             .find(|n| {
                 n["name"]
                     .as_str()
-                    .is_some_and(|x| x.ends_with(": touch a file"))
+                    .is_some_and(|x| x.ends_with(&format!(": {wants}")))
             })
             .unwrap_or_else(|| panic!("the card is no named group: {:?}", names(&tree, "group")));
         assert!(
             line.starts_with(card["name"].as_str().unwrap()),
             "the request was not said as it is named: {line:?}"
         );
-        for option in d
-            .chat("return [...document.querySelectorAll('button[data-act=\"decide\"]')].map((b) => b.textContent);")?
+        // Each answer's words (its key letter, `.fa-key`, is a shortcut, not a word to say).
+        let options: Vec<String> = d
+            .chat(
+                "return [...document.querySelectorAll('button[data-act=\"decide\"]')].map((b) => \
+                 [...b.childNodes].filter((n) => !(n.classList && n.classList.contains('fa-key'))) \
+                   .map((n) => n.textContent).join(''));",
+            )?
             .as_array()
             .cloned()
             .unwrap_or_default()
-        {
-            let option = option.as_str().unwrap_or_default();
-            assert!(answers.iter().any(|a| a == option), "{option} is no named button");
-            assert!(line.contains(option), "{option:?} was not said: {line:?}");
+            .iter()
+            .map(|o| o.as_str().unwrap_or_default().to_string())
+            .collect();
+        for option in &options {
+            assert!(
+                answers.iter().any(|a| a == option),
+                "{option} is no named button"
+            );
         }
+        assert!(
+            line.ends_with(&format!(". {}", options.join(", "))),
+            "the answers were not said as they are named: {line:?}"
+        );
         // The user's message is an article named by who wrote it.
         node(&tree, "article", word("Sen", "You"));
         // The card's box of what is asked opens from the keyboard: its label is a button.
@@ -317,7 +332,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         let owns_chat = |g: &&&Value| {
             g["owns"].as_array().is_some_and(|o| {
                 o.iter()
-                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("Chat 1, ")))
+                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("Sohbet 1, ")))
             })
         };
         let groups = with_role(&tree, "group");
@@ -335,7 +350,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         let search = node(&tree, "textbox", "Sohbetlerde ara");
         assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");
         // A row: the chat's name first, not its avatar's letters; it is the shown one.
-        let row = node(&tree, "option", "Chat 1, ");
+        let row = node(&tree, "option", "Sohbet 1, ");
         assert_eq!(row["st"]["selected"], "true", "{row}");
         assert_eq!(row["st"]["haspopup"], "menu", "{row}");
         // A key hint is not part of a button's name.
@@ -392,7 +407,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         // (The modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
         let modes: Vec<String> = names(&open, "option")
             .into_iter()
-            .filter(|n| !n.starts_with("Chat "))
+            .filter(|n| !n.starts_with("Sohbet "))
             .collect();
         assert_eq!(modes, ["Her şeyi sor", "Önce plan"]);
         let picked = with_role(&open, "option")
@@ -442,8 +457,8 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         // state; the page reads each one right after it is drawn.
         hear(d, "shell")?;
         const ROW: &str = "const row = [...document.querySelectorAll('#root .inbox .list > .it')]\
-             .find((r) => r.querySelector('.nm').textContent === 'Chat 1'); \
-             if (row.classList.contains('on')) throw new Error('Chat 1 is the shown chat'); \
+             .find((r) => r.querySelector('.nm').textContent === 'Sohbet 1'); \
+             if (row.classList.contains('on')) throw new Error('Sohbet 1 is the shown chat'); \
              const l3 = row.querySelector('.l3'); \
              const run = '<span class=\"dot run\"></span>Düşünüyor';";
         // The row says `then` after it said "run". v2 may draw the list anew at any moment (a
@@ -465,11 +480,11 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         };
         after_run("<span class=\"dot wait\"></span>İzin: dosya yaz")?;
         let line = said(d, "shell", "izin istiyor")?;
-        assert_eq!(line, "Chat 1 izin istiyor: dosya yaz");
+        assert_eq!(line, "Sohbet 1 izin istiyor: dosya yaz");
         after_run("✓ Bitti")?;
         // (Lines of chats that stop are held back to one in five seconds, the names together.)
-        let line = said(d, "shell", "Chat 1: Bitti")?;
-        assert!(line.ends_with("Chat 1: Bitti"), "{line:?}");
+        let line = said(d, "shell", "Sohbet 1: Bitti")?;
+        assert!(line.ends_with("Sohbet 1: Bitti"), "{line:?}");
         Ok(())
     });
 }
@@ -489,7 +504,7 @@ fn the_history_view_says_what_a_screen_reader_needs() {
         assert_eq!(search["name"], "Eski sohbetlerde ara", "{search}");
         node(&tree, "listbox", "Eski sohbetler");
         // The card: the chat's first words, its name, the time; under the day it was closed.
-        let card = node(&tree, "option", "merhaba gecmis, Chat 1");
+        let card = node(&tree, "option", "merhaba gecmis, Sohbet 1");
         assert_eq!(card["focusable"], true, "{card}");
         let day = with_role(&tree, "group")
             .into_iter()
@@ -515,7 +530,7 @@ fn the_history_view_says_what_a_screen_reader_needs() {
         sound(&tree, "the history with a chat picked");
         node(&tree, "button", "Kaldığı yerden devam et");
         assert_eq!(
-            node(&tree, "option", "merhaba gecmis, Chat 1")["st"]["selected"],
+            node(&tree, "option", "merhaba gecmis, Sohbet 1")["st"]["selected"],
             "true"
         );
         Ok(())
@@ -1243,7 +1258,7 @@ fn a_question_of_the_page_is_named_described_and_left_with_escape() {
         );
         assert!(
             q["name"].as_str().is_some_and(|n| !n.is_empty())
-                && q["says"].as_str().is_some_and(|t| t.contains("Chat 1")),
+                && q["says"].as_str().is_some_and(|t| t.contains("Sohbet 1")),
             "the question is not named and described: {q}"
         );
         assert_eq!(q["inside"], true, "focus is not in the question: {q}");

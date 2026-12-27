@@ -158,7 +158,10 @@ impl HubThread {
 }
 
 /// The app's hub options: `AppHub::opts` (root, the `~/.faustian` guard, may start), and this
-/// executable with [`HUBD_ARG`] as the hub unless `FAUSTIAN_HUBD` is set.
+/// executable with [`HUBD_ARG`] as the hub unless `FAUSTIAN_HUBD` is set. A hub this app starts
+/// gets the app's language (`FAUSTIAN_LANG`: `tr` or `en`): it names a new chat in it ("Sohbet
+/// N", "Chat N"), and that name is the chat's own, one no other chat may take. A hub that is
+/// running already keeps its own.
 pub fn opts() -> Result<HubOpts, ConnectError> {
     let mut o = AppHub::opts()?;
     let named =
@@ -166,8 +169,13 @@ pub fn opts() -> Result<HubOpts, ConnectError> {
     if !named && let Ok(exe) = std::env::current_exe() {
         o.starter.program = Some(HubProgram::new(exe).arg(HUBD_ARG));
     }
+    let lang = crate::chat::language();
+    o.starter.program = o.starter.program.take().map(|p| p.env(LANG_ENV, lang));
     Ok(o)
 }
+
+/// The variable a hub reads its language from (faustiand's `LANG_ENV`).
+const LANG_ENV: &str = "FAUSTIAN_LANG";
 
 /// Starts the hub thread: connect (starting the hub when none answers), list accounts, then
 /// carry out what the window asks ([`ToHub`]).
@@ -397,11 +405,10 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
             }
         }
         ToHub::Shown(chat) => {
-            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
             let shown = match app.hub().call_raw("chats.list", json!({})).await {
                 Ok(chats) => chats.as_array().and_then(|rows| {
                     let row = rows.iter().find(|r| r["key"] == chat.as_str())?;
-                    crate::crumb::shown(row, home.as_deref())
+                    crate::crumb::shown(row)
                 }),
                 Err(_) => None,
             };

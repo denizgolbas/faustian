@@ -1281,7 +1281,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (!nw.account) { nw.error = 'Bir hesap seç.'; drawNew(); return; }
     const lacks = nw.data.accounts.find((a) => a.id === nw.account);
     if (nw.where === 'here' && lacks && lacks.setup) { nw.error = ''; drawNew(); return; }
-    if (nw.where === 'here' && signedOut(nw.data.accounts.find((a) => a.id === nw.account))) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
+    const acc = nw.data.accounts.find((a) => a.id === nw.account);
+    if (nw.where === 'here' && signedOut(acc) && !(acc && acc.tryStart === true)) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
     nw.busy = true;
     nw.error = '';
     const chosen = nw.data.accounts.find((a) => a.id === nw.account) || {};
@@ -1666,11 +1667,16 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     // What this computer still lacks for it comes first (`setup`): the step, and a look again.
     const need = nw.where === 'here' && account && account.setup ? account.setup : null;
     const out = !need && nw.where === 'here' && signedOut(account);
-    const go = need ? btn('Yeniden denetle', 'primary', () => post({ op: 'newSetupCheck' })) : out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
-    if (!out && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘↵' : 'Ctrl+↵')])); }
+    // One whose folder Claude Code has run with may be signed in by what the folder does not
+    // show (a key in the keychain; the shell pane's `tryStart`): "Başlat" tries, beside "Giriş yap".
+    const tries = out && account.tryStart === true;
+    const signIn = () => post({ op: 'newSignIn', account: account.id });
+    const go = need ? btn('Yeniden denetle', 'primary', () => post({ op: 'newSetupCheck' })) : out && !tries ? btn('Giriş yap', 'primary', signIn) : btn('', 'primary', startNew);
+    if ((!out || tries) && !need) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘↵' : 'Ctrl+↵')])); }
     go.disabled = nw.busy || !nw.account;
     if (nw.error) { foot.append(el('span', 'err grow', nw.error)); }
     else if (need) { const st = el('div', 'err fa-setup-step grow', need.text); if (need.command) { const box = el('div', 'fa-cmd-box'); const cp = el('button', 'copy', 'Kopyala'); cp.type = 'button'; cp.setAttribute('aria-label', 'Komutu kopyala'); box.append(el('pre', 'fa-cmd', need.command), cp); st.append(box); } foot.append(st); }
+    else if (tries) { foot.append(el('span', 'err grow', 'Bu hesapta oturum görünmüyor; anahtarı varsa ajan yine başlar.')); }
     else if (out) { foot.append(el('span', 'err grow', 'Bu hesabın oturumu kapalı.')); }
     else if (account) {
       const sum = el('div', 'na-sum grow');
@@ -1689,7 +1695,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     } else { foot.append(el('span', 'grow')); }
     const cancel = btn('İptal ', 'ghost', () => { if (!nw.busy) { closeNew(); } });
     cancel.append(el('span', 'k', 'Esc'));
-    foot.append(cancel, go);
+    foot.append(cancel);
+    if (tries) { foot.append(btn('Giriş yap', '', signIn)); }
+    foot.append(go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';
     scrim.replaceChildren(modal);

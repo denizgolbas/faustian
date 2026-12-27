@@ -111,6 +111,9 @@ async fn a_tool_call_is_one_item_changed_in_place() {
         )
     );
     assert_eq!(ls["title"], "`ls -la`");
+    // When it ended, after it began: how long it took.
+    let (began, ended) = (ls["time"].as_u64().unwrap(), ls["endedAt"].as_u64());
+    assert!(ended.is_some_and(|e| e >= began), "{ls}");
 
     let edit = &items[2];
     assert_eq!(

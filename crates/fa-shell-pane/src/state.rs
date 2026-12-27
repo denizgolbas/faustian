@@ -748,7 +748,10 @@ impl Shell {
     /// The new agent dialog's accounts (its `data.accounts`, `newAccounts`' `accounts`). A
     /// sign-in the hub does not report is not read (`read: false`), so the dialog does not
     /// refuse to start; one signed out (`signedIn: false`) gets "Giriş yap" instead of
-    /// "Başlat" (`newSignIn`, [`Ask::SignIn`]).
+    /// "Başlat" (`newSignIn`, [`Ask::SignIn`]). But one whose folder Claude Code has been run
+    /// with (its sign-in is `/login`, the hub's `signIn.then`) may be signed in with what the
+    /// folder does not show, a key in the keychain: `tryStart`, and the dialog offers "Başlat"
+    /// beside "Giriş yap" (the hub tries; without a key the agent says `sign_in_needed`).
     ///
     /// Its plan, how many of its agents work now, and the models and reasoning levels its agents
     /// offered last (the hub's): the dialog's model chip is a menu of them, and what is picked
@@ -809,6 +812,9 @@ impl Shell {
                     "id": id, "tool": tool, "label": label,
                     "plan": a.and_then(|a| a.plan.clone()).unwrap_or_default(),
                     "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
+                    "tryStart": signed == Some(false)
+                        && a.and_then(|a| a.sign_in.as_ref())
+                            .is_some_and(|s| s["then"] == "/login"),
                     "color": CLAUDE_COLOR,
                     "running": a.map_or(0, |a| a.running),
                     "models": models,

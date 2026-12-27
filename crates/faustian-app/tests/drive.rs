@@ -201,6 +201,36 @@ impl Run {
     }
 }
 
+/// Waits until the chat island has its place again after `after` (the first `chat_slot` that
+/// is not null: a dialog, or another chat being shown, takes it away for a moment) and its page
+/// is of that place's size. A call made to the page before that may be lost (Windows: the page
+/// did not answer) or find it laid out for its old size (Linux).
+fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
+    let mut at = after;
+    let slot = loop {
+        let done = r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+        )?;
+        at = done["event"]["seq"]
+            .as_u64()
+            .ok_or("an event without its seq")?;
+        let slot = done["event"]["data"]["slot"].clone();
+        if !slot.is_null() {
+            break slot;
+        }
+    };
+    r.call(
+        "island.wait_for",
+        json!({"selector": "body", "until": format!(
+            "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
+            slot["w"], slot["h"]),
+            "timeout_ms": 20000}),
+    )
+    .map_err(|e| format!("the chat's page is not of its place's size {slot}: {e}"))?;
+    Ok(slot)
+}
+
 /// Presses the list's "+ Yeni ajan" once the page has drawn it and waits for its dialog. The
 /// list's column draws it a moment after the window is ready, later on a loaded machine: a
 /// test that looks for it once right after `ready` misses it. The events' count before the
@@ -329,7 +359,10 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// A click on an element that is only out of view (its page not laid out yet for the window, as
 /// on Linux a moment after a view changes) waits until it is in view, as a user would, and then
-/// clicks it; one that is not seen for another reason fails at once, saying why.
+/// clicks it; one that is not seen for another reason fails at once, saying why. It comes into
+/// view by a style rule, which no MutationObserver sees: the driver's asking the page to look
+/// again finds it (on macOS and Windows runners a hidden page's observer did not wake even for
+/// a change of the element's own style).
 #[test]
 fn a_click_waits_for_its_element_to_come_into_view() {
     let s = Scratch::new();
@@ -350,13 +383,20 @@ fn a_click_waits_for_its_element_to_come_into_view() {
               window.__faWhy = (e) => { if (e.id === 'fa-late') window.__faLooked = (window.__faLooked || 0) + 1; \
                 return why(e); }; return true;"}),
         )?;
-        let click = r.c.send("island.click", json!({"selector": "#fa-late"}));
-        // (The page runs the click's script before this one: it has looked, and waits.)
+        // (Its time is the test's: a hidden window on a loaded runner is slow to answer.)
+        let sent = std::time::Instant::now();
+        let click = r.c.send(
+            "island.click",
+            json!({"selector": "#fa-late", "timeout_ms": CALL.as_millis() as u64}),
+        );
+        // (The page runs the click's script before this one: it has looked, and waits, where
+        // the driver can ask it to look again.)
         let then = r.call(
             "island.eval",
-            json!({"js": "return [window.__faLooked > 0, window.__faClicked || null];"}),
+            json!({"js": "return [window.__faLooked > 0, window.__faClicked || null, \
+                window.__faAgain ? window.__faAgain.size : null];"}),
         )?;
-        assert_eq!(then, json!([true, null]), "the click did not wait");
+        assert_eq!(then, json!([true, null, 1]), "the click did not wait");
         // Where it was and the page's size are kept, for a wait that runs out to say.
         let unseen = r.call(
             "island.eval",
@@ -364,17 +404,37 @@ fn a_click_waits_for_its_element_to_come_into_view() {
                 return [u.what, u.at[0] < 0, u.view[0] === innerWidth && u.view[1] === innerHeight];"}),
         )?;
         assert_eq!(unseen, json!(["button#fa-late", true, true]));
-        // In view now: the page changed, the click is made.
+        // In view now, by a rule put in the page's own style sheet (no element changes; the
+        // page allows no style element of a script's): the click is made.
         r.call(
             "island.eval",
-            json!({"js": "document.getElementById('fa-late').style.left = '10px'; return true;"}),
+            json!({"js": "document.styleSheets[0].insertRule('#fa-late { left: 10px !important; }'); \
+                return true;"}),
         )?;
-        click
-            .wait(CALL)
-            .map_err(|Fail { code, msg }| format!("the waiting click: {code}: {msg}"))?;
+        click.wait(CALL).map_err(|Fail { code, msg }| {
+            // What the page says of the button then, for a run that fails where it cannot be
+            // watched (macOS and Windows CI).
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const e = document.getElementById('fa-late'); \
+                    const r = e && e.getBoundingClientRect(); \
+                    return {why: e ? window.__faWhy(e) : 'gone', \
+                      at: r ? [r.left, r.top, r.width, r.height].map(Math.round) : null, \
+                      view: [innerWidth, innerHeight], clicked: window.__faClicked || null, \
+                      looked: window.__faLooked || 0, unseen: window.__faUnseen || null, \
+                      hidden: document.hidden, now: Math.round(performance.now())};"}),
+            );
+            format!(
+                "the waiting click: {code}: {msg} after {:?}; the page then: {page:?}",
+                sent.elapsed()
+            )
+        })?;
         assert_eq!(
-            r.call("island.eval", json!({"js": "return window.__faClicked;"}))?,
-            "fa-late"
+            r.call(
+                "island.eval",
+                json!({"js": "return [window.__faClicked, window.__faAgain.size];"})
+            )?,
+            json!(["fa-late", 0])
         );
         // Hidden: no waiting.
         let hidden = r
@@ -1422,7 +1482,7 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
             Ok(())
         };
 
-        // Chat 1 writes a long answer; Chat 2 asks a permission; Chat 3 answers and is done.
+        // Sohbet 1 writes a long answer; Sohbet 2 asks a permission; Sohbet 3 answers and is done.
         let first = open_chat(&r)?;
         send(&r, "slow")?;
         drawn(&r, "slow line 2")?;
@@ -1436,29 +1496,32 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
         shell_wait("#root .ajan .list .it.on .l3", Some("Bitti"))?;
         let list = rows()?;
         assert!(
-            list["Chat 1"]["dot"].as_str().unwrap_or("").contains("run"),
+            list["Sohbet 1"]["dot"]
+                .as_str()
+                .unwrap_or("")
+                .contains("run"),
             "{list}"
         );
         assert!(
-            list["Chat 2"]["dot"]
+            list["Sohbet 2"]["dot"]
                 .as_str()
                 .unwrap_or("")
                 .contains("wait"),
             "{list}"
         );
         assert!(
-            list["Chat 2"]["line"]
+            list["Sohbet 2"]["line"]
                 .as_str()
                 .unwrap_or("")
                 .starts_with("İzin: touch a file"),
             "{list}"
         );
-        assert_eq!(list["Chat 3"]["line"], "✓ Bitti", "{list}");
-        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+        assert_eq!(list["Sohbet 3"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Sohbet 3"]["on"], true, "{list}");
 
-        // Chat 1, shown again, is stopped: "Yarım kaldı" with its "Devam et".
+        // Sohbet 1, shown again, is stopped: "Yarım kaldı" with its "Devam et".
         let after = r.seq()?;
-        click_row("Chat 1", "r")?;
+        click_row("Sohbet 1", "r")?;
         let shown = r.event("chat_ready", after)?;
         assert_eq!(shown["chat"].as_str(), Some(first.as_str()), "{shown}");
         const STOP: &str = "#go[data-act=\"cancel\"]";
@@ -1470,20 +1533,20 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
         shell_wait("#root .ajan .list .it .onward", Some("Devam et"))?;
         let list = rows()?;
         assert!(
-            list["Chat 1"]["line"]
+            list["Sohbet 1"]["line"]
                 .as_str()
                 .unwrap_or("")
                 .starts_with("Yarım kaldı"),
             "{list}"
         );
 
-        // Chat 3 shown; Chat 1's row sends it on, and its row follows it to the end.
+        // Sohbet 3 shown; Sohbet 1's row sends it on, and its row follows it to the end.
         let after = r.seq()?;
-        click_row("Chat 3", "r")?;
+        click_row("Sohbet 3", "r")?;
         let shown = r.event("chat_ready", after)?;
         assert_eq!(shown["chat"].as_str(), Some(third.as_str()), "{shown}");
         let after = r.seq()?;
-        click_row("Chat 1", "r.querySelector('.onward')")?;
+        click_row("Sohbet 1", "r.querySelector('.onward')")?;
         let call = r.event("chat_call", after)?;
         assert_eq!(
             (
@@ -1497,17 +1560,17 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
         shell_wait("#root .ajan .list:not(:has(.onward))", None)?;
         shell_wait("#root .ajan .list:not(:has(.dot.run))", None)?;
         let list = rows()?;
-        assert_eq!(list["Chat 1"]["line"], "✓ Bitti", "{list}");
-        assert_eq!(list["Chat 1"]["on"], false, "{list}");
-        assert_eq!(list["Chat 3"]["on"], true, "{list}");
+        assert_eq!(list["Sohbet 1"]["line"], "✓ Bitti", "{list}");
+        assert_eq!(list["Sohbet 1"]["on"], false, "{list}");
+        assert_eq!(list["Sohbet 3"]["on"], true, "{list}");
         assert!(
-            list["Chat 2"]["line"]
+            list["Sohbet 2"]["line"]
                 .as_str()
                 .unwrap_or("")
                 .starts_with("İzin: touch a file"),
             "{list}"
         );
-        // The shown chat stayed Chat 3.
+        // The shown chat stayed Sohbet 3.
         drawn(&r, "echo: merhaba")?;
         Ok(())
     })();
@@ -1812,6 +1875,9 @@ fn the_shells_handover_opens_the_chats_account_menu() {
             !new.is_empty() && new != old,
             "the new chat is shown: {shown}"
         );
+        // (Its page is asked once the chat island has its place again: on Windows a call made
+        // while the old chat gives way to it went unanswered.)
+        slot_back(&r, after)?;
         // A summary was asked for: the old account is at its limit, so the new chat says it
         // summarizes the transcript itself (the hub's handover_way, way summary_by_next, in the
         // chat pane's Turkish words).
@@ -1876,7 +1942,7 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
         };
         chat(&r, "merhaba")?;
         drawn(&r, "echo: merhaba")?;
-        in_shell("#root .ajan .list .it", "Chat 1")?;
+        in_shell("#root .ajan .list .it", "Sohbet 1")?;
         // Its turn over first: a chat at work is asked about before it closes.
         r.call(
             "island.wait_for",
@@ -2055,7 +2121,7 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
         // closed chats).
         let closed = shell(
             "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
-               .find(r => r.textContent.includes('Chat 1')); \
+               .find(r => r.textContent.includes('Sohbet 1')); \
              const x = r && r.querySelector('button.x'); if (!x) return 'none'; \
              x.click(); return 'closed';",
         )?;
@@ -2065,10 +2131,10 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
              if (!b) return 'none'; b.click(); return 'opened';",
         )?;
         assert_eq!(opened, "opened", "no history button");
-        in_shell("#root .hs-list .items", "Chat 1")?;
+        in_shell("#root .hs-list .items", "Sohbet 1")?;
         shell(
             "[...document.querySelectorAll('#root .hs-list .items .hc')]\
-               .find(h => h.textContent.includes('Chat 1')).click(); return 'ok';",
+               .find(h => h.textContent.includes('Sohbet 1')).click(); return 'ok';",
         )?;
         in_shell("#root .hs .acts", "devam et")?;
         let acts = shown("#root .hs .acts > button")?;
@@ -2768,6 +2834,59 @@ fn the_right_panel_follows_the_shown_chat() {
     r.end(steps, "quit");
 }
 
+/// An account whose folder Claude Code has run with (its `.claude.json` says
+/// `hasCompletedOnboarding`) but that shows no sign-in may still be signed in by a key in the
+/// keychain: the new agent dialog offers "Başlat" beside "Giriş yap", and "Başlat" starts the
+/// chat (the hub tries; without a key the agent says so). A fresh folder's account offers only
+/// "Giriş yap" (`the_panes_wiring_works_in_the_window`).
+#[test]
+fn a_used_account_folder_without_a_sign_in_may_still_start() {
+    let s = Scratch::new();
+    let folder = s.home().join("accounts").join("claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".claude.json"),
+        json!({"hasCompletedOnboarding": true}).to_string(),
+    )
+    .unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        new_agent(&r)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err",
+                "text": "oturum görünmüyor", "timeout_ms": 20000}),
+        )?;
+        let foot = shell(
+            "return [...document.querySelectorAll('.na-modal .foot button')]\
+               .map((b) => [b.textContent.trim(), b.classList.contains('primary')]);",
+        )?;
+        assert_eq!(
+            foot,
+            json!([
+                ["İptal Esc", false],
+                ["Giriş yap", false],
+                ["Başlat ⌘↵", true]
+            ]),
+            "{foot}"
+        );
+        let after = r.seq()?;
+        shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); \
+             document.querySelector('.na-modal .foot button.primary').click(); return 'ok';",
+        )?;
+        let started = r.event("chat_started", after)?;
+        assert!(started["chat"].as_str().is_some(), "{started}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose
@@ -2789,7 +2908,7 @@ fn the_panes_wiring_works_in_the_window() {
         };
         // A chat from the top bar: its account's folder is made, with no sign-in in it.
         chat(&r, "merhaba")?;
-        in_shell("#root .ajan .list", "Chat 1")?;
+        in_shell("#root .ajan .list", "Sohbet 1")?;
 
         // "Giriş yap": the dialog's foot says how, the command on its own line, selectable.
         new_agent(&r)?;
@@ -2834,28 +2953,7 @@ fn the_panes_wiring_works_in_the_window() {
         // The dialog took the chat's place; once that is given back, the chat's page has its size
         // again before its menu opens (a menu placed before the page is resized stays where it
         // was: on Linux the resize comes a moment later).
-        let mut at = closed;
-        let slot = loop {
-            let done = r.call(
-                "wait_for",
-                json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
-            )?;
-            at = done["event"]["seq"]
-                .as_u64()
-                .ok_or("an event without its seq")?;
-            let slot = done["event"]["data"]["slot"].clone();
-            if !slot.is_null() {
-                break slot;
-            }
-        };
-        r.call(
-            "island.wait_for",
-            json!({"selector": "body", "until": format!(
-                "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
-                slot["w"], slot["h"]),
-                "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("the chat's page is not of its place's size {slot}: {e}"))?;
+        slot_back(&r, closed)?;
 
         // A model picked from the chat page's settings pill reaches the agent.
         r.call(
@@ -5304,7 +5402,7 @@ fn the_dialog_goes_on_with_an_earlier_chat_picked_there() {
         let after = r.seq()?;
         let closed = shell(
             "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
-               .find(r => (r.querySelector('.nm') || {}).textContent === 'Chat 1'); \
+               .find(r => (r.querySelector('.nm') || {}).textContent === 'Sohbet 1'); \
              const x = r && r.querySelector('button.x'); if (!x) return 'none'; x.click(); \
              return 'closed';",
         )?;
@@ -5780,9 +5878,10 @@ fn leave_question(r: &Run, after: u64) -> Result<Value, String> {
 }
 
 /// Closing the window (its ✕, the menu's "Pencereyi kapat") while an agent works asks first, in
-/// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç".
-/// The chat's island makes room for it. "Vazgeç" (Escape) leaves everything as it was: the
-/// window stays, its chat is back and the turn goes on.
+/// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç", in
+/// a band under the top bar. The pages stay in sight under it, a little shorter. "Vazgeç"
+/// (Escape) leaves everything as it was: the window stays, its chat goes on, the pages are as
+/// tall as before.
 #[test]
 fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
     let s = Scratch::new();
@@ -5791,6 +5890,15 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         a_working_chat(&r)?;
+        let tall = || -> Result<f64, String> {
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "return window.innerHeight;"}),
+            )?
+            .as_f64()
+            .ok_or("no height".into())
+        };
+        let before = tall()?;
         // The close button: kept.
         let after = r.seq()?;
         let closed = r.call("window.close_button", json!({}))?;
@@ -5805,6 +5913,12 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
             json!({"cond": {"test_id": "app.label.leave", "text": "1 ajan çalışıyor."},
                 "timeout_ms": 10000}),
         )?;
+        // The shell's page is still laid out, under the band.
+        let under = tall()?;
+        assert!(
+            under < before - 30.0,
+            "the page is {under} px tall under the question, {before} before"
+        );
         // Escape: "Vazgeç".
         let after = r.seq()?;
         r.call("key", json!({"keys": "escape"}))?;
@@ -5813,10 +5927,11 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.leave", "exists": false}, "timeout_ms": 10000}),
         )?;
-        // The chat is drawn again and still at work.
-        let before = drawn(&r, "slow line")?.matches("slow line").count();
-        drawn(&r, &format!("slow line {}", before + 5))
+        // The chat is still at work, and the page as tall as before.
+        let lines = drawn(&r, "slow line")?.matches("slow line").count();
+        drawn(&r, &format!("slow line {}", lines + 5))
             .map_err(|e| format!("the turn did not go on: {e}"))?;
+        assert_eq!(tall()?, before, "the page did not get its room back");
         // The menu's "Pencereyi kapat" asks too; the mouse answers "Vazgeç".
         let after = r.seq()?;
         r.call("menu.run", json!({"name": "Pencereyi kapat"}))?;
@@ -6209,6 +6324,31 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         let command = mark(Some("execute"))?;
         assert!(command.contains('$'), "{command}");
         mark(Some("edit"))?;
+        // design/'s card: its head says what the agent wants in words, the tool's own title
+        // under it; each answer's key letter is in its button (allow once Y, reject N).
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns .keys", "timeout_ms": 20000}),
+        )?;
+        let card = r.call(
+            "island.eval",
+            json!({"js": "const card = document.querySelector('#log .perm'); \
+                return JSON.stringify([card.querySelector('.head .sum').textContent, \
+                  (card.querySelector('.why') || {}).textContent || '', \
+                  [...card.querySelectorAll('button[data-act=\"decide\"]')].map((b) => \
+                    [b.dataset.kind, (b.querySelector('kbd.fa-key') || {}).textContent || '']), \
+                  getComputedStyle(card.querySelector('.btns .keys')).display]);"}),
+        )?;
+        let card: Value = serde_json::from_str(card.as_str().unwrap_or("")).unwrap_or_default();
+        assert_eq!(card[0], "Dosya düzenlemek istiyor", "{card}");
+        assert_eq!(card[1], "touch a file", "{card}");
+        assert_eq!(
+            card[2],
+            json!([["allow_once", "Y"], ["reject_once", "N"]]),
+            "{card}"
+        );
+        // ↵/esc stay, but no separate row of key hints: the letters are in the buttons.
+        assert_eq!(card[3], "none", "{card}");
         // No answer before the decision.
         let before = drawn(&r, "permission please")?;
         assert!(
@@ -7021,6 +7161,43 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             last.as_str().is_some_and(|t| t.starts_with("slow line")),
             "{last}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Updates that come together (a loaded machine hands the page several at once): a change of the
+/// chat's state is not joined away. A turn that ran is drawn at work before its end, however fast
+/// it ended, so its end is said ("Yarım kaldı" was not, under load: a11y.js tells a turn's end
+/// only after it saw the turn at work).
+#[test]
+fn updates_that_come_together_still_draw_the_turn_at_work_before_its_end() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        // From here on the page gets the chat's updates in bursts, every 300 ms; whether its
+        // log ever showed the turn at work is noted.
+        r.call(
+            "island.eval",
+            json!({"js": "const f = window.__faustian; const recv = f.receive.bind(f); let held = []; \
+                f.receive = (env) => { if (!env || env.t !== 'chat.update') return recv(env); \
+                  held.push(env); if (held.length === 1) setTimeout(() => { const h = held; held = []; h.forEach(recv); }, 300); }; \
+                window.faAtWork = false; \
+                new MutationObserver(() => { if (document.querySelector('#log > .tail.working')) window.faAtWork = true; }) \
+                  .observe(document.getElementById('log'), { childList: true, subtree: true }); \
+                return true;"}),
+        )?;
+        send(&r, "ikinci")?;
+        drawn(&r, "echo: ikinci")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call("island.eval", json!({"js": "return window.faAtWork;"}))?;
+        assert_eq!(seen, true, "the turn was never drawn at work");
         Ok(())
     })();
     r.end(steps, "quit");

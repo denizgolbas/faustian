@@ -120,3 +120,10 @@ again. v2 itself (`main`) is not touched.
   "Durdur ⌘." while it works (`.fa-stop`, `act: "stop"`, the hub's `chat.stop`), then its marks
   and buttons. The chips row holds only what is added there (the team, who started it, the
   context) and is not drawn empty. v2's head was the first message as a title over chips.
+- `chat.js`, a permission question's card as design/ draws it: its head says what the agent
+  wants by its tool's kind ("Komut çalıştırmak istiyor", "Dosya düzenlemek istiyor", …; "İzin
+  istiyor" for a kind it does not know), the hub's title under it unless it only repeats the
+  input; each answer's button holds its key letter (`kbd.fa-key`, Y allow once, A always, N
+  reject; hidden from its name), its kind as `data-kind`; a command's "always" is "Bu komuta
+  hep". `chat-pane.css` draws it (icon, borders, buttons) and hides the skin's row of key hints;
+  ↵/⌘↵/esc still answer. v2's head was the hub's title. No risk badge: the hub says no risk.

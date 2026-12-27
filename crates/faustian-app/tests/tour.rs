@@ -85,6 +85,11 @@ fn rows(d: &Driven) -> Result<(Vec<String>, Option<String>), String> {
     Ok((names, v[1].as_str().map(str::to_string)))
 }
 
+/// Chat `n`'s name as the hub gives it in the user's language: "Sohbet 1", "Chat 1".
+fn chat(w: &Words, n: u32) -> String {
+    format!("{} {n}", w.chat)
+}
+
 /// The script that finds the list's row named `name` as `row`.
 fn row(name: &str) -> String {
     format!(
@@ -136,6 +141,8 @@ fn an_english_user_goes_from_the_first_start_to_the_next_one() {
 }
 
 fn from_the_first_start_to_the_next_one(w: &Words) {
+    // The chats' names, as the hub names them in the user's language.
+    let (c1, c2) = (chat(w, 1), chat(w, 2));
     let s = Scratch::new();
     // An account the hub lists, not signed in yet (its folder made, no sign-in in it).
     std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
@@ -198,11 +205,8 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         text_in(d, "chat", "#log", "echo: merhaba")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
         // (The list is another page: its row comes when the hub's list does.)
-        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 1")?;
-        assert_eq!(
-            rows(d)?,
-            (vec!["Chat 1".to_string()], Some("Chat 1".into()))
-        );
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", &c1)?;
+        assert_eq!(rows(d)?, (vec![c1.clone()], Some(c1.clone())));
 
         // 4. A second agent, on another model: the dialog offers what the first one had.
         // (The agent's "Medium" is a level, "orta", in Turkish.)
@@ -250,16 +254,16 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         text_in(d, "chat", "#bar [data-act=\"settings\"]", "Opus")?;
         text_in(d, "chat", "#bar button.mode", w.plan_mode)?;
         d.there("shell", "#root .inbox .list > .it ~ .it")?;
-        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 2")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", &c2)?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
-        assert_eq!(shown.as_deref(), Some("Chat 2"));
+        assert_eq!(shown.as_deref(), Some(c2.as_str()));
 
         // 5. Back in the first chat, the agent asks for a permission and gets it.
         let t = d.last_seq()?;
         d.shell(&format!(
             "{} row.focus(); row.click(); return true;",
-            row("Chat 1")
+            row(&c1)
         ))?;
         let back = event(d, "chat_ready", t)?;
         assert_eq!(back["chat"], first_key.as_str(), "{back}");
@@ -292,7 +296,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         let t = d.last_seq()?;
         d.shell(&format!(
             "{} const x = row.querySelector('button.x'); x.focus(); x.click(); return true;",
-            row("Chat 1")
+            row(&c1)
         ))?;
         d.there(
             "shell",
@@ -300,12 +304,12 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         )?;
         d.shell("const b = document.querySelector('.st-dialog .btn.danger'); if (b) b.click(); return !!b;")?;
         d.there("shell", "#root .inbox .list:has(.it):not(:has(.it ~ .it))")?;
-        assert_eq!(rows(d)?.0, ["Chat 2"]);
+        assert_eq!(rows(d)?.0, [c2.as_str()]);
         // As in v2, the open chat left is shown in its place, not an empty middle column.
         let next = event(d, "chat_ready", t)?;
         assert_eq!(next["chat"], second.borrow().as_str(), "{next}");
         d.there("shell", "#root .inbox .list > .it.on")?;
-        assert_eq!(rows(d)?.1.as_deref(), Some("Chat 2"));
+        assert_eq!(rows(d)?.1.as_deref(), Some(c2.as_str()));
         text_in(d, "chat", "#log", "echo: ikinci")?;
 
         // 8. The history has it; "Kaldığı yerden devam et" opens it again, with what was said.
@@ -331,13 +335,13 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         d.there("shell", "#root > .ajan")?;
         text_in(d, "chat", "#log", "echo: permission please (allowed)")?;
         d.there("shell", "#root .inbox .list > .it ~ .it")?;
-        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 1")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", &c1)?;
         let (names, shown) = rows(d)?;
         assert_eq!(names.len(), 2, "{names:?}");
-        assert_eq!(shown.as_deref(), Some("Chat 1"));
+        assert_eq!(shown.as_deref(), Some(c1.as_str()));
 
         // 9. It is renamed from its row's menu, opened with the keyboard.
-        d.shell(&format!("{} row.focus(); return true;", row("Chat 1")))?;
+        d.shell(&format!("{} row.focus(); return true;", row(&c1)))?;
         assert_eq!(d.shell(&press("F10", "F10", "shiftKey: true,"))?, true);
         d.there("shell", "#root .rowmenu .o.fa-o")?;
         d.shell(&format!(
@@ -350,18 +354,18 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         // as an alert, in the page's language and without the hub call's name; the name can
         // be written again.
         d.shell(&format!(
-            "const i = document.querySelector('.fa-rename input'); i.value = 'Chat 2'; \
+            "const i = document.querySelector('.fa-rename input'); i.value = '{c2}'; \
              i.dispatchEvent(new Event('input', {{ bubbles: true }})); \
              [...document.querySelectorAll('.fa-rename button')]\
                .find((b) => b.textContent.trim() === '{}').click(); return true;",
             sh(w.lang, "Kaydet")
         ))?;
-        let refused = text_in(d, "shell", ".fa-rename [role=\"alert\"]", "Chat 2")?;
+        let refused = text_in(d, "shell", ".fa-rename [role=\"alert\"]", &c2)?;
         assert_eq!(
             refused,
             sh(
                 w.lang,
-                "\"Chat 2\" başka bir sohbetin adı. Başka bir ad seç."
+                "\"Sohbet 2\" başka bir sohbetin adı. Başka bir ad seç."
             ),
             "the rename box says why"
         );
@@ -377,7 +381,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
                    [...document.querySelectorAll('#root .inbox .list > .it .nm')]\
                      .map((n) => n.textContent).sort()];"
             )?,
-            json!(["INPUT", true, ["Chat 1", "Chat 2"]]),
+            json!(["INPUT", true, [c1, c2]]),
             "focus is in the box again and no name changed"
         );
         d.shell(&format!(
@@ -402,13 +406,13 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         let t = d.last_seq()?;
         d.shell("document.querySelector('.st-dialog .btn.danger').click(); return true;")?;
         d.there("shell", "#root .inbox .list:has(.it):not(:has(.it ~ .it))")?;
-        assert_eq!(rows(d)?.0, ["Chat 2"]);
+        assert_eq!(rows(d)?.0, [c2.as_str()]);
         // The chat that is left is shown by itself (as at 7), to be the one the next start
         // brings back.
         let next = event(d, "chat_ready", t)?;
         assert_eq!(next["chat"], second.borrow().as_str(), "{next}");
         d.there("shell", "#root .inbox .list > .it.on")?;
-        assert_eq!(rows(d)?.1.as_deref(), Some("Chat 2"));
+        assert_eq!(rows(d)?.1.as_deref(), Some(c2.as_str()));
         text_in(d, "chat", "#log", "echo: ikinci")?;
 
         // 11. The window is made smaller, then closed with its close button. (900 × 600 fits
@@ -448,10 +452,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
             "{at}"
         );
         d.there("shell", "#root .inbox .list > .it.on")?;
-        assert_eq!(
-            rows(d)?,
-            (vec!["Chat 2".to_string()], Some("Chat 2".into()))
-        );
+        assert_eq!(rows(d)?, (vec![c2.clone()], Some(c2.clone())));
         d.shell(
             "const b = document.querySelector('#root .inbox .searchrow .iconbtn'); \
              b.focus(); b.click(); return true;",
@@ -522,7 +523,7 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Kaldığı yerden devam et" => "Go on where it left off",
         "Yeniden başlat" => "Start again",
         "Kopyalandı" => "Copied",
-        "Chat 1 başlattı" => "started by Chat 1",
+        "Sohbet 1 başlattı" => "started by Chat 1",
         "orta" => "Medium",
         "Claude Code kurulmalı" => "Claude Code comes first",
         "klasörü yok" => "does not exist",
@@ -542,7 +543,7 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Yeniden adlandır" => "Rename",
         "Kaydet" => "Save",
         "Sil" => "Delete",
-        "\"Chat 2\" başka bir sohbetin adı. Başka bir ad seç." => {
+        "\"Sohbet 2\" başka bir sohbetin adı. Başka bir ad seç." => {
             // The hub's own line: the pane says its codes in Turkish only.
             "another chat is named \"Chat 2\""
         }
@@ -559,6 +560,8 @@ struct Words {
     locale: &'static str,
     /// The chat page's `<html lang>`.
     lang: &'static str,
+    /// A new chat's name before its number, as the hub names it in the user's language.
+    chat: &'static str,
     /// In the notice of an agent that died.
     died: &'static str,
     interrupted: &'static str,
@@ -623,6 +626,7 @@ struct Words {
 const TR: Words = Words {
     locale: "tr_TR.UTF-8",
     lang: "tr",
+    chat: "Sohbet",
     died: "Yeniden başlatmak için mesajını yeniden gönder",
     interrupted: "Yarım kaldı",
     restart: "Yeniden başlat",
@@ -658,7 +662,7 @@ const TR: Words = Words {
     again: "Sonra mesajını yeniden gönder.",
     waits_install: "Mesajın sırada; kurulum bitince kendiliğinden gönderilecek.",
     waits_sign_in: "Mesajın sırada; giriş bitince kendiliğinden gönderilecek.",
-    started: "Bu sohbeti Chat 1 başlattı",
+    started: "Bu sohbeti Sohbet 1 başlattı",
     copy_command: "Komutu kopyala",
     copied: "Kopyalandı",
     opens_sign_in: "Claude giriş ekranını açar.",
@@ -668,6 +672,7 @@ const TR: Words = Words {
 const EN: Words = Words {
     locale: "en_US.UTF-8",
     lang: "en",
+    chat: "Chat",
     died: "Send your message again to start it anew",
     interrupted: "Interrupted",
     restart: "Start again",
@@ -818,6 +823,8 @@ fn an_english_user_meets_what_goes_wrong_and_goes_on() {
 }
 
 fn what_goes_wrong(w: &Words) {
+    // The chats' names, as the hub names them in the user's language.
+    let c1 = chat(w, 1);
     let s = Scratch::new();
     s.sign_in("claude");
     let gone = s.work().join("gitti");
@@ -1073,7 +1080,7 @@ fn what_goes_wrong(w: &Words) {
         // another window closed meanwhile): an alert line at the page's foot says what did not
         // happen, in the page's words and then the hub's, without the hub call's name. It takes
         // no focus; Escape closes it, and focus is where it was.
-        d.shell(&format!("{} row.focus(); return true;", row("Chat 1")))?;
+        d.shell(&format!("{} row.focus(); return true;", row(&c1)))?;
         let t = d.last_seq()?;
         d.shell(
             "window.faustianShell.post({ type: 'areaMsg', area: 'ajanlar', \
@@ -1092,14 +1099,10 @@ fn what_goes_wrong(w: &Words) {
         );
         let focus = "const a = document.activeElement; \
              return [a.matches('#root .inbox .list > .it'), a.querySelector('.nm').textContent];";
-        assert_eq!(
-            d.shell(focus)?,
-            json!([true, "Chat 1"]),
-            "the line took focus"
-        );
+        assert_eq!(d.shell(focus)?, json!([true, c1]), "the line took focus");
         assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
         d.there("shell", "body:not(:has(.fa-notice))")?;
-        assert_eq!(d.shell(focus)?, json!([true, "Chat 1"]), "focus was lost");
+        assert_eq!(d.shell(focus)?, json!([true, c1]), "focus was lost");
         Ok(())
     });
 }
@@ -1302,6 +1305,8 @@ fn an_english_users_chat_is_handed_over_with_a_summary() {
 }
 
 fn handed_over_with_a_summary(w: &Words) {
+    // The chats' names, as the hub names them in the user's language.
+    let (c1, c2, c3) = (chat(w, 1), chat(w, 2), chat(w, 3));
     let s = Scratch::new();
     s.sign_in("claude");
     s.sign_in("claude-2");
@@ -1330,11 +1335,11 @@ fn handed_over_with_a_summary(w: &Words) {
         assert_eq!(
             notices(d)?,
             [
-                format!("{}Chat 1{}", w.taken[0], w.taken[1]),
-                format!("{}Chat 1{}", w.summary[0], w.summary[1]),
+                format!("{}{c1}{}", w.taken[0], w.taken[1]),
+                format!("{}{c1}{}", w.summary[0], w.summary[1]),
             ]
         );
-        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 2")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", &c2)?;
         // The summary is its first message, and it is answered.
         d.there("chat", "#log > .step > .md")?;
         d.there("chat", "#go[data-act=\"send\"]")?;
@@ -1383,7 +1388,7 @@ fn handed_over_with_a_summary(w: &Words) {
         assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
         d.there("shell", "body:not(:has(.fa-handover))")?;
         assert!(
-            !rows(d)?.0.contains(&"Chat 3".to_string()),
+            !rows(d)?.0.contains(&c3),
             "a chat was made though nothing was handed over"
         );
         d.call("island.click", json!({"selector": "#go"}))?;
@@ -1407,11 +1412,11 @@ fn handed_over_with_a_summary(w: &Words) {
         let called = event(d, "chat_call", t)?;
         assert_eq!(called["error"], Value::Null, "{called}");
         event(d, "chat_ready", t)?;
-        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 3")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", &c3)?;
         d.there("chat", "#log > .notice ~ .notice")?;
         let said = notices(d)?;
         assert!(
-            said.contains(&format!("Chat 2{}", w.no_summary)),
+            said.contains(&format!("{c2}{}", w.no_summary)),
             "the new chat says who summarizes: {said:?}"
         );
         // Its first message, the old chat's words, is answered, and its agent lives on: what
@@ -1423,7 +1428,7 @@ fn handed_over_with_a_summary(w: &Words) {
             0,
             "the chat that took over failed"
         );
-        text_in(d, "shell", "#root .inbox .list > .it.on .nm", "Chat 3")?;
+        text_in(d, "shell", "#root .inbox .list > .it.on .nm", &c3)?;
         d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
         no_turkish_left(d, w, "in a chat that took another over")?;
         Ok(())
@@ -1792,6 +1797,8 @@ fn an_english_users_team_writes_starts_and_is_stopped() {
 }
 
 fn team_tour(w: &Words) {
+    // The chats' names, as the hub names them in the user's language.
+    let (c1, c2, c3) = (chat(w, 1), chat(w, 2), chat(w, 3));
     let s = Scratch::new();
     s.sign_in("claude");
     let drv = client::Scratch::new(s.dir.path()).unwrap();
@@ -1854,7 +1861,7 @@ fn team_tour(w: &Words) {
         // 3. The first, shown from its row: the message is named by who sent it, not "Sen",
         // and its agent answered it.
         let t = d.last_seq()?;
-        d.shell(&format!("{} row.click(); return true;", row("Chat 1")))?;
+        d.shell(&format!("{} row.click(); return true;", row(&c1)))?;
         event(d, "chat_ready", t)?;
         // (A wait looks at the first element a selector finds: the log as a whole.)
         until_in(
@@ -1867,7 +1874,8 @@ fn team_tour(w: &Words) {
                .find((m) => m.textContent.includes('selam')); return u.getAttribute('aria-label');",
         )?;
         assert!(
-            from.as_str().is_some_and(|n| n.starts_with("Chat 2 · ")),
+            from.as_str()
+                .is_some_and(|n| n.starts_with(&format!("{c2} · "))),
             "the message is not named by who sent it: {from}"
         );
         until_in(
@@ -1895,7 +1903,7 @@ fn team_tour(w: &Words) {
         d.shell(
             "document.querySelector('#root .inbox .list > button.fold').click(); return true;",
         )?;
-        text_in(d, "shell", "#root .inbox .list > .it.kid", "Chat 3")?;
+        text_in(d, "shell", "#root .inbox .list > .it.kid", &c3)?;
 
         // 5. The third chat, shown: its row says who started it (to a reader without the
         // arrow), and so do its first notice and its header.
@@ -1906,21 +1914,22 @@ fn team_tour(w: &Words) {
             d,
             "shell",
             "#root .inbox .list > .it.on",
-            sh(w.lang, "Chat 1 başlattı"),
+            sh(w.lang, "Sohbet 1 başlattı"),
         )?;
         let name = d.shell(
             "return document.querySelector('#root .inbox .list > .it.on').getAttribute('aria-label');",
         )?;
         assert!(
-            name.as_str().is_some_and(|n| n.starts_with("Chat 3, ")
-                && n.contains(sh(w.lang, "Chat 1 başlattı"))
-                && !n.contains('↳')),
+            name.as_str()
+                .is_some_and(|n| n.starts_with(&format!("{c3}, "))
+                    && n.contains(sh(w.lang, "Sohbet 1 başlattı"))
+                    && !n.contains('↳')),
             "{name}"
         );
         text_in(d, "chat", "#log > .notice", w.started)?;
         assert_eq!(
             d.shell("return document.querySelector('#root .ajan .chead .fa-started-by').getAttribute('aria-label');")?,
-            sh(w.lang, "Chat 1 başlattı")
+            sh(w.lang, "Sohbet 1 başlattı")
         );
         no_turkish_left(d, w, "in a chat another agent started")?;
 
@@ -1931,7 +1940,7 @@ fn team_tour(w: &Words) {
             "document.querySelector('#root .ajan .chead .fa-started-by').click(); return true;",
         )?;
         event(d, "chat_ready", t)?;
-        text_in(d, "shell", "#root .ajan .chead h1", "Chat 1")?;
+        text_in(d, "shell", "#root .ajan .chead h1", &c1)?;
         // With other team chats open, the chip says whom it may write to: "Konuşabilir: N ajan".
         d.call(
             "island.wait_for",
@@ -1973,19 +1982,20 @@ fn team_tour(w: &Words) {
 
 /// How the new agent dialog says to sign in while its account is signed out: its "Giriş yap"
 /// pressed (a click is the browser's Enter on a focused button), its foot's line read, in the
-/// user's language; Escape leaves the dialog.
+/// user's language; Escape leaves the dialog. (It is the foot's main button for a fresh folder;
+/// for one Claude Code has run with it is beside "Başlat", which tries a key the folder does
+/// not show.)
 fn dialog_sign_in(d: &Driven, lang: &str) -> Result<String, String> {
     open_dialog(d)?;
-    text_in(
-        d,
-        "shell",
-        ".na-modal .foot button.primary",
-        sh(lang, "Giriş yap"),
-    )?;
-    d.shell(
-        "const b = document.querySelector('.na-modal .foot button.primary'); \
-         b.focus(); b.click(); return true;",
-    )?;
+    let find = format!(
+        "[...document.querySelectorAll('.na-modal .foot button')]\
+           .find((b) => b.textContent.trim() === {})",
+        json!(sh(lang, "Giriş yap"))
+    );
+    until_in(d, "shell", &find)?;
+    d.shell(&format!(
+        "const b = {find}; b.focus(); b.click(); return true;"
+    ))?;
     let line = text_in(d, "shell", ".na-modal .foot .err", "CLAUDE_CONFIG_DIR=")?;
     assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
     d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;
