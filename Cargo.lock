@@ -2188,6 +2188,7 @@ dependencies = [
  "faustian-proto",
  "faustian-term",
  "jiff",
+ "libc",
  "notify",
  "regex",
  "serde_json",

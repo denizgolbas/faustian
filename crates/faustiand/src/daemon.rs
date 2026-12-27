@@ -1,7 +1,7 @@
 //! The hub's life: begin (lock, `hub.json` starting), cookie, listen, `ready`, serve until
 //! `hub.stop`, a signal, or idle (no client connected, no agent at work and no terminal running
 //! for the idle time: idle chats do not keep it), then stop: every agent is shut down (stdin closed, then killed
-//! with what it started).
+//! with what it started), and every terminal (hung up, then its process group killed).
 
 use crate::hub::{Hub, Say};
 use faustian_hub_life::{Begin, HubInfo, Root, SystemClock};
@@ -163,6 +163,7 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         ops.stop_agents().await;
+        ops.close_terminals().await;
         ops.save_dirty();
         Ok::<_, io::Error>(why)
     });
