@@ -577,7 +577,9 @@
       "properties": {
         "state": { "type": "string", "enum": ["opening", "running", "exited", "failed"], "x-open-enum": true },
         "title": { "type": "string", "maxLength": 200 },
-        "code": { "type": "integer", "description": "exited: the program's exit code (absent when a signal ended it)." }
+        "code": { "type": "integer", "description": "exited: the program's exit code (absent when a signal ended it)." },
+        "why": { "type": "string", "enum": ["sign_in_no_claude"], "x-open-enum": true, "description": "failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with)." },
+        "command": { "type": "string", "maxLength": 1000, "description": "failed, sign_in_no_claude: the command that installs Claude Code, for the user to run." }
       }
     },
     "TermTabs": {

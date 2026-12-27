@@ -304,6 +304,10 @@ export interface TermState {
   title?: string;
   /** exited: the program's exit code (absent when a signal ended it). */
   code?: number;
+  /** failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with). */
+  why?: "sign_in_no_claude" | (string & {});
+  /** failed, sign_in_no_claude: the command that installs Claude Code, for the user to run. */
+  command?: string;
 }
 export interface TermTabs {
   tabs: TermTab[];

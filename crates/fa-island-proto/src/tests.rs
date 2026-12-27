@@ -528,7 +528,8 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
 /// The terminal's island (fpbz85) sends its own messages and the common ones, nothing that
 /// opens a link, a file, a diff or another page's action: a program's output cannot become one.
 /// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
-/// it picks or closes is a terminal's id, nothing else; its tabs come from the host.
+/// it picks or closes is a terminal's id, nothing else; its tabs come from the host, and so does
+/// why a terminal did not open.
 #[test]
 fn the_terminal_island_sends_only_its_own_messages() {
     let env = |t: &str, b: Value| Envelope::event(t, Some(b));
@@ -566,6 +567,17 @@ fn the_terminal_island_sends_only_its_own_messages() {
         check_page("term", false, &env("term.pick", json!({}))),
         Verdict::Ok,
         "a pick names its terminal"
+    );
+    let state = |b: Value| Envelope::event("term.state", Some(b));
+    let no_claude = json!({"state": "failed", "why": "sign_in_no_claude",
+                           "command": "curl -fsSL https://claude.ai/install.sh | bash"});
+    assert!(check_host(&state(no_claude)).is_ok(), "why it did not open");
+    assert!(
+        !check_host(&state(
+            json!({"state": "failed", "command": "x".repeat(1001)})
+        ))
+        .is_ok(),
+        "a command no longer than the schema's"
     );
     let tabs = |b: Value| Envelope::event("term.tabs", Some(b));
     let tab = json!({"term": "t1", "title": "zsh", "ended": false});

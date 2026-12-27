@@ -27,6 +27,8 @@
       exitedCode: (c) => `bitti, çıkış kodu ${c}`,
       again: "İşlem bitti. Yeni terminal için Enter'a bas.",
       againFailed: "Terminal açılamadı. Yeni terminal için Enter'a bas.",
+      noClaude:
+        "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor. Enter'a basınca açılan terminalde şunu çalıştır, sonra yeniden \"Giriş yap\"a bas:",
       terminals: "Terminaller",
       newTerm: "Yeni terminal",
       tabEnded: "bitti",
@@ -45,6 +47,8 @@
       exitedCode: (c) => `ended, exit code ${c}`,
       again: "The process ended. Press Enter for a new terminal.",
       againFailed: "The terminal did not open. Press Enter for a new terminal.",
+      noClaude:
+        'Claude Code is not installed on this computer; signing in runs it. Press Enter for a terminal, run this there, then press "Sign in" again:',
       terminals: "Terminals",
       newTerm: "New terminal",
       tabEnded: "ended",
@@ -304,7 +308,14 @@
       st.textContent = W.failed;
       if (!ended) {
         ended = true;
-        term.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
+        // No Claude Code to sign in with: what installs it, on a line of its own (the hub's
+        // text, with no control character, so it cannot move the cursor or colour anything).
+        const command = typeof b.command === "string" ? b.command.replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "";
+        if (b.why === "sign_in_no_claude" && command) {
+          term.write(`\r\n\x1b[2m${W.noClaude}\x1b[0m\r\n\r\n  ${command}\r\n`);
+        } else {
+          term.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
+        }
       }
     } else if (b.state === "exited") {
       st.textContent = typeof b.code === "number" ? W.exitedCode(b.code) : W.exited;

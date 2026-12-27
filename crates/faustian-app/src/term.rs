@@ -167,6 +167,24 @@ fn reset(snapshot: &Value) -> Option<Envelope> {
     ))
 }
 
+/// `term.state` for a terminal that did not open, with why when the hub said a reason the page
+/// words: `sign_in_no_claude` (no Claude Code to sign in with) and the command that installs it.
+fn failed(e: &LinkError) -> Envelope {
+    let mut b = json!({ "state": "failed" });
+    if let LinkError::Hub {
+        detail: Some(detail),
+        ..
+    } = e
+        && detail.get("code").and_then(Value::as_str) == Some("sign_in_no_claude")
+    {
+        b["why"] = json!("sign_in_no_claude");
+        if let Some(command) = detail["args"]["command"].as_str() {
+            b["command"] = json!(command.chars().take(1000).collect::<String>());
+        }
+    }
+    Envelope::event("term.state", Some(b))
+}
+
 /// `term.state` for a terminal whose program ended (`exit` as the hub says it).
 fn exited(title: &str, exit: &Value) -> Envelope {
     let mut b = json!({ "state": "exited", "title": title });
@@ -362,12 +380,6 @@ pub async fn run(
     // "Giriş yap" asked before the page was ready.
     let mut asked: Option<String> = None;
     let send = |envs: Vec<Envelope>| envs.into_iter().all(|e| post.send(e).is_ok());
-    let failed = || {
-        vec![Envelope::event(
-            "term.state",
-            Some(json!({ "state": "failed" })),
-        )]
-    };
     loop {
         let mut show: Option<Show> = None;
         tokio::select! {
@@ -495,9 +507,9 @@ pub async fn run(
                     break;
                 }
             }
-            Err(_) => {
+            Err(e) => {
                 term = None;
-                if !send(failed()) {
+                if !send(vec![failed(&e)]) {
                     break;
                 }
             }
@@ -666,6 +678,34 @@ mod tests {
         assert_eq!(first_tab(&json!({"terms": []}), "t1"), None);
     }
 
+    /// A terminal that did not open says why when the hub's reason is one the page words: no
+    /// Claude Code to sign in with, and the command that installs it. Any other error is the
+    /// plain failed state.
+    #[test]
+    fn no_claude_to_sign_in_with_says_how_to_install_it() {
+        let refused = |code: &str, args: Value| LinkError::Hub {
+            code: None,
+            message: "refused".into(),
+            detail: json!({"code": code, "args": args}).as_object().cloned(),
+            retry_after_ms: None,
+        };
+        let command = "curl -fsSL https://claude.ai/install.sh | bash";
+        let said = failed(&refused("sign_in_no_claude", json!({"command": command})));
+        assert_eq!(said.t, "term.state");
+        assert_eq!(
+            said.b.unwrap(),
+            json!({"state": "failed", "why": "sign_in_no_claude", "command": command})
+        );
+        assert_eq!(
+            failed(&refused("account_unknown", json!({}))).b.unwrap(),
+            json!({"state": "failed"})
+        );
+        assert_eq!(
+            failed(&LinkError::Timeout("slow".into())).b.unwrap(),
+            json!({"state": "failed"})
+        );
+    }
+
     /// A terminal's title is read off `term.list` by its id (the sign-in's is the account's
     /// name); none for one the list lacks.
     #[test]
@@ -816,6 +856,8 @@ mod tests {
             "Terminal drawer",
             "Terminal açılamadı. Yeni terminal için Enter'a bas.",
             "The terminal did not open. Press Enter for a new terminal.",
+            "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor.",
+            "Claude Code is not installed on this computer; signing in runs it.",
         ] {
             assert!(js.contains(w), "{w}");
         }
