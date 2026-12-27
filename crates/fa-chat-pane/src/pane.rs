@@ -16,6 +16,7 @@ use crate::attach::Attachments;
 use crate::drafts::Drafts;
 use crate::model::{Applied, ChatModel};
 use crate::outcome;
+use crate::views::Views;
 
 /// How many items one `chat.update` carries at most (bridge v1: chunks of 256).
 pub const CHUNK: usize = 256;
@@ -107,6 +108,9 @@ pub struct ChatPane {
     /// Where the chat's half-typed message is kept on disk ([`crate::drafts`]); none: only the
     /// page holds it.
     drafts: Option<Drafts>,
+    /// Where the chat's pages were when they went ([`crate::views`]), shared by every pane;
+    /// none: a new page starts at the end.
+    views: Option<Views>,
 }
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
@@ -565,7 +569,16 @@ impl ChatPane {
             attachments: Attachments::default(),
             sending: Vec::new(),
             drafts: None,
+            views: None,
         }
+    }
+
+    /// The pane keeps where the chat's page is scrolled to and what it opened in `views`
+    /// ([`crate::views`]): what the page sends as `chat.view`; the next page of the chat gets it
+    /// in its first full update and is put back there.
+    pub fn keeping_views(mut self, views: Option<Views>) -> Self {
+        self.views = views;
+        self
     }
 
     /// The pane keeps the chat's half-typed message in `drafts` ([`crate::drafts`]): what the
@@ -746,12 +759,19 @@ impl ChatPane {
                         meta[*k] = v.clone();
                     }
                 }
-                post(Envelope::event(
-                    "chat.update",
-                    Some(
-                        json!({ "meta": meta, "order": order, "items": chunk, "full": i == last }),
-                    ),
-                ))
+                let mut b =
+                    json!({ "meta": meta, "order": order, "items": chunk, "full": i == last });
+                // Where this chat's last page was: a new page draws from there (v2 reads it only
+                // on its first full update).
+                if let Some(view) = self
+                    .views
+                    .as_ref()
+                    .filter(|_| i == last)
+                    .and_then(|v| v.get(&self.chat))
+                {
+                    b["view"] = view;
+                }
+                post(Envelope::event("chat.update", Some(b)))
             })
             .collect()
     }
@@ -890,7 +910,14 @@ impl ChatPane {
                 }
                 vec![]
             }
-            // chat.rendered, chat.view: nothing for the hub in Ü0.
+            // Where the page is scrolled to, what it opened: kept for its next page.
+            "chat.view" => {
+                if let Some(v) = &self.views {
+                    v.keep(&self.chat, b);
+                }
+                vec![]
+            }
+            // chat.rendered: nothing for the hub in Ü0.
             _ => vec![],
         }
     }

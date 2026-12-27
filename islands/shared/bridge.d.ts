@@ -230,9 +230,14 @@ export interface ChatHandover {
 export interface ChatItemRef {
   item: string;
 }
+/** Where the log is scrolled to (the first item in sight and how far past it, or its pixels) and what is opened; the pane keeps it and gives it to the chat's next page as chat.update's view. */
 export interface ChatView {
   anchor: string;
   offset: number;
+  atBottom?: boolean;
+  scrollTop?: number;
+  opened?: string[];
+  sub?: string;
 }
 export interface ChatRendered {
   items: number;

@@ -461,8 +461,16 @@
     },
     "ChatView": {
       "type": "object",
+      "description": "Where the log is scrolled to (the first item in sight and how far past it, or its pixels) and what is opened; the pane keeps it and gives it to the chat's next page as chat.update's view.",
       "required": ["anchor", "offset"],
-      "properties": { "anchor": { "type": "string", "maxLength": 128 }, "offset": { "type": "number" } }
+      "properties": {
+        "anchor": { "type": "string", "maxLength": 128 },
+        "offset": { "type": "number" },
+        "atBottom": { "type": "boolean" },
+        "scrollTop": { "type": "number" },
+        "opened": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 160 } },
+        "sub": { "type": "string", "maxLength": 128 }
+      }
     },
     "ChatRendered": {
       "type": "object",

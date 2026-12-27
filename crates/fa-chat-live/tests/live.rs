@@ -169,6 +169,7 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             page_rx,
             post_tx,
             Some(drafts.clone()),
+            None,
         ));
 
         // The page is ready: it gets the whole chat, and the draft back in its box.

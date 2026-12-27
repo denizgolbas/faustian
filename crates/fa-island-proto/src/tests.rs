@@ -322,6 +322,16 @@ fn the_catalogue_checks_what_the_session_lets_through() {
     );
     assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_OPEN_HANDED_FROM));
     assert!(message(t::CHAT_OPEN_HANDED_FROM).is_some_and(|m| m.dir.page_sends() && !m.req));
+    // Where the page is (chat.view): with what it opened; an id longer than an item's is refused.
+    let view = |opened: &str| {
+        format!(
+            r#"{{"v":1,"t":"chat.view","b":{{"anchor":"a","offset":-3.5,"atBottom":false,"scrollTop":40,"opened":["{opened}"],"sub":"s"}}}}"#
+        )
+    };
+    let r = b.receive(FROM_CHAT, &view("step:a"), now);
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_VIEW));
+    let r = b.receive(FROM_CHAT, &view(&"x".repeat(161)), now);
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::BadBody));
     // A reply to the host's own request is checked against its reply body.
     let req = b
         .session_mut()

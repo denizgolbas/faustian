@@ -252,6 +252,9 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 }
                 // The connection from now on: dropped, back, or gone for good.
                 tokio::spawn(watch(app.clone(), tx.clone()));
+                // Where each chat's page was when it went: one for the app's life, so a chat
+                // shown again is put back there (`fa_chat_pane::views`).
+                let views = fa_chat_live::Views::default();
                 // Each request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
                     if let ToHub::Close | ToHub::CloseStopping = what {
@@ -268,7 +271,8 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                         return;
                     }
                     let (app, tx, root) = (app.clone(), tx.clone(), root.clone());
-                    tokio::spawn(async move { carry_out(&app, &root, what, &tx).await });
+                    let views = views.clone();
+                    tokio::spawn(async move { carry_out(&app, &root, &views, what, &tx).await });
                 }
             });
         })
@@ -366,7 +370,13 @@ fn failed(e: &dyn ErrorWord) -> FromHub {
 
 /// One request: `agent.start` (the chat is kept as the last one), a chat's pane, or the last
 /// chat again.
-async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
+async fn carry_out(
+    app: &AppHub,
+    root: &Path,
+    views: &fa_chat_live::Views,
+    what: ToHub,
+    tx: &WindowTx,
+) {
     match what {
         ToHub::StartChat {
             account,
@@ -413,7 +423,8 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
         ToHub::Live { chat, page, post } => {
             // Its draft on disk, under the data root (`fa_chat_pane::drafts`).
             let drafts = Some(fa_chat_live::Drafts::under(root));
-            fa_chat_live::run_keeping(app.clone(), chat, page, waking(post), drafts).await;
+            let views = Some(views.clone());
+            fa_chat_live::run_keeping(app.clone(), chat, page, waking(post), drafts, views).await;
         }
         ToHub::Term { folder, page, post } => {
             crate::term::run(app.clone(), Some(folder), page, waking(post)).await;

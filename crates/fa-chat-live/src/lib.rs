@@ -19,6 +19,7 @@
 //! [`run_keeping`] keeps the chat's half-typed message on disk too ([`fa_chat_pane::drafts`]).
 
 pub use fa_chat_pane::drafts::Drafts;
+pub use fa_chat_pane::views::Views;
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
@@ -60,18 +61,21 @@ pub async fn run(
     page: mpsc::UnboundedReceiver<PageIn>,
     post: mpsc::UnboundedSender<Envelope>,
 ) {
-    run_keeping(app, chat, page, post, None).await;
+    run_keeping(app, chat, page, post, None, None).await;
 }
 
-/// [`run`], the chat's draft kept in `drafts`.
+/// [`run`], the chat's draft kept in `drafts`, where its page was in `views`.
 pub async fn run_keeping(
     app: AppHub,
     chat: String,
     mut page: mpsc::UnboundedReceiver<PageIn>,
     post: mpsc::UnboundedSender<Envelope>,
     drafts: Option<Drafts>,
+    views: Option<Views>,
 ) {
-    let mut pane = ChatPane::new(&chat).keeping_drafts(drafts);
+    let mut pane = ChatPane::new(&chat)
+        .keeping_drafts(drafts)
+        .keeping_views(views);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
     // What the user does in the chat (send, take back, steer, stop, answer…) reaches the hub in
     // the order it was done, one call after the other: each was its own task, and two messages
