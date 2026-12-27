@@ -622,7 +622,7 @@
     return box;
   }
   /** "Sil", or its question in its place (v2's "… silinsin mi?", with how many items go with
-   * it): "Sil" sends it (`itemDelete`), "Vazgeç" (in focus) writes nothing. */
+   * it; v2's "Sil" and "İptal"): "Sil" sends it (`itemDelete`), "İptal" (in focus) writes nothing. */
   function deleter(it, sh, pj, post) {
     const n = underCount(sh, it.id);
     const name = it.error ? it.id : (it.title || it.id);
@@ -638,7 +638,7 @@
     q.id = 'fa-pj-del-q';
     const more = el('p', 'meta', n ? 'Dosyaları ve kayıtları .faustian/project klasöründen silinir.' : 'Dosyası ve kaydı .faustian/project klasöründen silinir.');
     box.setAttribute('aria-describedby', q.id);
-    const no = button('fa-pj-btn fa-pj-no', 'Vazgeç', () => { deleting = null; FS.redraw(); });
+    const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { deleting = null; FS.redraw(); });
     const go = button('fa-pj-btn danger fa-pj-go', deleting.sent ? 'Siliniyor…' : 'Sil', () => {
       if (pj.writing || deleting.sent) { return; }
       deleting.sent = 'posted';

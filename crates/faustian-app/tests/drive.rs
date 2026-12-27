@@ -11818,9 +11818,10 @@ fn the_projects_detail_writes_an_items_flags_and_what_it_waits_for_into_its_file
 /// The projects view adds and deletes items through the real hub (`items.create`,
 /// `item.delete`), as files: "Yeni madde" in the bar adds one under the goal (v2's "… altındaki
 /// yeni işin başlığı"), picked once made; the detail's "Alt iş ekle" one under the item picked.
-/// "Sil" asks first (v2's "… silinsin mi?", with how many items go with it; "Vazgeç" and Esc
+/// "Sil" asks first (v2's "… silinsin mi?", with how many items go with it; "İptal" and Esc
 /// delete nothing), then deletes the file and its log, the items under it too; one that could
-/// not be read is deleted the same way. Pictures go to `FAUSTIAN_LOOK_DIR` when it is set
+/// not be read is deleted the same way. One the hub refuses to delete stays, the list as it
+/// was, why said over the question. Pictures go to `FAUSTIAN_LOOK_DIR` when it is set
 /// (`projects-item-add.png`, `projects-item-delete.png`).
 #[test]
 fn the_projects_view_adds_and_deletes_items_as_files() {
@@ -11938,7 +11939,7 @@ fn the_projects_view_adds_and_deletes_items_as_files() {
         let low = file_of("En alt").ok_or("no file for the grandchild")?;
         assert_eq!(parent(&low).as_deref(), Some(mid.as_str()));
 
-        // "Sil" asks, with what goes with it; "Vazgeç" and Esc delete nothing.
+        // "Sil" asks, with what goes with it; "İptal" and Esc delete nothing.
         pick(&mid)?;
         wait(format!("{det} h2"), "Onun altı")?;
         click(format!("{det} .fa-pj-del"))?;
@@ -11974,11 +11975,31 @@ fn the_projects_view_adds_and_deletes_items_as_files() {
         // The first, with nothing under it now; then one that could not be read.
         pick(&top)?;
         wait(format!("{det} h2"), "Yeni bir iş")?;
+        // Refused by the hub first (its log is a folder: nothing is deleted): why, over the
+        // question still open; the list and the files as they were.
+        let rows = || {
+            shell(&format!(
+                "return [...document.querySelectorAll('{pj} tbody tr[data-item]')].map((r) => r.dataset.item + ' ' + r.querySelector('.nm').textContent).join('\\n');"
+            ))
+        };
+        let log = items.join(format!("{top}.log.jsonl"));
+        let _ = std::fs::remove_file(&log);
+        std::fs::create_dir(&log).map_err(|e| e.to_string())?;
+        let before = rows()?;
         click(format!("{det} .fa-pj-del"))?;
         wait(
             format!("{det} .fa-pj-deleting .fa-pj-q"),
             "Yeni bir iş silinsin mi?",
         )?;
+        click(format!("{det} .fa-pj-deleting .fa-pj-go"))?;
+        wait(format!("{det} .fa-pj-note"), "not a plain file")?;
+        wait(format!("{det} .fa-pj-deleting .fa-pj-go"), "Sil")?;
+        assert_eq!(rows()?, before);
+        assert!(items.join(format!("{top}.md")).exists());
+        click(format!("{det} .fa-pj-deleting .fa-pj-no"))?;
+        gone(format!("{det} .fa-pj-deleting"))?;
+        std::fs::remove_dir(&log).map_err(|e| e.to_string())?;
+        click(format!("{det} .fa-pj-del"))?;
         click(format!("{det} .fa-pj-deleting .fa-pj-go"))?;
         gone(format!("{pj} tbody tr[data-item=\"{top}\"]"))?;
         assert!(!items.join(format!("{top}.md")).exists());
