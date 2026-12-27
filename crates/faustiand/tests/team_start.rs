@@ -653,6 +653,11 @@ async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
     let before = open().await;
     let r = said(&c, &a, &start_agent(json!({"prompt": "hello child"}))).await;
     assert!(refused(&r, "team_start_off"), "{r}");
+    // It says why, where the user turns it on, and what the agent does meanwhile.
+    assert!(
+        r.contains("(Settings › Agents and accounts). Do the work in this chat, or ask the user to turn it on."),
+        "{r}"
+    );
     assert_eq!(open().await, before, "nothing started");
 
     app.call_raw("reach.set", json!({"mayStart": true}))
