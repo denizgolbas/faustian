@@ -1,6 +1,6 @@
 use fa_island_proto::check_host;
 use fa_shell_pane::{
-    App, Call, HubIn, Out, ShellPane, Slot, Start,
+    App, Call, HubIn, Out, PaneOp, ShellPane, Slot, Start,
     state::{
         AREA, Account, Ask, Flag, Route, Shell, area_msg, ask, chat_row, history_row, new_done,
     },
@@ -504,6 +504,87 @@ fn a_chat_asked_for_is_shown_and_the_slot_is_said_when_it_changes() {
     assert!(pane.on_page(&layout(r)).is_empty(), "the same place again");
     let tiny = json!({"x": 1.0, "y": 1.0, "w": 0.5, "h": 9.0});
     assert_eq!(apps(&pane.on_page(&layout(tiny))), vec![&App::Slot(None)]);
+}
+
+#[test]
+fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    pane.on_page(&Envelope::event(
+        "shell.openChat",
+        Some(json!({"chat": "hub:3"})),
+    ));
+    // The window says the two (the shown one first) and the one at work: the page has them.
+    let s = state_of(&pane.panes(vec!["hub:3".into(), "hub:4".into()], None));
+    assert_eq!(
+        s["areaData"]["panes"],
+        json!({"chats": ["hub:3", "hub:4"], "focused": "hub:3"})
+    );
+    assert!(
+        pane.panes(vec!["hub:3".into(), "hub:4".into()], Some("hub:9".into()))
+            .is_empty(),
+        "the same two again; one not of them is not at work"
+    );
+    // Where the page laid them: said once, then none when it says one place again.
+    let layout = |slots: Value| {
+        Envelope::event(
+            "shell.pageMsg",
+            Some(
+                json!({"page": "layout", "msg": {"slot": {"x": 280, "y": 50, "w": 400, "h": 600},
+                "slots": slots}}),
+            ),
+        )
+    };
+    let two =
+        json!([{"x": 280, "y": 50, "w": 400, "h": 600}, {"x": 690, "y": 50, "w": 400, "h": 600}]);
+    let out = pane.on_page(&layout(two.clone()));
+    let at = |x: f64| Slot {
+        x,
+        y: 50.0,
+        w: 400.0,
+        h: 600.0,
+    };
+    assert!(
+        apps(&out).contains(&&App::Slots(Some([at(280.0), at(690.0)]))),
+        "{out:?}"
+    );
+    assert!(pane.on_page(&layout(two)).is_empty(), "the same again");
+    assert_eq!(
+        apps(&pane.on_page(&layout(Value::Null))),
+        vec![&App::Slots(None)]
+    );
+    // A head's buttons: for one of the two only. "Odakta aç" shows it first.
+    fn pane_ask(pane: &mut ShellPane, op: &str, chat: &str) -> Vec<App> {
+        pane.on_page(&area(json!({"op": op, "chat": chat})))
+            .iter()
+            .filter_map(|o| match o {
+                Out::App(a) => Some(a.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+    assert_eq!(
+        pane_ask(&mut pane, "paneClose", "hub:4"),
+        vec![App::Pane {
+            op: PaneOp::Close,
+            chat: "hub:4".into()
+        }]
+    );
+    assert_eq!(pane_ask(&mut pane, "paneClose", "hub:5"), vec![]);
+    assert_eq!(
+        pane_ask(&mut pane, "paneExpand", "hub:4"),
+        vec![
+            App::Show("hub:4".into()),
+            App::Pane {
+                op: PaneOp::Expand,
+                chat: "hub:4".into()
+            }
+        ]
+    );
+    // One again: the page has none, and a head's button does nothing.
+    let s = state_of(&pane.panes(vec![], None));
+    assert_eq!(s["areaData"]["panes"], Value::Null);
+    assert_eq!(pane_ask(&mut pane, "paneClose", "hub:4"), vec![]);
 }
 
 #[test]

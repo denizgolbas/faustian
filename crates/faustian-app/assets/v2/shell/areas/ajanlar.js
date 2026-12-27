@@ -34,6 +34,7 @@
     clip: [['path', { d: 'M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5' }]],
     mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
+    expand: [['polyline', { points: '15 3 21 3 21 9' }], ['polyline', { points: '9 21 3 21 3 15' }], ['line', { x1: 21, y1: 3, x2: 14, y2: 10 }], ['line', { x1: 3, y1: 21, x2: 10, y2: 14 }]],
     back: [['polyline', { points: '15 18 9 12 15 6' }]],
     star: [['polygon', { points: '12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6' }]],
     spark: [['path', { d: 'M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8z' }]],
@@ -526,8 +527,9 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     return f;
   }
 
-  function chatColumn(s, c) {
-    const col = el('section', 'panel chat');
+  function chatColumn(s, c, focused) {
+    // Beside another chat (`focused` true or false): the one at work is marked.
+    const col = el('section', `panel chat${focused ? ' fa-focus' : ''}`);
     if (!c) {
       const none = el('div', 'none');
       // design/'s empty state: its mark, "Henüz ajan yok", what happens, "Ajana iş ver ⌘N".
@@ -748,12 +750,43 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (c && !frames.has(c.id) && !asked.has(c.id)) { asked.add(c.id); post({ op: 'frame', chat: c.id }); }
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
+    // Two chats side by side (the window's ⌘\, `panes`): the one beside takes the right
+    // panel's place, under its own head, as design/'s grid has no right panel.
+    const p = data.panes;
+    const side = c && p && Array.isArray(p.chats) && p.chats[0] === c.id ? (s.chats || []).find((x) => x.id === p.chats[1]) || null : null;
+    const focused = side ? p.focused : null;
     const keys = [
       railKey(s),
-      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
-      JSON.stringify([c && c.id, c && c.color, d, rightTab]),
+      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id), focused]),
+      side ? JSON.stringify(['side', side.id, side.name, side.title, side.color, headState(side).textContent, focused]) : JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
-    return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c), () => contextColumn(c)], keys);
+    const main = columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, side ? focused === c.id : null), () => (side ? sideColumn(side, focused === side.id) : contextColumn(c))], keys);
+    main.classList.toggle('fa-split', !!side);
+    return main;
+  }
+
+  /** The chat beside the shown one: design/'s pane head (its mark, name and state, "Odakta aç",
+   * "Yan sohbeti kapat") over the place its chat island is laid in. */
+  function sideColumn(c, focused) {
+    const col = el('section', `panel chat fa-side${focused ? ' fa-focus' : ''}`);
+    col.dataset.chat = c.id;
+    const head = el('div', 'pane-head');
+    const name = el('h2', 'nm ell', c.name);
+    if (c.title) { name.title = c.title; }
+    const acts = el('span', 'acts');
+    const act = (iconName, tip, op) => {
+      const x = el('button', `iconbtn sm fa-${op}`);
+      x.type = 'button';
+      x.title = tip;
+      x.setAttribute('aria-label', tip);
+      x.append(icon(iconName, 14));
+      x.addEventListener('click', () => post({ op, chat: c.id }));
+      return x;
+    };
+    acts.append(act('expand', 'Odakta aç', 'paneExpand'), act('x', 'Yan sohbeti kapat', 'paneClose'));
+    head.append(avatar(c.name, c.color, null, 'sm'), name, headState(c), el('span', 'grow'), acts);
+    col.append(head, el('div', 'slot'));
+    return col;
   }
 
   /** What the rail draws from: it is drawn again when this changes. */

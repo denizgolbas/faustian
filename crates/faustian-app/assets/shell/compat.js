@@ -20,8 +20,10 @@
 //
 // The agents area lays a chat over its middle column (`#root .ajan .slot`); here the chat is a
 // native island, so its place is sent to the host whenever it may have moved:
-// shell.pageMsg {page: "layout", msg: {slot: {x, y, w, h} | null}} (CSS px of this page; null
-// when no chat is shown there or the new agent dialog covers it).
+// shell.pageMsg {page: "layout", msg: {slot: {x, y, w, h} | null, slots: [{x, y, w, h}, {…}] |
+// null}} (CSS px of this page; `slot` null when no chat is shown there or the new agent dialog
+// covers it; `slots`, two chats side by side (`areaData.panes`): the shown one's place, then the
+// one beside it's, null otherwise).
 //
 // Messages posted before sys.init arrived wait and go out in order.
 (() => {
@@ -72,14 +74,22 @@
 
   // Where the chat goes: the agents area's middle column, while a chat is shown in it.
   let drawn = null;
-  const slotNow = () => {
-    if (!drawn || drawn.area !== "ajanlar" || !drawn.areaData || !drawn.areaData.chat) return null;
-    if (document.body.classList.contains("na-open")) return null;
-    const slot = document.querySelector("#root .ajan .slot");
+  const placeOf = (slot) => {
     if (!slot) return null;
     const r = slot.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return null;
     return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  };
+  const slotNow = () => {
+    if (!drawn || drawn.area !== "ajanlar" || !drawn.areaData || !drawn.areaData.chat) return null;
+    if (document.body.classList.contains("na-open")) return null;
+    return placeOf(document.querySelector("#root .ajan .slot"));
+  };
+  // Two chats side by side: the shown one's place and the one beside it's, or none.
+  const slotsNow = () => {
+    if (!slotNow()) return null;
+    const two = [...document.querySelectorAll("#root .ajan.fa-split > .panel.chat > .slot")].map(placeOf);
+    return two.length === 2 && two.every(Boolean) ? two : null;
   };
   let queued = false;
   const tell = () => {
@@ -90,10 +100,11 @@
       queued = false;
       if (!live) return;
       const slot = slotNow();
-      const key = JSON.stringify(slot);
+      const slots = slotsNow();
+      const key = JSON.stringify([slot, slots]);
       if (key === shown) return;
       shown = key;
-      B.send("shell.pageMsg", { page: "layout", msg: { slot } });
+      B.send("shell.pageMsg", { page: "layout", msg: { slot, slots } });
     }, 0);
   };
   window.addEventListener("resize", tell);

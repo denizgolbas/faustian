@@ -272,6 +272,9 @@ pub struct Shell {
     pub places: Vec<Value>,
     /// The projects view's ([`Route::Projects`]).
     pub projects: Projects,
+    /// Two chats side by side (the window's ⌘\\): the shown one, then the one beside it, and
+    /// the one at work (`areaData.panes`); none with one chat.
+    pub panes: Option<Panes>,
     /// Folders picked in the dialog that are in a git repository (the host looked): v2 offers a
     /// new worktree in them though the hub does not list them.
     pub git_picked: Vec<String>,
@@ -307,6 +310,7 @@ impl Default for Shell {
             detail: Value::Null,
             places: Vec::new(),
             projects: Projects::default(),
+            panes: None,
             git_picked: Vec::new(),
             real_paths: Vec::new(),
             worktrees: Vec::new(),
@@ -777,6 +781,11 @@ impl Shell {
                 },
                 "projects": match self.route {
                     Route::Projects => self.projects.data(),
+                    _ => Value::Null,
+                },
+                // The page lays the two chats out side by side, each under its own head.
+                "panes": match (&self.route, &self.panes) {
+                    (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused}),
                     _ => Value::Null,
                 },
             },
@@ -1354,6 +1363,23 @@ pub struct Start {
     pub nickname: Option<String>,
 }
 
+/// Two chats side by side: their keys, the shown one first, and the one at work (the
+/// window's).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Panes {
+    pub chats: Vec<String>,
+    pub focused: String,
+}
+
+/// What a side by side pane's head asks of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneOp {
+    /// "Yan sohbeti kapat": the chat beside goes; the shown one has the room alone.
+    Close,
+    /// "Odakta aç": this chat alone, the other one goes.
+    Expand,
+}
+
 /// What the page asks that Ü0 carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
@@ -1414,6 +1440,9 @@ pub enum Ask {
     HistoryPick(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// A side by side pane's head: its "Yan sohbeti kapat" or "Odakta aç" (`paneClose` or
+    /// `paneExpand {chat}`).
+    Pane { op: PaneOp, chat: String },
     /// The history's period.
     HistoryDays(u32),
     /// What the history's search box holds now (trimmed; empty when it was cleared): the hub
@@ -1540,6 +1569,17 @@ pub fn ask(m: &Value) -> Ask {
                     _ => Ask::Nothing,
                 },
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
+                Some(op @ ("paneClose" | "paneExpand")) => match text(&a["chat"]) {
+                    Some(chat) => Ask::Pane {
+                        op: if op == "paneClose" {
+                            PaneOp::Close
+                        } else {
+                            PaneOp::Expand
+                        },
+                        chat,
+                    },
+                    None => Ask::Nothing,
+                },
                 Some("historyPick") => text(&a["id"]).map_or(Ask::Nothing, Ask::HistoryPick),
                 Some("historyDays") => match a["days"].as_u64() {
                     Some(d @ (1 | 7 | 30)) => Ask::HistoryDays(d as u32),

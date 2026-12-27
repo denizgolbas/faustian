@@ -1,4 +1,4 @@
-//! End to end, headless: the pane (through [`fa_chat_live::run`]) against a real `faustiand`
+//! End to end, headless: the pane (through [`fa_chat_live::run_keeping`]) against a real `faustiand`
 //! with a stand-in ACP agent. The page side is played by this test: it says `sys.ready`, sends
 //! `chat.send` as v2's page would, and reads the `chat.update`s the island would get; the
 //! answer must arrive streamed, in pieces, and end with the turn.
@@ -11,7 +11,7 @@
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
-use fa_chat_live::{PageIn, run};
+use fa_chat_live::{Drafts, PageIn, run_keeping};
 use fa_island_proto::check_host;
 use faustian_hub_client::{AppHub, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -160,15 +160,25 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             .chat;
         let (page_tx, page_rx) = mpsc::unbounded_channel();
         let (post_tx, mut post_rx) = mpsc::unbounded_channel();
-        let pane = tokio::spawn(run(app.clone(), chat, page_rx, post_tx));
+        // A draft kept from before (an app that ended with half a message typed).
+        let drafts = Drafts::under(&home);
+        drafts.keep(&chat, "half a message").unwrap();
+        let pane = tokio::spawn(run_keeping(
+            app.clone(),
+            chat.clone(),
+            page_rx,
+            post_tx,
+            Some(drafts.clone()),
+        ));
 
-        // The page is ready: it gets the whole chat.
+        // The page is ready: it gets the whole chat, and the draft back in its box.
         page_tx.send(PageIn::Ready).unwrap();
-        loop {
+        let (mut full, mut draft) = (false, false);
+        while !(full && draft) {
             let env = post(&mut post_rx).await;
-            if env.t == "chat.update" && env.b.as_ref().unwrap()["full"] == true {
-                break;
-            }
+            let b = env.b.as_ref().unwrap();
+            full |= env.t == "chat.update" && b["full"] == true;
+            draft |= env.t == "chat.draft" && b["text"] == "half a message";
         }
 
         // v2's page sends; the answer streams back as partial updates.
@@ -204,6 +214,7 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             }
         }
         assert!(user, "the sent message is drawn");
+        assert_eq!(drafts.load(&chat), None, "sent: no longer a draft");
         assert_eq!(seen.last().map(String::as_str), Some("echo: hello pane"));
         assert!(seen.len() >= 2, "the answer came in pieces: {seen:?}");
         for w in seen.windows(2) {

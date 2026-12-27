@@ -16,7 +16,9 @@
 //!
 //! Runs on the app's background executor, never on the UI thread. Hub calls run as their own
 //! tasks, so a slow one does not hold up the chat's deltas. It ends when the page side closes.
+//! [`run_keeping`] keeps the chat's half-typed message on disk too ([`fa_chat_pane::drafts`]).
 
+pub use fa_chat_pane::drafts::Drafts;
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
@@ -55,10 +57,21 @@ enum Done {
 pub async fn run(
     app: AppHub,
     chat: String,
-    mut page: mpsc::UnboundedReceiver<PageIn>,
+    page: mpsc::UnboundedReceiver<PageIn>,
     post: mpsc::UnboundedSender<Envelope>,
 ) {
-    let mut pane = ChatPane::new(&chat);
+    run_keeping(app, chat, page, post, None).await;
+}
+
+/// [`run`], the chat's draft kept in `drafts`.
+pub async fn run_keeping(
+    app: AppHub,
+    chat: String,
+    mut page: mpsc::UnboundedReceiver<PageIn>,
+    post: mpsc::UnboundedSender<Envelope>,
+    drafts: Option<Drafts>,
+) {
+    let mut pane = ChatPane::new(&chat).keeping_drafts(drafts);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
     let mut events: Option<EventStream> = None;
     let mut outs = pane.start();
