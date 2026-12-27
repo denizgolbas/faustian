@@ -1,7 +1,7 @@
 //! Keyboard focus between the top bar, the shell page and the chat island (h5mf9j; the shell
 //! page loads the same page side, 6ywhky), answered by the test
 //! driver (`t01-driver`, feature `automation`) as in `tests/drive.rs`: the app opens hidden
-//! against the real hub and faustiand's stand-in agent. A chat is started from the top bar;
+//! against the real hub and faustiand's stand-in agent. A chat is started with the defaults (`chat.start`);
 //! when its page is ready the composer has focus, and F6 pressed in the page (a reserved
 //! chord, sent back as `key.chord`) hands the keyboard to the top bar's title.
 //!
@@ -81,8 +81,7 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
             "the page did not take F6 as a reserved chord"
         );
 
-        // The top bar. Its account buttons stay with a chat open, so focus goes back to the stop
-        // it last had there (the button that started the chat), or to the title.
+        // The top bar: its title, the one stop there.
         let mut after = t;
         let owner = loop {
             let e = d.call(
@@ -100,10 +99,7 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
                 break owner;
             }
         };
-        assert!(
-            owner == "title" || owner.starts_with("account:"),
-            "F6 did not reach the top bar: {owner}"
-        );
+        assert_eq!(owner, "title", "F6 did not reach the top bar");
         Ok(())
     });
 }
@@ -214,13 +210,8 @@ fn cmd_period_stops_a_running_turn_and_cmd_w_closes_the_window() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        let button = format!("app.button.account-{account}");
-        call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
-        )?;
         let before_chat = last_seq()?;
-        call("click", json!({"test_id": button}))?;
+        call("chat.start", json!({"account": account}))?;
         // (The click may focus the button's own stop first, when the chat is slow to start.)
         let mut after = before_chat;
         loop {
@@ -401,14 +392,9 @@ fn f6_reaches_the_list_arrows_and_cmd_digits_switch_chats() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        let button = format!("app.button.account-{account}");
-        call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
-        )?;
-        // The first chat, from the top bar.
+        // The first chat, with the defaults.
         let t0 = last_seq()?;
-        call("click", json!({"test_id": button}))?;
+        call("chat.start", json!({"account": account}))?;
         let first = chat_ready(t0)?;
         owner(t0, "chat")?;
         // (The shell's page may be ready after the chat's: its list, with the chat's row and
@@ -900,21 +886,13 @@ fn a_shell_page_that_did_not_open_is_tried_again_from_the_keyboard() {
                 "by": "system"})
         );
 
-        // It is the bar's last stop: Shift+Tab goes to the stop before it (an account's
-        // button once the hub said its accounts, which may be later than this; else the
-        // title), and Tab from the title comes back to it past whatever is between.
+        // It is the bar's last stop: Shift+Tab goes to the stop before it (the title), and
+        // Tab from the title comes back to it.
         let mut t = d.last_seq()?;
         assert_eq!(d.key("shift-tab")?, true);
-        let mut at = next_owner(d, &mut t)?;
-        assert!(at == "title" || at.starts_with("account:"), "{at}");
-        let mut tabs = 0;
-        while at != "page-retry" {
-            tabs += 1;
-            assert!(tabs <= 3, "Tab does not come back to the button: {at}");
-            assert_eq!(d.key("tab")?, true);
-            at = next_owner(d, &mut t)?;
-            assert!(at == "page-retry" || at.starts_with("account:"), "{at}");
-        }
+        assert_eq!(next_owner(d, &mut t)?, "title");
+        assert_eq!(d.key("tab")?, true);
+        assert_eq!(next_owner(d, &mut t)?, "page-retry");
 
         assert_eq!(d.key("enter")?, true);
         assert_eq!(said(d, "island_retried", t)?["island"], "shell");
@@ -941,13 +919,8 @@ fn a_chat_page_that_did_not_open_is_tried_again_from_the_keyboard() {
         let ready = said(d, "hub_ready", 0)?;
         d.event("ready", 0)?;
         let account = ready["accounts"][0].as_str().unwrap_or("claude");
-        let button = format!("app.button.account-{account}");
-        d.call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
-        )?;
         let t = d.last_seq()?;
-        d.call("click", json!({"test_id": button}))?;
+        d.call("chat.start", json!({"account": account}))?;
         d.event("island_gave_up", t)?;
         let t = d.owner(t, "page-retry")?;
         let line = "Sohbetin sayfası açılamadı: bir kez yeniden denendi, yine başlamadı.";
@@ -1425,9 +1398,10 @@ fn the_chat_pages_menus_are_walked_with_the_keyboard() {
     });
 }
 
-/// The ring on a stop of the top bar is drawn once the keyboard moved focus (Tab to the account
-/// button), and not after a click, as a page's `:focus-visible`: the window starts on the
-/// title, and a ring there before any key was pressed was only noise.
+/// The ring on a stop of the top bar is drawn once the keyboard moved focus (Tab into the
+/// shell page and Shift+Tab back to the title: the bar has no other stop), and not after a
+/// click, as a page's `:focus-visible`: the window starts on the title, and a ring there before
+/// any key was pressed was only noise.
 #[test]
 fn the_focus_ring_is_drawn_once_the_keyboard_moves_focus() {
     /// The ring's yellow (window.rs's `FOCUS_RING`, #ffd60a) in the window's own frame.
@@ -1442,17 +1416,19 @@ fn the_focus_ring_is_drawn_once_the_keyboard_moves_focus() {
             .count())
     }
     driven(|d| {
-        d.call(
-            "wait_for",
-            json!({"cond": {"test_id": "app.button.account-claude", "exists": true},
-                "timeout_ms": WAIT_MS}),
-        )?;
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
         assert_eq!(ring_pixels(d, "start")?, 0, "a ring before any key");
         let t = d.last_seq()?;
         d.key("tab")?;
-        d.owner(t, "account:claude")?;
-        assert!(ring_pixels(d, "tab")? > 0, "no ring after Tab");
+        let t = d.owner(t, "shell:inbox")?;
+        // (Pressed in the page, which has the keyboard: its first stop's Shift+Tab leaves it.)
+        assert_eq!(d.shell(&press("Tab", "Tab", "shiftKey: true,"))?, true);
+        d.owner(t, "title")?;
+        assert!(ring_pixels(d, "tab")? > 0, "no ring after Shift+Tab");
         let t = d.last_seq()?;
+        d.key("tab")?;
+        let t = d.owner(t, "shell:inbox")?;
         d.call("click", json!({"test_id": "app.label.title"}))?;
         d.owner(t, "title")?;
         assert_eq!(ring_pixels(d, "click")?, 0, "a ring after a click");

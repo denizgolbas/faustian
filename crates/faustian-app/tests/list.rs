@@ -1,6 +1,6 @@
 //! The shell's chat list, driven as a person would (test driver, `t01-driver`, as in
 //! `tests/focus.rs`; the app hidden, the real hub and faustiand's stand-in agent), through the
-//! shell pane (`fa-shell-pane`, run by `fa-shell-live`): a chat from the top bar, a second one
+//! shell pane (`fa-shell-pane`, run by `fa-shell-live`): a chat with the defaults, a second one
 //! from the shell's "+ Yeni ajan" dialog, then
 //! - the buttons the app has nothing behind yet are there but not shown;
 //! - a click on the first one's row shows it again (its island opens anew);
@@ -126,25 +126,23 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        let button = format!("app.button.account-{account}");
-        call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
-        )?;
 
-        // Sohbet 1 from the top bar.
+        // Sohbet 1, with the defaults.
         let before = last_seq()?;
-        call("click", json!({"test_id": button}))?;
+        call("chat.start", json!({"account": account}))?;
         let first = event("chat_ready", before)?["event"]["data"]["chat"]
             .as_str()
             .ok_or("chat_ready names no chat")?
             .to_string();
         listed("Sohbet 1")?;
-        // With a chat open the top bar keeps the app's name and the account's new chat button.
-        for id in ["app.label.title", button.as_str()] {
-            let found = call("query", json!({"test_id": id}))?;
-            assert_eq!(found.as_array().map(Vec::len), Some(1), "{id}: {found}");
-        }
+        // With a chat open the top bar keeps the app's name; it has no account buttons.
+        let found = call("query", json!({"test_id": "app.label.title"}))?;
+        assert_eq!(found.as_array().map(Vec::len), Some(1), "{found}");
+        let found = call(
+            "query",
+            json!({"test_id": format!("app.button.account-{account}")}),
+        )?;
+        assert_eq!(found, json!([]), "an account button in the top bar");
 
         // The right panel, with a chat shown: design/'s sections, here only "Değişen dosyalar"
         // (no subagent yet) with its quiet line, no tabs, no editor preview, and file
@@ -595,7 +593,9 @@ fn the_top_bar_says_the_shown_chats_project_and_branch() {
     });
 }
 
-/// With a chat open, the top bar's account button starts another chat, which is shown.
+/// With a chat open, the top bar has no account buttons (design/'s title bar has none: a new
+/// agent is the rail's "+ Yeni ajan"); ⌘J starts another chat with the defaults, which is
+/// shown.
 #[test]
 fn the_top_bar_starts_a_chat_while_one_is_open() {
     driven::driven(|d| {
@@ -603,19 +603,23 @@ fn the_top_bar_starts_a_chat_while_one_is_open() {
         let title = d.call("query", json!({"test_id": "app.label.title"}))?;
         assert_eq!(title.as_array().map(Vec::len), Some(1), "{title}");
         let tree = d.call("tree", json!({}))?;
-        let button = tree["nodes"]
+        let buttons: Vec<&str> = tree["nodes"]
             .as_array()
-            .and_then(|n| {
-                n.iter().find_map(|n| {
-                    n["test_id"]
-                        .as_str()
-                        .filter(|id| id.starts_with("app.button.account-"))
-                        .map(str::to_string)
-                })
-            })
-            .ok_or(format!("no account button with a chat open: {tree}"))?;
+            .into_iter()
+            .flatten()
+            .filter_map(|n| n["test_id"].as_str())
+            .filter(|id| id.starts_with("app.button.account-"))
+            .collect();
+        assert!(
+            buttons.is_empty(),
+            "account buttons in the top bar: {buttons:?}"
+        );
         let t = d.last_seq()?;
-        d.call("click", json!({"test_id": button}))?;
+        d.key(if cfg!(target_os = "macos") {
+            "cmd-j"
+        } else {
+            "ctrl-j"
+        })?;
         d.event("chat_started", t)?;
         d.call(
             "island.wait_for",

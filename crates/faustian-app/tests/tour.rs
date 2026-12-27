@@ -1526,27 +1526,13 @@ fn from_a_bare_computer(w: &Words) {
             "Node.js's step has no page to read: {node}"
         );
 
-        // 2. A chat all the same, from the account's button in the top bar: Tab to it and
-        // Enter on macOS, where a key at a stop of the bar can be pressed in a test.
+        // 2. A chat all the same, with ⌘J (the defaults, on the account) on macOS, where a
+        // key to the window can be pressed in a test; the driver starts it elsewhere.
         let t = d.last_seq()?;
         if cfg!(target_os = "macos") {
-            assert_eq!(d.key("tab")?, true);
-            d.owner(t, "account:claude")?;
-            // The button is the window's own, in no accessibility tree: the system is asked
-            // to say it.
-            let said = event(d, "stop_said", t)?;
-            let name = if w.lang == "en" {
-                "New chat with claude, button"
-            } else {
-                "claude hesabıyla yeni sohbet, düğme"
-            };
-            assert_eq!(
-                said,
-                json!({"stop": "account:claude", "text": name, "by": "system"})
-            );
-            assert_eq!(d.key("enter")?, true);
+            assert_eq!(d.key("cmd-j")?, true);
         } else {
-            d.call("click", json!({"test_id": "app.button.account-claude"}))?;
+            d.call("chat.start", json!({"account": "claude"}))?;
         }
         event(d, "chat_ready", t)?;
         d.owner(t, "chat")?;
@@ -2387,7 +2373,7 @@ fn not_signed_in(w: &Words) {
             sh(w.lang, "Önce giriş yap"),
         )?;
         let t = d.last_seq()?;
-        d.call("click", json!({"test_id": "app.button.account-claude"}))?;
+        d.call("chat.start", json!({"account": "claude"}))?;
         event(d, "chat_ready", t)?;
         text_in(d, "chat", "#log > .notice.fa-failed", w.signed_out)?;
         // (As a reader is told of it: the notice's line and its command, not a button.)

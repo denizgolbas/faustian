@@ -13,7 +13,7 @@
 //!   active again, it says how to sign in;
 //! - with two signed-in accounts, the work folder a repository on `main`:
 //!   - `1-empty.png`: the shell before any chat: design/'s one empty state;
-//!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
+//!   - `2-chat.png`: a chat opened with the defaults and answered, in the shell's middle column;
 //!   - `2-changes.png`: the chat's edit of a file in its folder, in the right panel's
 //!     "Değişen dosyalar" by its path within that folder;
 //!   - `2-subagent.png`: a subagent the chat ran, in the right panel's "Alt ajanlar" and in the
@@ -538,14 +538,9 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         .map_err(|e| e.to_string())?;
         rt.block_on(hub_client.close());
 
-        // 2. A chat from the top bar, answered, in the shell's middle column.
-        let button = format!("app.button.account-{account}");
-        l.call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
-        )?;
+        // 2. A chat with the defaults, answered, in the shell's middle column.
         let before = l.seq()?;
-        l.call("click", json!({"test_id": button}))?;
+        l.call("chat.start", json!({"account": account}))?;
         l.event("chat_ready", before)?;
         l.call(
             "island.type",

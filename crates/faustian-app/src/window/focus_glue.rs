@@ -2,8 +2,7 @@
 //! stops, the key handler, and carrying out what `faustian_app::focus` decides for the top
 //! bar and the two islands (the shell page and the chat over its middle column). A child module
 //! of `window`, so the window's own code only calls in at a few places:
-//! - `render`: the root tracks focus and hears keys; the title and the account buttons are
-//!   focusable stops;
+//! - `render`: the root tracks focus and hears keys; the title is a focusable stop;
 //! - `tick`: an island's `focus.*` and `key.*` messages come here instead of going to the
 //!   pane, a page that got ready is given the reserved chords, and [`AppWindow::focus_tick`]
 //!   does the rest;
@@ -28,7 +27,6 @@ use std::collections::HashMap;
 
 use fa_chat_live::PageIn;
 use faustian_app::focus::{self, AppAction, Focus};
-use faustian_app::hub::FromHub;
 use gpui::{App, Context, FocusHandle, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use s1_bridge::{envelope::Envelope, origin::Platform};
 use s1_focus::{
@@ -222,15 +220,6 @@ impl AppWindow {
         }
     }
 
-    /// The account buttons the top bar draws now, as `render` decides them.
-    fn focus_accounts(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.accounts.iter().map(|a| a.id.clone()).collect();
-        if ids.is_empty() && matches!(self.hub_state, Some(FromHub::Ready { .. })) {
-            ids.push("claude".into());
-        }
-        ids
-    }
-
     /// Once per timer tick, after the islands' messages were taken: the first focus, the top
     /// bar's stops, what the handover decided, and a click's focus change.
     pub(super) fn focus_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -240,8 +229,6 @@ impl AppWindow {
             first.append(&mut effects);
             effects = first;
         }
-        let accounts = self.focus_accounts();
-        effects.extend(self.focus_state.focus.set_accounts(&accounts));
         // The chat is a stop while its island is drawn: not frozen, and the shell has room.
         let chat = self.slot != Some(None) && self.focus_island(focus::CHAT).is_some();
         effects.extend(self.focus_state.focus.set_chat(chat));
@@ -339,18 +326,6 @@ impl AppWindow {
             "Faustian".to_string()
         } else if stop == focus::RETRY {
             format!("{}, {button}", say("Yeniden dene", "Try again"))
-        } else if let Some(id) = focus::stop_account(stop) {
-            let label = self
-                .accounts
-                .iter()
-                .find(|a| a.id == id)
-                .and_then(|a| a.label.as_deref())
-                .unwrap_or(id);
-            if faustian_app::lang::turkish() {
-                format!("{label} hesabıyla yeni sohbet, {button}")
-            } else {
-                format!("New chat with {label}, {button}")
-            }
         } else {
             return;
         };
@@ -415,8 +390,8 @@ impl AppWindow {
             // As the shell page's "+ Yeni ajan" does; the dialog opens in that page, so the
             // keyboard goes there (carried out with the next tick, after the dialog's data).
             Some(AppAction::NewAgent) => self.focus_new_agent(),
-            // As the top bar's first account button does: the chat starts with the defaults
-            // and its composer gets the keyboard once its page is ready. With no account yet,
+            // A chat with the defaults on the first account; its composer gets the keyboard
+            // once its page is ready. With no account yet,
             // the dialog, which says what is missing.
             Some(AppAction::NewChat) => match self.accounts.first().map(|a| a.id.clone()) {
                 Some(account) => self.ask_start_chat(account),
@@ -481,14 +456,6 @@ impl AppWindow {
             return;
         };
         self.focus_state.keyed = true;
-        if let Owner::Native(stop) = self.focus_state.focus.owner()
-            && matches!(chord.to_string().as_str(), "enter" | "space")
-            && let Some(account) = focus::stop_account(stop)
-        {
-            let account = account.to_string();
-            cx.stop_propagation();
-            return self.start_chat(account, cx);
-        }
         if matches!(self.focus_state.focus.owner(), Owner::Native(stop) if stop == focus::RETRY)
             && matches!(chord.to_string().as_str(), "enter" | "space")
         {
