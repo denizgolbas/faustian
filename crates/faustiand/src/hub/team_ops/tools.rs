@@ -8,18 +8,18 @@
 //!   `team_unknown_message {messageId}` (none waits for its answer: not the caller's, answered
 //!   already, or never sent; the three are not told apart), `team_already_waiting
 //!   {messageId}` (another call waits for it), `team_circle {chat}`.
-//! - `team.stopTurn {chat}` (`stop`) → `{chat, state}`: stops the turn another team chat is
+//! - `team.stopTurn {chat}` (`stop`) → `{chat, state}`: stops the turn another chat is
 //!   running, as the user's stop does (its open permission questions are cancelled, its chain
 //!   of team messages is cut; the messages waiting in it stay), and a running turn's chat
-//!   says who stopped it (a `stopped_by {name, chat}` notice). Refused: `team_unknown_chat
-//!   {chat}` (a chat outside the team is refused as one that does not exist),
-//!   `team_own_chat {}`, `team_closed {chat}`.
-//! - `team.flag {chat, flag, on}` (`set_chat_flag`) → `{chat, flag, on}`: marks a team chat
+//!   says who stopped it (a `stopped_by {name, chat}` notice). Refused: the reach refusals and
+//!   `team_unknown_chat {chat}` ([`super::target`], as every op naming a chat), `team_own_chat
+//!   {}`, `team_closed {chat}`.
+//! - `team.flag {chat, flag, on}` (`set_chat_flag`) → `{chat, flag, on}`: marks a chat
 //!   (the caller's own among them) for the user, as the user's `chat.flag` does: `starred`
 //!   (followed) or `important`. Refused: `team_unknown_chat {chat}`, `team_closed {chat}`,
 //!   `team_bad_args {arg}` (a flag that is neither, an `on` that is no boolean).
 //! - `team.option {chat, model?, effort?, mode?}` (`set_chat_option`) → `{chat, options}`: sets a
-//!   team chat's (the caller's own among them) model, effort or mode for its next turns, each a
+//!   chat's (the caller's own among them) model, effort or mode for its next turns, each a
 //!   choice its agent offers (`list_chats` gives a chat's `options`). Refused before anything
 //!   is set: `team_bad_args {arg}` (none given), `team_unknown_chat {chat}`, `team_closed
 //!   {chat}`, `team_not_running {chat}` (its agent is not running: no settings to set),
@@ -153,13 +153,14 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        let reach = self.setting();
         let (key, running, by) = {
             let chats = self.chats.lock().unwrap();
             let by = chats
                 .get(me)
                 .map(|e| e.chat.nickname.clone())
                 .ok_or_else(team_off)?;
-            let target = target(&chats, name)?;
+            let target = target(&chats, me, reach, name)?;
             if target.chat.key == me {
                 return Err(Notice::new(
                     "team_own_chat",
@@ -195,7 +196,11 @@ impl Hub {
     }
 
     /// `team.flag`: whoever calls it, the mark is the user's (their chat list shows it).
-    pub(in crate::hub) fn team_flag(&self, args: &Map<String, Value>) -> Result<Answer, Notice> {
+    pub(in crate::hub) fn team_flag(
+        &self,
+        me: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
         let bad = |arg: &str, says: &str| {
             Notice::new("team_bad_args", json!({"arg": arg}), says.to_string())
         };
@@ -208,9 +213,10 @@ impl Hub {
             .and_then(Value::as_bool)
             .ok_or_else(|| bad("on", "on is true (set the mark) or false (clear it)."))?;
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        let reach = self.setting();
         let key = {
             let chats = self.chats.lock().unwrap();
-            let target = target(&chats, name)?;
+            let target = target(&chats, me, reach, name)?;
             if target.chat.closed {
                 return Err(closed(&target.chat.key));
             }
@@ -238,6 +244,7 @@ impl Hub {
     /// `team.option`: checked here, set by the agent later (an ACP request).
     pub(in crate::hub) fn team_option(
         self: &Arc<Self>,
+        me: &str,
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let given: Vec<(&'static str, String)> = ["model", "effort", "mode"]
@@ -255,9 +262,10 @@ impl Hub {
             ));
         }
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        let reach = self.setting();
         let (key, agent, sid, rows) = {
             let chats = self.chats.lock().unwrap();
-            let target = target(&chats, name)?;
+            let target = target(&chats, me, reach, name)?;
             let key = target.chat.key.clone();
             if target.chat.closed {
                 return Err(closed(&key));

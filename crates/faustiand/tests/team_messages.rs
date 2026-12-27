@@ -152,7 +152,7 @@ async fn a_team_message_goes_its_way_and_its_answer_comes_back() {
     assert_eq!((&got["label"], &got["from"]), (&json!("Chat 1"), &json!(a)));
     serde_json::from_value::<faustian_proto::generated::types::UserItem>(got.clone()).unwrap();
     let echo = format!(
-        "echo: [A message from Chat 1 ({a}), another agent of your team; your answer goes back to it.]\nping one"
+        "echo: [A message from Chat 1 ({a}), another agent in Faustian; your answer goes back to it.]\nping one"
     );
     assert!(items(&p).iter().any(|i| i["text"] == json!(echo)), "{p}");
     let back = answered(&c, &a, "echo: [The answer from Chat 2").await;

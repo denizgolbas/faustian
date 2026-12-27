@@ -239,6 +239,54 @@ async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() 
             .unwrap();
         assert_eq!(can_message(&app, &a, &far).await, far_says, "{setting}");
         assert_eq!(can_message(&app, &a, &mate).await, true, "{setting}");
+        // And the ops do as the list says.
+        let read = tool(&app, &a, "read_chat", json!({"chat": far})).await;
+        match setting {
+            "ask" => assert!(read.contains("refused: reach_not_yet: "), "{read}"),
+            "linked" => assert!(read.contains("refused: reach_refused: "), "{read}"),
+            _ => assert!(read.contains("\"text\":\"hello o\""), "{read}"),
+        }
+        if setting != "all" {
+            assert!(!read.contains("hello o"), "{read}");
+        }
     }
+
+    // Every chat may reach every other now: a message goes to the chat outside the team, and
+    // its agent (outside the team too) answers it.
+    let sent = tool(
+        &app,
+        &a,
+        "send_message",
+        json!({"chat": far, "text": "from a", "wait": true}),
+    )
+    .await;
+    assert!(
+        sent.contains("\"status\":\"answered\"") && sent.contains("another agent in Faustian"),
+        "{sent}"
+    );
+    // What an agent outside the team starts is outside it too: it does not bring itself onto
+    // the team's work that way.
+    let started = tool(&app, &far, "start_agent", json!({"prompt": "child words"})).await;
+    let at = started.find("\"chat\":\"").expect("a chat") + 8;
+    let child = &started[at..at + started[at..].find('"').unwrap()];
+    let page = app
+        .call_raw("chat.page", json!({"chat": child, "tail": 1}))
+        .await
+        .unwrap();
+    assert!(page["meta"].get("team").is_none(), "{page}");
+    app.call_raw("reach.set", json!({"reach": "linked"}))
+        .await
+        .unwrap();
+    assert_eq!(can_message(&app, child, &a).await, false);
+    assert_eq!(can_message(&app, child, &far).await, true, "started by it");
     stop(app, &root).await;
+}
+
+/// The agent of `chat` calls `tool` with `args`; its echo.
+async fn tool(c: &HubClient, chat: &str, tool: &str, args: Value) -> String {
+    let text = format!("team-call {tool} {args}");
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    answered(c, chat, &format!("echo: {text}")).await
 }
