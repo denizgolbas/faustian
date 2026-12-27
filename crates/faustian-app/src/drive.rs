@@ -519,7 +519,12 @@ mod on {
                 let path = PathBuf::from(p["path"].as_str().unwrap_or_default());
                 let sent = this.update(cx, |w, _| {
                     let place = match name.as_str() {
-                        "side" => w.side_place().map(Some),
+                        "side" => w.side_place(0).map(Some),
+                        n if n.starts_with("side:") => n["side:".len()..]
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|n| w.side_place(n.checked_sub(1)?))
+                            .map(Some),
                         _ => w.chat_place(),
                     };
                     let Some(island) = w.island_named(Some(&name)) else {

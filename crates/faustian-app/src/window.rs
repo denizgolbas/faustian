@@ -21,6 +21,7 @@ use fa_islands::limits::FREEZE_GRACE;
 use fa_shell_live::{ShellIn, ToWindow};
 use fa_shell_pane::{App as PaneApp, Slot, Start};
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
+use faustian_app::panes;
 use faustian_app::place;
 use faustian_app::seen::Seen;
 use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell, term};
@@ -300,26 +301,8 @@ struct TermIsland {
 /// The terminal drawer's height (logical px; the design's drawer under the editor).
 const DRAWER_H: f32 = 280.0;
 
-/// The narrowest a chat pane is drawn (design/'s `.panes`: each pane ≥ 360 px).
-const MIN_PANE: f64 = 360.0;
-/// Between two panes side by side: the shell page shows through.
-const PANE_GAP: f64 = 8.0;
 /// Split, between the panes and the island area's right edge (the shell page's own margin).
 const PANE_EDGE: f64 = 10.0;
-
-/// The slot `[x, y, w, h]` as two panes side by side, the left one first, with
-/// [`PANE_GAP`] between them; none when it has no room for two of [`MIN_PANE`].
-fn split_slot(r: [f64; 4]) -> Option<([f64; 4], [f64; 4])> {
-    let [x, y, w, h] = r;
-    if w < 2.0 * MIN_PANE + PANE_GAP {
-        return None;
-    }
-    let left = ((w - PANE_GAP) / 2.0).floor();
-    Some((
-        [x, y, left, h],
-        [x + left + PANE_GAP, y, w - left - PANE_GAP, h],
-    ))
-}
 
 /// Files by their path, each looked at ([`fa_chat_pane::attach::found`]).
 fn found_files(paths: Vec<String>) -> Vec<(String, fa_chat_pane::attach::Found)> {
@@ -389,14 +372,21 @@ pub struct AppWindow {
     /// said: `None` before it said anything (the chat then takes the whole island area),
     /// `Some(None)` when no chat goes there now.
     slot: Option<Option<Slot>>,
-    /// The chat beside the shown one when the window is split (⌘\, `pane.split`): its own
-    /// island and pane, drawn right of the shown one ([`AppWindow::halves`]).
-    side: Option<Pane>,
+    /// The panes beside the shown chat when the window is split (⌘\, `pane.split`), in their
+    /// order after it: each its own island and pane ([`AppWindow::places`]). The shown chat
+    /// and these are at most [`panes::MAX_PANES`].
+    beside: Vec<Pane>,
+    /// How the panes are laid out (⌥⌘1 / ⌥⌘2 / ⌥⌘3, `layout.set`).
+    layout: panes::Layout,
+    /// ⌥⌘→ / ⌥⌘← asked the shell page to show this chat beside: its answer turns the panes'
+    /// order round by one (forward unless `.1`) instead of swapping two
+    /// ([`AppWindow::focus_pane`]).
+    rotate: Option<(String, bool)>,
     /// The chat shown before the one shown now: the one ⌘\ puts beside it.
     before: Option<String>,
-    /// The two chats side by side as the shell pane was last told (`ShellIn::Panes`): the
-    /// shown one and the one beside it ([`AppWindow::tell_panes`]).
-    panes_told: (Option<String>, Option<String>),
+    /// The chats side by side as the shell pane was last told (`ShellIn::Panes`), and the
+    /// shown one ([`AppWindow::tell_panes`]).
+    panes_told: (Vec<String>, Option<String>),
     /// Where the shell page laid the two out (`PaneApp::Slots`): the shown one's place, then
     /// the one beside it's; none until it said, or with one chat.
     slots: Option<[Slot; 2]>,
@@ -406,8 +396,8 @@ pub struct AppWindow {
     /// The file picker last opened was for the shell's new agent dialog ("+ Dosya ya da görsel
     /// ekle"), not the chat page's "+": what it gives goes there ([`AppWindow::files_picked`]).
     pick_for_shell: bool,
-    /// The file picker last opened was for the chat beside the shown one.
-    pick_for_side: bool,
+    /// The file picker last opened was for this chat beside the shown one.
+    pick_for: Option<String>,
     /// The island whose page the host gave up twice, as the window opened it and as the
     /// window made it anew (`shell` or `chat`): the window says so under the top bar, with
     /// "Yeniden dene" ([`AppWindow::retry_page`]).
@@ -680,13 +670,15 @@ impl AppWindow {
             to_shell,
             from_shell,
             slot: None,
-            side: None,
+            beside: Vec::new(),
+            layout: panes::Layout::Grid,
+            rotate: None,
             before: None,
-            panes_told: (None, None),
+            panes_told: (Vec::new(), None),
             slots: None,
             area_w: None,
             pick_for_shell: false,
-            pick_for_side: false,
+            pick_for: None,
             page_failed: None,
             remade: [0; 2],
             leaving: None,
@@ -812,8 +804,10 @@ impl AppWindow {
                 ToWindow::App(a) => self.on_shell_pane(a, window, cx),
             }
         }
-        self.chat_step(false, cx);
-        self.chat_step(true, cx);
+        self.chat_step(None, cx);
+        for at in 0..self.beside.len() {
+            self.chat_step(Some(at), cx);
+        }
         self.tell_panes();
         self.term_step(cx);
         self.smoke_shell_tick();
@@ -824,12 +818,17 @@ impl AppWindow {
         self.smoke_chat_tick(window);
     }
 
-    /// One tick of a chat island (the shown one, or the one `side` of it): files dropped on
-    /// its page, what its page said, what its pane posts, its freeze.
-    fn chat_step(&mut self, side: bool, cx: &mut Context<Self>) {
-        let taken = match side {
-            true => self.side.take().map(|Pane::Chat(c)| c),
-            false => self.chat.take(),
+    /// One tick of a chat island (the shown one, or the one `at` beside it): files dropped
+    /// on its page, what its page said, what its pane posts, its freeze.
+    fn chat_step(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+        let side = at.is_some();
+        let taken = match at {
+            Some(i) if i < self.beside.len() => {
+                let Pane::Chat(c) = self.beside.remove(i);
+                Some(c)
+            }
+            Some(_) => None,
+            None => self.chat.take(),
         };
         let Some(mut c) = taken else {
             return;
@@ -880,7 +879,7 @@ impl AppWindow {
                 Inbound::App(env) if env.t == "attach.pick" => {
                     report("pick_files", json!({"ms": ms(self.started), "for": "chat"}));
                     self.pick_for_shell = false;
-                    self.pick_for_side = side;
+                    self.pick_for = side.then(|| c.chat.clone());
                     open_file_picker(cx);
                 }
                 // `focus.*` and `key.*` are the window's, not the pane's. Of the chat
@@ -945,9 +944,17 @@ impl AppWindow {
             }
         }
         // Back in its place, unless another took it meanwhile.
-        match side {
-            true if self.side.is_none() => self.side = Some(Pane::Chat(c)),
-            false if self.chat.is_none() => self.chat = Some(c),
+        match at {
+            Some(i)
+                if !self
+                    .beside
+                    .iter()
+                    .any(|p| p.chat().is_some_and(|b| b.chat == c.chat)) =>
+            {
+                let i = i.min(self.beside.len());
+                self.beside.insert(i, Pane::Chat(c));
+            }
+            None if self.chat.is_none() => self.chat = Some(c),
             _ => {}
         }
     }
@@ -1258,49 +1265,63 @@ impl AppWindow {
         Some(match self.slot {
             None => None,
             Some(None) => return None,
-            Some(Some(r)) => Some(self.halves().map_or([r.x, r.y, r.w, r.h], |h| h.0)),
+            Some(Some(r)) => Some(
+                self.places()
+                    .and_then(|p| p.first().copied().flatten())
+                    .unwrap_or([r.x, r.y, r.w, r.h]),
+            ),
         })
     }
 
-    /// Where the chat beside the shown one is drawn (logical px: x, y, w, h): `None` when it
-    /// is not ([`Self::halves`]).
+    /// Where the pane `at` beside the shown chat is drawn (logical px: x, y, w, h): `None`
+    /// when it is not ([`Self::places`]).
     #[cfg_attr(not(feature = "automation"), allow(dead_code))]
-    pub(crate) fn side_place(&self) -> Option<[f64; 4]> {
-        self.halves().map(|h| h.1)
+    pub(crate) fn side_place(&self, at: usize) -> Option<[f64; 4]> {
+        self.places()?.get(at + 1).copied().flatten()
     }
 
-    /// The two panes while the chat beside the shown one is drawn: the shown chat's, then
-    /// its. They take the slot and what is right of it, up to [`PANE_EDGE`] from the island
-    /// area's edge: design/'s grid has no right panel (the shell page's goes under them, until
-    /// the page lays the panes out itself). None without both pages, or with no room for two
-    /// ([`split_slot`]).
-    fn halves(&self) -> Option<([f64; 4], [f64; 4])> {
+    /// Where each pane is drawn while the window is split: the shown chat's first, then each
+    /// beside it, `None` for one not drawn (the stack's and focus's others). Two in a grid go
+    /// where the shell page laid them, each under its head (`layout`'s `slots`); else they take
+    /// the slot and what is right of it, up to [`PANE_EDGE`] from the island area's edge
+    /// ([`panes::places`]). None with one pane, without every page, or with no room for them.
+    fn places(&self) -> Option<Vec<Option<[f64; 4]>>> {
         let r = self.slot.flatten()?;
         self.chat.as_ref()?.page.as_ref()?;
-        self.side.as_ref()?.page()?;
-        // The shell page laid them out, each under its head.
-        if let Some([a, b]) = self.slots {
-            return Some(([a.x, a.y, a.w, a.h], [b.x, b.y, b.w, b.h]));
+        if self.beside.is_empty() || self.beside.iter().any(|p| p.page().is_none()) {
+            return None;
         }
-        let right = self
-            .area_w
-            .map_or(r.x + r.w, |w| (w - PANE_EDGE).max(r.x + r.w));
-        split_slot([r.x, r.y, right - r.x, r.h])
+        let n = self.beside.len() + 1;
+        if let (Some([a, b]), panes::Layout::Grid, 2) = (self.slots, self.layout, n) {
+            return Some(vec![Some([a.x, a.y, a.w, a.h]), Some([b.x, b.y, b.w, b.h])]);
+        }
+        let area = match self.layout {
+            // Stack and focus: the shown one where the page shows one chat.
+            panes::Layout::Stack | panes::Layout::Focus => [r.x, r.y, r.w, r.h],
+            panes::Layout::Grid => {
+                let right = self
+                    .area_w
+                    .map_or(r.x + r.w, |w| (w - PANE_EDGE).max(r.x + r.w));
+                [r.x, r.y, right - r.x, r.h]
+            }
+        };
+        panes::places(self.layout, area, n)
     }
 
-    /// With the window split, the keyboard to the chat beside the shown one (⌥⌘→ / ⌥⌘←, or
-    /// a click in it): the shell page shows it ([`ShellIn::Show`], its row the list's), and its
-    /// answer swaps the two (the shown one is the left one, under the shell page's full head).
-    pub(crate) fn focus_side(&mut self) {
-        let Some(chat) = self
-            .side
-            .as_ref()
-            .and_then(Pane::chat)
-            .map(|c| c.chat.clone())
-        else {
+    /// With the window split, the keyboard to the next pane (⌥⌘→) or the one before (⌥⌘←,
+    /// `back`): the shell page shows its chat ([`ShellIn::Show`], its row the list's), and its
+    /// answer turns the panes' order round by one, so the shown one is first (the left one,
+    /// under the shell page's full head) and the others keep their order.
+    pub(crate) fn focus_pane(&mut self, back: bool) {
+        let to = match back {
+            false => self.beside.first(),
+            true => self.beside.last(),
+        };
+        let Some(chat) = to.and_then(Pane::chat).map(|c| c.chat.clone()) else {
             return;
         };
         report("pane_focus", json!({"ms": ms(self.started), "chat": chat}));
+        self.rotate = Some((chat.clone(), back));
         let _ = self.to_shell.send(ShellIn::Show(chat));
     }
 
@@ -1345,16 +1366,22 @@ impl AppWindow {
             // old one's channels ends its pane). The chat beside it, shown: the two change
             // places, no island is made.
             PaneApp::Show(chat) => {
-                if let Some(Pane::Chat(beside)) = self
-                    .side
-                    .take_if(|p| p.chat().is_some_and(|c| c.chat == chat))
-                {
-                    self.side = self.chat.replace(beside).map(Pane::Chat);
-                    self.before = self
-                        .side
-                        .as_ref()
-                        .and_then(Pane::chat)
-                        .map(|c| c.chat.clone());
+                let at = self
+                    .beside
+                    .iter()
+                    .position(|p| p.chat().is_some_and(|c| c.chat == chat));
+                let rotate = self.rotate.take().filter(|(c, _)| *c == chat);
+                let swap = at.and_then(|i| Some((i, self.chat.take()?)));
+                if let Some((i, shown)) = swap {
+                    // ⌥⌘→ / ⌥⌘←: the order turns round by one; else the two swap places.
+                    self.before = Some(shown.chat.clone());
+                    let Pane::Chat(new) = self.beside.remove(i);
+                    match rotate {
+                        Some((_, false)) => self.beside.push(Pane::Chat(shown)),
+                        Some((_, true)) => self.beside.insert(0, Pane::Chat(shown)),
+                        None => self.beside.insert(i, Pane::Chat(shown)),
+                    }
+                    self.chat = Some(new);
                     self.shown = None;
                     self.hub.ask(ToHub::Shown(chat.clone()));
                     // The chat island the handover knows is this one now: the keyboard goes to
@@ -1363,7 +1390,8 @@ impl AppWindow {
                     self.focus_state.focus_chat();
                     report(
                         "chat_side",
-                        json!({"ms": ms(self.started), "chat": self.before, "swapped": true}),
+                        json!({"ms": ms(self.started), "chat": self.before, "swapped": true,
+                            "panes": self.pane_chats()}),
                     );
                 } else if self.chat.as_ref().is_none_or(|c| c.chat != chat) {
                     if let Some(old) = self.chat.take() {
@@ -1395,23 +1423,22 @@ impl AppWindow {
                 self.slots = two;
                 cx.notify();
             }
-            // A side by side pane's head: "Yan sohbeti kapat" (the one beside goes), "Odakta aç"
-            // (that one alone: the pane showed it first, so the two changed places; the other
-            // goes).
+            // A side by side pane's head: "Yan sohbeti kapat" (that one goes), "Odakta aç" (that
+            // one alone: the pane showed it first, so it is the shown one; the others go).
             PaneApp::Pane { op, chat } => {
-                let beside = self
-                    .side
-                    .as_ref()
-                    .and_then(Pane::chat)
-                    .is_some_and(|c| c.chat == chat);
                 let shown = self.chat.as_ref().is_some_and(|c| c.chat == chat);
-                let goes = match op {
-                    fa_shell_pane::PaneOp::Close => beside,
-                    fa_shell_pane::PaneOp::Expand => shown,
-                };
-                if goes && self.side.take().is_some() {
-                    report("chat_side", json!({"ms": ms(self.started), "chat": null}));
+                match op {
+                    fa_shell_pane::PaneOp::Close => {
+                        self.beside
+                            .retain(|p| p.chat().is_none_or(|c| c.chat != chat));
+                    }
+                    fa_shell_pane::PaneOp::Expand if shown => self.beside.clear(),
+                    fa_shell_pane::PaneOp::Expand => {}
                 }
+                report(
+                    "chat_side",
+                    json!({"ms": ms(self.started), "chat": null, "panes": self.pane_chats()}),
+                );
                 cx.notify();
             }
             PaneApp::Dialog => {
@@ -1449,14 +1476,14 @@ impl AppWindow {
                     report("chat_hidden", json!({"ms": ms(self.started), "chat": chat}));
                 }
                 // Beside it, or the one ⌘\ would put there: gone with it.
-                if self
-                    .side
-                    .as_ref()
-                    .and_then(Pane::chat)
-                    .is_some_and(|c| c.chat == chat)
-                {
-                    self.side = None;
-                    report("chat_side", json!({"ms": ms(self.started), "chat": null}));
+                let was = self.beside.len();
+                self.beside
+                    .retain(|p| p.chat().is_none_or(|c| c.chat != chat));
+                if self.beside.len() != was {
+                    report(
+                        "chat_side",
+                        json!({"ms": ms(self.started), "chat": null, "panes": self.pane_chats()}),
+                    );
                 }
                 if self.before.as_deref() == Some(chat.as_str()) {
                     self.before = None;
@@ -1551,10 +1578,10 @@ impl AppWindow {
     /// for the next message (the dialog's: its first) and tells the page; a folder, or a path
     /// with nothing there, is refused.
     pub(crate) fn files_picked(&mut self, paths: Vec<String>) {
-        let to = match (self.pick_for_shell, self.pick_for_side) {
+        let to = match (self.pick_for_shell, &self.pick_for) {
             (true, _) => "shell",
-            (false, true) => "side",
-            (false, false) => "chat",
+            (false, Some(_)) => "side",
+            (false, None) => "chat",
         };
         report("files_picked", json!({"count": paths.len()}));
         if !paths.is_empty() {
@@ -1571,8 +1598,15 @@ impl AppWindow {
             "shell" => {
                 let _ = self.to_shell.send(ShellIn::Files(found_files(paths)));
             }
+            // The pane beside that opened the picker (the first one beside, for the driver).
             "side" => {
-                if let Some(c) = self.side.as_ref().and_then(Pane::chat) {
+                let pick = self.pick_for.clone();
+                let c = self
+                    .beside
+                    .iter()
+                    .filter_map(Pane::chat)
+                    .find(|c| pick.as_ref().is_none_or(|k| *k == c.chat));
+                if let Some(c) = c {
                     Self::files_given_to(c, paths);
                 }
             }
@@ -1640,63 +1674,121 @@ impl AppWindow {
         })
     }
 
-    /// The shell pane hears which two chats are side by side when that changed (a split, a swap,
+    /// The panes' chats, the shown one first.
+    fn pane_chats(&self) -> Vec<String> {
+        self.chat
+            .iter()
+            .map(|c| c.chat.clone())
+            .chain(
+                self.beside
+                    .iter()
+                    .filter_map(Pane::chat)
+                    .map(|c| c.chat.clone()),
+            )
+            .collect()
+    }
+
+    /// The shell pane hears which chats are side by side when that changed (a split, a swap,
     /// one gone), so its page lays them out under their heads; with one again, its places go.
+    /// It lays out two in a grid (h5mf9j's page); more, or another layout, it is not told of
+    /// yet: it shows the shown chat alone and the window lays the panes out ([`Self::places`]).
     fn tell_panes(&mut self) {
-        let shown = self.chat.as_ref().map(|c| c.chat.clone());
-        let beside = self
-            .side
-            .as_ref()
-            .and_then(Pane::chat)
-            .map(|c| c.chat.clone());
-        let now = (shown, beside);
+        let all = self.pane_chats();
+        let chats = match (self.layout, all.len()) {
+            (panes::Layout::Grid, 2) => all,
+            _ => Vec::new(),
+        };
+        let now = (chats, self.chat.as_ref().map(|c| c.chat.clone()));
         if now == self.panes_told {
             return;
         }
-        let chats = match &now {
-            (Some(a), Some(b)) => vec![a.clone(), b.clone()],
-            _ => {
-                self.slots = None;
-                Vec::new()
-            }
-        };
-        let focused = now.0.clone();
-        self.panes_told = now;
-        let _ = self.to_shell.send(ShellIn::Panes { chats, focused });
+        if now.0.is_empty() {
+            self.slots = None;
+        }
+        self.panes_told = now.clone();
+        let _ = self.to_shell.send(ShellIn::Panes {
+            chats: now.0,
+            focused: now.1,
+        });
     }
 
     /// ⌘\ (`pane.split`, carried out with the tick after it): the chat shown before the one
-    /// shown now goes beside it, in the slot's right half; pressed again, it goes. Nothing
-    /// without a chat shown, or with no other chat shown before (said in the status line).
+    /// shown now gets a pane of its own after the others. Nothing without a chat shown, or
+    /// with no other chat shown before, or with that one in a pane already (said in the status
+    /// line); with [`panes::MAX_PANES`] already, the layout is the stack instead (design/'s
+    /// rule: the seventh pane makes it a stack).
     fn split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.side.take().is_some() {
-            report("chat_side", json!({"ms": ms(self.started), "chat": null}));
-        } else {
-            let other = self
-                .before
-                .clone()
-                .filter(|b| self.chat.as_ref().is_some_and(|c| &c.chat != b));
-            match other {
-                Some(chat) => {
-                    self.side = self.chat_island(&chat, window, cx).map(Pane::Chat);
-                    if self.side.is_some() {
-                        report("chat_side", json!({"ms": ms(self.started), "chat": chat}));
-                    }
-                }
-                None => {
+        let shown = self.pane_chats();
+        let other = self
+            .before
+            .clone()
+            .filter(|b| self.chat.is_some() && !shown.contains(b));
+        match other {
+            Some(_) if shown.len() >= panes::MAX_PANES => {
+                self.layout = panes::Layout::Stack;
+                report(
+                    "chat_side",
+                    json!({"ms": ms(self.started), "chat": null, "why": "limit",
+                        "layout": self.layout.as_str(), "panes": shown}),
+                );
+            }
+            Some(chat) => {
+                if let Some(c) = self.chat_island(&chat, window, cx) {
+                    self.beside.push(Pane::Chat(c));
                     report(
                         "chat_side",
-                        json!({"ms": ms(self.started), "chat": null, "why": "nothing"}),
+                        json!({"ms": ms(self.started), "chat": chat, "panes": self.pane_chats()}),
                     );
-                    self.status = lang::say(
-                        "yanına açılacak başka sohbet yok",
-                        "no other chat to open beside it",
-                    )
-                    .into();
                 }
+            }
+            None => {
+                report(
+                    "chat_side",
+                    json!({"ms": ms(self.started), "chat": null, "why": "nothing"}),
+                );
+                self.status = lang::say(
+                    "yanına açılacak başka sohbet yok",
+                    "no other chat to open beside it",
+                )
+                .into();
             }
         }
         cx.notify();
+    }
+
+    /// ⌘W (`pane.close`) while the window is split: the shown chat's pane goes; the next one is
+    /// shown (the shell page shows it too). True when it went; with one pane the window closes
+    /// instead.
+    pub(crate) fn close_pane(&mut self) -> bool {
+        if self.beside.is_empty() {
+            return false;
+        }
+        let Pane::Chat(next) = self.beside.remove(0);
+        let gone = self.chat.replace(next).map(|c| c.chat);
+        let next = self.chat.as_ref().map(|c| c.chat.clone());
+        self.before = gone.clone();
+        self.shown = None;
+        if let Some(next) = &next {
+            self.hub.ask(ToHub::Shown(next.clone()));
+            let _ = self.to_shell.send(ShellIn::Show(next.clone()));
+        }
+        self.focus_state.page_changed();
+        self.focus_state.focus_chat();
+        report(
+            "chat_side",
+            json!({"ms": ms(self.started), "chat": null, "closed": gone, "panes": self.pane_chats()}),
+        );
+        true
+    }
+
+    /// ⌥⌘1 / ⌥⌘2 / ⌥⌘3 (`layout.set {mode}`): the panes laid out as a grid, a stack or one in
+    /// focus.
+    pub(crate) fn set_layout(&mut self, layout: panes::Layout) {
+        self.layout = layout;
+        report(
+            "pane_layout",
+            json!({"ms": ms(self.started), "layout": layout.as_str(), "panes": self.pane_chats()}),
+        );
     }
 
     fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -2336,8 +2428,9 @@ impl Render for AppWindow {
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
         // A frozen chat has no page, so nothing is drawn for it.
-        // Split (⌘\): the shown chat on the left, the one beside it on the right.
-        let halves = self.halves();
+        // Split (⌘\): the shown chat first (the left one, the grid's first cell), the others
+        // where [`Self::places`] says; one not drawn has no element (its island hides).
+        let places = self.places();
         let at = |r: [f64; 4], view| {
             div()
                 .absolute()
@@ -2351,14 +2444,19 @@ impl Render for AppWindow {
             let view = c.page.as_ref()?.island.view.clone();
             match self.slot {
                 None => Some(div().absolute().size_full().child(view)),
-                Some(Some(r)) => Some(at(halves.map_or([r.x, r.y, r.w, r.h], |h| h.0), view)),
+                Some(Some(r)) => match &places {
+                    Some(p) => p.first().copied().flatten().map(|r| at(r, view)),
+                    None => Some(at([r.x, r.y, r.w, r.h], view)),
+                },
                 Some(None) => None,
             }
         });
-        let side_view = halves.and_then(|h| {
-            let view = self.side.as_ref()?.page()?.island.view.clone();
-            Some(at(h.1, view))
-        });
+        let side_views: Vec<_> = places
+            .iter()
+            .flat_map(|p| p.iter().skip(1))
+            .zip(&self.beside)
+            .filter_map(|(r, pane)| Some(at((*r)?, pane.page()?.island.view.clone())))
+            .collect();
         // The terminal drawer, under the island area, while it is open.
         let drawer = self.term.as_ref().filter(|t| t.open).map(|t| {
             div()
@@ -2473,7 +2571,7 @@ impl Render for AppWindow {
                     .bg(island_bg())
                     .children(shell_view)
                     .children(chat_view)
-                    .children(side_view),
+                    .children(side_views),
             )
             .children(drawer)
             .children(drive::frame_end())
@@ -2490,7 +2588,8 @@ mod tests {
     /// 360 px wide; a slot narrower than that holds the shown chat alone.
     #[test]
     fn two_chats_share_the_slot_side_by_side() {
-        let (l, r) = split_slot([281.0, 56.0, 1000.0, 693.0]).unwrap();
+        let split = |r| panes::grid(r, 2).map(|g| (g[0], g[1]));
+        let (l, r) = split([281.0, 56.0, 1000.0, 693.0]).unwrap();
         assert_eq!(l, [281.0, 56.0, 496.0, 693.0]);
         assert_eq!(r, [785.0, 56.0, 496.0, 693.0]);
         assert_eq!(
@@ -2498,9 +2597,9 @@ mod tests {
             281.0 + 1000.0,
             "the right one ends where the slot does"
         );
-        let (l, r) = split_slot([0.0, 0.0, 729.0, 10.0]).unwrap();
+        let (l, r) = split([0.0, 0.0, 729.0, 10.0]).unwrap();
         assert_eq!((l[2], r[2]), (360.0, 361.0));
-        assert_eq!(split_slot([0.0, 0.0, 727.0, 10.0]), None);
+        assert_eq!(split([0.0, 0.0, 727.0, 10.0]), None);
     }
 
     /// The tick is at TICK while the window ticks often or lingers after a wake; idle, it slows

@@ -7552,9 +7552,9 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
 /// answers its own messages. The shell page lays them out (`areaData.panes`): the right panel
 /// goes, the one beside has design/'s pane head (its name and state, "Odakta aç", "Yan sohbeti
 /// kapat"), and each island is laid where the page said (`layout`'s `slots`). Showing the one on
-/// the right (its row) changes their places; ⌘\ again, the shown one is alone. Split again, its
-/// head's "Yan sohbeti kapat" closes the one beside, and "Odakta aç" shows it alone. Pictures of
-/// each go to `FAUSTIAN_LOOK_DIR` when it is set.
+/// the right (its row) changes their places; ⌘W closes the shown one's pane, the other alone
+/// where it was. Split again, its head's "Yan sohbeti kapat" closes the one beside, and "Odakta
+/// aç" shows it alone. Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn two_chats_are_shown_side_by_side() {
     let s = Scratch::new();
@@ -7720,16 +7720,27 @@ fn two_chats_are_shown_side_by_side() {
         );
         drawn(&r, "echo: yandaki")?;
 
-        // ⌘\ again: the shown one alone, where it was.
+        // ⌘W (`pane.close`): the shown one's pane goes (Sohbet 1); the other is shown alone,
+        // where the shown one was.
         let after = r.seq()?;
         let chord = if cfg!(target_os = "macos") {
             "cmd-\\"
         } else {
             "ctrl-\\"
         };
-        r.call("key", json!({"keys": chord}))?;
+        let close = if cfg!(target_os = "macos") {
+            "cmd-w"
+        } else {
+            "ctrl-w"
+        };
+        r.call("key", json!({"keys": close}))?;
         let gone = r.event("chat_side", after)?;
-        assert!(gone["chat"].is_null(), "{gone}");
+        assert_eq!(
+            (&gone["chat"], &gone["closed"], &gone["panes"]),
+            (&Value::Null, &json!(first), &json!([second])),
+            "{gone}"
+        );
+        drawn(&r, "echo: soldaki")?;
         whole_again(after)?;
         assert_eq!(place("chat", "3")?, alone);
         r.call(
@@ -7738,7 +7749,7 @@ fn two_chats_are_shown_side_by_side() {
                 "timeout_ms": 10000}),
         )?;
 
-        // Split again (Sohbet 1 shown, Sohbet 2 beside it): the one beside's "Yan sohbeti kapat"
+        // Split again (Sohbet 2 shown, Sohbet 1 beside it): the one beside's "Yan sohbeti kapat"
         // closes it.
         let head = |op: &str| -> Result<(), String> {
             r.call(
@@ -7749,11 +7760,11 @@ fn two_chats_are_shown_side_by_side() {
         };
         let after = r.seq()?;
         r.call("key", json!({"keys": chord}))?;
-        assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
+        assert_eq!(r.event("chat_side", after)?["chat"], first.as_str());
         let after = r.seq()?;
         head("paneClose")?;
         assert!(r.event("chat_side", after)?["chat"].is_null());
-        drawn(&r, "echo: yandaki")?;
+        drawn(&r, "echo: soldaki")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-split) > .ctxp",
@@ -7763,7 +7774,7 @@ fn two_chats_are_shown_side_by_side() {
         // And again: its "Odakta aç" shows it alone, in the shown one's place.
         let after = r.seq()?;
         r.call("key", json!({"keys": chord}))?;
-        assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
+        assert_eq!(r.event("chat_side", after)?["chat"], first.as_str());
         let after = r.seq()?;
         head("paneExpand")?;
         r.event("chat_side", after)?;
@@ -7779,14 +7790,211 @@ fn two_chats_are_shown_side_by_side() {
         assert_eq!(sides.len(), 2, "{sides:?}");
         assert_eq!(sides[0]["swapped"], true, "{sides:?}");
         assert!(sides[1]["chat"].is_null(), "{sides:?}");
-        drawn(&r, "echo: soldaki")?;
+        drawn(&r, "echo: yandaki")?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 2",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 1",
                 "timeout_ms": 10000}),
         )?;
         whole_again(after)?;
         assert_eq!(place("chat", "4")?, alone);
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// More than two panes (⌘\ once a chat beside each other): in the grid the shown chat's pane is
+/// as tall as the two beside it, which are one over the other on its right, none under another.
+/// ⌥⌘→ turns the panes' order round by one, so the next one is shown, and ⌥⌘← turns it back.
+/// ⌥⌘2 (stack) and ⌥⌘3 (focus) draw the shown one alone at the slot, the others not; ⌥⌘1 is the
+/// grid again. Six panes at most: a seventh makes it a stack instead. Pictures of each go to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let mac = cfg!(target_os = "macos");
+    let chord = |mac_keys: &str, other: &str| {
+        if mac {
+            mac_keys.to_string()
+        } else {
+            other.to_string()
+        }
+    };
+    let steps = (|| {
+        let place = |island: &str, step: &str| -> Result<Option<[f64; 4]>, String> {
+            let path = match look.as_ref() {
+                Some(l) => {
+                    std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+                    l.join(format!("panes-{step}-{}.png", island.replace(':', "")))
+                }
+                None => s
+                    .dir
+                    .path()
+                    .join(format!("{}.png", island.replace(':', ""))),
+            };
+            let got = r.call(
+                "island.snapshot",
+                json!({"island": island, "path": path, "timeout_ms": 20000}),
+            )?;
+            Ok(got["place"].as_array().and_then(|p| {
+                let p: Vec<f64> = p.iter().filter_map(Value::as_f64).collect();
+                (p.len() == 4).then(|| [p[0], p[1], p[2], p[3]])
+            }))
+        };
+        // A new chat shown, then ⌘\: the one shown before gets a pane after the others.
+        let split = || -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": chord("cmd-\\", "ctrl-\\")}))?;
+            let side = r.event("chat_side", after)?;
+            if !side["chat"].is_null() {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+                )?;
+            }
+            Ok(side)
+        };
+        let c1 = chat(&r, "bir")?;
+        let c2 = chat(&r, "iki")?;
+        let c3 = chat(&r, "üç")?;
+        assert_eq!(split()?["panes"], json!([c3, c2]));
+        // Sohbet 1's row: it is shown in Sohbet 3's place; ⌘\ gives Sohbet 3 a pane again.
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const it = [...document.querySelectorAll('#root .ajan .list .it')] \
+                .find((i) => i.querySelector('.nm').textContent === 'Sohbet 1'); it.click(); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: bir")?;
+        assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+        let (a, b, c) = (
+            place("chat", "1")?.ok_or("the shown one has no place")?,
+            place("side", "1")?.ok_or("the second has no place")?,
+            place("side:2", "1")?.ok_or("the third has no place")?,
+        );
+        if let Some(l) = look.as_ref() {
+            r.call(
+                "window.render",
+                json!({"path": l.join("panes-1-window.png")}),
+            )?;
+            place("shell", "1")?;
+            std::fs::write(
+                l.join("panes-1-places.json"),
+                json!({"chat": a, "side": b, "side:2": c}).to_string(),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        assert_eq!(
+            a[3],
+            b[3] + c[3] + 8.0,
+            "the shown one as tall as the two: {a:?} {b:?} {c:?}"
+        );
+        assert!(a[0] + a[2] <= b[0], "side by side: {a:?} {b:?}");
+        assert_eq!(
+            (b[0], b[2]),
+            (c[0], c[2]),
+            "one over the other: {b:?} {c:?}"
+        );
+        assert!(b[1] + b[3] <= c[1], "{b:?} {c:?}");
+        assert!(a[2] >= 360.0 && b[2] >= 360.0, "{a:?} {b:?}");
+        for (island, text) in [("side", "echo: iki"), ("side:2", "echo: üç")] {
+            r.call(
+                "island.wait_for",
+                json!({"island": island, "selector": "#log", "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{island} has not its own chat: {e}"))?;
+        }
+
+        // ⌥⌘→: Sohbet 2 is shown, the order turned round; ⌥⌘←: back.
+        let turn = |keys: String| -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": keys}))?;
+            loop {
+                let side = r.event("chat_side", after)?;
+                if side["swapped"] == true {
+                    return Ok(side["panes"].clone());
+                }
+            }
+        };
+        assert_eq!(
+            turn(chord("alt-cmd-right", "alt-shift-right"))?,
+            json!([c2, c3, c1])
+        );
+        drawn(&r, "echo: iki")?;
+        assert_eq!(
+            place("chat", "2")?,
+            Some(a),
+            "the shown one in the first cell"
+        );
+        assert_eq!(
+            turn(chord("alt-cmd-left", "alt-shift-left"))?,
+            json!([c1, c2, c3])
+        );
+        drawn(&r, "echo: bir")?;
+
+        // ⌥⌘2, ⌥⌘3: the shown one alone at the slot; ⌥⌘1: the grid again.
+        let slot = r
+            .call("events", json!({}))?
+            .as_array()
+            .and_then(|e| {
+                e.iter()
+                    .rev()
+                    .find(|e| e["name"] == "chat_slot" && !e["data"]["slot"].is_null())
+                    .cloned()
+            })
+            .ok_or("no slot said")?;
+        let at = |k: &str| slot["data"]["slot"][k].as_f64().unwrap_or(-1.0);
+        let alone = [at("x"), at("y"), at("w"), at("h")];
+        for (keys, layout, step) in [
+            (chord("alt-cmd-2", "alt-shift-2"), "stack", "3"),
+            (chord("alt-cmd-3", "alt-shift-3"), "focus", "4"),
+        ] {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": keys}))?;
+            let said = r.event("pane_layout", after)?;
+            assert_eq!(
+                (&said["layout"], &said["panes"]),
+                (&json!(layout), &json!([c1, c2, c3])),
+                "{said}"
+            );
+            assert_eq!(
+                place("chat", step)?,
+                Some(alone),
+                "{layout}: the shown one at the slot"
+            );
+            assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
+        }
+        let after = r.seq()?;
+        r.call("key", json!({"keys": chord("alt-cmd-1", "alt-shift-1")}))?;
+        assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
+        assert_eq!(place("chat", "5")?, Some(a));
+
+        // Up to six panes; a seventh makes it a stack, no pane is added.
+        for (n, text) in ["dört", "beş", "altı"].into_iter().enumerate() {
+            chat(&r, text)?;
+            let side = split()?;
+            assert_eq!(
+                side["panes"].as_array().map(Vec::len),
+                Some(n + 4),
+                "{side}"
+            );
+        }
+        chat(&r, "yedi")?;
+        let limit = split()?;
+        assert_eq!(
+            (
+                &limit["why"],
+                &limit["layout"],
+                limit["panes"].as_array().map(Vec::len)
+            ),
+            (&json!("limit"), &json!("stack"), Some(6)),
+            "{limit}"
+        );
+        assert_eq!(place("side", "6")?, None, "a stack: the others not drawn");
         Ok(())
     })();
     r.end(steps, "quit");
