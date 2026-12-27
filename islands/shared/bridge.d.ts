@@ -2,7 +2,7 @@
 // Types of the island bridge v1 for page code. Unknown fields may come and are to be ignored.
 
 export type ErrorCode = "unknown_type" | "bad_body" | "denied" | "not_found" | "too_large" | "rate" | "failed";
-export type Kind = "chat" | "shell" | "viewer" | "web";
+export type Kind = "chat" | "shell" | "viewer" | "term" | "web";
 
 /** The envelope (plan/03 §4.3). The island id is never in it. */
 export interface Envelope<T extends string = string, B = unknown> {
@@ -289,6 +289,29 @@ export interface ViewerFind {
 export interface ViewerPage {
   n: number;
 }
+export interface TermBytes {
+  /** Base64 bytes. */
+  data: string;
+}
+export interface TermReset {
+  /** Base64 bytes, written to a cleared emulator of cols x rows. */
+  data: string;
+  cols: number;
+  rows: number;
+}
+export interface TermState {
+  state: "opening" | "running" | "exited" | "failed" | (string & {});
+  title?: string;
+  /** exited: the program's exit code (absent when a signal ended it). */
+  code?: number;
+}
+export interface TermInput {
+  data: string;
+}
+export interface TermSize {
+  cols: number;
+  rows: number;
+}
 export interface TestSelector {
   selector: string;
 }
@@ -353,6 +376,9 @@ export interface PageToHost {
   "shell.fix": ShellFix;
   "shell.openPage": ShellPage;
   "shell.closePage": Empty;
+  "term.input": TermInput;
+  "term.resize": TermSize;
+  "term.restart": Empty;
   "test.event": Any;
 }
 
@@ -376,6 +402,9 @@ export interface HostToPage {
   "viewer.load": ViewerLoad;
   "viewer.find": ViewerFind;
   "viewer.page": ViewerPage;
+  "term.output": TermBytes;
+  "term.reset": TermReset;
+  "term.state": TermState;
   "test.query": TestSelector;
   "test.click": TestSelector;
   "test.type": TestType;

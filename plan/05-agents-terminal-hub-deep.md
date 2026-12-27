@@ -984,6 +984,7 @@ Agents themselves do not need a PTY: ACP runs over pipes (`acp.js:1-2`).
   - [`portable-pty`](https://docs.rs/portable-pty) for spawning (Unix PTY, Windows ConPTY on Windows 10 1809+);
   - [`alacritty_terminal`](https://docs.rs/alacritty_terminal) for a server-side grid **per terminal**, used only for snapshots and for search in scrollback.
 - **The app draws** with its own `alacritty_terminal` instance, fed the same bytes (client-side emulation, low latency). A late attacher gets a snapshot.
+  - *Changed (27 Dec 2026, plan/13 "terminal web adasında gömülü xterm.js ile çizilir"):* the app draws with xterm.js in a web island, not with `alacritty_terminal`. The hub's `alacritty_terminal` grid stays, and it alone answers the program's queries.
 - **Ownership:** faustiand supervises `faustian-term` and is its only client. All `term.*` ops go app/CLI/phone → faustiand → sidecar. Grants are checked in one place.
 - **Survives hub restarts:** the sidecar listens on `term.sock`. When faustiand goes away it keeps PTYs alive for up to `term.orphanMinutes` (default 30), buffering output in each terminal's ring. The next faustiand re-adopts them (§2.4).
 - **Scrollback:**

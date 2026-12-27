@@ -38,6 +38,7 @@ pub mod leave;
 pub mod place;
 pub mod seen;
 pub mod shell;
+pub mod term;
 pub mod wake;
 
 /// Height of the native top bar, logical px. The island fills the rest.

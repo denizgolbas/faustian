@@ -83,6 +83,13 @@ pub enum ToHub {
         page: tmpsc::UnboundedReceiver<PageIn>,
         post: tmpsc::UnboundedSender<Envelope>,
     },
+    /// Runs the terminal drawer's island against the hub ([`crate::term::run`]) until `page`
+    /// closes: the user's running terminal, or a new one in `folder`.
+    Term {
+        folder: String,
+        page: tmpsc::UnboundedReceiver<crate::term::PageIn>,
+        post: tmpsc::UnboundedSender<Envelope>,
+    },
     /// The last chat ([`crate::last`]) if the hub still has it: [`FromHub::Chat`], else
     /// [`FromHub::NothingToReopen`].
     Reopen,
@@ -386,6 +393,9 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
             // Its draft on disk, under the data root (`fa_chat_pane::drafts`).
             let drafts = Some(fa_chat_live::Drafts::under(root));
             fa_chat_live::run_keeping(app.clone(), chat, page, waking(post), drafts).await;
+        }
+        ToHub::Term { folder, page, post } => {
+            crate::term::run(app.clone(), Some(folder), page, waking(post)).await;
         }
         ToHub::Reopen => {
             let found = match last::load(root) {

@@ -136,6 +136,12 @@ pub const MESSAGES: &[Message] = &[
     Message { t: "viewer.load", area: "viewer", dir: Dir::HostToPage, req: false, reply: None, body: "ViewerLoad", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "viewer.find", area: "viewer", dir: Dir::HostToPage, req: false, reply: None, body: "ViewerFind", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "viewer.page", area: "viewer", dir: Dir::HostToPage, req: false, reply: None, body: "ViewerPage", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
+    Message { t: "term.output", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermBytes", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "What the terminal's program printed next, in order (the host keeps each under 512 KiB of bytes)." },
+    Message { t: "term.reset", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermReset", reply_body: None, max_bytes: 4194304, v0: false, object_body: true, reply_object_body: false, description: "The screen anew: the page clears its emulator, sizes it, and writes data (the hub's snapshot, or the bytes from the start). After a reconnect the hub could not replay from where the page was." },
+    Message { t: "term.state", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermState", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The terminal's title and whether its program runs; the page says it in its language." },
+    Message { t: "term.input", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermInput", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
+    Message { t: "term.resize", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermSize", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The page's emulator fits a new size (cells)." },
+    Message { t: "term.restart", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The program ended and the user asked for a new terminal." },
     Message { t: "test.query", area: "test", dir: Dir::HostToPage, req: true, reply: None, body: "TestSelector", reply_body: Some("Any"), max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "test.click", area: "test", dir: Dir::HostToPage, req: true, reply: None, body: "TestSelector", reply_body: Some("Any"), max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "test.type", area: "test", dir: Dir::HostToPage, req: true, reply: None, body: "TestType", reply_body: Some("Any"), max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
@@ -149,6 +155,7 @@ pub const KINDS: &[(&str, &[&str])] = &[
     ("chat", &["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "chat", "test"]),
     ("shell", &["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "shell", "test"]),
     ("viewer", &["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "viewer", "test"]),
+    ("term", &["sys", "focus", "key", "ui", "theme", "locale", "term", "test"]),
     ("web", &[]),
 ];
 
@@ -224,6 +231,12 @@ pub mod t {
     pub const VIEWER_LOAD: &str = "viewer.load";
     pub const VIEWER_FIND: &str = "viewer.find";
     pub const VIEWER_PAGE: &str = "viewer.page";
+    pub const TERM_OUTPUT: &str = "term.output";
+    pub const TERM_RESET: &str = "term.reset";
+    pub const TERM_STATE: &str = "term.state";
+    pub const TERM_INPUT: &str = "term.input";
+    pub const TERM_RESIZE: &str = "term.resize";
+    pub const TERM_RESTART: &str = "term.restart";
     pub const TEST_QUERY: &str = "test.query";
     pub const TEST_CLICK: &str = "test.click";
     pub const TEST_TYPE: &str = "test.type";
@@ -233,7 +246,7 @@ pub mod t {
 
 /// The validator tables of every body (`xtask/src/vir.rs`), read by
 /// `faustian_proto::validate::Checker`.
-pub const TABLES: &str = "{\"defs\":{\"Any\":{\"t\":\"any\"},\"Empty\":{\"t\":\"obj\",\"props\":[]},\"Hello\":{\"t\":\"obj\",\"props\":[[\"proto\",{\"t\":\"int\",\"min\":1,\"max\":255},true],[\"kind\",{\"t\":\"str\",\"max\":16},true],[\"page\",{\"t\":\"str\",\"max\":64},true],[\"caps\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":64},false]]},\"Theme\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":64},true],[\"mode\",{\"t\":\"str\"},true],[\"hc\",{\"t\":\"bool\"},true],[\"scale\",{\"t\":\"num\",\"min\":0.25,\"max\":8},true]]},\"Bind\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},false],[\"page\",{\"t\":\"str\",\"max\":64},false]]},\"Init\":{\"t\":\"obj\",\"props\":[[\"theme\",{\"t\":\"ref\",\"to\":\"Theme\"},true],[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true],[\"platform\",{\"t\":\"str\",\"enum\":[\"mac\",\"win\",\"linux\"]},true],[\"reserved\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true],[\"state\",{\"t\":\"any\"},false],[\"test\",{\"t\":\"bool\"},true],[\"bind\",{\"t\":\"ref\",\"to\":\"Bind\"},true],[\"visibility\",{\"t\":\"str\"},false]]},\"Ready\":{\"t\":\"obj\",\"props\":[[\"paintedMs\",{\"t\":\"num\",\"min\":0},true]]},\"Painted\":{\"t\":\"obj\",\"props\":[[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Ping\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Visibility\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true]]},\"StateSave\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"any\"},true]],\"maxJson\":65536},\"Log\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\",\"enum\":[\"debug\",\"info\",\"warn\",\"error\"]},true],[\"msg\",{\"t\":\"str\",\"max\":2000},true],[\"data\",{\"t\":\"any\"},false]],\"maxJson\":16384},\"PageError\":{\"t\":\"obj\",\"props\":[[\"message\",{\"t\":\"str\",\"max\":2000},true],[\"stack\",{\"t\":\"str\",\"max\":16000},false],[\"source\",{\"t\":\"str\",\"max\":2000},false]]},\"FocusEnter\":{\"t\":\"obj\",\"props\":[[\"entry\",{\"t\":\"str\",\"enum\":[\"first\",\"last\",\"restore\",\"composer\"]},true]]},\"FocusLeave\":{\"t\":\"obj\",\"props\":[[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\",\"escape\"]},true]]},\"FocusChanged\":{\"t\":\"obj\",\"props\":[[\"has\",{\"t\":\"bool\"},true],[\"editable\",{\"t\":\"bool\"},true],[\"role\",{\"t\":\"str\",\"max\":64},false],[\"label\",{\"t\":\"str\",\"max\":300},false]]},\"KeyChord\":{\"t\":\"obj\",\"props\":[[\"chord\",{\"t\":\"str\",\"max\":48},true],[\"repeat\",{\"t\":\"bool\"},true]]},\"KeyMod\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"bool\"},true],[\"ctrl\",{\"t\":\"bool\"},true]]},\"KeyHints\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true]]},\"KeyReserved\":{\"t\":\"obj\",\"props\":[[\"chords\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true]]},\"ClipWrite\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1048576},true],[\"html\",{\"t\":\"str\",\"max\":1048576},false],[\"gesture\",{\"t\":\"bool\"},true]]},\"ClipFile\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0},true],[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"ClipFiles\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true]]},\"AttachBegin\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0,\"max\":52428800},true]]},\"AttachAdded\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true],[\"refused\",{\"t\":\"str\",\"max\":64},false]]},\"AttachToken\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"AttachChunk\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true],[\"data\",{\"t\":\"str\",\"max\":699052},true]]},\"AttachPath\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true]]},\"LinkOpen\":{\"t\":\"obj\",\"props\":[[\"url\",{\"t\":\"str\",\"max\":8192},true],[\"where\",{\"t\":\"str\",\"enum\":[\"ask\",\"browser\",\"preview\"]},true]]},\"FileOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"line\",{\"t\":\"int\",\"min\":1},false],[\"col\",{\"t\":\"int\",\"min\":1},false]]},\"DiffOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"base\",{\"t\":\"str\",\"max\":256},false]]},\"UiAction\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"args\",{\"t\":\"any\"},false]],\"maxJson\":65536},\"UiToast\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\"},true],[\"text\",{\"t\":\"str\",\"max\":300},true]]},\"UiMenuItem\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"label\",{\"t\":\"str\",\"max\":200},true],[\"enabled\",{\"t\":\"bool\"},true],[\"sep\",{\"t\":\"bool\"},false]]},\"UiMenu\":{\"t\":\"obj\",\"props\":[[\"x\",{\"t\":\"num\"},true],[\"y\",{\"t\":\"num\"},true],[\"items\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"UiMenuItem\"},\"maxItems\":64},true]]},\"UiMenuChoice\":{\"t\":\"obj\",\"props\":[[\"chosen\",{\"t\":\"str\",\"max\":128},false]]},\"LocaleSet\":{\"t\":\"obj\",\"props\":[[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true]]},\"ChatUpdate\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"obj\",\"props\":[]},true],[\"order\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":128}},false],[\"items\",{\"t\":\"arr\"},true],[\"full\",{\"t\":\"bool\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},false],[\"view\",{\"t\":\"any\"},false]]},\"ChatText\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true]]},\"ChatDraft\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"prepend\",{\"t\":\"bool\"},false],[\"note\",{\"t\":\"str\",\"max\":2000},false]]},\"ChatSkin\":{\"t\":\"obj\",\"props\":[[\"lines\",{\"t\":\"any\"},true],[\"phones\",{\"t\":\"any\"},true]]},\"ChatSend\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"attachments\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":64},\"maxItems\":64},true],[\"mode\",{\"t\":\"str\",\"enum\":[\"queue\",\"steer\"]},true]]},\"ChatDecide\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true],[\"option\",{\"t\":\"str\",\"max\":128},true]]},\"ChatOption\":{\"t\":\"obj\",\"props\":[[\"key\",{\"t\":\"str\",\"max\":64},true],[\"value\",{\"t\":\"any\"},true]],\"maxJson\":4096},\"ChatIndex\":{\"t\":\"obj\",\"props\":[[\"index\",{\"t\":\"int\",\"min\":0,\"max\":10000},true]]},\"ChatOn\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true]]},\"ChatHandover\":{\"t\":\"obj\",\"props\":[[\"account\",{\"t\":\"str\",\"max\":128},false]]},\"ChatItemRef\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true]]},\"ChatView\":{\"t\":\"obj\",\"props\":[[\"anchor\",{\"t\":\"str\",\"max\":128},true],[\"offset\",{\"t\":\"num\"},true]]},\"ChatRendered\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"int\",\"min\":0},true],[\"drawn\",{\"t\":\"int\",\"min\":0},true],[\"ms\",{\"t\":\"num\",\"min\":0},true]]},\"ChatFetchEarlier\":{\"t\":\"obj\",\"props\":[[\"before\",{\"t\":\"str\",\"max\":128},true],[\"count\",{\"t\":\"int\",\"min\":1,\"max\":200},true]]},\"ChatEarlier\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"arr\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},true]]},\"ShellState\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"data\",{\"t\":\"any\"},true],[\"badges\",{\"t\":\"obj\",\"props\":[]},false]]},\"ShellPageMsg\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"msg\",{\"t\":\"any\"},true]]},\"ShellChat\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true]]},\"ShellNewChat\":{\"t\":\"obj\",\"props\":[[\"task\",{\"t\":\"str\",\"max\":128},false]]},\"ShellAnswer\":{\"t\":\"obj\",\"props\":[[\"project\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"ShellDecide\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"kind\",{\"t\":\"str\",\"max\":64},true]]},\"ShellFix\":{\"t\":\"obj\",\"props\":[[\"fix\",{\"t\":\"any\"},true]]},\"ShellPage\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true]]},\"ViewerLoad\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"kind\",{\"t\":\"str\"},true]]},\"ViewerFind\":{\"t\":\"obj\",\"props\":[[\"q\",{\"t\":\"str\",\"max\":1000},true],[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\"]},true]]},\"ViewerPage\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":1},true]]},\"TestSelector\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true]]},\"TestType\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"TestEval\":{\"t\":\"obj\",\"props\":[[\"js\",{\"t\":\"str\",\"max\":100000},true]]}}}";
+pub const TABLES: &str = "{\"defs\":{\"Any\":{\"t\":\"any\"},\"Empty\":{\"t\":\"obj\",\"props\":[]},\"Hello\":{\"t\":\"obj\",\"props\":[[\"proto\",{\"t\":\"int\",\"min\":1,\"max\":255},true],[\"kind\",{\"t\":\"str\",\"max\":16},true],[\"page\",{\"t\":\"str\",\"max\":64},true],[\"caps\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":64},false]]},\"Theme\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":64},true],[\"mode\",{\"t\":\"str\"},true],[\"hc\",{\"t\":\"bool\"},true],[\"scale\",{\"t\":\"num\",\"min\":0.25,\"max\":8},true]]},\"Bind\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},false],[\"page\",{\"t\":\"str\",\"max\":64},false]]},\"Init\":{\"t\":\"obj\",\"props\":[[\"theme\",{\"t\":\"ref\",\"to\":\"Theme\"},true],[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true],[\"platform\",{\"t\":\"str\",\"enum\":[\"mac\",\"win\",\"linux\"]},true],[\"reserved\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true],[\"state\",{\"t\":\"any\"},false],[\"test\",{\"t\":\"bool\"},true],[\"bind\",{\"t\":\"ref\",\"to\":\"Bind\"},true],[\"visibility\",{\"t\":\"str\"},false]]},\"Ready\":{\"t\":\"obj\",\"props\":[[\"paintedMs\",{\"t\":\"num\",\"min\":0},true]]},\"Painted\":{\"t\":\"obj\",\"props\":[[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Ping\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Visibility\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true]]},\"StateSave\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"any\"},true]],\"maxJson\":65536},\"Log\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\",\"enum\":[\"debug\",\"info\",\"warn\",\"error\"]},true],[\"msg\",{\"t\":\"str\",\"max\":2000},true],[\"data\",{\"t\":\"any\"},false]],\"maxJson\":16384},\"PageError\":{\"t\":\"obj\",\"props\":[[\"message\",{\"t\":\"str\",\"max\":2000},true],[\"stack\",{\"t\":\"str\",\"max\":16000},false],[\"source\",{\"t\":\"str\",\"max\":2000},false]]},\"FocusEnter\":{\"t\":\"obj\",\"props\":[[\"entry\",{\"t\":\"str\",\"enum\":[\"first\",\"last\",\"restore\",\"composer\"]},true]]},\"FocusLeave\":{\"t\":\"obj\",\"props\":[[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\",\"escape\"]},true]]},\"FocusChanged\":{\"t\":\"obj\",\"props\":[[\"has\",{\"t\":\"bool\"},true],[\"editable\",{\"t\":\"bool\"},true],[\"role\",{\"t\":\"str\",\"max\":64},false],[\"label\",{\"t\":\"str\",\"max\":300},false]]},\"KeyChord\":{\"t\":\"obj\",\"props\":[[\"chord\",{\"t\":\"str\",\"max\":48},true],[\"repeat\",{\"t\":\"bool\"},true]]},\"KeyMod\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"bool\"},true],[\"ctrl\",{\"t\":\"bool\"},true]]},\"KeyHints\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true]]},\"KeyReserved\":{\"t\":\"obj\",\"props\":[[\"chords\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true]]},\"ClipWrite\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1048576},true],[\"html\",{\"t\":\"str\",\"max\":1048576},false],[\"gesture\",{\"t\":\"bool\"},true]]},\"ClipFile\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0},true],[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"ClipFiles\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true]]},\"AttachBegin\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0,\"max\":52428800},true]]},\"AttachAdded\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true],[\"refused\",{\"t\":\"str\",\"max\":64},false]]},\"AttachToken\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"AttachChunk\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true],[\"data\",{\"t\":\"str\",\"max\":699052},true]]},\"AttachPath\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true]]},\"LinkOpen\":{\"t\":\"obj\",\"props\":[[\"url\",{\"t\":\"str\",\"max\":8192},true],[\"where\",{\"t\":\"str\",\"enum\":[\"ask\",\"browser\",\"preview\"]},true]]},\"FileOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"line\",{\"t\":\"int\",\"min\":1},false],[\"col\",{\"t\":\"int\",\"min\":1},false]]},\"DiffOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"base\",{\"t\":\"str\",\"max\":256},false]]},\"UiAction\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"args\",{\"t\":\"any\"},false]],\"maxJson\":65536},\"UiToast\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\"},true],[\"text\",{\"t\":\"str\",\"max\":300},true]]},\"UiMenuItem\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"label\",{\"t\":\"str\",\"max\":200},true],[\"enabled\",{\"t\":\"bool\"},true],[\"sep\",{\"t\":\"bool\"},false]]},\"UiMenu\":{\"t\":\"obj\",\"props\":[[\"x\",{\"t\":\"num\"},true],[\"y\",{\"t\":\"num\"},true],[\"items\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"UiMenuItem\"},\"maxItems\":64},true]]},\"UiMenuChoice\":{\"t\":\"obj\",\"props\":[[\"chosen\",{\"t\":\"str\",\"max\":128},false]]},\"LocaleSet\":{\"t\":\"obj\",\"props\":[[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true]]},\"ChatUpdate\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"obj\",\"props\":[]},true],[\"order\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":128}},false],[\"items\",{\"t\":\"arr\"},true],[\"full\",{\"t\":\"bool\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},false],[\"view\",{\"t\":\"any\"},false]]},\"ChatText\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true]]},\"ChatDraft\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"prepend\",{\"t\":\"bool\"},false],[\"note\",{\"t\":\"str\",\"max\":2000},false]]},\"ChatSkin\":{\"t\":\"obj\",\"props\":[[\"lines\",{\"t\":\"any\"},true],[\"phones\",{\"t\":\"any\"},true]]},\"ChatSend\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"attachments\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":64},\"maxItems\":64},true],[\"mode\",{\"t\":\"str\",\"enum\":[\"queue\",\"steer\"]},true]]},\"ChatDecide\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true],[\"option\",{\"t\":\"str\",\"max\":128},true]]},\"ChatOption\":{\"t\":\"obj\",\"props\":[[\"key\",{\"t\":\"str\",\"max\":64},true],[\"value\",{\"t\":\"any\"},true]],\"maxJson\":4096},\"ChatIndex\":{\"t\":\"obj\",\"props\":[[\"index\",{\"t\":\"int\",\"min\":0,\"max\":10000},true]]},\"ChatOn\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true]]},\"ChatHandover\":{\"t\":\"obj\",\"props\":[[\"account\",{\"t\":\"str\",\"max\":128},false]]},\"ChatItemRef\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true]]},\"ChatView\":{\"t\":\"obj\",\"props\":[[\"anchor\",{\"t\":\"str\",\"max\":128},true],[\"offset\",{\"t\":\"num\"},true]]},\"ChatRendered\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"int\",\"min\":0},true],[\"drawn\",{\"t\":\"int\",\"min\":0},true],[\"ms\",{\"t\":\"num\",\"min\":0},true]]},\"ChatFetchEarlier\":{\"t\":\"obj\",\"props\":[[\"before\",{\"t\":\"str\",\"max\":128},true],[\"count\",{\"t\":\"int\",\"min\":1,\"max\":200},true]]},\"ChatEarlier\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"arr\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},true]]},\"ShellState\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"data\",{\"t\":\"any\"},true],[\"badges\",{\"t\":\"obj\",\"props\":[]},false]]},\"ShellPageMsg\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"msg\",{\"t\":\"any\"},true]]},\"ShellChat\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true]]},\"ShellNewChat\":{\"t\":\"obj\",\"props\":[[\"task\",{\"t\":\"str\",\"max\":128},false]]},\"ShellAnswer\":{\"t\":\"obj\",\"props\":[[\"project\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"ShellDecide\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"kind\",{\"t\":\"str\",\"max\":64},true]]},\"ShellFix\":{\"t\":\"obj\",\"props\":[[\"fix\",{\"t\":\"any\"},true]]},\"ShellPage\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true]]},\"ViewerLoad\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"kind\",{\"t\":\"str\"},true]]},\"ViewerFind\":{\"t\":\"obj\",\"props\":[[\"q\",{\"t\":\"str\",\"max\":1000},true],[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\"]},true]]},\"ViewerPage\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":1},true]]},\"TermBytes\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":699052},true]]},\"TermReset\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":4000000},true],[\"cols\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"rows\",{\"t\":\"int\",\"min\":1,\"max\":1000},true]]},\"TermState\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true],[\"title\",{\"t\":\"str\",\"max\":200},false],[\"code\",{\"t\":\"int\"},false]]},\"TermInput\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":65536},true]]},\"TermSize\":{\"t\":\"obj\",\"props\":[[\"cols\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"rows\",{\"t\":\"int\",\"min\":1,\"max\":1000},true]]},\"TestSelector\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true]]},\"TestType\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"TestEval\":{\"t\":\"obj\",\"props\":[[\"js\",{\"t\":\"str\",\"max\":100000},true]]}}}";
 
 /// Every body as a type. Unknown fields are ignored when reading (changes inside v 1 are
 /// additive); an unknown enum value reads as `Unknown`.
@@ -983,6 +996,70 @@ pub mod body {
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermBytes {
+        /// Base64 bytes.
+        pub data: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermReset {
+        /// Base64 bytes, written to a cleared emulator of cols x rows.
+        pub data: String,
+        pub cols: u64,
+        pub rows: u64,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermState {
+        pub state: TermStateState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub title: Option<String>,
+        /// exited: the program's exit code (absent when a signal ended it).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub code: Option<i64>,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    pub enum TermStateState {
+        #[serde(rename = "opening")]
+        Opening,
+        #[serde(rename = "running")]
+        Running,
+        #[serde(rename = "exited")]
+        Exited,
+        #[serde(rename = "failed")]
+        Failed,
+        /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+        /// never sent on as the word `Unknown`.
+        #[serde(other, skip_serializing)]
+        Unknown,
+    }
+
+    impl TermStateState {
+        /// The word on the wire.
+        pub fn as_str(&self) -> &'static str {
+            match self {
+                TermStateState::Opening => "opening",
+                TermStateState::Running => "running",
+                TermStateState::Exited => "exited",
+                TermStateState::Failed => "failed",
+                TermStateState::Unknown => "",
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermInput {
+        pub data: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermSize {
+        pub cols: u64,
+        pub rows: u64,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct TestSelector {
         pub selector: String,
     }
@@ -1105,6 +1182,12 @@ pub enum PageToHost {
     ShellOpenPage(body::ShellPage),
     /// `shell.closePage`.
     ShellClosePage(body::Empty),
+    /// `term.input`.
+    TermInput(body::TermInput),
+    /// `term.resize`.
+    TermResize(body::TermSize),
+    /// `term.restart`.
+    TermRestart(body::Empty),
     /// `test.event`.
     TestEvent(body::Any),
 }
@@ -1165,6 +1248,9 @@ impl PageToHost {
             "shell.fix" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ShellFix),
             "shell.openPage" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ShellOpenPage),
             "shell.closePage" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ShellClosePage),
+            "term.input" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermInput),
+            "term.resize" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermResize),
+            "term.restart" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermRestart),
             "test.event" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Null)).map(Self::TestEvent),
             _ => return None,
         })
@@ -1224,6 +1310,9 @@ impl PageToHost {
             Self::ShellFix(_) => "shell.fix",
             Self::ShellOpenPage(_) => "shell.openPage",
             Self::ShellClosePage(_) => "shell.closePage",
+            Self::TermInput(_) => "term.input",
+            Self::TermResize(_) => "term.resize",
+            Self::TermRestart(_) => "term.restart",
             Self::TestEvent(_) => "test.event",
         }
     }
@@ -1282,6 +1371,9 @@ impl PageToHost {
             Self::ShellFix(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ShellOpenPage(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ShellClosePage(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermInput(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermResize(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermRestart(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestEvent(b) => serde_json::to_value(b).expect("a body serializes"),
         }
     }
@@ -1327,6 +1419,12 @@ pub enum HostToPage {
     ViewerFind(body::ViewerFind),
     /// `viewer.page`.
     ViewerPage(body::ViewerPage),
+    /// `term.output`.
+    TermOutput(body::TermBytes),
+    /// `term.reset`.
+    TermReset(body::TermReset),
+    /// `term.state`.
+    TermState(body::TermState),
     /// `test.query`.
     TestQuery(body::TestSelector),
     /// `test.click`.
@@ -1360,6 +1458,9 @@ impl HostToPage {
             "viewer.load" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ViewerLoad),
             "viewer.find" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ViewerFind),
             "viewer.page" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ViewerPage),
+            "term.output" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermOutput),
+            "term.reset" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermReset),
+            "term.state" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermState),
             "test.query" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestQuery),
             "test.click" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestClick),
             "test.type" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestType),
@@ -1389,6 +1490,9 @@ impl HostToPage {
             Self::ViewerLoad(_) => "viewer.load",
             Self::ViewerFind(_) => "viewer.find",
             Self::ViewerPage(_) => "viewer.page",
+            Self::TermOutput(_) => "term.output",
+            Self::TermReset(_) => "term.reset",
+            Self::TermState(_) => "term.state",
             Self::TestQuery(_) => "test.query",
             Self::TestClick(_) => "test.click",
             Self::TestType(_) => "test.type",
@@ -1417,6 +1521,9 @@ impl HostToPage {
             Self::ViewerLoad(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ViewerFind(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ViewerPage(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermOutput(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermReset(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermState(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestQuery(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestClick(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestType(b) => serde_json::to_value(b).expect("a body serializes"),

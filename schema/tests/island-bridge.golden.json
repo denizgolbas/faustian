@@ -469,6 +469,39 @@
         "n": 2
       }
     },
+    "term.output": {
+      "b": {
+        "data": "xLHFn8SfIMSw"
+      }
+    },
+    "term.reset": {
+      "b": {
+        "data": "G1sySh4kIA==",
+        "cols": 80,
+        "rows": 24
+      }
+    },
+    "term.state": {
+      "b": {
+        "state": "exited",
+        "title": "zsh",
+        "code": 0
+      }
+    },
+    "term.input": {
+      "b": {
+        "data": "ls ışık\r"
+      }
+    },
+    "term.resize": {
+      "b": {
+        "cols": 120,
+        "rows": 30
+      }
+    },
+    "term.restart": {
+      "b": {}
+    },
     "test.query": {
       "b": {
         "selector": "#composer"

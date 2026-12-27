@@ -1154,6 +1154,9 @@ pub struct AccountsRemoveData {
     pub id: String,
     /// true
     pub removed: bool,
+    /// Where its folder went, in the data root, with / (trash/accounts/<id>-<when>); absent when it had a card and no folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trash: Option<String>,
 }
 
 /// `usage.history` arguments.
@@ -4320,7 +4323,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the accounts page's Kaldır only, after the app asked"),
-        description: "Removes an account, as Faustian 2's Kaldır does once the user said yes (the app asks): its folder accounts/<id> in the data root with all in it, then its card in accounts.json (the other cards as they were), then accounts.changed. Only that folder: an id that is not a plain folder name (.., a path) is BAD_ARGS, and where the folder is a link (to Faustian 2's folder of the account, say) the link is removed and what it names is left. Unlike v2 the folder is deleted, not put in the system's trash. An account none has is NOT_FOUND. A refusal carries detail {code, args}: account_busy {id, chats} (CONFLICT: chats of the account are not closed; close them first, as their next turn would make its folder again); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts; nothing is removed).",
+        description: "Removes an account, as Faustian 2's Kaldır does once the user said yes (the app asks): its folder accounts/<id> in the data root, with all in it (its sign-in, Claude Code's transcripts of the account), is moved to trash/accounts/<id>-<when, UTC> in the data root (a rename), from where it can be put back; then its card in accounts.json goes (the other cards as they were); then accounts.changed. Nothing empties the trash, and adding the same id again leaves the trash's copy as it is. Only that folder: an id that is not a plain folder name (.., a path) is BAD_ARGS, and where the folder is a link (to Faustian 2's folder of the account, say) the link itself moves and what it names is left. An account none has is NOT_FOUND. A refusal carries detail {code, args}: account_busy {id, chats} (CONFLICT: chats of the account are not closed; close them first, as their next turn would make its folder again); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts; nothing is moved).",
         args: &[
             ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
         ],

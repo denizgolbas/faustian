@@ -98,6 +98,8 @@ pub fn chat_start_js() -> String {
 /// The islands, as the handover names them.
 pub const SHELL: &str = "shell";
 pub const CHAT: &str = "chat";
+/// The terminal drawer's island (fpbz85).
+pub const TERM: &str = "term";
 
 /// The shell page's parts in Tab order, with the region each is in. The names are the ones
 /// `assets/shell/focus-start.js` gives `focus.js`. The chat island comes right after `head`.
@@ -123,6 +125,8 @@ pub enum AppAction {
     Search,
     /// The chat shown before beside the one shown now; again, the shown one alone.
     Split,
+    /// The terminal drawer open, its terminal with the keyboard; again, closed.
+    ToggleDrawer,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
@@ -144,6 +148,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "chat.new" => Some(AppAction::NewChat),
         "chat.search" => Some(AppAction::Search),
         "pane.split" => Some(AppAction::Split),
+        "drawer.toggle" => Some(AppAction::ToggleDrawer),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
             .filter(|n| *n >= 1)
@@ -198,7 +203,7 @@ pub fn stop_account(stop: &str) -> Option<&str> {
 /// open: the bar's last stop.
 pub const RETRY: &str = "page-retry";
 
-fn ring(accounts: &[String], parts: &[String], chat: bool, retry: bool) -> Ring {
+fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, retry: bool) -> Ring {
     let mut bar = vec![Stop::Native(TITLE.into())];
     bar.extend(accounts.iter().map(|a| Stop::Native(account_stop(a))));
     if retry {
@@ -233,6 +238,13 @@ fn ring(accounts: &[String], parts: &[String], chat: bool, retry: bool) -> Ring 
             });
         }
     }
+    // The terminal drawer, under the rest of the window: the ring's last region.
+    if term {
+        regions.push(Region {
+            name: "drawer".into(),
+            stops: vec![Stop::island(TERM)],
+        });
+    }
     Ring::new(regions, TITLE)
         .expect("the app's ring has the title and an island")
         .with_home(&Stop::island(CHAT))
@@ -260,6 +272,8 @@ pub struct Focus {
     parts: Vec<String>,
     /// A chat is shown: its island is a stop.
     chat: bool,
+    /// The terminal drawer is open: its island is a stop.
+    term: bool,
     /// A chat page got ready and has not been given the keyboard yet: it was not shown then
     /// (the new agent dialog still covered its place).
     composer_wanted: bool,
@@ -274,10 +288,11 @@ impl Focus {
         let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
         Self {
             platform,
-            handover: Handover::new(ring(&[], &[], false, false), table, platform),
+            handover: Handover::new(ring(&[], &[], false, false, false), table, platform),
             accounts: Vec::new(),
             parts: Vec::new(),
             chat: false,
+            term: false,
             composer_wanted: false,
             failed: None,
         }
@@ -360,6 +375,38 @@ impl Focus {
         effects
     }
 
+    /// The terminal drawer opens or closes. Open, its terminal gets the keyboard; closed while
+    /// it had it, the chat's composer does (the shell page when no chat is shown).
+    pub fn set_term(&mut self, open: bool) -> Vec<Effect> {
+        if open == self.term {
+            return vec![];
+        }
+        let had = *self.handover.owner() == Stop::island(TERM);
+        self.term = open;
+        let mut effects = self.rebuild();
+        if open {
+            effects.extend(self.focus_term());
+        } else if had {
+            // The ring moved the keyboard to its head as the drawer's stop went; it goes on
+            // to where it is given back, so only that is carried out.
+            let mut back = self.focus_composer();
+            if back.is_empty() {
+                back = self.focus_shell();
+            }
+            if !back.is_empty() {
+                effects = back;
+            }
+        }
+        effects
+    }
+
+    /// The keyboard to the terminal, in xterm.js's text area; nothing while the drawer is
+    /// closed.
+    pub fn focus_term(&mut self) -> Vec<Effect> {
+        self.handover
+            .focus_stop(&Stop::island(TERM), Entry::Composer)
+    }
+
     /// The keyboard to the composer of a chat page that got ready, once the chat is shown.
     fn give_composer(&mut self) -> Vec<Effect> {
         if !(self.chat && self.composer_wanted) {
@@ -401,6 +448,7 @@ impl Focus {
             &self.accounts,
             &self.parts,
             self.chat,
+            self.term,
             self.failed.is_some(),
         ))
     }
@@ -663,6 +711,52 @@ mod tests {
         // The header goes away with the chat: the keyboard stays in the page.
         assert_eq!(shell_parts(&mut f, &["inbox"]), vec![]);
         assert_eq!(f.owner_name(), "shell:inbox");
+    }
+
+    /// The terminal drawer (⌃`): open, its island is the ring's last stop and has the keyboard,
+    /// and a chord from its page runs (⌃` again closes it); closed, the keyboard goes back to
+    /// the chat's composer, or to the shell page when no chat is shown.
+    #[test]
+    fn the_open_drawer_has_the_keyboard_and_gives_it_back_when_closed() {
+        assert_eq!(
+            app_action("drawer.toggle", None),
+            Some(AppAction::ToggleDrawer)
+        );
+        let mut f = Focus::new(Platform::Mac);
+        assert_eq!(f.start(), native(TITLE));
+        assert_eq!(shell_parts(&mut f, &["inbox", "head", "ctx"]), vec![]);
+        assert_eq!(f.set_chat(true), vec![]);
+        f.page_ready(true);
+        assert_eq!(f.owner_name(), "chat");
+        assert_eq!(f.focus_term(), vec![], "no drawer, no stop");
+        assert_eq!(f.set_term(true), [at(TERM, None, Entry::Composer)]);
+        assert_eq!(f.owner_name(), "term");
+        // F6 from the drawer: round to the top bar (the drawer is the last region).
+        let f6 = f.key(&Chord::parse("f6").unwrap());
+        assert_eq!(f6.last(), native(TITLE).last(), "{f6:?}");
+        assert_eq!(f.focus_term(), [at(TERM, None, Entry::Composer)]);
+        let toggle = page(
+            &mut f,
+            TERM,
+            msg::CHORD,
+            json!({"chord": "ctrl-`", "code": "Backquote"}),
+        );
+        assert!(
+            toggle
+                .iter()
+                .any(|e| matches!(e, Effect::Run { action, .. } if action == "drawer.toggle")),
+            "{toggle:?}"
+        );
+        assert_eq!(f.set_term(false), [at(CHAT, None, Entry::Composer)]);
+        assert_eq!(f.owner_name(), "chat");
+        // With no chat shown, the shell page takes it back.
+        assert_eq!(f.set_term(true), [at(TERM, None, Entry::Composer)]);
+        f.set_chat(false);
+        let back = f.set_term(false);
+        assert!(
+            matches!(back.as_slice(), [Effect::FocusIsland { island, .. }] if island == SHELL),
+            "{back:?}"
+        );
     }
 
     #[test]
