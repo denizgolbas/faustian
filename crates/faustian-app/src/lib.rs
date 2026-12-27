@@ -32,6 +32,7 @@ pub mod chat;
 pub mod crumb;
 pub mod focus;
 pub mod hub;
+pub mod kept;
 pub mod lang;
 pub mod last;
 pub mod leave;

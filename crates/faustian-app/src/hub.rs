@@ -8,7 +8,7 @@
 //! `FAUSTIAN_HOME`, else `~/.faustian-preview`; v2's `~/.faustian` is refused
 //! (`AppHub::opts`).
 
-use crate::last;
+use crate::{kept, last};
 use fa_chat_live::PageIn;
 use fa_shell_live::{ShellIn, ToWindow};
 use faustian_hub_client::{
@@ -44,6 +44,18 @@ pub enum FromHub {
     Chat { chat: String },
     /// `agent.start` failed.
     StartFailed { why: String },
+    /// [`ToHub::Reopen`]: the panes as they were ([`crate::kept`]), those the hub still has,
+    /// the shown one first; and their layout.
+    Panes {
+        chats: Vec<String>,
+        layout: crate::panes::Layout,
+    },
+    /// [`ToHub::KeepPanes`] is done: these chats (those `chats.list` had) and layout are on
+    /// disk.
+    Kept {
+        chats: Vec<String>,
+        layout: crate::panes::Layout,
+    },
     /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
     NothingToReopen,
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
@@ -76,6 +88,12 @@ pub enum ToHub {
     },
     /// Keeps this chat as the last one ([`crate::last`]): one the shell pane started.
     KeepLast(last::Last),
+    /// Keeps the window's panes (the shown chat first) and their layout ([`crate::kept`]),
+    /// each chat with its account and folder as `chats.list` has them.
+    KeepPanes {
+        chats: Vec<String>,
+        layout: crate::panes::Layout,
+    },
     /// Runs `chat`'s pane against the hub (`fa_chat_live::run`) until `page` closes: what its
     /// island says goes in on `page`, the envelopes to post to it come out on `post`.
     Live {
@@ -90,8 +108,9 @@ pub enum ToHub {
         page: tmpsc::UnboundedReceiver<crate::term::PageIn>,
         post: tmpsc::UnboundedSender<Envelope>,
     },
-    /// The last chat ([`crate::last`]) if the hub still has it: [`FromHub::Chat`], else
-    /// [`FromHub::NothingToReopen`].
+    /// The panes as they were ([`crate::kept`]), those the hub still has: [`FromHub::Panes`];
+    /// with none of them, the last chat ([`crate::last`]) if the hub still has it:
+    /// [`FromHub::Chat`]; else [`FromHub::NothingToReopen`].
     Reopen,
     /// The window is closing: `hub.stop {ifIdle}` (the hub ends now unless an agent is at work
     /// or another client is connected), then close; answered with [`FromHub::Closed`]. Asking
@@ -397,18 +416,37 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
         ToHub::Term { folder, page, post } => {
             crate::term::run(app.clone(), Some(folder), page, waking(post)).await;
         }
+        ToHub::KeepPanes { chats, layout } => {
+            if let Ok(list) = app.hub().call_raw("chats.list", json!({})).await {
+                let panes = kept::of(&chats, layout, &list);
+                match kept::save(root, &panes) {
+                    Ok(()) => {
+                        let chats = panes.panes.into_iter().map(|p| p.chat).collect();
+                        let _ = tx.send(FromHub::Kept { chats, layout });
+                    }
+                    Err(e) => crate::errln!("faustian-app: the panes were not kept: {e}"),
+                }
+            }
+        }
         ToHub::Reopen => {
-            let found = match last::load(root) {
-                Some(kept) => match app.hub().call_raw("chats.list", json!({})).await {
-                    Ok(chats) if kept.find(&chats) => Some(kept.chat),
-                    _ => None,
-                },
-                None => None,
+            let panes = kept::load(root);
+            let last = last::load(root);
+            let list = if panes.is_some() || last.is_some() {
+                app.hub().call_raw("chats.list", json!({})).await.ok()
+            } else {
+                None
             };
-            let _ = tx.send(match found {
-                Some(chat) => FromHub::Chat { chat },
-                None => FromHub::NothingToReopen,
-            });
+            let msg = match (list, panes, last) {
+                (Some(list), Some(panes), _) if !panes.found(&list).0.is_empty() => {
+                    let (chats, layout) = panes.found(&list);
+                    FromHub::Panes { chats, layout }
+                }
+                (Some(list), _, Some(last)) if last.find(&list) => {
+                    FromHub::Chat { chat: last.chat }
+                }
+                _ => FromHub::NothingToReopen,
+            };
+            let _ = tx.send(msg);
         }
         ToHub::Working(reply) => {
             if let Ok(status) = app.hub().call_raw("hub.status", json!({})).await {
