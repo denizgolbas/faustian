@@ -117,6 +117,13 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Whether a `send_message` call waits for `to`'s answer (the chat does not sleep then).
+    pub(super) fn awaited(&self, to: &str) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.waiter.is_some() && p.to == to)
+    }
+
     /// Whether `from` waits, through a chain of waiting calls, for `to`'s answer.
     fn waits_for(&self, from: &str, to: &str) -> bool {
         let mut seen = vec![from.to_string()];

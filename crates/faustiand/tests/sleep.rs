@@ -1,0 +1,232 @@
+//! Idle chats go to sleep (v2's `sleep` test, against faustiand): after the limit registry's
+//! `chats.sleepAfterMinutes` (15 by default; 0: never) a chat with nothing going on has its
+//! agent stopped, shows `sleeping`, and its next message wakes it with its session taken up
+//! (`session/load`). A chat at work, asking, with a process of its agent's still running, or
+//! with a timer inside its agent does not sleep; the limit changes at once. Only the stand-in
+//! agent, in scratch folders; a minute is made short (`FAUSTIAN_SLEEP_MINUTE_MS`).
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fz")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+/// `minute_ms` a minute; `tick_ms` how often the rule looks by itself (`None`: once a minute).
+fn opts(root: &Root, minute_ms: u64, tick_ms: Option<u64>) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_OPS", "1")
+            .env("FAUSTIAN_SLEEP_MINUTE_MS", minute_ms.to_string())
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    if let Some(tick) = tick_ms
+        && let Some(p) = o.starter.program.take()
+    {
+        o.starter.program = Some(p.env("FAUSTIAN_SLEEP_TICK_MS", tick.to_string()));
+    }
+    o
+}
+
+async fn sleep_after(c: &HubClient, minutes: i64) {
+    c.call_raw(
+        "test.limit",
+        json!({"key": "chats.sleepAfterMinutes", "value": minutes}),
+    )
+    .await
+    .unwrap();
+}
+
+async fn page(c: &HubClient, chat: &str) -> Value {
+    c.call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap()
+}
+
+/// Waits until `chat` is idle with the stand-in's echo of `text`.
+async fn answered(c: &HubClient, chat: &str, text: &str) {
+    let echo = format!("echo: {text}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = page(c, chat).await;
+            if p["meta"]["state"] == "idle"
+                && p["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|i| i["text"].as_str().is_some_and(|t| t.starts_with(&echo)))
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no answer to {text}"));
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: &str) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(c, &chat, prompt).await;
+    chat
+}
+
+async fn row(c: &HubClient, chat: &str) -> Value {
+    let list = c.call_raw("chats.list", json!({})).await.unwrap();
+    list.as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == chat)
+        .cloned()
+        .unwrap_or_else(|| panic!("no {chat}: {list}"))
+}
+
+/// A round of the sleep rule now: what it found of each chat.
+async fn round(c: &HubClient) -> Value {
+    c.call_raw("test.sleepRound", json!({})).await.unwrap()["chats"].clone()
+}
+
+fn pid_in(folder: &Path, file: &str) -> u32 {
+    std::fs::read_to_string(folder.join(file))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+async fn until(what: &str, done: impl AsyncFn() -> bool) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            if done().await {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(got.is_ok(), "not in time: {what}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_chat_sleeps_and_its_next_message_wakes_it_with_its_session() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // A minute is 100 ms: the default 15 minutes are 1.5 s.
+    let c = HubClient::connect(opts(&root, 100, None)).await.unwrap();
+    let work = dir.path().join("a");
+    let chat = start(&c, &work, "hello").await;
+    let agent = pid_in(&work, "stub.pid");
+    assert_eq!(row(&c, &chat).await["sleeping"], false);
+
+    // By itself, once idle long enough: its agent ends, the chat stays.
+    until("it sleeps", async || {
+        row(&c, &chat).await["sleeping"] == true
+    })
+    .await;
+    until("its agent ends", async || !pid_alive(agent)).await;
+    assert_eq!(row(&c, &chat).await["state"], "idle");
+
+    // Its next message wakes it: a new agent takes its session up.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    answered(&c, &chat, "again").await;
+    assert!(
+        work.join("loaded").exists(),
+        "session/load took the session up"
+    );
+    assert_eq!(row(&c, &chat).await["sleeping"], false);
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_with_work_left_does_not_sleep_and_0_keeps_every_chat_awake() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // A minute is 1 ms, the limit one of them; the rule looks by itself only once an hour, so
+    // every round here is the test's own.
+    let c = HubClient::connect(opts(&root, 1, Some(3_600_000)))
+        .await
+        .unwrap();
+    sleep_after(&c, 1).await;
+
+    // A process its agent left running (a background shell, a dev server).
+    let bg = dir.path().join("bg");
+    let busy = start(&c, &bg, "spawn-child").await;
+    // A timer inside the agent (ScheduleWakeup).
+    let timer = start(&c, &dir.path().join("timer"), "schedule-wakeup").await;
+    // A permission question waiting for the user.
+    let asks = dir.path().join("asks");
+    std::fs::create_dir_all(&asks).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": asks.to_string_lossy(), "prompt": "permission"}),
+        )
+        .await
+        .unwrap();
+    let asking = r["chat"].as_str().unwrap().to_string();
+    until("it asks", async || {
+        row(&c, &asking).await["state"] == "permission"
+    })
+    .await;
+    // 0: none sleeps.
+    sleep_after(&c, 0).await;
+    let quiet = start(&c, &dir.path().join("quiet"), "hello").await;
+    assert_eq!(round(&c).await, json!({}), "0: the rule is off");
+
+    sleep_after(&c, 1).await;
+    let seen = round(&c).await;
+    assert_eq!(
+        seen[&busy],
+        json!({"why": "background", "what": "faustian-acp-stub"}),
+        "{seen}"
+    );
+    assert_eq!(seen[&timer], "scheduled", "{seen}");
+    assert_eq!(seen[&asking], "state", "{seen}");
+    assert_eq!(seen[&quiet], "slept", "{seen}");
+    assert_eq!(row(&c, &quiet).await["sleeping"], true);
+    for chat in [&busy, &timer, &asking] {
+        assert_eq!(row(&c, chat).await["sleeping"], false, "{chat}");
+    }
+
+    // The process gone, it sleeps.
+    let child = pid_in(&bg, "child.pid");
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(child as i32, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/PID", &child.to_string()])
+        .status();
+    until("the child ends", async || !pid_alive(child)).await;
+    until("it sleeps once its child is gone", async || {
+        round(&c).await[&busy] == "slept"
+    })
+    .await;
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}

@@ -95,6 +95,8 @@
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
 //! - `test.limit {key, value?}` → `{key, value}`: sets a row of the limit registry's stand-in
 //!   ([`crate::limits`]; no `value`: back to its default); one out of its range is refused
+//! - `test.sleepRound` → `{chats: {<key>: slept | why it stays awake}}`: a round of the sleep rule
+//!   now ([`sleeper`]), each chat whose agent is awake with what it found
 //! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
 //!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
@@ -110,6 +112,7 @@ use crate::subagents;
 use crate::tools;
 
 mod renew;
+mod sleeper;
 mod team_ops;
 use faustian_agent::{
     self as agent, Agent, AgentEvent, ClaudeOpts, PermAnswer, PermissionId, PermissionPolicy,
@@ -121,7 +124,7 @@ use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -179,6 +182,16 @@ struct Session {
     /// the chat is made or loaded, off the chats' lock ([`team_ops::real_folder`]); none for a
     /// test op's chat.
     real_folder: Option<String>,
+    /// Its agent's calls of the tools that leave work inside it (a wakeup, a cron job, a
+    /// watch: [`crate::sleep::SCHEDULERS`]), by `toolCallId`: while one is not over, the chat
+    /// does not sleep.
+    scheduled: HashMap<String, crate::sleep::Scheduled>,
+    /// The last update of a turn its agent began on its own (none of the hub's prompts running),
+    /// and when that turn began (ms).
+    self_turn_at: Option<i64>,
+    self_turn_started_at: Option<i64>,
+    /// The MCP servers its session was given (ACP `mcpServers`): they may run under its agent.
+    mcp_given: Vec<Value>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -352,6 +365,10 @@ impl Session {
             cost: None,
             cost_before: None,
             real_folder: None,
+            scheduled: HashMap::new(),
+            self_turn_at: None,
+            self_turn_started_at: None,
+            mcp_given: Vec::new(),
         }
     }
 }
@@ -402,6 +419,8 @@ pub struct Hub {
     changed: tokio::sync::Notify,
     /// How many times the daemon woke ([`Hub::woke`]; `hub.status` says it with `test_ops`).
     wakes: AtomicU64,
+    /// The round that puts idle chats to sleep runs ([`sleeper`]): only while an agent is awake.
+    sleeper_on: AtomicBool,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
     /// The chats working on an item (`item.start`, `item.continue`), by key: where their
@@ -1439,6 +1458,7 @@ impl Hub {
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             changed: tokio::sync::Notify::new(),
             wakes: AtomicU64::new(0),
+            sleeper_on: AtomicBool::new(false),
             signed_in: Mutex::new(signed_in(root)),
             item_chats: Mutex::new(HashMap::new()),
             accounts_told: Mutex::new(None),
@@ -2941,6 +2961,7 @@ impl Hub {
         });
         // A team chat's agent gets the team's MCP server, with a token for this session.
         let servers = self.team_servers(&key);
+        self.with_chat(&key, |e| e.session.mcp_given = servers.clone());
         // A chat loaded from disk (or closed): take its agent session up again if it can.
         let saved = self
             .with_chat(&key, |e| e.session.saved_session.clone())
@@ -3648,6 +3669,7 @@ impl Hub {
                 let main = e.session.session_id.clone();
                 let from_sub =
                     |s: &SessionId| !s.0.is_empty() && main.as_ref().is_some_and(|m| m != s);
+                sleeper::self_turn(&mut e.session, &ev);
                 match ev {
                     AgentEvent::Other { update, .. }
                         if update["sessionUpdate"] == "subagent_update" =>
@@ -3720,6 +3742,7 @@ impl Hub {
                                 .update_item(n, |item| subagents::merge_tool(item, &id, &update));
                             return false;
                         }
+                        sleeper::scheduled_call(&mut e.session, &id, &update);
                         match e.session.tools.get(&id) {
                             Some(&n) => e.chat.update_item(n, |item| tools::merge(item, &update)),
                             None => {
@@ -3985,6 +4008,8 @@ impl Hub {
             self.quota_heard(key);
             self.rate_heard();
         }
+        // An agent awake: the round that puts idle chats to sleep runs.
+        self.sleeper_kick();
         if let Some(turn) = spent
             && let Err(e) = crate::usage::record(&self.root, &turn, &jiff::Zoned::now())
         {
@@ -4421,6 +4446,14 @@ impl Handler for Hub {
                 Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
             }
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
+            "test.sleepRound" if self.test_ops => {
+                let (me, conn, id) = (self.arc(), conn.clone(), call.id);
+                tokio::spawn(async move {
+                    let seen = me.sleep_round().await;
+                    conn.reply(id, Ok(json!({"chats": seen})));
+                });
+                return;
+            }
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
             "reach.get" => Ok(self.reach_seen()),
             "reach.set" => self.set_reach(conn, &args),

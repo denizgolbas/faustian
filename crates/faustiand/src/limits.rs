@@ -5,6 +5,7 @@
 //! | `accounts.parallelPerAccount` | none (no limit) | 1–32 | agents | K |
 //! | `accounts.quotaWarn` | 80, 95 | 50–99, one to four of them | percent | K |
 //! | `accounts.usageInterval` | 5 | 1–60 | min | N |
+//! | `chats.sleepAfterMinutes` | 15 | 0 (off)–1440 | min | N |
 //!
 //! `accounts.quotaWarn`: the shares of a usage window (what an agent said of it) at which the
 //! account is warned, once each in a window's period (`Hub::quota_heard`).
@@ -65,7 +66,16 @@ pub const QUOTA_WARN: Spec = Spec {
 pub const QUOTA_WARN_DEFAULT: [i64; 2] = [80, 95];
 pub const QUOTA_WARN_MOST: usize = 4;
 
-const ALL: [Spec; 2] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL];
+/// How long an idle chat stays awake before its agent is stopped ([`crate::sleep`]); 0: never.
+pub const SLEEP_AFTER: Spec = Spec {
+    key: "chats.sleepAfterMinutes",
+    default: Some(15),
+    min: 0,
+    max: 1440,
+    unit: "min",
+};
+
+const ALL: [Spec; 3] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL, SLEEP_AFTER];
 /// The rows whose value is a list.
 const LISTS: [Spec; 1] = [QUOTA_WARN];
 
@@ -138,6 +148,11 @@ fn read(src: &dyn LimitSource, spec: Spec) -> Result<Option<i64>, LimitError> {
 /// limit.
 pub fn parallel_per_account(src: &dyn LimitSource) -> Result<Option<usize>, LimitError> {
     Ok(read(src, PARALLEL_PER_ACCOUNT)?.map(|n| n as usize))
+}
+
+/// `chats.sleepAfterMinutes`: how long an idle chat stays awake; 0: it never sleeps.
+pub fn sleep_after(src: &dyn LimitSource) -> Result<u64, LimitError> {
+    Ok(read(src, SLEEP_AFTER)?.unwrap_or(0) as u64)
 }
 
 /// `accounts.quotaWarn`: the shares (percent) at which an account is warned, lowest first, each
@@ -277,6 +292,23 @@ mod tests {
             }
             .to_string(),
             "accounts.parallelPerAccount: 40 is outside 1–32 agents"
+        );
+    }
+
+    #[test]
+    fn an_idle_chat_sleeps_after_15_minutes_until_another_time_or_0_is_set() {
+        let mut l = MemLimits::default();
+        assert_eq!(sleep_after(&l), Ok(15), "v2's default");
+        l.set(SLEEP_AFTER.key, 0).unwrap();
+        assert_eq!(sleep_after(&l), Ok(0), "0: off");
+        l.set(SLEEP_AFTER.key, 1440).unwrap();
+        assert!(l.set(SLEEP_AFTER.key, 1441).is_err());
+        assert!(l.set(SLEEP_AFTER.key, -1).is_err());
+        assert_eq!(sleep_after(&l), Ok(1440));
+        l.set_unchecked(SLEEP_AFTER.key, 5000);
+        assert!(
+            sleep_after(&l).is_err(),
+            "a stored value out of range is not run on"
         );
     }
 
