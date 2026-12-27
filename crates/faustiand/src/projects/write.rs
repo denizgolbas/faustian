@@ -119,17 +119,45 @@ fn needs_quotes(s: &str) -> bool {
         || matches!(unsigned.to_ascii_lowercase().as_str(), ".inf" | ".nan")
 }
 
-/// A value as v2 writes it in front matter.
+/// A value as v2 writes it in front matter: a list as `[a, b]`, each part a string.
 pub fn write_scalar(v: &Value) -> String {
     match v {
         Value::String(s) if needs_quotes(s) => serde_json::to_string(s).unwrap_or_default(),
         Value::String(s) => s.clone(),
+        Value::Array(list) => {
+            let parts: Vec<String> = list
+                .iter()
+                .map(|x| match x {
+                    Value::String(s) => write_scalar(&json!(s)),
+                    other => write_scalar(&json!(other.to_string())),
+                })
+                .collect();
+            format!("[{}]", parts.join(", "))
+        }
         other => other.to_string(),
     }
 }
 
+/// Where v2 puts a key: its known fields in their order, then any other in sorted order.
+fn v2_rank(key: &str) -> (usize, &str) {
+    match FIELD_ORDER.iter().position(|k| *k == key) {
+        Some(i) => (i, ""),
+        None => (FIELD_ORDER.len(), key),
+    }
+}
+
+/// Whether v2 leaves the line out: no value, or an empty list but `flags`'s.
+fn left_out(key: &str, v: &Value) -> bool {
+    match v {
+        Value::Null => true,
+        Value::Array(l) => l.is_empty() && key != "flags",
+        _ => false,
+    }
+}
+
 /// `text` with the front matter's `fields` set: each line `key: …` replaced in place, or a new
-/// line where v2's order puts it; nothing else changes, and the file's line ending is kept.
+/// line where v2's order puts it, or taken out where v2 leaves it out (`null`, an empty list
+/// but `flags`); nothing else changes, and the file's line ending is kept.
 pub fn set_fields(text: &str, fields: &[(&str, Value)]) -> Result<String, HubError> {
     let (bom, body) = match text.strip_prefix('\u{feff}') {
         Some(b) => ("\u{feff}", b),
@@ -160,27 +188,97 @@ pub fn set_fields(text: &str, fields: &[(&str, Value)]) -> Result<String, HubErr
     };
     for (key, value) in fields {
         let line = format!("{key}: {}", write_scalar(value));
-        if let Some(at) = (1..close).find(|i| key_of(&lines[*i]).as_deref() == Some(*key)) {
+        let at = (1..close).find(|i| key_of(&lines[*i]).as_deref() == Some(*key));
+        if left_out(key, value) {
+            if let Some(at) = at {
+                lines.remove(at);
+                close -= 1;
+            }
+            continue;
+        }
+        if let Some(at) = at {
             let ending = &lines[at][bare(&lines[at]).len()..];
             lines[at] = format!("{line}{ending}");
             continue;
         }
-        let rank = FIELD_ORDER
-            .iter()
-            .position(|k| k == key)
-            .unwrap_or(usize::MAX);
+        let rank = v2_rank(key);
         let after = (1..close)
-            .filter(|i| {
-                key_of(&lines[*i])
-                    .and_then(|k| FIELD_ORDER.iter().position(|f| *f == k))
-                    .is_some_and(|r| r < rank)
-            })
+            .filter(|i| key_of(&lines[*i]).is_some_and(|k| v2_rank(&k) < rank))
             .max()
             .unwrap_or(0);
         lines.insert(after + 1, format!("{line}{eol}"));
         close += 1;
     }
     Ok(format!("{bom}{}", lines.concat()))
+}
+
+/// v2's `stringifyBody`: the description, then `## Acceptance` as a checklist, then `## Result`,
+/// each only when it has something.
+pub fn stringify_body(b: &frontmatter::Body) -> String {
+    let mut parts = Vec::new();
+    let description = frontmatter::js_trim(&b.description);
+    if !description.is_empty() {
+        parts.push(description.to_string());
+    }
+    if !b.criteria.is_empty() {
+        let lines: Vec<String> = b
+            .criteria
+            .iter()
+            .map(|(text, done)| {
+                // Its lines as one: v2's `replace(/\s*\n\s*/g, ' ')`, then a trim.
+                let one: Vec<&str> = text
+                    .split('\n')
+                    .map(frontmatter::js_trim)
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                let one = one.join(" ");
+                format!(
+                    "- [{}] {}",
+                    if *done { 'x' } else { ' ' },
+                    frontmatter::js_trim(&one)
+                )
+            })
+            .collect();
+        parts.push(format!("## Acceptance\n\n{}", lines.join("\n")));
+    }
+    let result = frontmatter::js_trim(&b.result);
+    if !result.is_empty() {
+        parts.push(format!("## Result\n\n{result}"));
+    }
+    parts.join("\n\n")
+}
+
+/// `text` with its body (all after the front matter) written again from `b`, as v2's
+/// `stringify` ends a file: the body without trailing white space, then one line end. The front
+/// matter stays as it is, and the file's line ending is kept.
+pub fn set_body(text: &str, b: &frontmatter::Body) -> Result<String, HubError> {
+    let (bom, rest) = match text.strip_prefix('\u{feff}') {
+        Some(r) => ("\u{feff}", r),
+        None => ("", text),
+    };
+    let eol = if rest.starts_with("---\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let lines: Vec<&str> = rest.split_inclusive('\n').collect();
+    let bare = |l: &str| l.trim_end_matches('\n').trim_end_matches('\r').to_string();
+    if lines.first().map(|l| bare(l)) != Some("---".into()) {
+        return Err(failed("no front matter"));
+    }
+    let Some(close) = lines.iter().skip(1).position(|l| bare(l) == "---") else {
+        return Err(failed("front matter is not closed"));
+    };
+    let mut head: String = lines[..close + 2].concat();
+    if !head.ends_with('\n') {
+        head.push_str(eol);
+    }
+    let body = stringify_body(b).replace("\r\n", "\n");
+    let body = body.trim_end_matches(frontmatter::js_space);
+    if body.is_empty() {
+        return Ok(format!("{bom}{head}"));
+    }
+    Ok(format!("{bom}{head}{}{eol}", body.replace('\n', eol)))
 }
 
 /// Writes `new` over `file` only if it still holds `old` (`None`: only if it is not there yet): a
@@ -468,6 +566,75 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v2's writer: a list as `[a, b]`, quoted where YAML needs it; a line taken out where v2
+    /// leaves it out (no value, an empty list but `flags`'s); a new field that is not one of
+    /// v2's known ones goes among the others in sorted order.
+    #[test]
+    fn lists_and_left_out_lines_are_written_as_v2_writes_them() {
+        let text = "---\nid: ab12cd\ntitle: T\nflags: []\nblockedBy: [x1]\npr: http://p\nrev: 2\naccount: a\ntool: claude\n---\nBody\n";
+        let out = set_fields(
+            text,
+            &[
+                ("flags", json!(["risky", "needs design"])),
+                ("blockedBy", json!([])),
+                ("pr", Value::Null),
+                ("size", json!("M")),
+                ("rev", json!(3)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            "---\nid: ab12cd\ntitle: T\nflags: [risky, needs design]\nrev: 3\naccount: a\nsize: M\ntool: claude\n---\nBody\n"
+        );
+        let out = set_fields(
+            &out,
+            &[("flags", json!([])), ("blockedBy", json!(["a,b", "yes"]))],
+        )
+        .unwrap();
+        assert!(out.contains("flags: []\n"), "{out}");
+        assert!(out.contains("blockedBy: [\"a,b\", \"yes\"]\n"), "{out}");
+    }
+
+    /// v2's body: the description, `## Acceptance` as a checklist (a criterion's lines as one),
+    /// `## Result`, each only when it has something; one line end at the end of the file. The
+    /// front matter stays, and a CRLF file stays CRLF.
+    #[test]
+    fn a_body_is_written_as_v2_writes_it() {
+        let b = |d: &str, c: &[(&str, bool)], r: &str| frontmatter::Body {
+            description: d.into(),
+            criteria: c.iter().map(|(t, d)| (t.to_string(), *d)).collect(),
+            result: r.into(),
+        };
+        let text =
+            "---\nid: ab12cd\nmodel: opus\n---\nold body\n\n## Acceptance\n\n- [ ] Old\n\n\n";
+        assert_eq!(
+            set_body(
+                text,
+                &b(
+                    "  New words.\n",
+                    &[("One", false), ("Two\n\n  lines ", true)],
+                    ""
+                )
+            )
+            .unwrap(),
+            "---\nid: ab12cd\nmodel: opus\n---\nNew words.\n\n## Acceptance\n\n- [ ] One\n- [x] Two lines\n"
+        );
+        assert_eq!(
+            set_body(text, &b("", &[], "Done.")).unwrap(),
+            "---\nid: ab12cd\nmodel: opus\n---\n## Result\n\nDone.\n"
+        );
+        assert_eq!(
+            set_body(text, &b(" ", &[], "")).unwrap(),
+            "---\nid: ab12cd\nmodel: opus\n---\n"
+        );
+        let crlf = "---\r\nid: ab12cd\r\n---\r\nOld\r\n";
+        assert_eq!(
+            set_body(crlf, &b("a\nb", &[("c", false)], "")).unwrap(),
+            "---\r\nid: ab12cd\r\n---\r\na\r\nb\r\n\r\n## Acceptance\r\n\r\n- [ ] c\r\n"
+        );
+    }
 
     #[test]
     fn only_the_named_lines_change_and_line_endings_stay() {

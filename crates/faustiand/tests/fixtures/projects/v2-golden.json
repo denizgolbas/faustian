@@ -1720,5 +1720,229 @@
       "item": "a1b2c3"
     },
     "error": "this item has no chat yet; start it"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "title": "  Hub: projects service, edited  ",
+      "flags": [
+        "Needs Design",
+        "risky!!",
+        "",
+        0,
+        "p1"
+      ],
+      "size": " m ",
+      "pr": " https://example.com/pull/1 "
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "d4e5f6",
+      "number": "3",
+      "title": "Hub: projects service, edited",
+      "status": "running",
+      "flags": [
+        "needs-design",
+        "risky",
+        "p1"
+      ],
+      "rev": 6
+    },
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\nblockedBy: [a1b2c3, h7j8k9, nope00]\npr: https://example.com/pull/1\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 6\nsize: M\ntool: claude\n---\nThe hub reads and writes the work item files.\n\n## Acceptance\n\n- [ ] The files open in v3 as they are.\n- [x] The log format is the same.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "description": "  New words.\n\nTwo paragraphs.  ",
+      "criteria": [
+        "One",
+        {
+          "text": "Two\n  lines",
+          "done": true
+        },
+        "",
+        {
+          "text": "  "
+        }
+      ],
+      "result": "It works."
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "d4e5f6",
+      "number": "3",
+      "title": "Hub: projects service, edited",
+      "status": "running",
+      "flags": [
+        "needs-design",
+        "risky",
+        "p1"
+      ],
+      "rev": 7
+    },
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\nblockedBy: [a1b2c3, h7j8k9, nope00]\npr: https://example.com/pull/1\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 7\nsize: M\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n\n## Acceptance\n\n- [ ] One\n- [x] Two lines\n\n## Result\n\nIt works.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "a1b2c3",
+      "blockedBy": [
+        "d4e5f6"
+      ]
+    },
+    "error": "these dependencies would make a cycle",
+    "file": "a1b2c3",
+    "text": "---\nid: a1b2c3\nparent: g0al00\norder: t\ntitle: \"Tasarım sistemi: belirteçler (tokens) ve bileşenler\"\nstatus: accepted\nflags: [sonnet]\ncreatedBy: agent\nowner: agent Sonnet (a1b2c3)\ncreated: 2026-12-23T21:54:02Z\nupdated: @NOW@\nrev: 9\npr: https://example.com/repo/pull/165\naccount: example-account\neffort: high\nmode: acceptEdits\nmodel: sonnet\nsize: M\ntool: claude\n---\nColours, type and spacing tokens, and the components.\n\n## Acceptance\n\n- [x] Tokens come out for both sides.\n- [x] Every component has a test id\n  and an accessible role.\n\n## Result\n\nMerged; both dark surfaces carried over.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "pr": "",
+      "size": "XL",
+      "blockedBy": [
+        "a1b2c3",
+        "2",
+        "a1b2c3"
+      ]
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "d4e5f6",
+      "number": "3",
+      "title": "Hub: projects service, edited",
+      "status": "running",
+      "flags": [
+        "needs-design",
+        "risky",
+        "p1"
+      ],
+      "rev": 8
+    },
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\nblockedBy: [a1b2c3, r9s8t7]\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 8\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n\n## Acceptance\n\n- [ ] One\n- [x] Two lines\n\n## Result\n\nIt works.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "blockedBy": [],
+      "result": "",
+      "criteria": []
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "d4e5f6",
+      "number": "3",
+      "title": "Hub: projects service, edited",
+      "status": "running",
+      "flags": [
+        "needs-design",
+        "risky",
+        "p1"
+      ],
+      "rev": 9
+    },
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 9\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6"
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "d4e5f6",
+      "number": "3",
+      "title": "Hub: projects service, edited",
+      "status": "running",
+      "flags": [
+        "needs-design",
+        "risky",
+        "p1"
+      ],
+      "rev": 9
+    },
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 9\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "expectRev": 5,
+      "title": "stale"
+    },
+    "error": "changed meanwhile (revision 9, not 5); here is the current text",
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 9\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "title": "   "
+    },
+    "error": "a title is needed",
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 9\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "blockedBy": [
+        "d4e5f6"
+      ]
+    },
+    "error": "an item cannot wait for itself",
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 9\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "d4e5f6",
+      "blockedBy": [
+        "nothing here"
+      ]
+    },
+    "error": "no item nothing here",
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: \"y\"\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 9\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "g0al00",
+      "title": "The goal, edited",
+      "expectRev": 3
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "g0al00",
+      "number": "",
+      "title": "The goal, edited",
+      "status": "todo",
+      "flags": [],
+      "rev": 4
+    },
+    "file": "g0al00",
+    "text": "---\nid: g0al00\norder: \"n\"\ntitle: \"The goal, edited\"\nstatus: todo\nflags: []\nowner: user\ncreatedBy: Planner\ncreated: 2026-12-23T20:03:58Z\nupdated: @NOW@\nrev: 4\naccount: example-account\neffort: medium\nmode: plan\nmodel: opus\ntool: claude\n---\nThe goal: every item below is read the way v2 reads it.\n\n## Atama\n\n- Kapsayıcı: kendi işi yok.\n"
+  },
+  {
+    "op": "item.edit",
+    "args": {
+      "item": "bad002",
+      "title": "over a broken file"
+    },
+    "error": "the file of item bad002 cannot be read (title: list is not closed); fix it by hand",
+    "file": "bad002",
+    "text": "---\nid: bad002\ntitle: [nested\n---\n"
   }
 ]

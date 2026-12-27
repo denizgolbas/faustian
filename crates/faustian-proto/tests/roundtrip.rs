@@ -270,8 +270,8 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
 }
 
 /// The status ops and `item.start` (dvvkc0) take v3's `expectRev`: the revision the caller
-/// read, a count. `item.start` and `item.continue` take `folders` too, as the app gives
-/// `project.snapshot`.
+/// read, a count. `item.start`, `item.continue` and `item.edit` take `folders` too, as the app
+/// gives `project.snapshot`.
 #[test]
 fn the_status_ops_take_the_revision_the_caller_read() {
     for op_name in [
@@ -312,6 +312,16 @@ fn the_status_ops_take_the_revision_the_caller_read() {
         ),
         "",
         "item.continue"
+    );
+    assert_eq!(
+        check_args(
+            "item.edit",
+            Some(
+                &serde_json::json!({"item": "a1b2c3", "title": "T", "expectRev": 2, "folders": ["/repo"]})
+            )
+        ),
+        "",
+        "item.edit"
     );
 }
 

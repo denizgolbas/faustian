@@ -4,7 +4,9 @@
 //   FAUSTIAN_V2=<v2>/extension node crates/faustiand/tests/fixtures/projects/v2-golden.js [--check]
 //
 // It copies the fixture to a temporary folder (the service writes runtime.json as it loads), asks
-// each case and writes v2-golden.json beside this file; --check fails when the file differs.
+// each case and writes v2-golden.json beside this file; --check fails when the file differs. A
+// case that names a `file` (an item id) records that item's file after the call too, its
+// `updated:` line as @NOW@ (the cases run in order, on the same files).
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -53,7 +55,10 @@ function normal(v, root) {
     for (const c of cases) {
       const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(path.join(root, 'repo')));
       const r = await svc.run({ kind: 'user' }, c.op, args);
-      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: normal(r.data, root) } : { error: r.error }) });
+      const file = c.file
+        ? { file: c.file, text: fs.readFileSync(path.join(root, 'repo', '.faustian', 'project', 'items', `${c.file}.md`), 'utf8').replace(/^updated: .*$/m, 'updated: @NOW@') }
+        : {};
+      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: normal(r.data, root) } : { error: r.error }), ...file });
     }
   } finally {
     svc.close();

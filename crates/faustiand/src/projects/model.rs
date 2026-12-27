@@ -322,6 +322,25 @@ pub fn blockers(items: &Items, item: &Item, deps_need: &str) -> Vec<String> {
         .collect()
 }
 
+/// v2's `makesCycle`: whether `id` waiting for `blocked_by` would close a loop of dependencies
+/// (a file that cannot be read is not followed).
+pub fn makes_cycle(items: &Items, id: &str, blocked_by: &[String]) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack: Vec<String> = blocked_by.to_vec();
+    while let Some(at) = stack.pop() {
+        if at == id {
+            return true;
+        }
+        if !seen.insert(at.clone()) {
+            continue;
+        }
+        if let Some(item) = items.get(&at).and_then(Entry::item) {
+            stack.extend(item.blocked_by.iter().cloned());
+        }
+    }
+    false
+}
+
 /// An item's progress (v2's roll-up).
 #[derive(Clone, Debug, Default)]
 pub struct Progress {

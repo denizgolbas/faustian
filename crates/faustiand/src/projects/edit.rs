@@ -1,0 +1,317 @@
+//! Editing a work item (`item.edit`, dvvkc0), as v2's projects service does (`edit`): its title,
+//! description, acceptance criteria, result, dependencies, flags, pull request and size, with
+//! `expectRev` refusing a stale edit (CONFLICT, the item as it is now). Written as
+//! [`super::write`] writes: in place, only the lines that change and the body when one of its
+//! parts does, the file's line endings kept, whole or not at all, only when it is on disk as it
+//! was read, nothing through a link; a file that cannot be read is never written. The log gets
+//! `{kind: edit, fields}`.
+//!
+//! For now the Faustian app's only (`item_edit_ui_only` to any other connection, refused in
+//! [`super::call`]): what an agent may change of an item comes with v2's permissions, later.
+
+use super::model::{self, Item};
+use super::write::{self, bad, conflict, failed};
+use super::{Projects, frontmatter, plain};
+use faustian_hub_wire::HubError;
+use serde_json::{Map, Value, json};
+
+/// The ops this module answers.
+pub const OPS: [&str; 1] = ["item.edit"];
+
+/// v2's `str(v, max)`: a string argument cut to `max` UTF-16 units, as JavaScript counts them
+/// (a pair split there is left out whole, where v2 would keep half of it); anything else is
+/// empty.
+pub fn text(v: Option<&Value>, max: usize) -> String {
+    let Some(Value::String(s)) = v else {
+        return String::new();
+    };
+    let mut units = 0;
+    s.chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= max
+        })
+        .collect()
+}
+
+/// v2's `String(v)` of a list's part: a string as it is, a number as JavaScript writes it,
+/// nothing for `null`.
+fn js_string(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// v2's `String(v || '')`: nothing for a value JavaScript counts as false.
+fn js_string_or_empty(v: &Value) -> String {
+    if super::truthy(v) {
+        js_string(v)
+    } else {
+        String::new()
+    }
+}
+
+/// v2's `flagWord`: lower case, a run of anything but letters, digits and `-` one `-`, no `-` at
+/// either end, at most 40 characters.
+pub fn flag_word(v: &Value) -> String {
+    let s = js_string_or_empty(v);
+    let lower = frontmatter::js_trim(&s).to_lowercase();
+    let mut out = String::new();
+    let mut run = false;
+    for c in lower.chars() {
+        if c.is_alphanumeric() || c == '-' {
+            out.push(c);
+            run = false;
+        } else if !run {
+            out.push('-');
+            run = true;
+        }
+    }
+    out.trim_matches('-').chars().take(40).collect()
+}
+
+/// v2's `sizeWord`: S, M or L, else none.
+pub fn size_word(v: Option<&Value>) -> String {
+    let s = v.map(js_string_or_empty).unwrap_or_default();
+    let up = frontmatter::js_trim(&s).to_uppercase();
+    if ["S", "M", "L"].contains(&up.as_str()) {
+        up
+    } else {
+        String::new()
+    }
+}
+
+/// v2's criteria from a call: text, or `{text, done}`; at most 1000 characters each, the empty
+/// ones left out, at most 50.
+fn criteria(v: Option<&Value>) -> Vec<(String, bool)> {
+    let Some(Value::Array(list)) = v else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|c| match c {
+            Value::Object(o) => (
+                frontmatter::js_trim(&text(o.get("text"), 1000)).to_string(),
+                o.get("done").is_some_and(super::truthy),
+            ),
+            other => (
+                frontmatter::js_trim(&text(Some(other), 1000)).to_string(),
+                false,
+            ),
+        })
+        .filter(|(t, _)| !t.is_empty())
+        .take(50)
+        .collect()
+}
+
+/// The fields an edit changes, in v2's order, and what the item becomes.
+struct Changed {
+    item: Item,
+    fields: Vec<&'static str>,
+    lines: Vec<(&'static str, Value)>,
+    body: bool,
+}
+
+/// What `args` changes of `now` (v2's `edit`), or why not.
+fn changes(p: &super::Project, now: &Item, args: &Map<String, Value>) -> Result<Changed, HubError> {
+    let mut c = Changed {
+        item: now.clone(),
+        fields: Vec::new(),
+        lines: Vec::new(),
+        body: false,
+    };
+    if args.contains_key("title") {
+        let t = frontmatter::js_trim(&text(args.get("title"), 200)).to_string();
+        if t.is_empty() {
+            return Err(bad("a title is needed"));
+        }
+        c.lines.push(("title", json!(t)));
+        c.item.title = t;
+        c.fields.push("title");
+    }
+    if args.contains_key("description") {
+        c.item.body.description = text(args.get("description"), 50000);
+        c.body = true;
+        c.fields.push("description");
+    }
+    if args.contains_key("criteria") {
+        c.item.body.criteria = criteria(args.get("criteria"));
+        c.body = true;
+        c.fields.push("criteria");
+    }
+    if args.contains_key("result") {
+        c.item.body.result = text(args.get("result"), 50000);
+        c.body = true;
+        c.fields.push("result");
+    }
+    if args.contains_key("blockedBy") {
+        let refs = match args.get("blockedBy") {
+            Some(Value::Array(l)) => l.clone(),
+            _ => Vec::new(),
+        };
+        let mut ids: Vec<String> = Vec::new();
+        for r in &refs {
+            let id = p.item_of(Some(&js_string(r)))?.id.clone();
+            ids.push(id);
+        }
+        if ids.contains(&now.id) {
+            return Err(bad("an item cannot wait for itself"));
+        }
+        if model::makes_cycle(&p.items, &now.id, &ids) {
+            return Err(bad("these dependencies would make a cycle"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|i| seen.insert(i.clone()));
+        c.lines.push(("blockedBy", json!(ids)));
+        c.item.blocked_by = ids;
+        c.fields.push("blockedBy");
+    }
+    if args.contains_key("flags") {
+        let flags: Vec<String> = match args.get("flags") {
+            Some(Value::Array(l)) => l
+                .iter()
+                .map(flag_word)
+                .filter(|f| !f.is_empty())
+                .take(20)
+                .collect(),
+            _ => Vec::new(),
+        };
+        c.lines.push(("flags", json!(flags)));
+        c.item.flags = flags;
+        c.fields.push("flags");
+    }
+    if args.contains_key("pr") {
+        let pr = frontmatter::js_trim(&text(args.get("pr"), 500)).to_string();
+        c.lines.push((
+            "pr",
+            if pr.is_empty() {
+                Value::Null
+            } else {
+                json!(pr)
+            },
+        ));
+        c.item.pr = pr;
+        c.fields.push("pr");
+    }
+    if args.contains_key("size") {
+        let size = size_word(args.get("size"));
+        c.lines.push((
+            "size",
+            if size.is_empty() {
+                Value::Null
+            } else {
+                json!(size)
+            },
+        ));
+        c.item.size = size;
+        c.fields.push("size");
+    }
+    Ok(c)
+}
+
+/// v2's `brief` of the item as it is now.
+fn brief(p: &super::Project, it: &Item) -> Value {
+    let idx = model::index(&p.items, &p.root_id());
+    let mut m = Map::new();
+    m.insert("project".into(), json!(p.id));
+    m.insert("id".into(), json!(it.id));
+    m.insert(
+        "number".into(),
+        json!(idx.numbers.get(&it.id).cloned().unwrap_or_default()),
+    );
+    m.insert("title".into(), json!(it.title));
+    m.insert("status".into(), json!(it.status));
+    m.insert("flags".into(), json!(it.flags));
+    m.insert("rev".into(), json!(it.rev));
+    if it.draft {
+        m.insert("draft".into(), json!(true));
+    }
+    Value::Object(m)
+}
+
+/// Answers one of [`OPS`].
+pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
+    if op != "item.edit" {
+        return Err(HubError::new(
+            faustian_proto::ErrorCode::UnknownOp,
+            format!("unknown operation: {op}"),
+        ));
+    }
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let p = all.project_for_item(args)?;
+    let it = p.item_of(args.get("item").and_then(Value::as_str))?;
+    write::writable(p, &it.id)?;
+    let file = p.dir.join("items").join(format!("{}.md", it.id));
+    let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
+    let Ok(text_now) = std::str::from_utf8(&old) else {
+        return Err(failed("the item's file is not UTF-8; it is not written"));
+    };
+    // The file as it is now, not as the call began; one that cannot be read is never written.
+    let now = match model::read_item(text_now, &it.id, "", "") {
+        model::Entry::Item(i) => i,
+        model::Entry::Error { error, .. } => {
+            return Err(failed(format!(
+                "the file of item {} cannot be read ({error}); fix it by hand",
+                it.id
+            )));
+        }
+    };
+    if let Some(want) = args.get("expectRev").and_then(Value::as_i64)
+        && want != now.rev
+    {
+        let mut e = conflict(format!(
+            "changed meanwhile (revision {}, not {want}); here is the current text",
+            now.rev
+        ));
+        e.detail = json!({"current": p.detail(&now)}).as_object().cloned();
+        return Err(e);
+    }
+    let mut c = changes(p, &now, args)?;
+    if c.fields.is_empty() {
+        return Ok(brief(p, &now));
+    }
+    c.item.rev = now.rev + 1;
+    c.lines.push(("updated", json!(write::now_iso())));
+    c.lines.push(("rev", json!(c.item.rev)));
+    let mut new = write::set_fields(text_now, &c.lines)?;
+    if c.body {
+        new = write::set_body(&new, &c.item.body)?;
+    }
+    write::replace(&file, Some(&old), &new)?;
+    let mut entry = Map::new();
+    entry.insert("by".into(), json!("user"));
+    entry.insert("kind".into(), json!("edit"));
+    entry.insert("fields".into(), json!(c.fields));
+    write::append_log(&p.dir, &it.id, entry)?;
+    Ok(brief(p, &c.item))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// v2's `flagWord` and `sizeWord` give these.
+    #[test]
+    fn flags_and_sizes_are_the_words_v2_keeps() {
+        for (given, want) in [
+            (json!(" Needs Design "), "needs-design"),
+            (json!("risky!!"), "risky"),
+            (json!("--a  b--"), "a-b"),
+            (json!("Çok/önemli"), "çok-önemli"),
+            (json!(5), "5"),
+            (json!(0), ""),
+            (json!(null), ""),
+            (
+                json!("x".repeat(50)),
+                "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            ),
+        ] {
+            assert_eq!(flag_word(&given), want, "{given}");
+        }
+        for (given, want) in [(json!(" m "), "M"), (json!("XL"), ""), (json!(""), "")] {
+            assert_eq!(size_word(Some(&given)), want, "{given}");
+        }
+        assert_eq!(size_word(None), "");
+    }
+}
