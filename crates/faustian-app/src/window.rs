@@ -39,9 +39,6 @@ use fa_island_host::{FileDrops, Inbox, Incoming, Island, Spec};
 mod focus_glue;
 pub(crate) mod menus;
 
-const ISLAND_BG: u32 = 0x0e0e11;
-/// Behind the islands and the top bar's line: v2's `--bg0`.
-const WINDOW_BG: u32 = 0x08080a;
 /// The top bar's colours, the design's title bar (`design/ui.css` `.titlebar`, `.crumb`,
 /// `.btn`): `--bg-0` with a `--line-1` under it, the crumb `--tx-2` and `--tx-3`, a button
 /// `--bg-3` with a `--line-2` edge.
@@ -49,6 +46,24 @@ fn tok(c: faustian_tokens::Rgba) -> gpui::Rgba {
     gpui::rgba(c.to_rgba_u32())
 }
 const T: &faustian_tokens::Palette = &faustian_tokens::DARK;
+/// The window's ground, behind the top bar and the islands: the design's `--bg-0` (its
+/// `body`, its title bar and rail).
+fn window_bg() -> gpui::Rgba {
+    tok(T.bg_0)
+}
+/// An island's ground until its page draws, and around it: the design's `--bg-1`, a page's
+/// own ground.
+fn island_bg() -> gpui::Rgba {
+    tok(T.bg_1)
+}
+/// A line that says something failed, under the top bar: the design's `.tag.err`, `--err` on
+/// `--err-soft` (over the window's ground, so that the line is opaque).
+fn failure_bg() -> gpui::Rgba {
+    tok(faustian_tokens::over(T.err_soft, T.bg_0))
+}
+fn failure_text() -> gpui::Rgba {
+    tok(T.err)
+}
 /// On macOS the top bar is the title bar ([`crate::mac`] hides the system's): the window's
 /// buttons sit at its left, in this much room.
 const TRAFFIC_LIGHTS: f32 = 78.0;
@@ -161,7 +176,7 @@ impl Page {
         #[cfg(all(feature = "automation", target_os = "macos"))]
         never_start_for_test(kind);
         let island = Island::create(spec.with_file_drops(&drops), inbox.clone(), window, cx)?;
-        island.view.set_background(rgb(ISLAND_BG), cx);
+        island.view.set_background(island_bg(), cx);
         let bridge = IslandBridge::new(kind, Platform::current(), drive::active())
             .ok_or_else(|| anyhow::anyhow!("the schema has no island kind {kind}"))?;
         Ok(Page {
@@ -1789,8 +1804,8 @@ impl Render for AppWindow {
                     .px_3()
                     .py_2()
                     .text_xs()
-                    .bg(rgb(0x3a1f22))
-                    .text_color(rgb(0xf2c4c4))
+                    .bg(failure_bg())
+                    .text_color(failure_text())
                     .child(why.clone()),
             ),
             _ => None,
@@ -1809,8 +1824,8 @@ impl Render for AppWindow {
                 .px_3()
                 .py_2()
                 .text_xs()
-                .bg(rgb(0x3a1f22))
-                .text_color(rgb(0xf2c4c4))
+                .bg(failure_bg())
+                .text_color(failure_text())
                 .child(drive::tag(div(), "app.label.page-failure".into(), why).child(why))
                 .child(
                     drive::tag(div(), "app.button.page-retry".into(), again)
@@ -1819,10 +1834,10 @@ impl Render for AppWindow {
                         .py_1()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgb(0x5a2f33))
-                        .focus(move |style| style.border_color(ring(rgb(0x5a2f33))))
-                        .bg(rgb(0x5a2f33))
-                        .text_color(rgb(0xf2f2f2))
+                        .border_color(tok(T.line_2))
+                        .focus(move |style| style.border_color(ring(tok(T.line_2))))
+                        .bg(tok(T.bg_3))
+                        .text_color(tok(T.tx_1))
                         .cursor_pointer()
                         .child(again)
                         .on_mouse_down(
@@ -1925,8 +1940,8 @@ impl Render for AppWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(WINDOW_BG))
-            .text_color(rgb(0xededf2))
+            .bg(window_bg())
+            .text_color(tok(T.tx_1))
             .track_focus(&self.focus_state.root)
             .on_key_down(cx.listener(Self::focus_key))
             .on_mouse_down(
@@ -2023,7 +2038,7 @@ impl Render for AppWindow {
                 div()
                     .flex_1()
                     .relative()
-                    .bg(rgb(ISLAND_BG))
+                    .bg(island_bg())
                     .children(shell_view)
                     .children(chat_view),
             )
@@ -2040,6 +2055,27 @@ mod tests {
     /// The tick is at TICK while the window ticks often or lingers after a wake; idle, it slows
     /// to IDLE_TICK on macOS only, and stays at TICK on Windows and Linux, where nothing wakes
     /// it either.
+    /// The window's own words are readable on the grounds the design gives them: the failure
+    /// lines' `--err` on `--err-soft`, the close question's on `--bg-2`, its main answer's
+    /// `--ember-on` on `--ember` (WCAG AA, 4.5:1).
+    #[test]
+    fn the_windows_words_are_readable_on_their_grounds() {
+        use faustian_tokens::{contrast, over};
+        let failure = over(T.err_soft, T.bg_0);
+        for (what, fg, bg) in [
+            ("a failure line", T.err, failure),
+            ("the close question", T.tx_1, T.bg_2),
+            ("the close question's detail", T.tx_2, T.bg_2),
+            ("its main answer", T.ember_on, T.ember),
+            ("its other answers", T.tx_1, T.bg_4),
+            ("the crumb's branch", T.tx_2, T.bg_0),
+        ] {
+            let ratio = contrast(fg, bg);
+            assert!(ratio >= 4.5, "{what}: {ratio:.2}:1");
+        }
+        assert_eq!(failure_bg(), tok(failure));
+    }
+
     #[test]
     fn an_idle_tick_slows_on_macos_only() {
         assert_eq!(WAKES, cfg!(target_os = "macos"));
