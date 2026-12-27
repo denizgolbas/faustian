@@ -2801,6 +2801,59 @@ fn the_right_panel_follows_the_shown_chat() {
     r.end(steps, "quit");
 }
 
+/// An account whose folder Claude Code has run with (its `.claude.json` says
+/// `hasCompletedOnboarding`) but that shows no sign-in may still be signed in by a key in the
+/// keychain: the new agent dialog offers "Başlat" beside "Giriş yap", and "Başlat" starts the
+/// chat (the hub tries; without a key the agent says so). A fresh folder's account offers only
+/// "Giriş yap" (`the_panes_wiring_works_in_the_window`).
+#[test]
+fn a_used_account_folder_without_a_sign_in_may_still_start() {
+    let s = Scratch::new();
+    let folder = s.home().join("accounts").join("claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join(".claude.json"),
+        json!({"hasCompletedOnboarding": true}).to_string(),
+    )
+    .unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        new_agent(&r)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err",
+                "text": "oturum görünmüyor", "timeout_ms": 20000}),
+        )?;
+        let foot = shell(
+            "return [...document.querySelectorAll('.na-modal .foot button')]\
+               .map((b) => [b.textContent.trim(), b.classList.contains('primary')]);",
+        )?;
+        assert_eq!(
+            foot,
+            json!([
+                ["İptal Esc", false],
+                ["Giriş yap", false],
+                ["Başlat ⌘↵", true]
+            ]),
+            "{foot}"
+        );
+        let after = r.seq()?;
+        shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); \
+             document.querySelector('.na-modal .foot button.primary').click(); return 'ok';",
+        )?;
+        let started = r.event("chat_started", after)?;
+        assert!(started["chat"].as_str().is_some(), "{started}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What the shell and chat panes wire, end to end in the window (what `tests/list.rs` does not
 /// cover): the new agent dialog's "Giriş yap" for a signed-out account shows the hub's sign-in
 /// command as a line to copy; a model picked on the chat page reaches the agent; a chat whose

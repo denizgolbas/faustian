@@ -145,6 +145,7 @@
     ["Okunuyor…", "Reading…"],
     ["kullanımı okunamıyor", "its use cannot be read"],
     ["Bu hesabın oturumu kapalı.", "This account is signed out."],
+    ["Bu hesapta oturum görünmüyor; anahtarı varsa ajan yine başlar.", "No sign-in shows for this account; with a key it starts anyway."],
     ["Bu hesabın oturumu kapalı: önce giriş yap.", "This account is signed out: sign in first."],
     ["İş olarak kaydet", "Save as a job"],
     ["Bakiye 0 · ücretsiz modeller kullanılabilir", "Balance 0 · free models can be used"],
