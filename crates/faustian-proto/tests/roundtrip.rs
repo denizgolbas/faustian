@@ -1086,7 +1086,7 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             .iter()
             .any(|a| a.name == "attachments"
                 && a.description
-                    .contains("at most 5 MiB; a bigger one goes only by its path")),
+                    .contains("Each may be at most the limit chat.dropMax (50 MB)")),
         "the limit of a pasted file is said"
     );
     let eleven: Vec<serde_json::Value> = (0..11)
@@ -1108,9 +1108,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "a path or an image, nothing else"
     );
+    // A file in the chat's folder says its path from it; a copy the hub made in the folder's
+    // .faustian/attachments says so (kept); an older hub's copy under its data root says neither.
     let user = serde_json::json!({"kind": "user", "id": "i-3", "text": "look", "attachments": [
-        {"kind": "file", "name": "a.txt", "path": "/w/a.txt"},
-        {"kind": "file", "name": "plan.pdf", "path": "/h/attachments/1-1-plan.pdf",
+        {"kind": "file", "name": "a.txt", "path": "/w/a.txt", "rel": "a.txt"},
+        {"kind": "file", "name": "plan.pdf", "path": "/w/.faustian/attachments/plan.pdf",
+            "rel": ".faustian/attachments/plan.pdf", "kept": true,
             "mimeType": "application/pdf", "size": 5},
         {"kind": "image", "name": "shot.png", "path": "/h/attachments/1-0-shot.png",
             "mimeType": "image/png", "size": 8}]});

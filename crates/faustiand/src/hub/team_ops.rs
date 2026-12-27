@@ -1007,7 +1007,7 @@ impl Hub {
                 false,
                 given("nickname"),
                 None,
-                Vec::new(),
+                Default::default(),
                 start_with,
                 |c| {
                     // On the team only when its starter is: a chat outside it does not bring

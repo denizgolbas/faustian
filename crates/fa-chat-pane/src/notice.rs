@@ -99,8 +99,9 @@ fn notice_title(title: &str) -> Option<&'static str> {
 
 /// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
 /// `detail {code, args}`), in `lang`: too many, a file that is gone, one whose type is no media
-/// type, one that came broken, one too large (the hub says the most a file may be in `max`:
-/// 5 MB today, for every type), one that could not be kept. An attachment is an image or any other
+/// type, one that came broken, one too large (the hub says the most a file may be in `max`, the
+/// limit `chat.dropMax`, 50 MB unless set, for every type, and that limit's key in `setting`,
+/// which the line names so the user knows what to change), one that could not be kept. An attachment is an image or any other
 /// file, so the lines name neither. `None`
 /// for another code, an arg that is missing, and English: the hub's message stays.
 pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
@@ -128,12 +129,18 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
             s("mimeType")?
         ),
         "attachment_bad_data" => format!("\"{}\" bozuk geldi; yeniden yapıştır.", s("name")?),
-        "attachment_too_large" => format!(
-            "\"{}\" {:.1} MB; en çok {:.0} MB olabilir.",
-            s("name")?,
-            mb("size")?,
-            mb("max")?
-        ),
+        "attachment_too_large" => {
+            let line = format!(
+                "\"{}\" {:.1} MB; en çok {:.0} MB olabilir",
+                s("name")?,
+                mb("size")?,
+                mb("max")?
+            );
+            match s("setting") {
+                Some(key) => format!("{line} (ayar: {key})."),
+                None => format!("{line}."),
+            }
+        }
         "attachment_save_failed" => {
             format!("\"{}\" saklanamadı: {}", s("name")?, s("error")?)
         }
@@ -1319,14 +1326,16 @@ mod tests {
             .as_deref(),
             Some("\"a.png\" 6.5 MB; en çok 5 MB olabilir.")
         );
-        // The most a file may be is the hub's word (`max`), not the line's.
+        // The most a file may be is the hub's word (`max`), not the line's, and the line names
+        // the limit that sets it.
         assert_eq!(
             say(
                 "attachment_too_large",
-                json!({"name": "a.zip", "size": 12_582_912, "max": 10_485_760})
+                json!({"name": "a.zip", "size": 62_914_560, "max": 52_428_800,
+                    "setting": "chat.dropMax"})
             )
             .as_deref(),
-            Some("\"a.zip\" 12.0 MB; en çok 10 MB olabilir.")
+            Some("\"a.zip\" 60.0 MB; en çok 50 MB olabilir (ayar: chat.dropMax).")
         );
         assert_eq!(
             say(

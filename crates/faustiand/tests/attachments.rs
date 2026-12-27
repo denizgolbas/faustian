@@ -1,8 +1,9 @@
 //! A message's attachments (`agent.start`, `chat.send`): a file by its path and a pasted image
 //! go to the agent beside the text (a link, an image block; a link to the kept image when the
 //! agent takes no images), as pasted bytes of another type do (a link with its type); the user
-//! item says each, and is saved; pasted bytes are kept under the data root. What cannot be taken is refused with a code and args, and nothing
-//! is kept or shown.
+//! item says each, and is saved; pasted bytes, and a file from outside the chat's folder, are
+//! copied into the folder's `.faustian/attachments` (v2's saveDropped). What cannot be taken is
+//! refused with a code and args, and nothing is kept or shown.
 
 use base64::Engine as _;
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -28,7 +29,8 @@ fn opts(root: &Root) -> HubOpts {
     o.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .own_home()
-            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            .env("FAUSTIAN_TEST_OPS", "1"),
     );
     o
 }
@@ -100,10 +102,12 @@ async fn user_item(c: &HubClient, chat: &str, text: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-fn kept(root: &Root) -> Vec<String> {
-    std::fs::read_dir(root.path().join("attachments"))
+/// The copies kept in `folder` (its `.faustian/attachments`, less its `.gitignore`).
+fn kept(folder: &Path) -> Vec<String> {
+    std::fs::read_dir(folder.join(".faustian").join("attachments"))
         .map(|d| {
             d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n != ".gitignore")
                 .collect()
         })
         .unwrap_or_default()
@@ -154,7 +158,9 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     let atts = item["attachments"].as_array().expect("attachments").clone();
     assert_eq!(
         atts[0],
-        json!({"kind": "file", "name": "my notes.txt", "path": notes.to_string_lossy()})
+        json!({"kind": "file", "name": "my notes.txt", "path": notes.to_string_lossy(),
+            "rel": "my notes.txt"}),
+        "a file in the chat's folder is not copied"
     );
     assert_eq!(
         (
@@ -171,10 +177,13 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         )
     );
     let at = Path::new(atts[1]["path"].as_str().unwrap()).to_path_buf();
-    assert!(
-        at.starts_with(root.path().join("attachments")),
-        "{}",
-        at.display()
+    assert_eq!(
+        at,
+        work.join(".faustian").join("attachments").join("shot.png")
+    );
+    assert_eq!(
+        (&atts[1]["rel"], &atts[1]["kept"]),
+        (&json!(".faustian/attachments/shot.png"), &json!(true))
     );
     assert_eq!(std::fs::read(&at).unwrap(), png, "its bytes are kept");
     serde_json::from_value::<faustian_proto::generated::types::UserItem>(item.clone()).unwrap();
@@ -196,7 +205,8 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     .unwrap();
     let said = answer(&c, &other, "see").await;
     assert!(
-        said.starts_with("echo: see [link shot.png file://") && said.ends_with(".png image/png]"),
+        said.starts_with("echo: see [link .faustian/attachments/shot.png file://")
+            && said.ends_with("/work-no-images/.faustian/attachments/shot.png image/png]"),
         "{said}"
     );
 
@@ -270,10 +280,10 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     let item = user_item(&c, &chat, "read").await;
     let atts = item["attachments"].as_array().expect("attachments").clone();
     let mut want = String::from("echo: read");
-    for (a, (name, mime, size, ext)) in atts.iter().zip([
-        ("plan.pdf", "application/pdf", 9, "pdf"),
-        ("old.bmp", "image/bmp", 8, "bmp"),
-        ("pasted file", "application/octet-stream", 9, "bin"),
+    for (a, (name, mime, size, file)) in atts.iter().zip([
+        ("plan.pdf", "application/pdf", 9, "plan.pdf"),
+        ("old.bmp", "image/bmp", 8, "old.bmp"),
+        ("pasted file", "application/octet-stream", 9, "pasted-file"),
     ]) {
         assert_eq!(
             (&a["kind"], &a["name"], &a["mimeType"], &a["size"]),
@@ -281,8 +291,9 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
             "{a}"
         );
         let at = Path::new(a["path"].as_str().unwrap()).to_path_buf();
-        assert!(at.starts_with(root.path().join("attachments")));
-        assert_eq!(at.extension().unwrap(), ext);
+        assert_eq!(at, work.join(".faustian").join("attachments").join(file));
+        let rel = format!(".faustian/attachments/{file}");
+        assert_eq!(a["rel"], json!(rel));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -290,14 +301,14 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
             assert_eq!(mode, 0o600, "private, never executable: {mode:o}");
         }
         let uri = faustiand::attach::file_uri(&at);
-        want.push_str(&format!(" [link {name} {uri} {mime}]"));
+        want.push_str(&format!(" [link {rel} {uri} {mime}]"));
     }
     assert_eq!(atts.len(), 3);
     assert_eq!(said, want);
     serde_json::from_value::<faustian_proto::generated::types::UserItem>(item.clone()).unwrap();
 
     // A start refused after its attachments were checked keeps none, and leaves the user's file.
-    let before = kept(&root).len();
+    let before = kept(&work).len();
     let r = c
         .call_raw(
             "agent.start",
@@ -307,11 +318,15 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         )
         .await;
     assert!(r.is_err(), "{r:?}");
-    assert_eq!(kept(&root).len(), before, "the pasted file goes");
+    assert_eq!(kept(&work).len(), before, "the pasted file goes");
     assert!(notes.exists(), "the user's own file stays");
 
-    // What cannot be taken: refused, saying why; nothing kept, nothing shown.
-    let before = kept(&root).len();
+    // What cannot be taken: refused, saying why; nothing kept, nothing shown. The most a file
+    // may be is the limit registry's chat.dropMax (50 MB; 1 here), which the refusal names.
+    c.call_raw("test.limit", json!({"key": "chat.dropMax", "value": 1}))
+        .await
+        .unwrap();
+    let before = kept(&work).len();
     let refused = |attachments: Value| {
         let c = &c;
         let chat = chat.clone();
@@ -336,8 +351,10 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
     let many: Vec<Value> = (0..11)
         .map(|_| json!({"path": notes.to_string_lossy()}))
         .collect();
-    let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
-    let big_file = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 5 * 1024 * 1024 + 1]);
+    const MB: u64 = 1024 * 1024;
+    let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; MB as usize + 1]);
+    let big_on_disk = work.join("big.bin");
+    std::fs::write(&big_on_disk, vec![0u8; MB as usize + 1]).unwrap();
     for (attachments, want) in [
         (
             json!(many),
@@ -356,9 +373,14 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
             json!({"code": "attachment_bad_type", "args": {"name": "a.txt", "mimeType": "text"}}),
         ),
         (
-            json!([{"name": "big.zip", "mimeType": "application/zip", "data": big_file}]),
+            json!([{"name": "big.zip", "mimeType": "application/zip", "data": big}]),
             json!({"code": "attachment_too_large",
-                "args": {"name": "big.zip", "size": 5 * 1024 * 1024 + 1, "max": 5 * 1024 * 1024}}),
+                "args": {"name": "big.zip", "size": MB + 1, "max": MB, "setting": "chat.dropMax"}}),
+        ),
+        (
+            json!([{"path": big_on_disk.to_string_lossy()}]),
+            json!({"code": "attachment_too_large",
+                "args": {"name": "big.bin", "size": MB + 1, "max": MB, "setting": "chat.dropMax"}}),
         ),
         (
             json!([{"name": "a.png", "mimeType": "image/png", "data": "not base64!"}]),
@@ -367,13 +389,13 @@ async fn a_message_takes_files_and_pasted_images_to_the_agent() {
         (
             json!([{"name": "big.png", "mimeType": "image/png", "data": big}]),
             json!({"code": "attachment_too_large",
-                "args": {"name": "big.png", "size": 5 * 1024 * 1024 + 1, "max": 5 * 1024 * 1024}}),
+                "args": {"name": "big.png", "size": MB + 1, "max": MB, "setting": "chat.dropMax"}}),
         ),
     ] {
         assert_eq!(refused(attachments).await, want);
     }
     assert_eq!(
-        kept(&root).len(),
+        kept(&work).len(),
         before,
         "nothing kept for a refused message"
     );
@@ -444,9 +466,18 @@ async fn a_deleted_chat_takes_the_images_it_alone_kept_and_no_file_of_the_user()
     )
     .await;
     let (old, shared) = start("two", json!([image("b.png")])).await;
-    // Kept there by no chat (another hub's, say): not this delete's.
-    let stray = root.path().join("attachments").join("stray.png");
+    // Put in the same folder by someone else (the user, another hub): not this delete's, nor a
+    // link there to the user's file.
+    let copies = work.join(".faustian").join("attachments");
+    let stray = copies.join("stray.png");
     std::fs::write(&stray, b"x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&notes, copies.join("link.png")).unwrap();
+    assert_eq!(
+        mine.parent(),
+        Some(copies.as_path()),
+        "copied into the chat's folder"
+    );
 
     // Handed over: the new chat's transcript says where the image is.
     let r = c
@@ -469,5 +500,11 @@ async fn a_deleted_chat_takes_the_images_it_alone_kept_and_no_file_of_the_user()
     forget(new).await;
     assert!(!shared.exists(), "named by none now");
     assert!(stray.exists() && notes.exists());
+    #[cfg(unix)]
+    assert!(std::fs::symlink_metadata(copies.join("link.png")).is_ok());
+    assert!(
+        copies.join(".gitignore").exists(),
+        "the folder still ignores itself"
+    );
     stop(c, &root).await;
 }

@@ -1212,17 +1212,15 @@ fn has_waiting(s: &Session) -> bool {
     s.queue.iter().any(|w| !w.held)
 }
 
-/// `attachments` of a message (`chat.send`, `agent.start`): checked, images kept; refused with
-/// their code and args ([`crate::attach`]).
-fn take_attachments(root: &Path, args: &Map<String, Value>) -> Result<Vec<Value>, HubError> {
-    crate::attach::take(root, args.get("attachments")).map_err(|n| {
-        let code = if crate::attach::failed(n.code) {
-            ErrorCode::Failed
-        } else {
-            ErrorCode::BadArgs
-        };
-        refused(code, n)
-    })
+/// A refusal of a message's attachments ([`crate::attach`]) as the hub's error: its code and
+/// args, FAILED when the hub could not keep one.
+fn attach_refused(n: Notice) -> HubError {
+    let code = if crate::attach::failed(n.code) {
+        ErrorCode::Failed
+    } else {
+        ErrorCode::BadArgs
+    };
+    refused(code, n)
 }
 
 /// A waiting message goes to the agent now: its user item, unless it had one.
@@ -1619,6 +1617,15 @@ impl Hub {
             None => json!(limits.get(key)),
         };
         Ok(json!({"key": key, "value": value}))
+    }
+
+    /// `chat.dropMax` in bytes: the most a file dropped or pasted into a message may be (a stored
+    /// value out of its range: the default, said).
+    fn drop_max(&self) -> u64 {
+        crate::limits::drop_max(&*self.limits.lock().unwrap()).unwrap_or_else(|e| {
+            (self.say)("limits.unread", json!({"error": e.to_string()}));
+            crate::limits::DROP_MAX.default.unwrap_or(50) as u64 * 1024 * 1024
+        })
     }
 
     /// Whether another agent of `account` may start now: refused once as many of its agents are
@@ -2050,24 +2057,19 @@ impl Hub {
             .collect();
         let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
         let team = args.get("team").and_then(Value::as_bool) == Some(true);
-        let attachments = take_attachments(&self.root, args)?;
-        let started = self.new_chat(
+        // Checked before anything is made; kept in the chat's folder once it is known.
+        let attachments = crate::attach::check(args.get("attachments"), self.drop_max())
+            .map_err(attach_refused)?;
+        let (key, nickname, made) = self.new_chat(
             account,
             folder,
             worktree,
             s("nickname"),
             s("prompt"),
-            attachments.clone(),
+            attachments,
             start_with,
             |c| c.team = team,
-        );
-        let (key, nickname, made) = match started {
-            Ok(s) => s,
-            Err(e) => {
-                crate::attach::drop_kept(&self.root, &attachments);
-                return Err(e);
-            }
-        };
+        )?;
         let mut r = json!({"chat": key, "nickname": nickname, "state": "starting"});
         if let Some(m) = made {
             r["folder"] = json!(m.folder.to_string_lossy());
@@ -2129,7 +2131,7 @@ impl Hub {
             false,
             None,
             Some(&started.prompt),
-            Vec::new(),
+            Default::default(),
             Vec::new(),
             |_| {},
         ) {
@@ -2190,7 +2192,7 @@ impl Hub {
             false,
             None,
             Some(&asked.prompt),
-            Vec::new(),
+            Default::default(),
             Vec::new(),
             |_| {},
         )?;
@@ -2302,7 +2304,7 @@ impl Hub {
             false,
             nickname,
             None,
-            Vec::new(),
+            Default::default(),
             Vec::new(),
             Some(last.session_id.clone()),
             |_| {},
@@ -2476,7 +2478,7 @@ impl Hub {
         worktree: bool,
         nickname: Option<&str>,
         prompt: Option<&str>,
-        attachments: Vec<Value>,
+        attachments: crate::attach::Asked,
         start_with: Vec<(&'static str, String)>,
         prepare: impl FnOnce(&mut Chat),
     ) -> Result<(String, String, Option<crate::worktree::Made>), HubError> {
@@ -2503,7 +2505,7 @@ impl Hub {
         worktree: bool,
         nickname: Option<&str>,
         prompt: Option<&str>,
-        attachments: Vec<Value>,
+        attachments: crate::attach::Asked,
         start_with: Vec<(&'static str, String)>,
         resume: Option<String>,
         prepare: impl FnOnce(&mut Chat),
@@ -2571,6 +2573,10 @@ impl Hub {
         let folder = made
             .as_ref()
             .map_or_else(|| folder.to_string(), |m| m.folder.to_string_lossy().into());
+        // What comes with the first message, copied into the chat's folder (v2's saveDropped).
+        let attachments = attachments
+            .keep(Path::new(&folder))
+            .map_err(attach_refused)?;
         let key = format!("hub:{n}");
         let nickname = nickname.map_or_else(|| format!("{} {n}", self.chat_word), str::to_string);
         let mut chat = Chat::new(
@@ -2656,6 +2662,8 @@ impl Hub {
                 "name": e.chat.nickname.chars().take(40).collect::<String>(),
                 "title": e.chat.title().unwrap_or_default(),
                 "account": e.chat.account,
+                // Its copies, which the transcript names: the new chat's to remove with it.
+                "kept": e.chat.kept_copies(),
             });
             // Who writes the summary: the chat's own agent, unless its account is at its
             // limit or its agent did not start; then the new chat, from the transcript.
@@ -2696,7 +2704,7 @@ impl Hub {
             false,
             s("nickname"),
             prompt,
-            Vec::new(),
+            Default::default(),
             Vec::new(),
             |c| {
                 c.notice(&Notice::new(
@@ -3414,9 +3422,12 @@ impl Hub {
             events.gone(&key);
             events.list(Self::summaries(&chats));
         }
-        // Its kept images go with it, but not one another chat still names.
+        // What the hub copied for it goes with it, but not one another chat still names.
+        let own = e.chat.kept_copies();
         let left_over = crate::attach::left_over(
             &self.root,
+            Path::new(&e.chat.folder),
+            own.iter(),
             |p| e.chat.mentions(p),
             |p| chats.values().any(|o| o.chat.mentions(p)),
         );
@@ -4118,8 +4129,13 @@ impl Hub {
             .and_then(Value::as_str)
             .ok_or_else(|| bad("chat.send needs text"))?;
         // Before the attachments are taken: a name that finds no chat (or several) takes none.
-        Self::chat_of(&mut self.chats.lock().unwrap(), name)?;
-        let attachments = take_attachments(&self.root, args)?;
+        let folder = Self::chat_of(&mut self.chats.lock().unwrap(), name)?
+            .chat
+            .folder
+            .clone();
+        let attachments =
+            crate::attach::take(Path::new(&folder), args.get("attachments"), self.drop_max())
+                .map_err(attach_refused)?;
         let key = {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::chat_of(&mut chats, name)?;
@@ -4136,7 +4152,7 @@ impl Hub {
                     .iter()
                     .any(|w| w.is_again(text, &attachments));
             if again {
-                crate::attach::drop_kept(&self.root, &attachments);
+                crate::attach::drop_kept(Path::new(&folder), &attachments);
             } else {
                 // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves
                 // none.

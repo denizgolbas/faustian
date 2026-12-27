@@ -689,14 +689,20 @@ fn a_chat_waiting_for_a_sign_in_offers_only_to_sign_in() {
 /// A file dropped on the chat or pasted into its message box is not taken by v2's own page (which
 /// would read it whole in the same event and post it as `dropFile`, which nothing carries): the
 /// app's tray takes it instead, of any type, and it goes with the next message as data, the agent
-/// getting a link to the copy the hub kept. The page looks as if it takes it (v2's "dropping"); a
-/// paste of files alone pastes no text, one with text still pastes. (Images:
+/// getting a link to the copy the hub kept in the chat's folder (named by its path from it, a
+/// second of the same name `-2`). The page looks as if it takes it (v2's "dropping"); a paste of
+/// files alone pastes no text, one with text still pastes. One larger than the limit
+/// `chat.dropMax` (5 MB here) comes back, and the box names the most and the setting. (Images:
 /// `a_pasted_image_goes_with_the_message`.)
 #[test]
 fn the_chat_page_takes_no_dropped_or_pasted_file() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_OPS", "1")]);
     let steps = (|| {
         open_chat(&r)?;
         let seen = r.call(
@@ -750,7 +756,7 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
         )
         .map_err(|e| format!("the dropped and pasted files are not ready to go: {e}"))?;
         send(&r, "dosyalar")?;
-        drawn(&r, "[link b.pdf ")?;
+        drawn(&r, "[link .faustian/attachments/b.pdf ")?;
         let seen = r.call(
             "island.eval",
             json!({"js": "const u = [...document.querySelectorAll('#log .user')].pop(); \
@@ -761,13 +767,23 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
             .map_err(|e| format!("{e}: {seen}"))?;
         assert_eq!(
             seen["sent"],
-            json!(["▤a.txt", "▤a.txt", "▤b.pdf"]),
+            json!([
+                "▤@.faustian/attachments/a.txt",
+                "▤@.faustian/attachments/a-2.txt",
+                "▤@.faustian/attachments/b.pdf"
+            ]),
             "{seen}"
         );
         let echo = seen["echo"].as_str().unwrap_or_default();
-        assert_eq!(echo.matches("[link a.txt file://").count(), 2, "{echo}");
+        for name in ["a.txt", "a-2.txt"] {
+            let link = format!("[link .faustian/attachments/{name} file://");
+            assert_eq!(echo.matches(&link).count(), 1, "{echo}");
+        }
         assert!(echo.contains(".pdf application/pdf]"), "{echo}");
-        // One larger than the hub keeps comes back, and the box says the hub's own most.
+        // One larger than the limit comes back, and the box says the most and its setting.
+        let hub = s.client(&rt);
+        rt.block_on(hub.call_raw("test.limit", json!({"key": "chat.dropMax", "value": 5})))
+            .map_err(|e| format!("test.limit: {e}"))?;
         r.call(
             "island.eval",
             json!({"js": "const dt = new DataTransfer(); \
@@ -784,7 +800,8 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
         r.call(
             "island.wait_for",
             json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
-                "text": "\"big.pdf\" 6.0 MB; en çok 5 MB olabilir.", "timeout_ms": 20000}),
+                "text": "\"big.pdf\" 6.0 MB; en çok 5 MB olabilir (ayar: chat.dropMax).",
+                "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the box does not say the hub's most: {e}"))?;
         Ok(())
@@ -842,7 +859,12 @@ fn a_pasted_image_goes_with_the_message() {
         )?;
         let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {seen}"))?;
-        assert_eq!(seen["sent"], json!(["▣shot.png"]), "{seen}");
+        // By its path from the chat's folder, where the hub copied it (v2's saveDropped).
+        assert_eq!(
+            seen["sent"],
+            json!(["▣@.faustian/attachments/shot.png"]),
+            "{seen}"
+        );
         assert_eq!(seen["left"], 0, "{seen}");
         let echo = r.call(
             "island.eval",
@@ -913,9 +935,10 @@ fn files_picked_with_the_plus_go_with_the_message_by_their_path() {
         )?;
         assert_eq!(chips, json!("[\"▤big.pdf✕\",\"▤shot.png✕\"]"));
         send(&r, "seçtim")?;
-        let echo = drawn(&r, "[link shot.png file://")?;
+        // From outside the chat's folder: copied into it, each link named by its path from it.
+        let echo = drawn(&r, "[link .faustian/attachments/shot.png file://")?;
         assert!(
-            echo.contains("echo: seçtim [link big.pdf file://"),
+            echo.contains("echo: seçtim [link .faustian/attachments/big.pdf file://"),
             "{echo}"
         );
         let left = r.call(
@@ -990,14 +1013,166 @@ fn files_dropped_on_the_chat_go_with_the_message_by_their_path() {
             "the page still looks as if a drag were over it"
         );
         send(&r, "bıraktım")?;
-        drawn(&r, "echo: bıraktım [link big.pdf file://")
-            .map_err(|e| format!("the message went without the dropped file: {e}"))?;
+        // From outside the chat's folder: copied into it, the link named by its path from it.
+        drawn(
+            &r,
+            "echo: bıraktım [link .faustian/attachments/big.pdf file://",
+        )
+        .map_err(|e| format!("the message went without the dropped file: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
 }
 
-/// A message with an image the hub cannot keep (its attachments folder is a file here) comes
+/// v2's saveDropped (9m2nc5): a file dropped on the chat from outside the chat's folder, and an
+/// image pasted with a name that tries to leave it, are copied into the folder, under
+/// `.faustian/attachments`: only the file dropped (nothing beside it is read), each named safely
+/// (no folder, no `..`, no invisible character), in a folder git ignores by its own
+/// `.gitignore` (the project's is left as it was). The agent's link and the sent message's chip
+/// say the copy's path from the folder (`@.faustian/attachments/…`). The chat deleted, its copies
+/// go, and nothing else in that folder does. (On Windows the island takes no drop: the file is
+/// pasted.) A picture of the sent message goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn a_dropped_or_pasted_file_is_copied_into_the_chats_folder_which_git_ignores() {
+    let s = Scratch::new();
+    let folder = s.user();
+    s.git(&folder, &["init", "-q"]);
+    std::fs::write(folder.join(".gitignore"), "target\n").unwrap();
+    let outside = s.dir.path().join("elsewhere");
+    std::fs::create_dir_all(&outside).unwrap();
+    let notes = outside.join("my notes\u{200b}.txt");
+    std::fs::write(&notes, "remember").unwrap();
+    std::fs::write(outside.join("beside.txt"), "not this").unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let key = open_chat(&r)?;
+        let paste = |name: &str, bytes: &str, mime: &str| {
+            r.call(
+                "island.eval",
+                json!({"js": format!("const dt = new DataTransfer(); \
+                    dt.items.add(new File([new Uint8Array({bytes})], {}, {{type: {}}})); \
+                    document.getElementById('input').dispatchEvent(new ClipboardEvent('paste', \
+                      {{bubbles: true, cancelable: true, clipboardData: dt}})); return true;",
+                    json!(name), json!(mime))}),
+            )
+        };
+        if cfg!(windows) {
+            paste(
+                "my notes\u{200b}.txt",
+                "[114,101,109,101,109,98,101,114]",
+                "text/plain",
+            )?;
+        } else {
+            let after = r.seq()?;
+            r.call(
+                "island.drop",
+                json!({"island": "chat", "x": 40, "y": 40,
+                    "paths": [notes.display().to_string()]}),
+            )?;
+            r.event("files_dropped", after)?;
+        }
+        paste(
+            "../../evil shot.png",
+            "[137,80,78,71,13,10,26,10]",
+            "image/png",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach",
+                "until": "return document.querySelectorAll('#composer .fa-attach .fa-chip.ready').length === 2 || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the dropped and pasted files are not ready to go: {e}"))?;
+        send(&r, "kopyala")?;
+        let echo = drawn(&r, "[image image/png, 8 bytes]")?;
+        let copies = folder.join(".faustian").join("attachments");
+        // file:///…/my-notes.txt (forward slashes on Windows too; the scratch path has no
+        // character a URI escapes).
+        let at = copies
+            .join("my-notes.txt")
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        let link = format!(
+            "[link .faustian/attachments/my-notes.txt file://{}{at}]",
+            if at.starts_with('/') { "" } else { "/" }
+        );
+        assert!(echo.contains(&link), "{link} in {echo}");
+        let sent = r.call(
+            "island.eval",
+            json!({"js": "const u = [...document.querySelectorAll('#log .user')].pop(); \
+                return JSON.stringify([...u.querySelectorAll('.fa-sent .fa-chip')].map(c => c.textContent).sort());"}),
+        )?;
+        assert_eq!(
+            sent,
+            json!(
+                "[\"▣@.faustian/attachments/evil-shot.png\",\"▤@.faustian/attachments/my-notes.txt\"]"
+            ),
+            "each by its path from the chat's folder"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("attachments-copied.png")}),
+            )?;
+        }
+        let names = |dir: &std::path::Path| {
+            let mut n: Vec<String> = std::fs::read_dir(dir)
+                .map(|d| {
+                    d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
+                .unwrap_or_default();
+            n.sort();
+            n
+        };
+        assert_eq!(
+            names(&copies),
+            [".gitignore", "evil-shot.png", "my-notes.txt"]
+        );
+        assert_eq!(
+            std::fs::read_to_string(copies.join("my-notes.txt")).unwrap(),
+            "remember"
+        );
+        assert_eq!(
+            std::fs::read_to_string(copies.join(".gitignore")).unwrap(),
+            "*\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join(".gitignore")).unwrap(),
+            "target\n",
+            "the project's own .gitignore is not touched"
+        );
+        assert_eq!(names(&folder.join(".faustian")), ["attachments"]);
+        let seen = s.git(&folder, &["status", "--porcelain", "--untracked-files=all"]);
+        assert!(
+            seen.contains("?? .gitignore") && !seen.contains(".faustian"),
+            "git sees no copy (the stand-in's own files aside): {seen}"
+        );
+        s.git(
+            &folder,
+            &["check-ignore", "-q", ".faustian/attachments/my-notes.txt"],
+        );
+        assert_eq!(names(&outside), ["beside.txt", "my notes\u{200b}.txt"]);
+        // The chat deleted: its copies go, the user's file beside them stays.
+        std::fs::write(copies.join("mine.txt"), "the user's").unwrap();
+        let hub = s.client(&rt);
+        rt.block_on(hub.call_raw("chat.forget", json!({"chat": key})))
+            .map_err(|e| format!("chat.forget: {e}"))?;
+        assert_eq!(names(&copies), [".gitignore", "mine.txt"]);
+        assert!(notes.exists(), "the dropped file itself is the user's");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A message with an image the hub cannot keep (the chat's folder for copies is a file here) comes
 /// back to the message box, and the box says why in the user's language (chat.draft {note}).
 #[test]
 fn a_message_whose_image_the_hub_cannot_keep_comes_back_with_why() {
@@ -1006,7 +1181,9 @@ fn a_message_whose_image_the_hub_cannot_keep_comes_back_with_why() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        let kept = s.home().join("attachments");
+        // The chat's folder for copies is a file here.
+        let kept = s.user().join(".faustian").join("attachments");
+        std::fs::create_dir_all(s.user().join(".faustian")).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(&kept);
         std::fs::write(&kept, b"not a folder").map_err(|e| e.to_string())?;
         r.call(
@@ -4999,7 +5176,8 @@ fn an_image_pasted_in_the_new_agent_dialog_goes_with_its_first_message() {
         r.event("chat_ready", after)?;
         drawn(&r, "[image image/png, 8 bytes]")
             .map_err(|e| format!("the first message went without its image: {e}"))?;
-        drawn(&r, "[link notes.pdf file://")
+        // Copied into the new chat's folder: the link is named by its path from it.
+        drawn(&r, "[link .faustian/attachments/notes.pdf file://")
             .map_err(|e| format!("the first message went without its file: {e}"))?;
         Ok(())
     })();
@@ -5064,7 +5242,7 @@ fn files_picked_in_the_new_agent_dialog_go_with_its_first_message() {
         assert_eq!(started, "started");
         r.event("chat_started", after)?;
         r.event("chat_ready", after)?;
-        drawn(&r, "[link big.pdf file://")
+        drawn(&r, "[link .faustian/attachments/big.pdf file://")
             .map_err(|e| format!("the first message went without its file: {e}"))?;
         Ok(())
     })();
@@ -5135,7 +5313,7 @@ fn files_dropped_on_the_shell_go_to_the_open_new_agent_dialog() {
         assert_eq!(started, "started");
         r.event("chat_started", after)?;
         r.event("chat_ready", after)?;
-        drawn(&r, "[link notes.txt file://")
+        drawn(&r, "[link .faustian/attachments/notes.txt file://")
             .map_err(|e| format!("the first message went without its file: {e}"))?;
         Ok(())
     })();

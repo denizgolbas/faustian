@@ -131,8 +131,10 @@
     return e;
   };
 
-  // A sent message's images (its user item's `attachments`, the hub's): a chip each under its
-  // text, put again whenever v2 paints the item anew.
+  // A sent message's attachments (its user item's `attachments`, the hub's): a chip each under
+  // its text, put again whenever v2 paints the item anew; one in the chat's folder (a copy the
+  // hub made in its .faustian/attachments, too) by its path from it after an "@", as v2 put it
+  // in the message.
   const sent = new Map();
   window.addEventListener("message", (e) => {
     const d = e.data;
@@ -150,7 +152,7 @@
       for (const a of list) {
         const chip = el("span", `fa-chip ${a.kind === "image" ? "image" : "file"}`);
         chip.title = typeof a.path === "string" ? a.path : "";
-        chip.append(el("span", "fa-chip-ic", a.kind === "image" ? "▣" : "▤"), el("span", "fa-chip-nm", a.name || ""));
+        chip.append(el("span", "fa-chip-ic", a.kind === "image" ? "▣" : "▤"), el("span", "fa-chip-nm", typeof a.rel === "string" && a.rel ? `@${a.rel}` : a.name || ""));
         row.append(chip);
       }
       node.append(row);

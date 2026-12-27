@@ -68,6 +68,7 @@ pub const FIRST_MAX: usize = 2000;
 /// A notice the hub writes in a chat: its `text` in English, a stable `code` the window can say
 /// in the user's language, and `args`, the variable parts by name (the codes and their args:
 /// `ChatItems` `NoticeItem` in the schema).
+#[derive(Debug)]
 pub struct Notice {
     pub code: &'static str,
     pub args: Value,
@@ -427,7 +428,12 @@ impl Chat {
             m["startedBy"] = by.clone();
         }
         if let Some(from) = &self.handed_from {
-            m["handedFrom"] = from.clone();
+            let mut from = from.clone();
+            // The copies it took over are the hub's to remove with it, not the meta's.
+            if let Some(o) = from.as_object_mut() {
+                o.remove("kept");
+            }
+            m["handedFrom"] = from;
         }
         if let Some(to) = &self.handed_to {
             m["handedTo"] = to.clone();
@@ -693,6 +699,27 @@ impl Chat {
         self.items.iter().any(|v| walk(v, s))
             || self.queued.iter().any(|t| t.contains(s))
             || self.queued_attachments.iter().flatten().any(|v| walk(v, s))
+    }
+
+    /// The attachments the hub copied into the chat's folder for it ([`crate::attach`], `kept`):
+    /// its user items' and waiting messages', and those of the chat it was handed over from (its
+    /// transcript names them; they go with it, [`crate::attach::left_over`]).
+    pub fn kept_copies(&self) -> Vec<Value> {
+        self.items
+            .iter()
+            .filter_map(|i| i["attachments"].as_array())
+            .flatten()
+            .chain(self.queued_attachments.iter().flatten())
+            .chain(
+                self.handed_from
+                    .as_ref()
+                    .and_then(|f| f["kept"].as_array())
+                    .into_iter()
+                    .flatten(),
+            )
+            .filter(|a| a["kept"] == true)
+            .cloned()
+            .collect()
     }
 
     /// The chat so far as text for another agent (v2's `transcriptOf`): what the user asked

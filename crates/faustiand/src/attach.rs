@@ -1,13 +1,23 @@
 //! A message's attachments (`chat.send` and `agent.start`'s `attachments`): files by their path,
 //! and pasted ones by their bytes (`{name?, mimeType?, data}`, as a page that knows no path
-//! gives them). Pasted bytes are kept under the hub's data root (`<root>/attachments/`): an
-//! image of a type the agents take as an image (PNG, JPEG, GIF, WebP; at most [`MAX_IMAGE`]),
-//! anything else as a file (at most [`MAX_FILE`]; a bigger one goes only by its path), kept
-//! private and never executable. The message's user item says each
-//! attachment (`attachments: [{kind, name, path, mimeType?, size?}]`) and is saved with the
-//! chat. To the agent they go as ACP content blocks beside the text: a file as a
-//! `resource_link`, an image as an `image` block (as a `resource_link` to its kept file when
-//! the agent takes no images).
+//! gives them). As v2's `saveDropped`: what comes from outside the chat's folder is copied into
+//! it, under `<folder>/.faustian/attachments/` (a folder that ignores itself in git: its own
+//! `.gitignore` says `*`; the project's `.gitignore` is not touched), so the agent reads it in its
+//! own folder: pasted bytes, and a file given by its path that is not in the folder (its content,
+//! never a link to it; nothing else beside it is read). A file already in the folder is not
+//! copied. Each copy has a safe name ([`safe_name`]: no folder in it, no `..`, no invisible or
+//! control character), a number added when the name is taken, and only the user may read it;
+//! none is executable.
+//!
+//! Pasted bytes of a type the agents take as an image (PNG, JPEG, GIF, WebP) are an image; any
+//! other, and a file by its path, a file. Each may be at most the limit registry's
+//! `chat.dropMax` ([`crate::limits::DROP_MAX`], 50 MB as v2's `MAX_DROP`). The message's user
+//! item says each attachment (`attachments: [{kind, name, path, rel?, kept?, mimeType?,
+//! size?}]`: `rel` its path from the chat's folder, `kept` when the hub made the copy) and is
+//! saved with the chat. To the agent they go as ACP content blocks beside the text: a file as a
+//! `resource_link` named by its path from the folder, an image as an `image` block with its
+//! file's `uri` (as a `resource_link` to it when the agent takes no images, or when it is more
+//! than [`MAX_IMAGE`], the most the model takes).
 //!
 //! One call is one frame of the hub's wire, at most 16 MiB of JSON with the base64 in it: a
 //! page keeps a message's pasted bytes under about 11 MiB in all, or the call never comes.
@@ -15,26 +25,29 @@
 //! Refused, before anything is kept, with a code and args (as the folder refusals): too many
 //! (`attachment_too_many {max}`), a file not there or not a full path (`attachment_missing
 //! {path}`), a `mimeType` that is no media type (`attachment_bad_type {name, mimeType}`), not
-//! base64 (`attachment_bad_data {name}`), too large (`attachment_too_large {name, size,
-//! max}`); one that could not be kept is `attachment_save_failed {name, error}`.
+//! base64 (`attachment_bad_data {name}`), too large (`attachment_too_large {name, size, max,
+//! setting}`: `setting` the limit's key); one that could not be kept is `attachment_save_failed
+//! {name, error}` (a `.faustian` or `attachments` there that is a link or no folder, too).
 //!
-//! What was kept goes with the chat that named it (`chat.forget`, [`left_over`]) unless another
-//! chat still names it (a chat handed over says it in its transcript). A file given by its path
-//! is the user's own: never touched.
+//! What the hub copied goes with the chat that named it (`chat.forget`, [`left_over`]) unless
+//! another chat still names it (a chat handed over says it in its transcript): only the files it
+//! says it copied, only in that chat's own attachments folder, never through a link. Another file
+//! there, and a file given by its path, are the user's own: never touched. (A chat of an older
+//! hub kept its pasted bytes under the data root, `<root>/attachments/`: those go with it too.)
 
 use crate::chats::Notice;
 use base64::Engine as _;
 use serde_json::{Value, json};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The most a pasted image may be (its bytes): 5 MiB, as the model takes.
-pub const MAX_IMAGE: usize = 5 * 1024 * 1024;
-/// The most a pasted file that is no image may be (its bytes): 5 MiB, as an image; a bigger
-/// one goes only by its path.
-pub const MAX_FILE: usize = 5 * 1024 * 1024;
+/// The most an image may be to go as an image block (its bytes): 5 MiB, as the model takes; a
+/// bigger one goes as a link to its file.
+pub const MAX_IMAGE: u64 = 5 * 1024 * 1024;
 /// The most attachments a message may have.
 pub const MAX_COUNT: usize = 10;
+/// Where in a chat's folder the hub keeps what it copies.
+pub const KEPT: [&str; 2] = [".faustian", "attachments"];
 /// The image types the agents take.
 const IMAGE_TYPES: [(&str, &str); 4] = [
     ("image/png", "png"),
@@ -42,17 +55,34 @@ const IMAGE_TYPES: [(&str, &str); 4] = [
     ("image/gif", "gif"),
     ("image/webp", "webp"),
 ];
+/// v2's `DROP_EXT`: the ending of something pasted with no name of its own (a screenshot is only
+/// `image/png`).
+const DROP_EXT: [(&str, &str); 8] = [
+    ("image/png", "png"),
+    ("image/jpeg", "jpg"),
+    ("image/gif", "gif"),
+    ("image/webp", "webp"),
+    ("image/heic", "heic"),
+    ("image/tiff", "tiff"),
+    ("application/pdf", "pdf"),
+    ("text/plain", "txt"),
+];
 
 /// Whether the refusal `code` is the hub's failing (not the caller's asking wrong).
 pub fn failed(code: &str) -> bool {
     code == "attachment_save_failed"
 }
 
-/// The attachments asked for (`list`, an array; none when absent), as the user item says them:
-/// files checked, pasted ones checked and kept under `root`. Refused as the module says.
-pub fn take(root: &Path, list: Option<&Value>) -> Result<Vec<Value>, Notice> {
+/// A message's attachments checked, nothing kept yet ([`check`]); [`Asked::keep`] keeps them
+/// once the chat's folder is known.
+#[derive(Default)]
+pub struct Asked(Vec<Checked>);
+
+/// The attachments asked for (`list`, an array; none when absent), each at most `max` bytes:
+/// checked, nothing written. Refused as the module says.
+pub fn check(list: Option<&Value>, max: u64) -> Result<Asked, Notice> {
     let Some(list) = list.and_then(Value::as_array) else {
-        return Ok(Vec::new());
+        return Ok(Asked::default());
     };
     if list.len() > MAX_COUNT {
         return Err(Notice::new(
@@ -61,114 +91,193 @@ pub fn take(root: &Path, list: Option<&Value>) -> Result<Vec<Value>, Notice> {
             format!("A message may have at most {MAX_COUNT} attachments."),
         ));
     }
-    // All checked before any is kept: a refused message keeps nothing.
-    let mut checked = Vec::new();
-    for a in list {
-        checked.push(check(a)?);
-    }
-    let mut kept: Vec<PathBuf> = Vec::new();
-    let mut out = Vec::new();
-    for c in checked {
-        match c {
-            Checked::File { path, name } => out.push(json!({
-                "kind": "file",
-                "name": name,
-                "path": path.to_string_lossy(),
-            })),
-            Checked::Pasted {
-                name,
-                kind,
-                mime,
-                ext,
-                bytes,
-            } => match keep(root, &name, &ext, &bytes) {
-                Ok(path) => {
-                    out.push(json!({
-                        "kind": kind,
-                        "name": name,
-                        "mimeType": mime,
-                        "path": path.to_string_lossy(),
-                        "size": bytes.len(),
-                    }));
-                    kept.push(path);
-                }
-                Err(e) => {
-                    for p in kept {
-                        let _ = std::fs::remove_file(p);
-                    }
-                    return Err(Notice::new(
-                        "attachment_save_failed",
-                        json!({"name": name, "error": e.to_string()}),
-                        format!("\"{name}\" could not be kept: {e}"),
-                    ));
-                }
-            },
-        }
-    }
-    Ok(out)
+    list.iter()
+        .map(|a| check_one(a, max))
+        .collect::<Result<_, _>>()
+        .map(Asked)
 }
 
-/// The pasted files kept under `root` that a deleted chat named (`gone`) and no other chat names
-/// (`named`): what goes with it. Only the hub's own files there, never a link out of it.
-pub fn left_over(
+/// [`check`], then [`Asked::keep`] in `folder`.
+pub fn take(folder: &Path, list: Option<&Value>, max: u64) -> Result<Vec<Value>, Notice> {
+    check(list, max)?.keep(folder)
+}
+
+impl Asked {
+    /// The attachments as the user item says them, what comes from outside `folder` copied into
+    /// it. One that cannot be kept: refused, and what was kept for the message goes.
+    pub fn keep(self, folder: &Path) -> Result<Vec<Value>, Notice> {
+        let mut out: Vec<Value> = Vec::new();
+        let undo = |out: &[Value]| drop_kept(folder, out);
+        for c in self.0 {
+            let item = match c {
+                Checked::Folder { path, name } => {
+                    json!({"kind": "file", "name": name, "path": path.to_string_lossy()})
+                }
+                Checked::File { path, name } => match within(folder, &path) {
+                    Some(rel) => json!({"kind": "file", "name": name,
+                        "path": path.to_string_lossy(), "rel": rel}),
+                    None => match copy_in(folder, &name, "", &path) {
+                        Ok((at, rel, size)) => json!({"kind": "file", "name": name,
+                            "path": at.to_string_lossy(), "rel": rel, "kept": true, "size": size}),
+                        Err(e) => {
+                            undo(&out);
+                            return Err(save_failed(&name, &e));
+                        }
+                    },
+                },
+                Checked::Pasted {
+                    name,
+                    kind,
+                    mime,
+                    bytes,
+                } => match write_in(folder, &name, &mime, &bytes) {
+                    Ok((at, rel)) => json!({"kind": kind, "name": name, "mimeType": mime,
+                        "path": at.to_string_lossy(), "rel": rel, "kept": true,
+                        "size": bytes.len()}),
+                    Err(e) => {
+                        undo(&out);
+                        return Err(save_failed(&name, &e));
+                    }
+                },
+            };
+            out.push(item);
+        }
+        Ok(out)
+    }
+}
+
+fn save_failed(name: &str, e: &std::io::Error) -> Notice {
+    Notice::new(
+        "attachment_save_failed",
+        json!({"name": name, "error": e.to_string()}),
+        format!("\"{name}\" could not be kept: {e}"),
+    )
+}
+
+/// The copies a deleted chat made (`attachments`, its user items' and waiting messages', in
+/// `folder`, the chat's) that no other chat names (`named`), and what an older hub kept for it
+/// under `root` (`gone`: the deleted chat names it): what goes with it. Only regular files the
+/// hub says it copied, in that folder's own attachments folder reached through no link.
+pub fn left_over<'a>(
     root: &Path,
+    folder: &Path,
+    attachments: impl Iterator<Item = &'a Value>,
     gone: impl Fn(&str) -> bool,
     named: impl Fn(&str) -> bool,
 ) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = attachments
+        .filter_map(|a| own_copy(folder, a))
+        .filter(|p| !named(&p.to_string_lossy()))
+        .collect();
+    out.sort();
+    out.dedup();
     let Ok(dir) = std::fs::read_dir(root.join("attachments")) else {
-        return Vec::new();
+        return out;
     };
-    dir.flatten()
-        .filter(|d| d.file_type().is_ok_and(|t| t.is_file()))
-        .map(|d| d.path())
-        .filter(|p| {
-            let s = p.to_string_lossy();
-            gone(&s) && !named(&s)
-        })
-        .collect()
+    out.extend(
+        dir.flatten()
+            .filter(|d| d.file_type().is_ok_and(|t| t.is_file()))
+            .map(|d| d.path())
+            .filter(|p| {
+                let s = p.to_string_lossy();
+                gone(&s) && !named(&s)
+            }),
+    );
+    out
 }
 
-/// Removes what [`take`] kept under `root` for a message that was then not taken: never a
-/// file given by its path.
-pub fn drop_kept(root: &Path, attachments: &[Value]) {
-    let dir = root.join("attachments");
-    for a in attachments {
-        if let Some(p) = a["path"].as_str().map(Path::new)
-            && p.parent() == Some(dir.as_path())
-        {
-            let _ = std::fs::remove_file(p);
-        }
+/// Removes the copies [`Asked::keep`] made in `folder` for a message that was then not taken:
+/// never a file given by its path.
+pub fn drop_kept(folder: &Path, attachments: &[Value]) {
+    for p in attachments.iter().filter_map(|a| own_copy(folder, a)) {
+        let _ = std::fs::remove_file(p);
     }
 }
 
+/// The file of attachment `a` when the hub copied it into `folder`'s attachments folder: it
+/// says `kept`, it is right in that folder (by name, its `rel` the same), that folder and
+/// `.faustian` are no links, and it is a regular file (not a link).
+fn own_copy(folder: &Path, a: &Value) -> Option<PathBuf> {
+    if a["kept"] != true {
+        return None;
+    }
+    let path = Path::new(a["path"].as_str()?);
+    let dir = kept_dir(folder);
+    let file = path.file_name()?;
+    if path.parent() != Some(dir.as_path())
+        || a["rel"].as_str() != Some(&rel_of(file.to_string_lossy().as_ref()))
+    {
+        return None;
+    }
+    let real_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let real_file = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file());
+    (real_dir(&folder.join(KEPT[0])) && real_dir(&dir) && real_file).then(|| path.to_path_buf())
+}
+
+/// `<folder>/.faustian/attachments`.
+fn kept_dir(folder: &Path) -> PathBuf {
+    folder.join(KEPT[0]).join(KEPT[1])
+}
+
+/// A kept file's path from the chat's folder (`/` between, on every system: it is shown).
+fn rel_of(file: &str) -> String {
+    format!("{}/{}/{file}", KEPT[0], KEPT[1])
+}
+
+/// `path`'s place inside `folder` (`/` between), when it is in it (its real place: a link in
+/// the folder to a file outside it is outside).
+fn within(folder: &Path, path: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(path).ok()?;
+    let base = std::fs::canonicalize(folder).ok()?;
+    let rel = real.strip_prefix(&base).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 enum Checked {
-    File {
-        path: PathBuf,
-        name: String,
-    },
+    /// A folder given by its path: given as it is (nothing in it is read).
+    Folder { path: PathBuf, name: String },
+    /// A file given by its path.
+    File { path: PathBuf, name: String },
     Pasted {
         name: String,
         /// `image` or `file`.
         kind: &'static str,
         mime: String,
-        ext: String,
         bytes: Vec<u8>,
     },
 }
 
-fn check(a: &Value) -> Result<Checked, Notice> {
+fn check_one(a: &Value, max: u64) -> Result<Checked, Notice> {
     if let Some(p) = a["path"].as_str() {
         let path = PathBuf::from(p);
-        if !path.is_absolute() || !path.exists() {
-            return Err(Notice::new(
+        let missing = || {
+            Notice::new(
                 "attachment_missing",
                 json!({"path": p}),
                 format!("The file \"{p}\" is not there (or not a full path); attach it again."),
-            ));
+            )
+        };
+        if !path.is_absolute() {
+            return Err(missing());
         }
+        // What a link leads to: its content is what is copied.
+        let meta = std::fs::metadata(&path).map_err(|_| missing())?;
         let name = path
             .file_name()
             .map_or_else(|| p.to_string(), |n| n.to_string_lossy().into_owned());
+        if meta.is_dir() {
+            return Ok(Checked::Folder { path, name });
+        }
+        if !meta.is_file() {
+            return Err(missing());
+        }
+        if meta.len() > max {
+            return Err(too_large(&name, meta.len(), max));
+        }
         return Ok(Checked::File { path, name });
     }
     let name = a["name"]
@@ -190,13 +299,14 @@ fn check(a: &Value) -> Result<Checked, Notice> {
             ),
         ));
     };
-    let (kind, ext, max) = match IMAGE_TYPES.iter().find(|(m, _)| *m == mime) {
-        Some((_, ext)) => ("image", ext.to_string(), MAX_IMAGE),
-        None => ("file", extension(&name), MAX_FILE),
+    let kind = if IMAGE_TYPES.iter().any(|(m, _)| *m == mime) {
+        "image"
+    } else {
+        "file"
     };
     let data = a["data"].as_str().unwrap_or("");
     // A size from the text first: a too large one is refused before it is decoded.
-    let about = data.len() / 4 * 3;
+    let about = (data.len() / 4 * 3) as u64;
     if about > max + 3 {
         return Err(too_large(&name, about, max));
     }
@@ -211,14 +321,13 @@ fn check(a: &Value) -> Result<Checked, Notice> {
                 format!("\"{name}\" came broken; paste it again."),
             )
         })?;
-    if bytes.len() > max {
-        return Err(too_large(&name, bytes.len(), max));
+    if bytes.len() as u64 > max {
+        return Err(too_large(&name, bytes.len() as u64, max));
     }
     Ok(Checked::Pasted {
         name,
         kind,
         mime,
-        ext,
         bytes,
     })
 }
@@ -236,71 +345,201 @@ fn media_type(s: &str) -> bool {
         .is_some_and(|(t, sub)| token(t) && token(sub))
 }
 
-/// A kept file's extension: its name's (letters and digits, at most 10), else `bin`.
-fn extension(name: &str) -> String {
+/// A name's extension: letters and digits, at most 10, lower case; `None` for any other.
+fn extension(name: &str) -> Option<String> {
     Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .filter(|e| e.len() <= 10 && e.bytes().all(|b| b.is_ascii_alphanumeric()))
         .filter(|e| !e.is_empty())
-        .unwrap_or_else(|| "bin".to_string())
 }
 
-fn too_large(name: &str, size: usize, max: usize) -> Notice {
+fn too_large(name: &str, size: u64, max: u64) -> Notice {
+    let setting = crate::limits::DROP_MAX.key;
     Notice::new(
         "attachment_too_large",
-        json!({"name": name, "size": size, "max": max}),
+        json!({"name": name, "size": size, "max": max, "setting": setting}),
         format!(
-            "\"{name}\" is {:.1} MB; it may be at most {} MB.",
+            "\"{name}\" is {:.1} MB; it may be at most {} MB (the setting {setting}).",
             size as f64 / 1_048_576.0,
             max / 1_048_576
         ),
     )
 }
 
-/// Keeps pasted bytes under `root`: `attachments/<ms>-<n>-<name>.<ext>`, private.
-fn keep(root: &Path, name: &str, ext: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    static N: AtomicU64 = AtomicU64::new(0);
-    let dir = root.join("attachments");
-    faustian_hub_life::paths::ensure_private_dir(&dir)?;
-    let stem: String = Path::new(name)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
+/// The name a copy of `given` (a file's or a pasted one's name, of type `mime`; "" for none)
+/// gets, as v2's `saveDropped` makes it: only its last part (no folder, no `..`), each run of
+/// what is not a letter, a digit, `.`, `_` or `-` (a space, a control or invisible character)
+/// one `-`, no `-` or `.` at its start and no `-` at its end, at most 80 characters; then its
+/// extension (letters and digits; else the type's, v2's `DROP_EXT`). One left empty is
+/// `pasted-<stamp>`; a name Windows keeps for a device (`con`, `nul`, `com1`…) gets a `_`
+/// before it.
+pub fn safe_name(given: &str, mime: &str, stamp: &str) -> String {
+    let last = given.rsplit(['/', '\\']).next().unwrap_or("");
+    let ext = extension(last);
+    let stem = match &ext {
+        Some(e) => &last[..last.len() - e.len() - 1],
+        None => last,
+    };
+    let ext = ext.or_else(|| {
+        DROP_EXT
+            .iter()
+            .find(|(m, _)| *m == mime)
+            .map(|(_, e)| e.to_string())
+    });
+    let mut base = String::new();
+    for c in stem.chars() {
+        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
+            base.push(c);
+        } else if !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    let base: String = base
+        .trim_start_matches(['-', '.'])
+        .trim_end_matches('-')
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .take(40)
+        .take(80)
         .collect();
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    let path = dir.join(format!("{ms}-{n}-{stem}.{ext}"));
-    // Only the user may read it, and nobody may run it: it is bytes a page handed over.
-    let mut open = std::fs::OpenOptions::new();
-    open.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    std::io::Write::write_all(&mut open.open(&path)?, bytes)?;
-    Ok(path)
+    let mut base = if base.is_empty() {
+        format!("pasted-{stamp}")
+    } else {
+        base
+    };
+    let device = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        let s = s.split('.').next().unwrap_or("");
+        matches!(s, "con" | "prn" | "aux" | "nul")
+            || ((s.starts_with("com") || s.starts_with("lpt"))
+                && s.len() == 4
+                && s.as_bytes()[3].is_ascii_digit())
+    };
+    if device(&base) {
+        base.insert(0, '_');
+    }
+    match ext {
+        Some(e) => format!("{base}.{e}"),
+        None => base,
+    }
+}
+
+/// The chat's attachments folder, made when missing: `.faustian` and `attachments` each a real
+/// folder (a link there, or a file, is refused: what is kept goes nowhere else), the latter
+/// private, with its own `.gitignore` (`*`) unless it has one.
+fn ready_dir(folder: &Path) -> std::io::Result<PathBuf> {
+    let dot = folder.join(KEPT[0]);
+    let dir = kept_dir(folder);
+    for (d, private) in [(&dot, false), (&dir, true)] {
+        match std::fs::symlink_metadata(d) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                return Err(std::io::Error::other(format!(
+                    "{} is not a folder",
+                    d.display()
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if private {
+                    faustian_hub_life::paths::ensure_private_dir(d)?;
+                } else {
+                    std::fs::create_dir(d)?;
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(".gitignore"))
+    {
+        Ok(mut f) => f.write_all(b"*\n")?,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    Ok(dir)
+}
+
+/// A new file in the chat's attachments folder named for `name` ([`safe_name`]; `-2`, `-3`… when
+/// taken), made only here (never through a link left there), readable by the user alone and by
+/// nobody runnable: the file, its full path and its `rel`.
+fn new_file(
+    folder: &Path,
+    name: &str,
+    mime: &str,
+) -> std::io::Result<(std::fs::File, PathBuf, String)> {
+    let dir = ready_dir(folder)?;
+    let stamp = jiff::Zoned::now().strftime("%Y-%m-%d-%H-%M-%S").to_string();
+    let file = safe_name(name, mime, &stamp);
+    let (stem, ext) = match file.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (file.clone(), String::new()),
+    };
+    for n in 1..10_000 {
+        let file = if n == 1 {
+            file.clone()
+        } else {
+            format!("{stem}-{n}{ext}")
+        };
+        let path = dir.join(&file);
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+        match open.open(&path) {
+            Ok(f) => return Ok((f, path, rel_of(&file))),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("every name is taken"))
+}
+
+/// Pasted bytes into the chat's attachments folder: its path and `rel`.
+fn write_in(
+    folder: &Path,
+    name: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> std::io::Result<(PathBuf, String)> {
+    let (mut f, path, rel) = new_file(folder, name, mime)?;
+    if let Err(e) = f.write_all(bytes) {
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
+    Ok((path, rel))
+}
+
+/// The content of the file at `from` copied into the chat's attachments folder: its path, `rel`
+/// and size.
+fn copy_in(
+    folder: &Path,
+    name: &str,
+    mime: &str,
+    from: &Path,
+) -> std::io::Result<(PathBuf, String, u64)> {
+    let mut src = std::fs::File::open(from)?;
+    let (mut f, path, rel) = new_file(folder, name, mime)?;
+    match std::io::copy(&mut src, &mut f) {
+        Ok(n) => Ok((path, rel, n)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            Err(e)
+        }
+    }
 }
 
 /// The message as ACP content blocks: its text, then each attachment (`images`: the agent
-/// takes image blocks; an image that cannot be read goes as a link).
+/// takes image blocks; an image that cannot be read, or more than [`MAX_IMAGE`], goes as a
+/// link). A link is named by the file's path from the chat's folder when it has one.
 pub fn blocks(text: &str, attachments: &[Value], images: bool) -> Vec<Value> {
     let mut out = vec![json!({"type": "text", "text": text})];
     for a in attachments {
-        let name = a["name"].as_str().unwrap_or("");
+        let name = a["rel"].as_str().or(a["name"].as_str()).unwrap_or("");
         let path = a["path"].as_str().unwrap_or("");
+        let uri = file_uri(Path::new(path));
         let link = || {
-            let mut l =
-                json!({"type": "resource_link", "uri": file_uri(Path::new(path)), "name": name});
+            let mut l = json!({"type": "resource_link", "uri": uri, "name": name});
             if let Some(m) = a["mimeType"].as_str() {
                 l["mimeType"] = json!(m);
             }
@@ -308,12 +547,14 @@ pub fn blocks(text: &str, attachments: &[Value], images: bool) -> Vec<Value> {
         };
         let image = (images && a["kind"] == "image")
             .then(|| std::fs::read(path).ok())
-            .flatten();
+            .flatten()
+            .filter(|b| b.len() as u64 <= MAX_IMAGE);
         out.push(match image {
             Some(bytes) => json!({
                 "type": "image",
                 "mimeType": a["mimeType"],
                 "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+                "uri": uri,
             }),
             None => link(),
         });
@@ -362,10 +603,10 @@ mod tests {
         ] {
             assert!(!media_type(bad), "{bad}");
         }
-        assert_eq!(extension("Plan.PDF"), "pdf");
-        assert_eq!(extension("archive.tar.gz"), "gz");
+        assert_eq!(extension("Plan.PDF").as_deref(), Some("pdf"));
+        assert_eq!(extension("archive.tar.gz").as_deref(), Some("gz"));
         for none in ["notes", "a.", "x.p/f", "x.toolongextension", "evil.p df"] {
-            assert_eq!(extension(none), "bin", "{none}");
+            assert_eq!(extension(none), None, "{none}");
         }
     }
 
@@ -391,6 +632,169 @@ mod tests {
         );
         // Taken, but its file gone: a link still.
         assert_eq!(blocks("look", &[a], true)[1]["type"], "resource_link");
+        // One the hub copied: named by its path from the folder; an image block says its file.
+        let dir = tempfile::tempdir().unwrap();
+        let (small, big) = (dir.path().join("s.png"), dir.path().join("b.png"));
+        std::fs::write(&small, b"png").unwrap();
+        std::fs::write(&big, vec![0u8; MAX_IMAGE as usize + 1]).unwrap();
+        let copied = |p: &Path| {
+            json!({"kind": "image", "name": "s.png", "mimeType": "image/png",
+                "path": p.to_string_lossy(), "rel": ".faustian/attachments/s.png", "kept": true})
+        };
+        let b = blocks("look", &[copied(&small), copied(&big)], true);
+        assert_eq!(
+            (&b[1]["type"], &b[1]["uri"]),
+            (&json!("image"), &json!(file_uri(&small)))
+        );
+        assert_eq!(
+            (&b[2]["type"], &b[2]["name"]),
+            (
+                &json!("resource_link"),
+                &json!(".faustian/attachments/s.png")
+            ),
+            "more than the model takes: a link"
+        );
+    }
+
+    #[test]
+    fn a_copy_is_named_safely_as_v2_names_it() {
+        let n = |given: &str, mime: &str| safe_name(given, mime, "2026-12-28-10-00-00");
+        assert_eq!(n("My notes (1).txt", ""), "My-notes-1.txt");
+        assert_eq!(n("../../etc/passwd", ""), "passwd");
+        assert_eq!(n("C:\\Users\\x\\shot.PNG", ""), "shot.png");
+        assert_eq!(n("..", ""), "pasted-2026-12-28-10-00-00");
+        assert_eq!(n("", "image/png"), "pasted-2026-12-28-10-00-00.png");
+        assert_eq!(n(".env", ""), "env");
+        assert_eq!(
+            n("a\u{202e}gnp.exe", ""),
+            "a-gnp.exe",
+            "an invisible mark is no letter"
+        );
+        assert_eq!(
+            n("a\u{0}b\nc\u{200b}.txt", ""),
+            "a-b-c.txt",
+            "nor a control character"
+        );
+        assert_eq!(
+            n("çizim şeması.pdf", ""),
+            "çizim-şeması.pdf",
+            "letters of any language stay"
+        );
+        assert_eq!(n("notes", "text/plain"), "notes.txt");
+        assert_eq!(n("data", "application/octet-stream"), "data");
+        assert_eq!(n("con.txt", ""), "_con.txt");
+        assert_eq!(n("COM1", ""), "_COM1");
+        assert_eq!(n(&"x".repeat(100), "").chars().count(), 80);
+    }
+
+    #[test]
+    fn a_copy_goes_in_the_chats_folder_which_ignores_itself_and_takes_a_free_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("work");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".gitignore"), "target\n").unwrap();
+        let outside = dir.path().join("out");
+        std::fs::create_dir_all(&outside).unwrap();
+        let notes = outside.join("my notes.txt");
+        std::fs::write(&notes, "remember").unwrap();
+        std::fs::write(outside.join("beside.txt"), "not read").unwrap();
+        let inside = folder.join("in.txt");
+        std::fs::write(&inside, "here").unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(b"png");
+        let list = json!([{"path": notes.to_string_lossy()}, {"path": inside.to_string_lossy()},
+            {"name": "my notes.txt", "mimeType": "text/plain", "data": data}]);
+        let got = take(&folder, Some(&list), 1024).unwrap();
+        let kept = folder.join(".faustian").join("attachments");
+        assert_eq!(got[0]["rel"], ".faustian/attachments/my-notes.txt");
+        assert_eq!(got[0]["kept"], true);
+        assert_eq!(
+            std::fs::read_to_string(kept.join("my-notes.txt")).unwrap(),
+            "remember"
+        );
+        assert_eq!(
+            got[1],
+            json!({"kind": "file", "name": "in.txt", "path": inside.to_string_lossy(), "rel": "in.txt"}),
+            "a file in the folder is not copied"
+        );
+        assert_eq!(
+            got[2]["rel"], ".faustian/attachments/my-notes-2.txt",
+            "a free name"
+        );
+        assert_eq!(
+            std::fs::read_to_string(kept.join(".gitignore")).unwrap(),
+            "*\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join(".gitignore")).unwrap(),
+            "target\n"
+        );
+        let mut names: Vec<String> = std::fs::read_dir(&kept)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [".gitignore", "my-notes-2.txt", "my-notes.txt"],
+            "nothing else"
+        );
+        // Too large for the most: refused, naming the setting.
+        let big = take(&folder, Some(&list), 4).unwrap_err();
+        assert_eq!(
+            big.args,
+            json!({"name": "my notes.txt", "size": 8, "max": 4, "setting": "chat.dropMax"})
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_kept_through_a_link_and_only_the_hubs_own_copies_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("work");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(folder.join(".faustian")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let data = base64::engine::general_purpose::STANDARD.encode(b"png");
+        let list = json!([{"name": "a.png", "mimeType": "image/png", "data": data}]);
+        // The project's attachments folder a link out of it: refused, nothing written there.
+        let kept = folder.join(".faustian").join("attachments");
+        std::os::unix::fs::symlink(&elsewhere, &kept).unwrap();
+        let no = take(&folder, Some(&list), 1024).unwrap_err();
+        assert_eq!(no.code, "attachment_save_failed");
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+        std::fs::remove_file(&kept).unwrap();
+
+        let got = take(&folder, Some(&list), 1024).unwrap();
+        let mine = kept.join("a.png");
+        std::fs::write(kept.join("users.png"), b"x").unwrap();
+        let none = |_: &str| false;
+        assert_eq!(
+            left_over(dir.path(), &folder, got.iter(), none, none),
+            vec![mine.clone()],
+            "only its own copy"
+        );
+        // Named by another chat: it stays.
+        let s = mine.to_string_lossy().into_owned();
+        assert!(left_over(dir.path(), &folder, got.iter(), none, |p| p == s).is_empty());
+        // A path it says it kept, outside its folder: not its.
+        let mut forged = got[0].clone();
+        forged["path"] = json!(elsewhere.join("a.png").to_string_lossy());
+        std::fs::write(elsewhere.join("a.png"), b"x").unwrap();
+        assert!(left_over(dir.path(), &folder, [&forged].into_iter(), none, none).is_empty());
+        // Its copy made a link: not followed, not taken.
+        std::fs::remove_file(&mine).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("a.png"), &mine).unwrap();
+        assert!(left_over(dir.path(), &folder, got.iter(), none, none).is_empty());
+        // Its folder made a link to one holding a file of the same name: not followed.
+        std::fs::remove_file(&mine).unwrap();
+        std::fs::rename(&kept, dir.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &kept).unwrap();
+        assert!(left_over(dir.path(), &folder, got.iter(), none, none).is_empty());
+        drop_kept(&folder, &got);
+        assert!(
+            elsewhere.join("a.png").exists(),
+            "never removed through the link"
+        );
     }
 
     #[test]
@@ -412,9 +816,17 @@ mod tests {
         let (m, sh, link) = (s(&mine), s(&shared), s(&kept.join("4-0-link.png")));
         let gone = |p: &str| p == m || p == sh || p == link;
         let named = |p: &str| p == sh;
-        assert_eq!(left_over(dir.path(), gone, named), vec![mine]);
+        let folder = dir.path().join("work");
+        let no = std::iter::empty();
+        assert_eq!(left_over(dir.path(), &folder, no, gone, named), vec![mine]);
         assert_eq!(
-            left_over(&dir.path().join("none"), |_| true, |_| false),
+            left_over(
+                &dir.path().join("none"),
+                &folder,
+                std::iter::empty(),
+                |_| true,
+                |_| false
+            ),
             Vec::<PathBuf>::new(),
             "no folder: nothing"
         );
