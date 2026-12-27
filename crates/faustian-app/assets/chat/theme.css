@@ -1,17 +1,24 @@
 /* What a VS Code web view gives its page and an island does not: the theme variables v2's style
    sheets read (13 of them; the --vscode-faustian-* ones have fallbacks in shared/tokens.css) and
-   the body defaults. Dark values; v3 takes these from its own tokens (0mf43w). */
+   the body defaults. Dark values; v3 takes these from its own tokens (0mf43w). The grounds are the
+   design's dark --bg-0 to --bg-4 (faustian-tokens' DARK), the window's own, so a page's ground
+   meets the window's and an island's with no seam; v2's were a shade darker. */
 :root {
+  --vscode-faustian-bg0: #0b0b0d;
+  --vscode-faustian-bg1: #111114;
+  --vscode-faustian-bg2: #17171b;
+  --vscode-faustian-bg3: #1e1e23;
+  --vscode-faustian-bg4: #27272d;
   --vscode-foreground: #ededf2;
   --vscode-descriptionForeground: #a3a3ad;
   --vscode-errorForeground: #ff6b6b;
-  --vscode-editor-background: #0e0e11;
-  --vscode-editorWidget-background: #141418;
+  --vscode-editor-background: #111114;
+  --vscode-editorWidget-background: #17171b;
   --vscode-editorWarning-foreground: #ffb547;
   --vscode-textLink-foreground: #6ea8fe;
-  --vscode-menu-background: #1b1b21;
+  --vscode-menu-background: #1e1e23;
   --vscode-menu-foreground: #ededf2;
-  --vscode-menu-selectionBackground: #23232a;
+  --vscode-menu-selectionBackground: #27272d;
   --vscode-menu-selectionForeground: #ededf2;
   --vscode-inputValidation-warningBackground: #3a2a10;
   --vscode-inputValidation-warningBorder: #ffb547;
