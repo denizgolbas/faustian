@@ -168,15 +168,12 @@ fn card(from: &str, name: &str, op: &str, args: &Map<String, Value>, to: &Chat) 
             let on = args.get("on").and_then(Value::as_bool).unwrap_or(true);
             card["flag"] = json!(flag);
             card["on"] = json!(on);
-            let what = if flag == "starred" {
-                "star"
-            } else {
-                "important mark"
-            };
-            if on {
-                format!("{name} wants to give this chat its {what}.")
-            } else {
-                format!("{name} wants to take this chat's {what} away.")
+            // In the app's own words: starred is "Follow", important is "Mark Important".
+            match (flag == "starred", on) {
+                (true, true) => format!("{name} wants to follow this chat."),
+                (true, false) => format!("{name} wants to stop following this chat."),
+                (false, true) => format!("{name} wants to mark this chat important."),
+                (false, false) => format!("{name} wants to remove this chat's important mark."),
             }
         }
         _ => {
@@ -532,5 +529,40 @@ pub(in crate::hub) fn expire_on_load(chat: &mut Chat) {
             it.insert("decision".into(), json!("reject_once"));
             it.insert("decidedBy".into(), json!("restart"));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A flag card says it in the app's own words: "Follow" for starred, "Mark Important".
+    #[test]
+    fn a_flag_card_says_follow_and_important_as_the_app_does() {
+        let to = Chat::new(
+            "w:2".into(),
+            "Chat 2".into(),
+            "claude".into(),
+            "/w".into(),
+            0,
+        );
+        let title = |flag: &str, on: bool| {
+            let args = json!({"chat": "w:2", "flag": flag, "on": on});
+            card("w:1", "Chat 1", "team.flag", args.as_object().unwrap(), &to).1
+        };
+        assert_eq!(
+            [
+                title("starred", true),
+                title("starred", false),
+                title("important", true),
+                title("important", false),
+            ],
+            [
+                "Chat 1 wants to follow this chat.",
+                "Chat 1 wants to stop following this chat.",
+                "Chat 1 wants to mark this chat important.",
+                "Chat 1 wants to remove this chat's important mark.",
+            ]
+        );
     }
 }
