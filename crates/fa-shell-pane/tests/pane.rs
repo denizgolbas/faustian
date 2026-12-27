@@ -5802,6 +5802,185 @@ fn the_projects_view_adds_and_deletes_items() {
     );
 }
 
+/// "Yeni proje" (v2's questions): "Klasör seç…" (`projectFolder`) opens the window's picker,
+/// whose folder is the new project's (not a new agent's); "Oluştur" (`projectCreate`) is the
+/// hub's `project.create`, one at a time. Made: shown, said once, the list read again. Not
+/// made: why, in Turkish where the pane has words for it (v2's English words, or their codes).
+#[test]
+fn the_projects_view_makes_a_project() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(a(json!({"op": "projectFolder"})), Ask::ProjectFolder);
+    assert_eq!(
+        a(
+            json!({"op": "projectCreate", "folder": " /w/new ", "title": "  Yeni  ",
+            "goal": "  Bir hedef ", "baseBranch": " dev ", "personal": true})
+        ),
+        Ask::ProjectCreate {
+            folder: "/w/new".into(),
+            title: "Yeni".into(),
+            goal: "Bir hedef".into(),
+            base_branch: Some("dev".into()),
+            personal: true
+        }
+    );
+    assert_eq!(
+        a(
+            json!({"op": "projectCreate", "folder": "/w/new", "title": "x".repeat(300),
+            "baseBranch": " ", "personal": "yes"})
+        ),
+        Ask::ProjectCreate {
+            folder: "/w/new".into(),
+            title: "x".repeat(fa_shell_pane::state::PROJECT_TITLE_MAX),
+            goal: String::new(),
+            base_branch: None,
+            personal: false
+        }
+    );
+    for m in [
+        json!({"op": "projectCreate", "folder": "/w/new", "title": " "}),
+        json!({"op": "projectCreate", "title": "Yeni"}),
+    ] {
+        assert_eq!(a(m), Ask::Nothing);
+    }
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let again = calls(&out)[0];
+    assert_eq!(again.op, "project.snapshot");
+    p.on_hub(HubIn::Reply {
+        tag: again.tag.unwrap(),
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": []})),
+    });
+
+    // "Klasör seç…": the picker; given up, nothing; picked, the new project's folder only.
+    let out = p.on_page(&area(json!({"op": "projectFolder"})));
+    assert_eq!(apps(&out), vec![&App::PickFolder]);
+    assert!(p.folder_picked(None).is_empty());
+    let out = p.on_page(&area(json!({"op": "projectFolder"})));
+    assert_eq!(apps(&out), vec![&App::PickFolder]);
+    let out = p.folder_picked(Some("/w/new".into()));
+    assert_eq!(
+        state_of(&out)["areaData"]["projects"]["newFolder"],
+        "/w/new"
+    );
+    assert!(
+        posts(&out).iter().all(|e| e.t != "shell.pageMsg"),
+        "no new agent's place"
+    );
+    // The next pick is a new agent's again.
+    let out = p.folder_picked(Some("/w/other".into()));
+    assert_eq!(page_msg(&out)["msg"]["op"], "newPlace");
+
+    // Refused: why, in Turkish where the pane has words for it.
+    let made = |p: &mut ShellPane| {
+        let out = p.on_page(&area(json!({"op": "projectCreate", "folder": "/w/new",
+            "title": "Yeni", "goal": "Hedef", "personal": false})));
+        let c = calls(&out)[0];
+        assert_eq!(
+            (c.op, &c.args),
+            (
+                "project.create",
+                &json!({"folder": "/w/new", "title": "Yeni", "goal": "Hedef", "personal": false})
+            )
+        );
+        assert_eq!(state_of(&out)["areaData"]["projects"]["creating"], true);
+        // One at a time.
+        assert!(
+            p.on_page(&area(json!({"op": "projectCreate", "folder": "/w/new",
+            "title": "Yeni"})))
+                .is_empty()
+        );
+        c.tag.unwrap()
+    };
+    let tag = made(&mut p);
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "this folder already has a project".into(),
+        detail: json!({}),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "this folder already has a project"
+    } else {
+        "Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç."
+    };
+    assert_eq!(pj["createNote"], text);
+    assert_eq!(pj["creating"], false);
+    assert_eq!(pj["newFolder"], "/w/new", "the questions stay as they were");
+    assert_eq!(pj["pick"], "p2");
+    // The hub's error with no code (its English words): said the same.
+    let tag = made(&mut p);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("the folder does not exist".into()),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "the folder does not exist"
+    } else {
+        "Bu klasör yok. Başka bir klasör seç."
+    };
+    assert_eq!(pj["createNote"], text);
+    assert_eq!(pj["createAnswers"], 2);
+
+    // Made: picked and shown (its snapshot is the answer), said once; the list read again.
+    let tag = made(&mut p);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(
+            json!({"id": "p9", "title": "Yeni", "folder": "/w/new", "rootId": "g",
+            "items": [{"id": "g", "title": "Yeni", "parent": null}]}),
+        ),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!(pj["pick"], "p9");
+    assert_eq!(pj["snap"]["rootId"], "g");
+    assert_eq!(
+        pj["created"],
+        json!({"id": "p9", "title": "Yeni", "restored": false})
+    );
+    assert_eq!(pj["createNote"], Value::Null);
+    assert_eq!(pj["newFolder"], Value::Null);
+    let list = calls(&out)[0];
+    assert_eq!(list.op, "project.list");
+    let out = p.on_hub(HubIn::Reply {
+        tag: list.tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"},
+            {"id": "p9", "title": "Yeni", "folder": "/w/new"}])),
+    });
+    assert_eq!(state_of(&out)["areaData"]["projects"]["pick"], "p9");
+
+    // The words by their codes, and v2's English the hub gives.
+    let tr = |detail: Value, text: &str| {
+        fa_shell_pane::state::project_create_refusal_in(
+            fa_shell_pane::state::Lang::Tr,
+            &detail,
+            text,
+        )
+    };
+    assert_eq!(
+        tr(json!({}), "the folder does not exist").as_deref(),
+        Some("Bu klasör yok. Başka bir klasör seç.")
+    );
+    assert_eq!(
+        tr(json!({}), "a project needs a title").as_deref(),
+        Some("Bir başlık gerekli.")
+    );
+    assert_eq!(
+        tr(json!({"code": "project_exists"}), "").as_deref(),
+        Some("Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç.")
+    );
+    assert_eq!(
+        tr(json!({"code": "project_create_ui_only"}), "").as_deref(),
+        Some("Proje yalnız Faustian uygulamasından açılabilir.")
+    );
+    assert_eq!(tr(json!({}), "the disk is full"), None);
+}
+
 /// The detail moves an item ("Şunun altına taşı…", "Yukarı", "Aşağı": `itemMove`) with the
 /// hub's `item.move`: under another item, before or after one beside it; never the goal, nor
 /// to an item the project has not. Then the project is read again. Refused: why, by the item,
