@@ -8,7 +8,8 @@
 //! sends them (keydown, then keypress unless the keydown was taken, then input).
 //!
 //! With `FAUSTIAN_LOOK_DIR` set, the window before and after ⌃` is saved there
-//! (`term-0-before.png`, `term-1-after.png`).
+//! (`term-0-before.png`, `term-1-after.png`), and before the app closes and after it opens
+//! again (`term-2-before-restart.png`, `term-3-after-restart.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -132,6 +133,26 @@ fn run(d: &Driven, line: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Gives the program a plain prompt (`$ `, none of the machine's or the user's names) on a
+/// cleared screen, and waits until the screen is just that prompt, so that what is typed next
+/// is not echoed before the screen is cleared.
+fn plain_prompt(d: &Driven) -> Result<(), String> {
+    run(d, "PS1='$ '; clear")?;
+    let until = format!(
+        "const s = (() => {{ {TEXT_JS} }})(); \
+         return s.split('\\n').map((l) => l.trim()).filter((l) => l).join('\\n') === '$' ? s : null;"
+    );
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| {
+        let so_far = in_term(d, TEXT_JS).unwrap_or_default();
+        format!("waiting for a cleared screen with a plain prompt: {e}; it shows {so_far}")
+    })?;
+    Ok(())
+}
+
 /// The window as the user sees it, put together from the top bar's frame, the shell page under
 /// it and the drawer (when open) at the bottom; saved as `name` when `FAUSTIAN_LOOK_DIR` is set.
 /// Checks that the drawer drew something.
@@ -251,7 +272,7 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
         // machine's and the user's names in the prompt: the picture gets a plain one, and the
         // screen is cleared of the first.)
         shows(d, "$")?;
-        run(d, "PS1='$ '; clear")?;
+        plain_prompt(d)?;
         run(d, "echo \"merhaba $((6*7))\"")?;
         let text = shows(d, "merhaba 42")?;
         let user = std::env::var("USER").unwrap_or_default();
@@ -373,11 +394,14 @@ fn only_the_hub_answers_the_programs_queries() {
         open_drawer(d)?;
         shows(d, "$")?;
         // The program reads up to the R that ends a cursor report, then waits a second for
-        // another one (`read -t 1`: time inside the program, not the test's).
+        // another one (`read -t 1`: time inside the program, not the test's). Echo is off
+        // before it asks, as a program that asks the terminal does: else an answer that comes
+        // before `read` turns echo off is echoed on the screen, before the line it prints.
         run(
             d,
-            "printf '\\033[6n'; IFS= read -rs -t 5 -d R a; printf 'one:%s:\\n' \"${a#*[}\"; \
-             IFS= read -rs -t 1 -d R b; printf 'two:%s:\\n' \"${#b}\"",
+            "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a; \
+             printf 'one:%s:\\n' \"${a#*[}\"; \
+             IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"",
         )?;
         let text = line(d, "^two:\\d+:$")?;
         let one = text
@@ -536,8 +560,11 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
     });
 }
 
-/// The terminal lives in the hub: the window closes (the hub stays, a terminal runs in it), and
-/// the next window's drawer shows the same terminal with what it printed before.
+/// The terminal lives in the hub: the app closes as ⌘Q closes it (the window's own close; the
+/// hub stays, a terminal runs in it), and the next app's drawer shows the same terminal, with
+/// what it printed before and the same program (its process number, `$$`, is the one before).
+/// With `FAUSTIAN_LOOK_DIR` set, the window before the app closes and after it opens again is
+/// saved there (`term-2-before-restart.png`, `term-3-after-restart.png`).
 #[test]
 fn the_terminal_outlives_the_window() {
     let s = Scratch::new();
@@ -545,21 +572,48 @@ fn the_terminal_outlives_the_window() {
     s.sign_in("claude");
     let env = quiet_shell(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The number on the line `name-<digits>` the program printed.
+    let number = |text: &str, name: &str| -> Option<String> {
+        text.lines().find_map(|l| {
+            let n = l.strip_prefix(name)?.strip_prefix('-')?;
+            (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then(|| n.to_string())
+        })
+    };
+    let mut before = None;
     driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
         shows(d, "$")?;
-        run(d, "echo \"kaldı-$((40+2))\"")?;
-        shows(d, "kaldı-42")?;
+        plain_prompt(d)?;
+        run(d, "echo \"kaldı-$((40+2))\"; echo \"kabuk-$$\"")?;
+        let text = line(d, "^kabuk-\\d+$")?;
+        before = number(&text, "kabuk");
+        look(d, &dir, "term-2-before-restart.png", true)?;
         Ok(())
     });
+    let before = before.expect("the program's number");
     let hub = s.hub_pid().expect("the hub runs on with its terminal");
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "kaldı-42")?;
-        run(d, "echo \"yine-$((40+3))\"")?;
-        shows(d, "yine-43")?;
+        let text = shows(d, "kaldı-42")?;
+        assert_eq!(
+            number(&text, "kabuk").as_deref(),
+            Some(before.as_str()),
+            "what it printed before: {text}"
+        );
+        look(d, &dir, "term-3-after-restart.png", true)?;
+        run(d, "echo \"yine-$$\"")?;
+        let text = line(d, "^yine-\\d+$")?;
+        assert_eq!(
+            number(&text, "yine").as_deref(),
+            Some(before.as_str()),
+            "the same program: {text}"
+        );
         Ok(())
     });
     assert_eq!(s.hub_pid(), Some(hub), "the same hub, the same terminal");
