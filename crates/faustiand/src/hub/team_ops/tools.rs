@@ -14,6 +14,10 @@
 //!   says who stopped it (a `stopped_by {name, chat}` notice). Refused: `team_unknown_chat
 //!   {chat}` (a chat outside the team is refused as one that does not exist),
 //!   `team_own_chat {}`, `team_closed {chat}`.
+//! - `team.flag {chat, flag, on}` (`set_chat_flag`) → `{chat, flag, on}`: marks a team chat
+//!   (the caller's own among them) for the user, as the user's `chat.flag` does: `starred`
+//!   (followed) or `important`. Refused: `team_unknown_chat {chat}`, `team_closed {chat}`,
+//!   `team_bad_args {arg}` (a flag that is neither, an `on` that is no boolean).
 
 use super::{Answer, Hub, closed, limits, team_chat, team_off, unknown_chat};
 use crate::chats::Notice;
@@ -132,5 +136,40 @@ impl Hub {
             });
         }
         Ok(Answer::Now(answer))
+    }
+
+    /// `team.flag`: whoever calls it, the mark is the user's (their chat list shows it).
+    pub(in crate::hub) fn team_flag(&self, args: &Map<String, Value>) -> Result<Answer, Notice> {
+        let bad = |arg: &str, says: &str| {
+            Notice::new("team_bad_args", json!({"arg": arg}), says.to_string())
+        };
+        let flag = args.get("flag").and_then(Value::as_str).unwrap_or("");
+        if !matches!(flag, "starred" | "important") {
+            return Err(bad("flag", "flag is starred or important."));
+        }
+        let on = args
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| bad("on", "on is true (set the mark) or false (clear it)."))?;
+        let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        let key = {
+            let chats = self.chats.lock().unwrap();
+            let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
+            if target.chat.closed {
+                return Err(closed(&target.chat.key));
+            }
+            target.chat.key.clone()
+        };
+        let mut by_key = Map::new();
+        by_key.insert("chat".into(), json!(key));
+        by_key.insert("flag".into(), json!(flag));
+        by_key.insert("on".into(), json!(on));
+        self.flag_chat(&by_key).map(Answer::Now).map_err(|e| {
+            Notice::new(
+                "team_flag_failed",
+                json!({"error": e.message}),
+                format!("The mark could not be set: {}", e.message),
+            )
+        })
     }
 }
