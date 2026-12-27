@@ -124,3 +124,16 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
   .fa-pj-body { grid-template-columns: minmax(0, 1fr); }
   .fa-pj-tree { display: none; }
 }
+/* A part of the item that can be written (`item.edit`): its pencil beside it, shown on hover
+   and when focused; v2's "Henüz açıklama yok. Yazmak için tıkla." where there is none. */
+.fa-pj-editable { position: relative; display: flex; align-items: flex-start; gap: 6px; }
+.fa-pj-editable > :first-child { flex: 1; min-width: 0; }
+.fa-pj-editable > [title] { cursor: text; }
+.fa-pj-pen { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; border: 0; background: transparent; color: var(--tx3); opacity: 0; }
+.fa-pj-editable:hover .fa-pj-pen, .fa-pj-pen:focus-visible { opacity: 1; }
+.fa-pj-pen:hover:not(:disabled) { background: var(--bg3); color: var(--tx); }
+.fa-pj-pen:focus-visible, .fa-pj-none:focus-visible, .fa-pj-editor input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-pj-none { text-align: left; padding: 6px 0; border: 0; background: transparent; color: var(--tx3); font: 13px var(--sans); }
+.fa-pj-none:hover:not(:disabled) { color: var(--tx2); }
+.fa-pj-editor input { height: 30px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 14px var(--sans); padding: 0 8px; }
+.fa-pj-editor textarea:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
