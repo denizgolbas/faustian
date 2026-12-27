@@ -74,7 +74,7 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
-        json!({"reach": "ask", "always": []}),
+        json!({"reach": "ask", "always": [], "chats": []}),
         "the default asks the user"
     );
 
@@ -117,7 +117,7 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
-        json!({"reach": "linked", "always": []}),
+        json!({"reach": "linked", "always": [], "chats": []}),
         "kept when the hub starts again"
     );
     stop(app, &root).await;

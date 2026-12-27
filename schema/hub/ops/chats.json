@@ -1599,7 +1599,7 @@
       "cli": {
         "none": "the app's settings; the user's setting, not the CLI's"
       },
-      "description": "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file.",
+      "description": "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file. chats: the names of the chats in those pairs, each with whether it is closed (a deleted chat's pairs go with it), so a closed one is named too.",
       "args": {
         "type": "object",
         "properties": {},
@@ -1627,11 +1627,35 @@
               }
             },
             "description": "Two chats' keys each, the smaller first."
+          },
+          "chats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "chat": {
+                  "type": "string"
+                },
+                "nickname": {
+                  "type": "string"
+                },
+                "closed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "chat",
+                "nickname",
+                "closed"
+              ]
+            },
+            "description": "Each chat in those pairs the hub has: its key, its name and whether it is closed."
           }
         },
         "required": [
           "reach",
-          "always"
+          "always",
+          "chats"
         ]
       }
     },

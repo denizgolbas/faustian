@@ -120,7 +120,7 @@ impl Events {
         self.push("projects.changed", data);
     }
 
-    /// The user's reach setting or its always pairs changed: what `reach.get` gives now.
+    /// The user's reach setting or its always pairs changed: `reach.get`'s reach and always now.
     pub fn reach(&mut self, now: Map<String, Value>) {
         self.push("reach.changed", now);
     }

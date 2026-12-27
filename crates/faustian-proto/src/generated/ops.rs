@@ -818,6 +818,8 @@ pub struct ReachGetData {
     pub reach: ReachGetDataReach,
     /// Two chats' keys each, the smaller first.
     pub always: Vec<Vec<String>>,
+    /// Each chat in those pairs the hub has: its key, its name and whether it is closed.
+    pub chats: Vec<ReachGetDataChats>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -844,6 +846,13 @@ impl ReachGetDataReach {
             ReachGetDataReach::Unknown => "",
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachGetDataChats {
+    pub chat: String,
+    pub nickname: String,
+    pub closed: bool,
 }
 
 /// `reach.set` arguments.
@@ -4200,7 +4209,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's settings; the user's setting, not the CLI's"),
-        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file.",
+        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file. chats: the names of the chats in those pairs, each with whether it is closed (a deleted chat's pairs go with it), so a closed one is named too.",
         args: &[],
         has_data: true,
     },

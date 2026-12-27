@@ -109,7 +109,7 @@ use faustian_hub_wire::{Conn, Handler, HubError, Lane};
 use faustian_proto::{Call, ErrorCode, Role};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -3541,7 +3541,7 @@ impl Handler for Hub {
             }
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
-            "reach.get" => Ok(self.reach_now()),
+            "reach.get" => Ok(self.reach_seen()),
             "reach.set" => self.set_reach(conn, &args),
             "reach.unlink" => self.unlink_reach(conn, &args),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
@@ -3581,7 +3581,30 @@ impl Hub {
         json!({"reach": r.saved.reach.word(), "always": always})
     }
 
-    /// `reach.changed`: what `reach.get` gives now. Takes the reach lock and lets it go before
+    /// `reach.get`: [`Hub::reach_now`] and the chats in its pairs (`chats: [{chat, nickname,
+    /// closed}]`, each once, those the hub has), so the settings name a closed chat too. The
+    /// chats lock first, then the reach lock (its order).
+    fn reach_seen(&self) -> Value {
+        let chats = self.chats.lock().unwrap();
+        let mut now = self.reach_now();
+        let keys: BTreeSet<&str> = now["always"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let seen: Vec<Value> = keys
+            .into_iter()
+            .filter_map(|key| chats.get(key))
+            .map(|e| json!({"chat": e.chat.key, "nickname": e.chat.nickname, "closed": e.chat.closed}))
+            .collect();
+        now["chats"] = Value::Array(seen);
+        now
+    }
+
+    /// `reach.changed`: `reach.get`'s reach and always now. Takes the reach lock and lets it go before
     /// the events lock (the two are never held together).
     fn reach_changed(&self) {
         if let Value::Object(now) = self.reach_now() {

@@ -540,7 +540,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!(check_args("reach.set", Some(&setting)), "");
     // With the pairs the user let reach each other for good.
     let saved = serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]]});
-    assert_eq!(check_data("reach.get", Some(&saved)), "");
+    // reach.get names the pairs' chats, a closed one too.
+    let mut seen = saved.clone();
+    seen["chats"] = serde_json::json!([{"chat": "hub:1", "nickname": "Chat 1", "closed": false},
+        {"chat": "hub:3", "nickname": "Docs", "closed": true}]);
+    assert_eq!(check_data("reach.get", Some(&seen)), "");
+    assert_ne!(check_data("reach.get", Some(&saved)), "", "chats is said");
     assert_ne!(
         check_data("reach.get", Some(&setting)),
         "",
