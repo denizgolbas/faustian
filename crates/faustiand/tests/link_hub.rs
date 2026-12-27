@@ -48,10 +48,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         2,
         "whoami: a local client without a token or a chat is the user's terminal",
-        Waits(
-            "ktn3hv",
-            "faustiand has no whoami, and its welcome names no grants (g19yb1 HUB-32)",
-        ),
+        Here("a_local_client_is_the_users_terminal_and_says_its_grants"),
     ),
     (
         3,
@@ -189,10 +186,7 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         27,
         "the terminal has the items, projects, devices and docker grants",
-        Waits(
-            "ktn3hv",
-            "the caller's grants come with whoami (g19yb1 HUB-32)",
-        ),
+        Here("a_local_client_is_the_users_terminal_and_says_its_grants"),
     ),
     (
         28,
@@ -588,5 +582,58 @@ async fn a_team_tools_arguments_are_checked_against_the_table() {
     // Within the table, the same call reads.
     let page = tool(&c, &a, "read_chat", json!({"chat": b, "limit": 100})).await;
     assert_eq!(page["chat"], b.as_str(), "{page}");
+    stop(c, &root).await;
+}
+
+/// Checks 2 and 27: a local client with no chat is the user's terminal, and `whoami` says the
+/// grants of the table it has: all but the app's own `ui`, which only the app has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_local_client_is_the_users_terminal_and_says_its_grants() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let me = c.call_raw("whoami", json!({})).await.unwrap();
+    assert_eq!(
+        (&me["role"], &me["name"]),
+        (&json!("terminal"), &json!("faustian-cli")),
+        "{me}"
+    );
+    let grants: Vec<&str> = me["grants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for g in [
+        "read",
+        "control",
+        "jobs",
+        "jobsAdmin",
+        "items",
+        "projects",
+        "devices",
+        "docker",
+    ] {
+        assert!(grants.contains(&g), "{g} in {grants:?}");
+    }
+    assert!(
+        !grants.contains(&"ui"),
+        "the terminal is not the app: {grants:?}"
+    );
+
+    let mut o = opts(&root);
+    o.link.role = faustian_proto::Role::Ui;
+    let app = HubClient::connect(o).await.unwrap();
+    let me = app.call_raw("whoami", json!({})).await.unwrap();
+    assert_eq!(me["role"], "ui", "{me}");
+    assert!(
+        me["grants"].as_array().unwrap().contains(&json!("ui")),
+        "{me}"
+    );
+    assert_ne!(
+        me["client"],
+        c.call_raw("whoami", json!({})).await.unwrap()["client"]
+    );
+    app.close().await;
     stop(c, &root).await;
 }

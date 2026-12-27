@@ -4128,6 +4128,24 @@ impl Hub {
     }
 }
 
+/// `whoami` on the hub's own socket: who is calling and what it may do, as v2 said it. Only
+/// processes of the same user reach this socket, and it checks no grant but `ui` (the app's
+/// own), so the app has every grant of the table and the user's terminal (`cli`, `client`) every
+/// one but `ui`; v2 called such a caller `terminal`.
+fn whoami(conn: &Conn) -> Value {
+    let ui = conn.role() == Role::Ui;
+    let role = match conn.role() {
+        Role::Cli | Role::Client => json!("terminal"),
+        other => json!(other),
+    };
+    let grants: std::collections::BTreeSet<&str> = faustian_proto::OPS
+        .iter()
+        .map(|o| o.grant)
+        .filter(|g| ui || *g != "ui")
+        .collect();
+    json!({"role": role, "client": conn.label(), "name": conn.name(), "grants": grants})
+}
+
 /// Pokes the hub when dropped: at the end of a call, whichever way it ends ([`Hub::poke`]).
 struct PokeAfter<'a>(&'a Hub);
 
@@ -4151,6 +4169,7 @@ impl Handler for Hub {
                 .or_insert_with(|| conn.clone());
         }
         let r = match call.op.as_str() {
+            "whoami" => Ok(whoami(conn)),
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
                 "version": env!("CARGO_PKG_VERSION"),
