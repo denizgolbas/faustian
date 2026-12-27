@@ -2465,8 +2465,17 @@ fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
             "island.wait_for",
             json!({"island": "shell", "selector": ".fa-notice[role=alert]", "timeout_ms": 20000}),
         )?;
+        if let Some(dir) = &look {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("handed-from-gone.png")}),
+            )?;
+        }
         let said = said["text"].as_str().unwrap_or_default();
-        assert!(said.starts_with("Sohbet yeniden açılmadı: "), "{said}");
+        assert!(
+            said.starts_with("Sohbet yeniden açılmadı: o sohbet silinmiş."),
+            "{said}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
