@@ -47,6 +47,11 @@
     ["Yarım kaldı", "Interrupted"],
     ["Devam et", "Continue"],
     ["Mesajını bekliyor", "Waiting for your message"],
+    // The chat's head (its badge and its stop button, #669).
+    ["İzin istiyor", "Asks for permission"],
+    ["Soru soruyor", "Asks a question"],
+    ["Alt işler yürütülüyor", "Helpers at work"],
+    ["Durdur", "Stop"],
     ["Hata ile bitti", "Ended with an error"],
     ["Durduruldu", "Stopped"],
     ["Boşta", "Idle"],
