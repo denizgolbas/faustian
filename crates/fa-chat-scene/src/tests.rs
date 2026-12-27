@@ -30,8 +30,11 @@ fn the_origin_serves_the_page_the_shim_the_bridge_and_v2s_files() {
     assert!(ct.starts_with("text/css"));
     let css = String::from_utf8_lossy(&css);
     assert!(css.contains("[data-act=\"commands\"]"));
-    // The composer's "+" is wired (attach.pick): not hidden.
-    assert!(!css.contains("[data-act=\"attach\"]"));
+    // The composer's "+" is wired (attach.pick): drawn as design/'s clip, not hidden.
+    assert!(
+        !css.split('}')
+            .any(|rule| rule.contains("[data-act=\"attach\"]") && rule.contains("display: none"))
+    );
     assert!(
         f.get("/chat/compat.js")
             .unwrap()

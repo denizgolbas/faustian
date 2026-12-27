@@ -1846,6 +1846,7 @@ dependencies = [
  "jiff",
  "s1-bridge",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
