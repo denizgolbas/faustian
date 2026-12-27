@@ -333,3 +333,96 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
         }
     }
 }
+
+/// The memory a process has to itself (its pages no other process shares: the system's
+/// libraries are not counted, each chat's server costs this much more).
+#[cfg(target_os = "macos")]
+fn private_bytes(pid: u32) -> u64 {
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let buffer = (&raw mut info).cast::<libc::rusage_info_t>();
+    // SAFETY: `buffer` points at a `rusage_info_v2`, the flavor asked for.
+    let r = unsafe { libc::proc_pid_rusage(pid.cast_signed(), libc::RUSAGE_INFO_V2, buffer) };
+    assert_eq!(r, 0, "proc_pid_rusage");
+    info.ri_phys_footprint
+}
+
+#[cfg(target_os = "linux")]
+fn private_bytes(pid: u32) -> u64 {
+    let rollup = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).unwrap();
+    rollup
+        .lines()
+        .filter(|l| l.starts_with("Private_Clean:") || l.starts_with("Private_Dirty:"))
+        .filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .sum::<u64>()
+        * 1024
+}
+
+/// A chat's MCP server (`faustiand mcp`, one for each agent chat) costs at most half of what
+/// Faustian 2's Node server did (17 MB of its own, measured on macOS): at most 8 MB of memory
+/// of its own once it listed its tools and answered a call from the hub (g19yb1, CLI-1.13).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chats_mcp_server_costs_at_most_half_of_v2s() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("w");
+    std::fs::create_dir_all(&work).unwrap();
+    start(&c, &work, "hello", true).await;
+    // The server as the chat's agent starts it, with what its session gave.
+    let s = servers(&work)[0].clone();
+    let mut cmd = std::process::Command::new(s["command"].as_str().unwrap());
+    cmd.args(
+        s["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str),
+    );
+    for e in s["env"].as_array().unwrap() {
+        cmd.env(e["name"].as_str().unwrap(), e["value"].as_str().unwrap());
+    }
+    let mut server = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap());
+    let mut ask = |id: u64, method: &str, params: Value| -> Value {
+        let m = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(to, "{m}").unwrap();
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    };
+    ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"}}),
+    );
+    let tools = ask(2, "tools/list", json!({}));
+    assert!(tools["result"]["tools"].as_array().unwrap().len() >= 10);
+    let listed = ask(
+        3,
+        "tools/call",
+        json!({"name": "list_chats", "arguments": {}}),
+    );
+    assert_eq!(listed["result"]["isError"], json!(null), "{listed}");
+    assert_eq!(
+        listed["result"]["structuredContent"]["chats"][0]["you"], true,
+        "the hub answered: {listed}"
+    );
+
+    let own = private_bytes(server.id());
+    assert!(
+        own <= 8 * 1024 * 1024,
+        "{} KB of its own, more than half of v2's 17 MB",
+        own / 1024
+    );
+    drop(to);
+    server.wait().unwrap();
+    stop(c, &root).await;
+}
