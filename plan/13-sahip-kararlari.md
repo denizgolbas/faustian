@@ -535,3 +535,16 @@ Hub yazarının (srgfc4) tasarımı onaylandı; üç PR hâlinde gelir (okuma, i
 - Kullanıcı durdurur: tek sohbeti her zamanki gibi, bir ekibi "Ekibi durdur" ile (o sohbet ve başlattıkları).
 - Bu bir kum havuzu değildir: ajan kullanıcının kendi hesabıyla çalışır; sınır, ajana sunulan araçlardadır. v2'de de böyleydi.
 - Sonraki dilimlere kalan: kullanıcıya sorma ("şu sohbete yazsın mı", "devam etsin mi"), dış MCP istemcileri.
+
+## Karar: RUSTSEC-2026-0724 geçici olarak yok sayıldı (27 Aralık 2026)
+
+Koordinatör kararı (Düdüklü Vahit). Sürekli kırmızı bir denetim yeni uyarıları gizler; bu yüzden uyarı `deny.toml`'da
+yalnız bu kimlikle, gerekçesiyle yok sayılır.
+
+- Gerekçe: zbus 5.19.0 yalnız Linux'ta, accesskit_unix üzerinden gelir; 5.x'te düzeltme yok. Etki: aynı kullanıcının
+  oturum veriyolundaki yerel bir program Linux'ta erişilebilirlik bağlantısını kesebilir, uygulama düşmez. zbus'ın 6.x
+  kopyası 6.9.0'da (#675).
+- Takip: AccessKit/accesskit#881, #927; odilia-app/atspi#391.
+- Koşul (a): accesskit_unix zbus 6'ya geçince yok sayma silinir.
+- Koşul (b): herkese açık bir Linux derlemesi dağıtılmadan önce bu satır yeniden ele alınır; o güne kadar çözülmediyse
+  sahibe sorulur.
