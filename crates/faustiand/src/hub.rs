@@ -3490,6 +3490,7 @@ impl Handler for Hub {
             })),
             "accounts.add" => me.add_account(&args),
             "accounts.update" => me.update_account(&args),
+            "accounts.signIn" => me.sign_in_account(conn, &args),
             "accounts.remove" => me.remove_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
@@ -3833,6 +3834,72 @@ impl Hub {
             .find(|r| r["id"] == id)
             .unwrap_or_else(|| json!({"id": id}));
         Ok(json!({"account": row}))
+    }
+
+    /// `accounts.signIn {id, cols, rows}`: the account card's "Giriş yap" (plan/05-deep §6.3).
+    /// Claude Code with the account's folder (`CLAUDE_CONFIG_DIR`) in a terminal of the hub
+    /// (purpose `signin`), which the app shows in the card; the folder's watch sees the sign-in
+    /// and `accounts.changed` says it. Only the app's own connection opens one, as with
+    /// `term.open`. An account's sign-in terminal still running is given again.
+    fn sign_in_account(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(HubError::new(
+                ErrorCode::Refused,
+                "accounts.signIn: only the Faustian app opens terminals",
+            ));
+        }
+        let id = args
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("accounts.signIn needs id"))?;
+        if agent::check_account(id).is_err() || id.starts_with('.') {
+            return Err(bad(format!(
+                "accounts.signIn: {id:?} is not an account (a plain folder name in accounts)"
+            )));
+        }
+        let size = crate::term::size_arg(args)?;
+        let dir = agent::account_dir(&self.root, id);
+        if !dir.is_dir() {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no account {id:?}"),
+            ));
+        }
+        let Some(claude) = agent::which("claude") else {
+            let command = agent::claude_install_command();
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "sign_in_no_claude",
+                    json!({"command": command}),
+                    format!("Claude Code is not installed; install it with: {command}"),
+                ),
+            ));
+        };
+        let claude = claude.to_string_lossy().into_owned();
+        // A .cmd (npm's) runs through cmd.exe; a program on its own.
+        let (program, list) = if cfg!(windows) && claude.to_ascii_lowercase().ends_with(".cmd") {
+            ("cmd.exe".to_string(), vec!["/c".to_string(), claude])
+        } else {
+            (claude, Vec::new())
+        };
+        let env = vec![(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            dir.to_string_lossy().into_owned(),
+        )];
+        let label = self
+            .accounts()
+            .into_iter()
+            .find(|r| r["id"] == id)
+            .and_then(|r| r["label"].as_str().map(str::to_string))
+            .unwrap_or_else(|| id.to_string());
+        let mut answer = self
+            .terms
+            .open_sign_in(id, program, list, env, size, label)?;
+        if let Some(then) = agent::sign_in_then(&dir) {
+            answer["then"] = json!(then);
+        }
+        Ok(answer)
     }
 
     /// `accounts.remove {id}`: v2's Kaldır, once the app asked: its folder goes to the root's trash

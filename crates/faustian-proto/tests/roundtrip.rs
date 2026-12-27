@@ -1131,6 +1131,41 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         ),
         ""
     );
+    // "Giriş yap": a terminal of the hub, given with its size; only the app's.
+    let sign_in = op("accounts.signIn").unwrap();
+    assert!(sign_in.description.contains("sign_in_no_claude {command}"));
+    assert_eq!(
+        check_args(
+            "accounts.signIn",
+            Some(&serde_json::json!({"id": "claude-work", "cols": 80, "rows": 24}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "accounts.signIn",
+            Some(&serde_json::json!({"id": "claude-work"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "accounts.signIn",
+            Some(&serde_json::json!({"term": "t1", "pid": 7, "again": true, "then": "/login"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "term.list",
+            Some(
+                &serde_json::json!({"terms": [{"term": "t1", "title": "Work",
+                "purpose": "signin", "account": "claude-work", "cols": 80, "rows": 24,
+                "offset": 0}]})
+            )
+        ),
+        ""
+    );
     // "Hesap ekle": a Claude account of its own; its row back.
     let add = op("accounts.add").unwrap();
     assert!(add.description.contains("account_exists {id}"));

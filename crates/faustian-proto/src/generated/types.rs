@@ -2263,6 +2263,9 @@ pub struct TermInfo {
     pub purpose: TermInfoPurpose,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u64>,
+    /// The account a sign-in terminal (purpose signin, accounts.signIn) signs in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.
