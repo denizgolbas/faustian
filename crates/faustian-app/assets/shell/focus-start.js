@@ -294,6 +294,13 @@
       else if (el && el === there) putBack(spot, el);
       else if (el) el.focus({ preventScroll: true });
     }
+    // A row that kept focus as v2 drew the list anew (ajanlar.js keeps the rows that did not
+    // change), where another chat is shown now: focus goes on to that chat's row, as it would
+    // to a row drawn anew.
+    if (!L && !lost && a.matches && a.matches(ROWS) && spot && spot.row && nameOf(a) !== spot.row) {
+      const el = find(spot);
+      if (el) toRow(el);
+    }
     // The part may have more stops now than when focus was put back: the same count again.
     if (owed && document.activeElement === owed.el) {
       const el = find(owed.spot);
