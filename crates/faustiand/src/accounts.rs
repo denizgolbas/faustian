@@ -458,7 +458,8 @@ mod tests {
         assert_eq!(add(&root, "  İş   Hesabı ").unwrap(), "claude-is-hesabi");
         let cards = entries(&root);
         assert_eq!(cards[0], kept, "another card as it was");
-        let folder = root.join("accounts/claude-is-hesabi");
+        // Part by part, as `add` joins it: the card holds the system's separators (`\` on Windows).
+        let folder = root.join("accounts").join("claude-is-hesabi");
         assert_eq!(
             cards[1],
             json!({"id": "claude-is-hesabi", "tool": "claude", "label": "İş Hesabı",

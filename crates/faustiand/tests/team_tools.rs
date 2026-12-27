@@ -407,9 +407,14 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
     // Its agent said how near its limit it is.
     said(&c, &a, "rate-warning").await;
     let hub_rows = c.call_raw("accounts.list", json!({})).await.unwrap();
+    let spare_row = hub_rows["accounts"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == "spare"))
+        .expect("{hub_rows}");
     assert!(
-        hub_rows.to_string().contains("signIn")
-            && hub_rows.to_string().contains(&*accounts.to_string_lossy()),
+        spare_row["signIn"]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains(&*accounts.to_string_lossy())),
         "the user's own list has the sign-in command, which names the folder: {hub_rows}"
     );
 
@@ -455,14 +460,21 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
     );
 
     // Nothing private anywhere in what the agent got: no folder, email, token, sign-in
-    // command, or what its sign-in says.
+    // command, or what its sign-in says. A folder is looked for also as JSON writes it, so a
+    // Windows path's `\` is not missed.
     let all = echo.clone();
+    let folders = [dir.path(), accounts.as_path()].map(|p| p.to_string_lossy().into_owned());
+    let in_json = folders
+        .clone()
+        .map(|f| json!(f).to_string().trim_matches('"').to_owned());
     for private in [
         email,
         token,
         "uuid-1",
-        &dir.path().to_string_lossy(),
-        &accounts.to_string_lossy(),
+        &folders[0],
+        &folders[1],
+        &in_json[0],
+        &in_json[1],
         "CLAUDE_CONFIG_DIR",
         "\"signIn\"",
         "\"auth\"",

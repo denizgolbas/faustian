@@ -276,7 +276,8 @@ async fn an_account_is_added_with_its_card_and_says_how_to_sign_in() {
         ),
         "{r}"
     );
-    let folder = root.path().join("accounts/claude-is-hesabi");
+    // Part by part, as the hub joins it: the card holds the system's separators (`\` on Windows).
+    let folder = root.path().join("accounts").join("claude-is-hesabi");
     assert!(
         a["signIn"]["command"]
             .as_str()
