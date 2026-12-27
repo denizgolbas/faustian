@@ -210,6 +210,8 @@ struct State {
     next_sub: u64,
     exit: Option<Exit>,
     closing: bool,
+    /// Called once the program has ended ([`Terminal::on_exit`]).
+    on_exit: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 struct Shared {
@@ -273,11 +275,18 @@ impl Shared {
     }
 
     fn ended(&self, exit: Exit) {
-        let mut st = self.state();
-        st.exit = Some(exit.clone());
-        st.subs
-            .retain(|sub| sub.tx.send(Msg::Out(Output::Exit(exit.clone()))).is_ok());
-        self.exited.notify_all();
+        let then = {
+            let mut st = self.state();
+            st.exit = Some(exit.clone());
+            st.subs
+                .retain(|sub| sub.tx.send(Msg::Out(Output::Exit(exit.clone()))).is_ok());
+            self.exited.notify_all();
+            std::mem::take(&mut st.on_exit)
+        };
+        // Outside the lock: what is called may look at the terminal.
+        for f in then {
+            f();
+        }
     }
 
     /// Asks the program's process group to end (the first half of [`Terminal::close`]).
@@ -346,6 +355,7 @@ impl Terminal {
                 next_sub: 0,
                 exit: None,
                 closing: false,
+                on_exit: Vec::new(),
             }),
             exited: Condvar::new(),
             writer: Mutex::new(Some(writer)),
@@ -466,6 +476,18 @@ impl Terminal {
     /// How the program ended, once it has.
     pub fn exit(&self) -> Option<Exit> {
         self.shared.state().exit.clone()
+    }
+
+    /// Calls `f` once the program has ended (at once when it has already), on the thread that
+    /// saw it end. The hub uses it to look again whether it may stop.
+    pub fn on_exit(&self, f: impl FnOnce() + Send + 'static) {
+        let mut st = self.shared.state();
+        if st.exit.is_none() {
+            st.on_exit.push(Box::new(f));
+            return;
+        }
+        drop(st);
+        f();
     }
 
     /// Waits at most `timeout` for the program to end.

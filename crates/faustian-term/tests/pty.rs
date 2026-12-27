@@ -218,6 +218,23 @@ fn output_reaches_a_viewer_and_the_exit_code_comes_after() {
 }
 
 #[test]
+fn on_exit_is_called_when_the_program_ends_and_at_once_after() {
+    let home = tempfile::tempdir().unwrap();
+    let t = Terminal::open(probe_spawn("hello", home.path())).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let first = tx.clone();
+    t.on_exit(move || first.send("first").unwrap());
+    assert_eq!(rx.recv_timeout(WAIT).unwrap(), "first");
+    assert!(t.exit().is_some(), "called once the exit is known");
+    t.on_exit(move || tx.send("after").unwrap());
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        "after",
+        "an ended terminal calls at once"
+    );
+}
+
+#[test]
 fn input_reaches_the_program() {
     let home = tempfile::tempdir().unwrap();
     let t = Terminal::open(probe_spawn("echo", home.path())).unwrap();

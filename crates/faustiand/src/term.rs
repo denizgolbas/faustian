@@ -14,6 +14,8 @@
 //! - The program's environment is the hub's, with the user's program folders on `PATH`
 //!   ([`faustian_agent::program_path`]: an app started from the desktop has a short one) and
 //!   without Faustian's own variables, plus what `term.open` gives.
+//! - A terminal whose program runs keeps the hub: it does not stop when idle with no window
+//!   ([`Terms::running`]), so closing the app does not end the user's shells.
 //! - A terminal's input and output are never written to the hub's log.
 
 use std::collections::{BTreeMap, HashMap};
@@ -69,15 +71,32 @@ pub struct Terms {
     /// `PATH` for the programs terminals run; `None`: the hub's own.
     path: Option<OsString>,
     home: Option<PathBuf>,
+    /// Called when a terminal's program ends: the hub looks again whether it may stop.
+    ended: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Terms {
-    pub fn new(path: Option<OsString>, home: Option<PathBuf>) -> Terms {
+    pub fn new(
+        path: Option<OsString>,
+        home: Option<PathBuf>,
+        ended: Arc<dyn Fn() + Send + Sync>,
+    ) -> Terms {
         Terms {
             inner: Arc::default(),
             path,
             home,
+            ended,
         }
+    }
+
+    /// Terminals whose program still runs: they keep the hub (it does not stop when idle, nor on
+    /// `hub.stop {ifIdle}`), as an agent at work does.
+    pub fn running(&self) -> usize {
+        self.lock()
+            .terms
+            .values()
+            .filter(|e| e.terminal.exit().is_none())
+            .count()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -183,6 +202,8 @@ impl Terms {
             )
         })?;
         let pid = terminal.pid();
+        let ended = self.ended.clone();
+        terminal.on_exit(move || ended());
         let mut inner = self.lock();
         inner.next_term += 1;
         let term = format!("t{}", inner.next_term);
