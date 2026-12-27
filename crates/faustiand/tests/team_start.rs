@@ -360,7 +360,26 @@ async fn the_user_turns_a_team_off_and_stops_a_team_down_its_chain() {
         let m = meta(&c, chat).await;
         assert!(m.get("team").is_none(), "{chat}: {m}");
     }
-    let r = said(&c, &a, "team-call list_chats {}").await;
-    assert!(r.contains("[team list_chats refused: team_off"), "{r}");
+    // Every tool, with the token it had: none opens anything in this session.
+    for (tool, args) in [
+        ("list_chats", json!({})),
+        ("read_chat", json!({"chat": child})),
+        ("send_message", json!({"chat": child, "text": "x"})),
+        ("start_agent", json!({"prompt": "x"})),
+        ("wait_reply", json!({"messageId": "1"})),
+        ("stop", json!({"chat": child})),
+        (
+            "set_chat_flag",
+            json!({"chat": child, "flag": "starred", "on": true}),
+        ),
+        ("list_accounts", json!({})),
+        ("set_chat_option", json!({"chat": child, "model": "opus"})),
+    ] {
+        let r = said(&c, &a, &format!("team-call {tool} {args}")).await;
+        assert!(
+            r.contains(&format!("[team {tool} refused: team_off")),
+            "{r}"
+        );
+    }
     stop(c, &root).await;
 }

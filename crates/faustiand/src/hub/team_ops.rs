@@ -29,8 +29,10 @@
 //!   [`limits::READ_CHARS`] characters; `more` when earlier ones were left out.
 //!
 //! An op naming a chat the caller may not reach is refused `reach_refused {chat}` (the user lets
-//! agents reach only their own work) or `reach_not_yet {chat}` (the user would be asked: the card
-//! is the next slice); one that does not exist `team_unknown_chat {chat}`.
+//! agents reach only their own work); one the user is to be asked about waits while a card asks
+//! the user in that chat, and runs once the user lets it, or is refused `reach_denied`,
+//! `reach_no_answer`, `reach_asking` ([`ask`]); one that does not exist `team_unknown_chat
+//! {chat}`.
 //!
 //! - `team.start {prompt, folder?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
 //!   status}` as `team.send`: a new chat with the caller's account (on the team when the caller
@@ -56,6 +58,7 @@
 //! Its limits are [`crate::team::limits`]; a chain of agents' messages is counted as
 //! [`crate::team`] says.
 
+pub(super) mod ask;
 mod tools;
 
 use super::{Entry, Hub, Waiting, bad, cancel_perms, check_folder, set_waiting};
@@ -326,14 +329,15 @@ fn caller(chats: &BTreeMap<String, Entry>, token: &str) -> Option<String> {
 }
 
 /// The chat an op names (its key or nickname), when the caller `me` may reach it
-/// ([`crate::reach::can_message`] by the user's `setting`): its own chat, one on the same work,
-/// or any other as the setting says. Refused `reach_refused {chat}` (the setting lets agents
-/// reach only the same work), `reach_not_yet {chat}` (the user would be asked: the card is the
-/// next slice), `team_unknown_chat {chat}` when there is none.
+/// ([`crate::reach::can_message`] by the user's setting, and what the user said on cards,
+/// `seen`): its own chat, one on the same work, one the user let it reach, or any other as the
+/// setting says. Refused `reach_refused {chat}` (the setting lets agents reach only the same
+/// work), `reach_denied {chat}` and `reach_asking {chat}` ([`ask`]), `team_unknown_chat {chat}`
+/// when there is none; [`ASK`] `{chat}` when the user is to be asked ([`Hub::team_call`] asks).
 fn target<'a>(
     chats: &'a BTreeMap<String, Entry>,
     me: &str,
-    setting: reach::Reach,
+    seen: &ask::Seen,
     name: &str,
 ) -> Result<&'a Entry, Notice> {
     let e = chats
@@ -346,8 +350,10 @@ fn target<'a>(
     }
     let views: Vec<reach::Chat> = chats.values().map(view).collect();
     let mine = chats.get(me).map(view).ok_or_else(team_off)?;
-    match reach::can_message(setting, &views, &mine, &view(e)) {
+    let p = crate::reach_file::pair(me, key);
+    match reach::can_message(seen.setting, &views, &mine, &view(e)) {
         Value::Bool(true) => Ok(e),
+        _ if seen.open.contains(&p) => Ok(e),
         Value::Bool(false) => Err(Notice::new(
             "reach_refused",
             json!({"chat": key}),
@@ -356,16 +362,20 @@ fn target<'a>(
                  own work. Ask the user to pass your words on."
             ),
         )),
-        _ => Err(Notice::new(
-            "reach_not_yet",
-            json!({"chat": key}),
-            format!(
-                "{key} is not on your work: Faustian does not ask the user yet to let you reach \
-                 it. Ask the user to pass your words on, or to let agents reach every chat."
-            ),
-        )),
+        _ => match ask::refusal(key, seen, &p) {
+            Some(n) => Err(n),
+            None => Err(Notice::new(
+                ASK,
+                json!({"chat": key}),
+                format!("The user is to be asked whether you may reach {key}."),
+            )),
+        },
     }
 }
+
+/// [`target`]'s word for "ask the user": [`Hub::team_call`] then puts a card in the chat; it is
+/// never a caller's refusal.
+const ASK: &str = "reach_ask";
 
 fn number(key: &str) -> u64 {
     crate::store::number_of(key).unwrap_or(u64::MAX)
@@ -391,8 +401,8 @@ pub(super) fn real_folder(folder: &str) -> String {
         .into_owned()
 }
 
-/// `setting`: the user's reach setting ([`crate::reach_file`]).
-fn list(chats: &BTreeMap<String, Entry>, me: &str, setting: reach::Reach) -> Value {
+/// `seen`: the user's reach setting and what the user said on cards ([`ask`]).
+fn list(chats: &BTreeMap<String, Entry>, me: &str, seen: &ask::Seen) -> Value {
     // The team's chats as they were (closed ones among them), and every other open chat of this
     // computer, each saying whether the caller may reach it (crate::reach).
     let mut rows: Vec<&Entry> = chats
@@ -419,7 +429,11 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str, setting: reach::Reach) -> Val
             }
             if let Some(mine) = &mine {
                 let to = view(e);
-                row["canMessage"] = reach::can_message(setting, &views, mine, &to);
+                let open = seen.open.contains(&crate::reach_file::pair(me, to.key));
+                row["canMessage"] = match reach::can_message(seen.setting, &views, mine, &to) {
+                    Value::Bool(false) | Value::String(_) if open => json!(true),
+                    can => can,
+                };
                 if let Some(why) = reach::same_work(&views, mine, &to) {
                     row["sameWork"] = json!(why);
                 }
@@ -450,11 +464,11 @@ fn read_item(i: &Value) -> Option<Value> {
 fn read(
     chats: &BTreeMap<String, Entry>,
     me: &str,
-    setting: reach::Reach,
+    seen: &ask::Seen,
     args: &Map<String, Value>,
 ) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-    let e = target(chats, me, setting, name)?;
+    let e = target(chats, me, seen, name)?;
     let tail = args
         .get("tail")
         .and_then(Value::as_u64)
@@ -573,12 +587,7 @@ impl Hub {
             let called = self.team_call(&token, m["op"].as_str().unwrap_or(""), &args);
             // A team call may change the list (a chat started) as a call to the hub does.
             self.poke();
-            let result = match called {
-                Ok(Answer::Now(v)) => Ok(v),
-                Ok(Answer::Wait { rx, seconds, sent }) => waited(rx, seconds, sent).await,
-                Ok(Answer::Later(f)) => f.await,
-                Err(n) => Err(n),
-            };
+            let result = ask::settle(called).await;
             let answer = match result {
                 Ok(result) => json!({"id": m["id"], "result": result}),
                 Err(n) => json!({"id": m["id"], "error": error_of(&n)}),
@@ -592,13 +601,8 @@ impl Hub {
     /// `team.list` for `me`: the folders are read off the lock, then the rows made under it (a
     /// chat that came meanwhile is compared by its folder as written).
     fn team_list(&self, me: &str) -> Value {
-        let setting = self.setting();
-        list(&self.chats.lock().unwrap(), me, setting)
-    }
-
-    /// The user's reach setting now (its lock is let go at once: never held with `chats`).
-    fn setting(&self) -> reach::Reach {
-        *self.reach.lock().unwrap()
+        let seen = self.seen();
+        list(&self.chats.lock().unwrap(), me, &seen)
     }
 
     /// A team op called with `token` (checked again at every call).
@@ -611,11 +615,11 @@ impl Hub {
         let me = caller(&self.chats.lock().unwrap(), token).ok_or_else(team_off)?;
         let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
         (self.say)("team.call", json!({"op": op, "from": me, "to": to}));
-        match op {
+        let called = match op {
             "team.list" => Ok(Answer::Now(self.team_list(&me))),
             "team.read" => {
-                let setting = self.setting();
-                read(&self.chats.lock().unwrap(), &me, setting, args).map(Answer::Now)
+                let seen = self.seen();
+                read(&self.chats.lock().unwrap(), &me, &seen, args).map(Answer::Now)
             }
             "team.send" => self.team_send(&me, args),
             "team.start" => self.team_start(&me, args),
@@ -629,6 +633,15 @@ impl Hub {
                 json!({"op": op}),
                 format!("The team has no op {op:?}."),
             )),
+        };
+        // A chat the user is to be asked about: a card in it, and the op runs again once the
+        // user lets it (nothing was done before the check).
+        match called {
+            Err(n) if n.code == ASK => {
+                let to = n.args["chat"].as_str().unwrap_or("").to_string();
+                self.ask_user(token, &me, op, args, &to)
+            }
+            r => r,
         }
     }
 }
@@ -674,9 +687,9 @@ impl Hub {
         check_text(text)?;
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let wait = wait_of(args);
-        let setting = self.setting();
+        let seen = self.seen();
         let mut chats = self.chats.lock().unwrap();
-        let target = target(&chats, me, setting, name)?;
+        let target = target(&chats, me, &seen, name)?;
         let to = target.chat.key.clone();
         if to == me {
             return Err(Notice::new(

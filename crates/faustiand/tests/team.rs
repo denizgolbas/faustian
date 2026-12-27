@@ -27,7 +27,9 @@ fn opts(root: &Root) -> HubOpts {
     o.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .own_home()
-            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+            // A card nobody answers here is refused at once.
+            .env("FAUSTIAN_REACH_ASK_SECONDS", "1"),
     );
     o
 }
@@ -152,7 +154,7 @@ fn files(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
 
 /// Each agent chat gets the server and a token of its own, a chat outside the team too. The
 /// team lists that chat (with nothing written in it) but every op on it is refused
-/// `reach_not_yet` (the user would be asked), apart from a chat that does not exist
+/// `reach_no_answer` (the user is asked, and here nobody answers), apart from a chat that does not exist
 /// (`team_unknown_chat`); it lists the team's chats the same way. Only the right token opens the
 /// team socket, and a later hub's session gets a new one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -245,7 +247,7 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let nowhere = refused("hub:99").await;
     assert!(
         not_team.contains(&format!(
-            "[team read_chat refused: reach_not_yet: {outside} is not on your work"
+            "[team read_chat refused: reach_no_answer: The user did not answer whether you may reach {outside}"
         )),
         "{not_team}"
     );
@@ -274,7 +276,7 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     );
     let ask = format!("team-call read_chat {}", json!({"chat": peer}));
     let read = said(&c, &outside, Some(&ask), &ask).await;
-    assert!(read.contains("refused: reach_not_yet"), "{read}");
+    assert!(read.contains("refused: reach_no_answer"), "{read}");
     assert!(!read.contains("notes from b"), "{read}");
 
     // Only the right token opens the team socket.
