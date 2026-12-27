@@ -1,9 +1,9 @@
-//! The native menu bar: Faustian (Hakkında, Çık), Dosya (Yeni ajan, Pencereyi kapat), Düzen
+//! The native menu bar: Faustian (Hakkında, Ayarlar…, Çık), Dosya (Yeni ajan, Pencereyi kapat), Düzen
 //! (Kes, Kopyala, Yapıştır, Tümünü seç) and Pencere (Yan yana böl, Terminal, Küçült,
 //! Yakınlaştır).
 //!
 //! The app's own items carry the chords of the key table (`Focus::shortcuts`: `agent.new`,
-//! `pane.close`, `app.quit`, `pane.split`, `drawer.toggle`) and run the table's action as a menu item
+//! `pane.close`, `app.quit`, `pane.split`, `drawer.toggle`, `settings.open`) and run the table's action as a menu item
 //! ([`AppWindow::focus_menu_action`]: its `action` line, source "menu", then what a chord does),
 //! so a chord pressed in a page and the menu item do the same thing. Düzen's items are
 //! AppKit's `cut:` / `copy:` / `paste:` / `selectAll:` to the first responder: the web view of
@@ -25,6 +25,7 @@ actions!(
     faustian_menu,
     [
         About,
+        Settings,
         Quit,
         NewAgent,
         CloseWindow,
@@ -45,6 +46,7 @@ const NEW_AGENT: &str = "agent.new";
 const CLOSE: &str = "pane.close";
 const SPLIT: &str = "pane.split";
 const DRAWER: &str = "drawer.toggle";
+const SETTINGS: &str = "settings.open";
 
 /// Sets the menu bar, its chords and what its items do (once, before the window opens).
 pub fn install(cx: &mut App) {
@@ -75,6 +77,9 @@ pub fn install(cx: &mut App) {
     if let Some(c) = chord(DRAWER) {
         bindings.push(KeyBinding::new(c, Drawer, None));
     }
+    if let Some(c) = chord(SETTINGS) {
+        bindings.push(KeyBinding::new(c, Settings, None));
+    }
     if cfg!(target_os = "macos") {
         bindings.extend([
             KeyBinding::new("cmd-x", Cut, None),
@@ -92,6 +97,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &CloseWindow, cx| on_window(cx, |w, window, _| w.menu_run(CLOSE, window)));
     cx.on_action(|_: &Split, cx| on_window(cx, |w, window, _| w.menu_run(SPLIT, window)));
     cx.on_action(|_: &Drawer, cx| on_window(cx, |w, window, _| w.menu_run(DRAWER, window)));
+    cx.on_action(|_: &Settings, cx| on_window(cx, |w, window, _| w.menu_run(SETTINGS, window)));
     cx.on_action(|_: &Minimize, cx| on_window(cx, |_, window, _| window.minimize_window()));
     cx.on_action(|_: &Zoom, cx| on_window(cx, |_, window, _| window.zoom_window()));
 
@@ -110,6 +116,8 @@ fn menus() -> Vec<Menu> {
             "Faustian",
             vec![
                 MenuItem::action(lang::say("Faustian Hakkında", "About Faustian"), About),
+                MenuItem::separator(),
+                MenuItem::action(lang::say("Ayarlar…", "Settings…"), Settings),
                 MenuItem::separator(),
                 MenuItem::action(lang::say("Faustian'dan Çık", "Quit Faustian"), Quit),
             ],
