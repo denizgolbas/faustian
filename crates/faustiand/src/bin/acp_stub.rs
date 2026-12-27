@@ -34,6 +34,10 @@
 //! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
 //! a subagent's (mode acceptEdits, to be ignored).
 //!
+//! A prompt containing "say-notice" first says a notice of the adapter's ("Model fallback"): as
+//! a notice when the client said it takes them (`session.notices`), else as a quoted line of
+//! the answer, as the adapter does.
+//!
 //! The sign-in ended: a prompt containing "auth-required" fails its turn as Claude's adapter
 //! does then, with ACP's `authRequired` (-32000, "Authentication required"); the next prompt is
 //! answered as ever (the adapter starts Claude Code anew once signed in).
@@ -159,6 +163,9 @@ fn main() {
     let mut next = 1000u64;
     let (mut mode, mut model) = ("default".to_string(), "default".to_string());
     let mut effort = "medium".to_string();
+    // Whether the client takes notices (`clientCapabilities.session.notices`), as the adapter
+    // looks.
+    let mut notices = false;
     // The MCP servers its session was given.
     let mut servers: Vec<Value> = Vec::new();
     // What its session has cost so far ("spend").
@@ -176,6 +183,7 @@ fn main() {
         };
         match method {
             "initialize" => {
+                notices = m["params"]["clientCapabilities"]["session"]["notices"].is_object();
                 let images = !here.to_string_lossy().contains("no-images");
                 let mut r = json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true,
                     "promptCapabilities": {"image": images}}});
@@ -395,6 +403,20 @@ fn main() {
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                         "update": {"sessionUpdate": "config_option_update", "configOptions": sub,
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
+                    );
+                }
+                if cue.contains("say-notice") {
+                    // As the adapter: a notice to a client that takes them, else a quoted line
+                    // in the agent's answer.
+                    let update = if notices {
+                        json!({"sessionUpdate": "notice", "severity": "warning",
+                            "title": "Model fallback", "description": "Opus is busy, so Sonnet answers."})
+                    } else {
+                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
+                            "text": "\n\n> **Model fallback:** Opus is busy, so Sonnet answers.\n\n"}})
+                    };
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": update}}),
                     );
                 }
                 if cue.contains("rate-warning") {

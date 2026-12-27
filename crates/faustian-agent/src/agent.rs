@@ -716,7 +716,7 @@ impl Agent {
                         "fs": {"readTextFile": false, "writeTextFile": false},
                         "terminal": false,
                         "subagents": {},
-                        "session": {"compaction": {}}
+                        "session": {"compaction": {}, "notices": {}}
                     },
                     "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")}
                 }),
