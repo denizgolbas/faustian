@@ -1605,8 +1605,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
         card('auto', 'Otomatik', 'varsayılan', el('span', 'd', place.agents > 0 ? `→ yeni worktree (bu klasörde ${place.agents} açık sohbet var)` : '→ aynı klasör (bu klasörde açık sohbet yok)')),
         card('same', 'Aynı klasör', '', el('span', 'd mono', place.shown || place.name)),
         card('new', 'Yeni worktree', '', el('span', 'd', `${from}'den yeni dal; adını Faustian verir`)),
-        card('have', 'Var olan worktree', '', el('span', 'd', standing.length ? `${standing.length} worktree var` : 'henüz yok'), !standing.length),
       );
+      // "Var olan worktree" only where the hub has one standing: no card that cannot be picked.
+      if (standing.length) { cards.append(card('have', 'Var olan worktree', '', el('span', 'd', `${standing.length} worktree var`))); }
       sec.append(wl, cards);
       if (nw.wt === 'have') {
         // The worktrees the hub made of this repository, still on the disk: which one to work in.

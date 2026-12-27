@@ -530,7 +530,6 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
         "Başka bir klasör seç" => "Pick another one",
         "Otomatik" => "Automatic",
         "Aynı klasör" => "Same folder",
-        "Var olan worktree" => "Existing worktree",
         "Yeni worktree" => "New worktree",
         "Sohbet çalışırken yazılamaz" => "Not while the chat is at work",
         "Terminal komutu" => "Terminal command",
@@ -1201,8 +1200,7 @@ fn in_a_new_worktree(w: &Words) {
                 [
                     [sh(w.lang, "Otomatik"), "false"],
                     [sh(w.lang, "Aynı klasör"), "false"],
-                    [sh(w.lang, "Yeni worktree"), "true"],
-                    [sh(w.lang, "Var olan worktree"), "false"]
+                    [sh(w.lang, "Yeni worktree"), "true"]
                 ]
             ])
         );
