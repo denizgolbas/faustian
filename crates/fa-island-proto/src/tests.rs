@@ -564,8 +564,9 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
 /// The terminal's island (fpbz85) sends its own messages and the common ones, nothing that
 /// opens a link, a file, a diff or another page's action: a program's output cannot become one.
 /// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
-/// it picks or closes is a terminal's id, nothing else; its tabs come from the host, and so does
-/// why a terminal did not open.
+/// it picks or closes is a terminal's id, nothing else (closing may say the user is sure); its
+/// tabs come from the host, and so do why a terminal did not open and the question before a
+/// running one is closed.
 #[test]
 fn the_terminal_island_sends_only_its_own_messages() {
     let env = |t: &str, b: Value| Envelope::event(t, Some(b));
@@ -576,6 +577,7 @@ fn the_terminal_island_sends_only_its_own_messages() {
         env("term.pick", json!({"term": "t2"})),
         env("term.new", json!({})),
         env("term.close", json!({"term": "t2"})),
+        env("term.close", json!({"term": "t2", "sure": true})),
         env("ui.action", json!({"id": "drawer.toggle"})),
     ] {
         assert_eq!(check_page("term", false, &ok), Verdict::Ok, "{}", ok.t);
@@ -622,6 +624,23 @@ fn the_terminal_island_sends_only_its_own_messages() {
     assert!(
         !check_host(&tabs(json!({"tabs": [{"term": "t1"}]}))).is_ok(),
         "each tab with its title and whether it ended"
+    );
+    // Closing a tab whose program runs: the host asks, naming the program when it is known.
+    let ask = |b: Value| Envelope::event("term.ask", Some(b));
+    assert!(check_host(&ask(json!({"term": "t1", "program": "vim"}))).is_ok());
+    assert!(check_host(&ask(json!({"term": "t1"}))).is_ok(), "no name");
+    assert!(
+        !check_host(&ask(json!({"term": "t1", "program": "v".repeat(65)}))).is_ok(),
+        "a name no longer than the hub's"
+    );
+    assert_ne!(
+        check_page(
+            "term",
+            false,
+            &env("term.close", json!({"term": "t1", "sure": "yes"}))
+        ),
+        Verdict::Ok,
+        "sure is yes or no"
     );
     // The chat's page cannot type into a terminal.
     let typed = env("term.input", json!({"data": "rm -rf ~\r"}));

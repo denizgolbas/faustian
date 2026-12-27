@@ -4,8 +4,8 @@
 // goes out as term.input; the app's window ties them to term.subscribe and term.input.
 //
 // Above it, one tab per terminal the drawer can show (term.tabs from the window): a click says
-// term.pick, "+" and Ctrl+Shift+` say term.new, a tab's × (or Delete on it) says term.close, after
-// asking while the tab's program runs.
+// term.pick, "+" and Ctrl+Shift+` say term.new, a tab's × (or Delete on it) says term.close. The
+// window answers term.ask while a program runs in it; the page asks, and yes says term.close sure.
 //
 // Only the hub answers the program's queries (where is the cursor, which terminal is this, which
 // colours): its own emulator sees the same bytes first and answers them. xterm.js would answer
@@ -34,6 +34,7 @@
       tabEnded: "bitti",
       closeTab: (t) => `${t} terminalini kapat`,
       ask: (t) => `${t} terminalinde program çalışıyor. Kapatılsın mı?`,
+      askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
       yes: "Kapat",
       no: "Vazgeç",
     },
@@ -54,6 +55,7 @@
       tabEnded: "ended",
       closeTab: (t) => `Close the ${t} terminal`,
       ask: (t) => `A program is running in the ${t} terminal. Close it?`,
+      askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
       yes: "Close",
       no: "Cancel",
     },
@@ -147,27 +149,31 @@
     );
   }
 
-  // Closing a tab whose program runs asks first, in a line over the terminal.
+  // Closing a tab: the window closes it, or asks first (term.ask) while a program runs in it; the
+  // question is a line over the terminal.
   const ask = $("ask");
   let asking = null;
   function closeTab(t) {
-    if (t.ended) {
-      B.send("term.close", { term: t.term });
-      return;
-    }
+    B.send("term.close", { term: t.term });
+  }
+  B.on("term.ask", (env) => {
+    const t = tabs.find((x) => x.term === env.b.term);
+    if (!t) return;
     asking = t;
     // The tab asked about keeps its × in sight (more than one may have the same name).
     for (const x of tablist.querySelectorAll(".dr-x")) x.classList.toggle("asked", x.dataset.close === t.term);
-    $("ask-text").textContent = W.ask(t.title || W.terminal);
+    const name = t.title || W.terminal;
+    const program = typeof env.b.program === "string" ? env.b.program.replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "";
+    $("ask-text").textContent = program ? W.askProgram(name, program) : W.ask(name);
     ask.hidden = false;
     $("ask-no").focus();
-  }
+  });
   function answer(yes) {
     const t = asking;
     asking = null;
     ask.hidden = true;
     for (const x of tablist.querySelectorAll(".dr-x.asked")) x.classList.remove("asked");
-    if (yes && t) B.send("term.close", { term: t.term });
+    if (yes && t) B.send("term.close", { term: t.term, sure: true });
     else term.focus();
   }
   $("ask-yes").textContent = W.yes;

@@ -123,7 +123,8 @@
     { "t": "term.restart", "dir": "p2h", "body": "Empty", "description": "The program ended and the user asked for a new terminal." },
     { "t": "term.tabs", "dir": "h2p", "body": "TermTabs", "description": "The drawer's tabs: the terminals it can show, in the hub's order, and the shown one." },
     { "t": "term.pick", "dir": "p2h", "body": "TermPick", "description": "The user picked a tab: the drawer shows that terminal." },
-    { "t": "term.close", "dir": "p2h", "body": "TermPick", "description": "The user closed a tab (asked first while its program ran): the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal." },
+    { "t": "term.close", "dir": "p2h", "body": "TermClose", "description": "The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first." },
+    { "t": "term.ask", "dir": "h2p", "body": "TermAsk", "description": "A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it." },
     { "t": "term.new", "dir": "p2h", "body": "Empty", "description": "The user asked for a new terminal (\"+\", Ctrl+Shift+`): the drawer opens one and shows it." },
     { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
@@ -616,6 +617,22 @@
       "type": "object",
       "required": ["term"],
       "properties": { "term": { "type": "string", "maxLength": 64 } }
+    },
+    "TermClose": {
+      "type": "object",
+      "required": ["term"],
+      "properties": {
+        "term": { "type": "string", "maxLength": 64 },
+        "sure": { "type": "boolean", "description": "The user said yes to term.ask: closed even while a program runs." }
+      }
+    },
+    "TermAsk": {
+      "type": "object",
+      "required": ["term"],
+      "properties": {
+        "term": { "type": "string", "maxLength": 64 },
+        "program": { "type": "string", "maxLength": 64, "description": "The program in the terminal's foreground (the hub's term.list program)." }
+      }
     },
     "TermInput": {
       "type": "object",

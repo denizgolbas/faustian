@@ -2190,6 +2190,34 @@ async fn items_are_made_and_deleted_with_their_logs_and_runtime() {
     assert!(items.join("t6v7w8.md").exists(), "the CLI deleted nothing");
 }
 
+/// On Windows a folder given as the system reads it (`\\?\C:\…`, as `canonicalize` gives it) is
+/// said without that prefix: the item's worktree is made from it, and git takes no such path
+/// ("could not create leading directories of '//?/C:/…'").
+#[cfg(windows)]
+#[test]
+fn a_folder_given_as_windows_reads_it_is_said_without_its_prefix() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&fixture().join("repo"), &base.join("repo"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let read = std::fs::canonicalize(base.join("repo"))
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(read.starts_with(r"\\?\"), "Windows reads it so: {read}");
+    let all = faustiand::projects::Projects::discover(
+        Some(&base.join("home")),
+        std::slice::from_ref(&read),
+    );
+    let p = all.list.first().expect("the folder's project");
+    assert_eq!(p.folder, Path::new(&read[4..]), "said without the prefix");
+    assert!(
+        !p.dir.to_string_lossy().starts_with(r"\\?\"),
+        "{}",
+        p.dir.display()
+    );
+}
+
 /// Moving where two siblings' keys leave no room (written by hand): the siblings are numbered
 /// again as v2 numbers them (what v2 gives on the same files: gn, nb, tn), each written whose key
 /// changes (CRLF kept), and the move logged. A list of changes logs the keys each gave. A move or

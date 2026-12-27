@@ -82,18 +82,23 @@ pub fn real(p: &Path) -> PathBuf {
 }
 
 /// A path as read on Windows (`\\?\C:\…`, `\\?\UNC\host\…`) as it is said elsewhere
-/// (`C:\…`, `\\host\…`); elsewhere as it is.
-fn plain(p: PathBuf) -> PathBuf {
-    if cfg!(windows) {
-        let s = p.to_string_lossy();
-        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
-        }
-        if let Some(rest) = s.strip_prefix(r"\\?\") {
-            return PathBuf::from(rest);
-        }
+/// (`C:\…`, `\\host\…`), as git and other programs take it; elsewhere as it is.
+pub fn plain(p: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(s) = unverbatim(&p.to_string_lossy())
+    {
+        return PathBuf::from(s);
     }
     p
+}
+
+/// A Windows path written with the `\\?\` it is read with, without it (`\\?\C:\a` is
+/// `C:\a`, `\\?\UNC\host\x` is `\\host\x`); none when it has none.
+fn unverbatim(s: &str) -> Option<String> {
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return Some(format!(r"\\{rest}"));
+    }
+    s.strip_prefix(r"\\?\").map(String::from)
 }
 
 /// The project a chat's folder is in, as `chats.list` says it (`project`): the git repository
@@ -353,6 +358,18 @@ mod tests {
             (plain.to_string_lossy().as_ref(), "notes", None)
         );
         assert_eq!(Project::of_with("", None), None, "no folder");
+    }
+
+    /// The prefix comes off on every system's test run (it is taken off on Windows only).
+    #[test]
+    fn a_windows_path_loses_the_prefix_it_is_read_with() {
+        assert_eq!(unverbatim(r"\\?\C:\a\b").as_deref(), Some(r"C:\a\b"));
+        assert_eq!(
+            unverbatim(r"\\?\UNC\host\share\x").as_deref(),
+            Some(r"\\host\share\x")
+        );
+        assert_eq!(unverbatim(r"C:\a\b"), None);
+        assert_eq!(unverbatim("/a/b"), None);
     }
 
     #[test]

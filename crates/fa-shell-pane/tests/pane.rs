@@ -4637,6 +4637,161 @@ fn the_projects_view_starts_an_items_agent_and_shows_its_chat() {
     );
 }
 
+/// The projects view's detail writes an item's title, description or criteria (`itemEdit`):
+/// only those fields, as the hub keeps them (the title trimmed and not empty, the empty criteria
+/// left out), go to `item.edit` with the project's folders and the revision shown; one at a
+/// time, with the item's buttons waiting; then the project is read again. Refused: why, by the
+/// item, in Turkish where the pane has words for it; changed meanwhile, the item as it is now.
+#[test]
+fn the_projects_view_writes_an_items_title_description_and_criteria() {
+    let a = |m: Value| ask(&area_msg(m));
+    let mut fields = serde_json::Map::new();
+    fields.insert("title".into(), json!("Yeni ad"));
+    fields.insert(
+        "criteria".into(),
+        json!([{"text": "bir", "done": true}, {"text": "iki", "done": false}]),
+    );
+    assert_eq!(
+        a(json!({"op": "itemEdit", "item": "k1", "rev": 4, "fields": {
+            "title": "  Yeni ad ", "criteria": [{"text": " bir ", "done": true}, {"text": "  "},
+                {"text": "iki"}], "status": "accepted"}})),
+        Ask::ItemEdit {
+            item: "k1".into(),
+            fields,
+            rev: Some(4)
+        }
+    );
+    // No title, nothing the page may write, no item: nothing.
+    assert_eq!(
+        a(json!({"op": "itemEdit", "item": "k1", "fields": {"title": "  "}})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "itemEdit", "item": "k1", "fields": {"status": "done"}})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "itemEdit", "fields": {"description": "x"}})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].tag.unwrap();
+    // Before its items came: nothing is written.
+    assert!(
+        p.on_page(&area(json!({"op": "itemEdit", "item": "k1",
+            "fields": {"title": "b"}})))
+            .is_empty()
+    );
+    p.on_hub(HubIn::Reply {
+        tag: snap,
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1},
+            {"id": "k1", "parent": "r", "status": "todo", "title": "w", "rev": 4},
+            {"id": "bad", "error": "x"}]})),
+    });
+    // Not one of its items, or one that could not be read: nothing.
+    for item in ["nope", "bad"] {
+        assert!(
+            p.on_page(&area(json!({"op": "itemEdit", "item": item,
+                "fields": {"title": "b"}})))
+                .is_empty()
+        );
+    }
+    let out = p.on_page(&area(json!({"op": "itemEdit", "item": "k1", "rev": 4,
+        "fields": {"description": "Ne yapar"}})));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "item.edit",
+            &json!({"project": "p2", "item": "k1", "description": "Ne yapar", "expectRev": 4,
+                "folders": ["/w"]})
+        )
+    );
+    // While it is written, neither another nor a status.
+    assert!(
+        p.on_page(&area(json!({"op": "itemEdit", "item": "k1",
+            "fields": {"title": "b"}})))
+            .is_empty()
+    );
+    assert!(
+        p.on_page(&area(
+            json!({"op": "itemStatus", "item": "k1", "to": "dropped"})
+        ))
+        .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"project": "p2", "id": "k1", "title": "w", "rev": 5})),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["writing"], &pj["note"]), (&Value::Null, &Value::Null));
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+
+    // Refused: the hub's code in the page's words; else the hub's own.
+    let refused = |p: &mut ShellPane, detail: Value, text: &str| -> Value {
+        let out = p.on_page(&area(json!({"op": "itemEdit", "item": "k1",
+            "fields": {"title": "b"}})));
+        let c = calls(&out)[0];
+        let out = p.on_hub(HubIn::Refused {
+            tag: c.tag.unwrap(),
+            text: text.into(),
+            detail,
+        });
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["writing"], &pj["note"]["item"]),
+            (&Value::Null, &json!("k1")),
+            "{pj}"
+        );
+        pj["note"]["text"].clone()
+    };
+    for (code, words) in [
+        ("item_title_needed", "Bir başlık gerekli."),
+        ("item_waits_for_itself", "Bir iş kendini bekleyemez."),
+        (
+            "item_dependency_cycle",
+            "Bu bekleyişler bir döngü oluşturur: işlerden biri kendini beklemiş olur.",
+        ),
+    ] {
+        assert_eq!(
+            refused(&mut p, json!({"code": code, "args": {}}), "x"),
+            words,
+            "{code}"
+        );
+    }
+    assert_eq!(refused(&mut p, json!({}), "disk full"), "disk full");
+    // Changed meanwhile: said so, and the item as it is now is the next try's revision.
+    let said = refused(
+        &mut p,
+        json!({"code": "conflict", "current": {"id": "k1", "rev": 9}}),
+        "changed meanwhile",
+    );
+    assert!(
+        said.as_str()
+            .is_some_and(|s| s.starts_with("Madde bu arada değişti")),
+        "{said}"
+    );
+    let out = p.on_page(&area(
+        json!({"op": "itemStatus", "item": "k1", "to": "dropped"}),
+    ));
+    let rev = state_of(&out)["areaData"]["projects"]["snap"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "k1")
+        .unwrap()["rev"]
+        .clone();
+    assert_eq!(rev, 9);
+}
+
 /// The projects view's "Sürdür" and "Sohbete git" (`itemContinue`): `item.continue` with the
 /// project's folders, one at a time with the item's buttons waiting. The chat in the answer is
 /// shown (open, opened again or new); the project is read again only for a new one (its row

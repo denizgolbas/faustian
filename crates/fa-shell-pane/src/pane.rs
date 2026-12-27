@@ -198,6 +198,8 @@ enum Waiting {
     ItemStatus(String),
     /// `item.start` for an item of this project ("Ajan başlat").
     ItemStart(String),
+    /// `item.edit` for an item of this project (its title, description or criteria).
+    ItemEdit(String),
     /// `item.continue` for an item of this project ("Sürdür", "Sohbete git").
     ItemContinue(String),
     /// `reach.get` for the settings.
@@ -1610,6 +1612,35 @@ impl ShellPane {
                 out.push(self.call("item.start", args, Waiting::ItemStart(project)));
                 out
             }
+            Ask::ItemEdit { item, fields, rev } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                for (k, v) in fields {
+                    args[k] = v;
+                }
+                if let Some(rev) = rev {
+                    args["expectRev"] = json!(rev);
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.edit", args, Waiting::ItemEdit(project)));
+                out
+            }
             Ask::ItemContinue { item } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -1730,7 +1761,7 @@ impl ShellPane {
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
-                        | Waiting::ItemContinue(p) if *p == project)
+                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) if *p == project)
                 });
                 if !shown || waiting {
                     return vec![];
@@ -1778,6 +1809,7 @@ impl ShellPane {
                         w,
                         Waiting::ItemStatus(_)
                             | Waiting::ItemStart(_)
+                            | Waiting::ItemEdit(_)
                             | Waiting::ReviewDecide { .. }
                     )
                 };
@@ -1790,9 +1822,9 @@ impl ShellPane {
                     let current = &detail["current"];
                     let of = self.waiting.iter().find(|(t, _)| *t == tag).map(|(_, w)| w);
                     match of {
-                        Some(Waiting::ItemStatus(p) | Waiting::ItemStart(p))
-                            if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>
-                        {
+                        Some(
+                            Waiting::ItemStatus(p) | Waiting::ItemStart(p) | Waiting::ItemEdit(p),
+                        ) if self.shell.projects.pick.as_deref() == Some(p.as_str()) => {
                             if let Some(snap) = self.shell.projects.snapshot.as_mut() {
                                 state::item_now(snap, current);
                             }
@@ -1816,6 +1848,10 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemContinue(_)));
+                let edit = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemEdit(_)));
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -1839,6 +1875,9 @@ impl ShellPane {
                 } else if let Some(why) = continued
                     .then(|| state::item_continue_refusal(&detail, &text))
                     .flatten()
+                {
+                    why
+                } else if let Some(why) = edit.then(|| state::item_edit_refusal(&detail)).flatten()
                 {
                     why
                 } else {
@@ -2162,7 +2201,7 @@ impl ShellPane {
                     }
                     (Waiting::Snapshot(_), _) => vec![],
                     // Written or not, the project is read again: the item as it is now.
-                    (Waiting::ItemStatus(project), result) => {
+                    (Waiting::ItemStatus(project) | Waiting::ItemEdit(project), result) => {
                         let pj = &mut self.shell.projects;
                         let item = pj.writing.take();
                         if pj.pick.as_deref() != Some(project.as_str()) {

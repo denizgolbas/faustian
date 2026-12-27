@@ -330,6 +330,16 @@ export interface TermTab {
 export interface TermPick {
   term: string;
 }
+export interface TermClose {
+  term: string;
+  /** The user said yes to term.ask: closed even while a program runs. */
+  sure?: boolean;
+}
+export interface TermAsk {
+  term: string;
+  /** The program in the terminal's foreground (the hub's term.list program). */
+  program?: string;
+}
 export interface TermInput {
   data: string;
 }
@@ -407,7 +417,7 @@ export interface PageToHost {
   "term.resize": TermSize;
   "term.restart": Empty;
   "term.pick": TermPick;
-  "term.close": TermPick;
+  "term.close": TermClose;
   "term.new": Empty;
   "test.event": Any;
 }
@@ -436,6 +446,7 @@ export interface HostToPage {
   "term.reset": TermReset;
   "term.state": TermState;
   "term.tabs": TermTabs;
+  "term.ask": TermAsk;
   "test.query": TestSelector;
   "test.click": TestSelector;
   "test.type": TestType;

@@ -138,6 +138,20 @@ pub fn run_with(
     extra: &[(&str, &str)],
     env: &[(&str, &str)],
 ) -> (i32, RunResult) {
+    let (status, r, _) = run_with_output(tag, hub_kind, file, build, extra, env);
+    (status, r)
+}
+
+/// As `run_with`, plus everything the run wrote: the oracle's own output, the result file and
+/// every log (the test's output, the preload's log), one text.
+pub fn run_with_output(
+    tag: &str,
+    hub_kind: &str,
+    file: &str,
+    build: Option<&str>,
+    extra: &[(&str, &str)],
+    env: &[(&str, &str)],
+) -> (i32, RunResult, String) {
     let (root, manifest, hub) = fixture_with(tag, extra);
     let out = root.join("out.json");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_oracle"));
@@ -159,8 +173,20 @@ pub fn run_with(
         Some(b) => cmd.env("FAKE_BUILD", b),
         None => cmd.env_remove("FAKE_BUILD"),
     };
-    let status = cmd.output().unwrap().status.code().unwrap_or(-1);
-    let r: RunResult = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let output = cmd.output().unwrap();
+    let status = output.status.code().unwrap_or(-1);
+    let result = std::fs::read_to_string(&out).unwrap();
+    let r: RunResult = serde_json::from_str(&result).unwrap();
+    let mut all = String::from_utf8_lossy(&output.stdout).to_string();
+    all += &String::from_utf8_lossy(&output.stderr);
+    all += &result;
+    for e in std::fs::read_dir(root.join("logs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        all += &std::fs::read_to_string(e.path()).unwrap_or_default();
+    }
     let _ = std::fs::remove_dir_all(&root);
-    (status, r)
+    (status, r, all)
 }

@@ -11112,6 +11112,208 @@ fn the_projects_view_follows_an_items_file_changed_by_hand() {
     r.end(steps, "quit");
 }
 
+/// The projects view's detail writes the picked item's title, description and acceptance
+/// criteria through the real hub (dvvkc0's `item.edit`), into the item's file, each opened by a
+/// click on it and saved with "Kaydet": the title (not with none), the description where there
+/// was one, the criteria one per line where there were none, then one done by hand kept done as
+/// the criteria are written again. "İptal" and Esc write nothing. Pictures of an editor and the
+/// written item go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-item-edit.png`,
+/// `projects-item-edited.png`).
+#[test]
+fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_file() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let read = || {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .replace("\r\n", "\n")
+    };
+    let field = |key: &str| -> Option<String> {
+        read()
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{row} .nm")}),
+        )?;
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        // The part's editor, opened by a click on what it shows; its text typed in.
+        let open = |part: &str| -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{det} .fa-pj-ed-{part} > :first-child")}),
+            )?;
+            wait(format!("{det} .fa-pj-editor"), "")?;
+            Ok(())
+        };
+        let typed = |text: &str| -> Result<(), String> {
+            r.call(
+                "island.type",
+                json!({"island": "shell", "selector": format!("{det} .fa-pj-editor :is(input, textarea)"),
+                    "text": text}),
+            )?;
+            Ok(())
+        };
+        let save = || -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{det} .fa-pj-editor .fa-pj-save")}),
+            )?;
+            // Written: the editor is gone.
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector('{det} .fa-pj-editor') ? null : true;")}),
+            )
+            .map_err(|e| {
+                let note = shell(&format!(
+                    "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+                ))
+                .unwrap_or_default();
+                format!("the editor did not close: {e}; it said {note}")
+            })?;
+            Ok(())
+        };
+        wait(format!("{det} h2"), "Read only")?;
+
+        // The title: not saved empty; "İptal" writes nothing; then it is written.
+        open("title")?;
+        typed("   ")?;
+        let off = shell(&format!(
+            "return document.querySelector('{det} .fa-pj-editor .fa-pj-save').disabled;"
+        ))?;
+        assert_eq!(off, true, "an empty title is not saved");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-editor .fa-pj-no")}),
+        )?;
+        wait(format!("{det} h2"), "Read only")?;
+        open("title")?;
+        typed("Read only: list and overview")?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-edit.png")}),
+        )?;
+        save()?;
+        wait(format!("{det} h2"), "Read only: list and overview")?;
+        wait(format!("{row} .nm"), "Read only: list and overview")?;
+        assert_eq!(
+            (field("title").as_deref(), field("rev").as_deref()),
+            (Some("\"Read only: list and overview\""), Some("2"))
+        );
+
+        // The description, where there was one; Esc writes nothing.
+        open("description")?;
+        typed("Lists the projects.")?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("document.querySelector('{det} .fa-pj-editor textarea').dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true}})); return true;")}),
+        )?;
+        wait(
+            format!("{det} .fa-pj-ed-description"),
+            "A draft: not counted in progress.",
+        )?;
+        open("description")?;
+        typed("Lists the projects and their items.")?;
+        save()?;
+        wait(
+            format!("{det} .fa-pj-ed-description"),
+            "Lists the projects and their items.",
+        )?;
+        assert!(
+            read().contains("Lists the projects and their items."),
+            "{}",
+            read()
+        );
+        assert!(!read().contains("A draft: not counted"), "{}", read());
+
+        // The criteria, where there were none ("Henüz ölçüt yok…"), one per line.
+        wait(
+            format!("{det} .fa-pj-ed-criteria .fa-pj-none"),
+            "Henüz ölçüt yok",
+        )?;
+        open("criteria")?;
+        typed("Lists every project\n\nShows an item's file")?;
+        save()?;
+        wait(format!("{det} .fa-pj-ed-criteria"), "Shows an item's file")?;
+        let crits = shell(&format!(
+            "return [...document.querySelectorAll('{det} .crit')].map(c => [c.textContent, c.getAttribute('aria-checked')]);"
+        ))?;
+        assert_eq!(
+            crits,
+            json!([
+                ["Lists every project", "false"],
+                ["Shows an item's file", "false"]
+            ])
+        );
+        assert_eq!(field("rev").as_deref(), Some("4"));
+        // One done by hand: written again with one more, it stays done.
+        let text = read();
+        std::fs::write(
+            &file,
+            text.replace("- [ ] Lists every project", "- [x] Lists every project"),
+        )
+        .unwrap();
+        wait(
+            format!("{det} .crit[aria-checked=\"true\"]"),
+            "Lists every project",
+        )?;
+        open("criteria")?;
+        typed("Lists every project\nShows an item's file\nSays an unreadable one")?;
+        save()?;
+        wait(
+            format!("{det} .fa-pj-ed-criteria"),
+            "Says an unreadable one",
+        )?;
+        assert!(read().contains("- [x] Lists every project"), "{}", read());
+        assert!(
+            read().contains("- [ ] Says an unreadable one"),
+            "{}",
+            read()
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-edited.png")}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
