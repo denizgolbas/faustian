@@ -29,6 +29,16 @@
     ["Henüz sohbet yok. Ctrl+N ile ilk ajanı başlat.", "No chats yet. Start your first agent with Ctrl+N."],
     ["Sohbetlerde ara", "Search chats"],
     ["Geçmiş ve istatistik", "History and statistics"],
+    // The rail: its places, its foot (each account's use, the hub).
+    ["Ajanlar", "Agents"],
+    ["Geçmiş", "History"],
+    ["Hesapların kullanımı", "The accounts' use"],
+    ["5 saatlik pencere", "5-hour window"],
+    ["Bu hafta", "This week"],
+    ["Kullanımı henüz söylenmedi", "Its use is not said yet"],
+    ["hub hazır", "hub ready"],
+    ["hub bağlanıyor…", "hub connecting…"],
+    ["hub bağlantısı koptu", "hub connection lost"],
     ["Aramaya uyan sohbet yok.", "No chat fits the search."],
     ["Uyan sohbet yok.", "No chat fits."],
     ["Bugün", "Today"],
@@ -192,6 +202,7 @@
   const WHAT = { "Claude Code": "Claude Code", "Node.js": "Node.js", bağdaştırıcı: "adapter" };
   const SHAPES = [
     [/^Çalışıyor · (\d+)$/, (m) => `Running · ${m[1]}`],
+    [/^Seni bekliyor · (\d+)$/, (m) => `Waiting for you · ${m[1]}`],
     [/^(\d+) dk$/, (m) => `${m[1]} min`],
     [/^(\d+) sa$/, (m) => `${m[1]} h`],
     [/^(\d+) (dk|sa) önce$/, (m) => `${m[1]} ${m[2] === "dk" ? "min" : "h"} ago`],

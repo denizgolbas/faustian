@@ -28,6 +28,8 @@
     file: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }]],
     term: [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]],
     clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['polyline', { points: '12 7 12 12 15 14' }]],
+    grid: [['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 14, y: 14, width: 7, height: 7, rx: 1.5 }]],
+    user: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M4 21c0-4 3.6-7 8-7s8 3 8 7' }]],
     clip: [['path', { d: 'M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5' }]],
     mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
@@ -377,8 +379,59 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (unfolded.has(c.id)) { for (const k of rest) { list.append(inboxItem(k, k.id === data.chat, true)); } }
   }
 
+  /** Where the hub is, as the window last said (`shell.pageMsg {page: "hub"}`): the rail's foot says it. */
+  let hubState = null;
+  window.addEventListener('faustian-page', (e) => {
+    const d = e.detail || {};
+    if (d.page !== 'hub' || !d.msg || d.msg.type !== 'hubStatus') { return; }
+    hubState = { state: d.msg.state, note: d.msg.note || '' };
+    // The rail's foot alone: the list keeps its scroll and its focus.
+    const foot = document.querySelector('#root .ajan .inbox .fa-hub');
+    if (foot) { foot.replaceWith(hubLine()); }
+  });
+
+  /** The rail's last line: the hub ready, starting, or lost (with the top bar's words then); empty until the window said. */
+  function hubLine() {
+    const st = hubState ? hubState.state : '';
+    const line = el('div', `fa-hub ${st}`);
+    if (!hubState) { line.hidden = true; return line; }
+    line.append(el('span', 'dot'), el('span', 'ell', st === 'ready' ? 'hub hazır' : st === 'lost' ? (hubState.note || 'hub bağlantısı koptu') : 'hub bağlanıyor…'));
+    return line;
+  }
+
+  /** The rail's foot: each signed-in account's use (its 5-hour window, else its week) as a bar, then the hub. */
+  function railFoot(s) {
+    const foot = el('div', 'foot fa-rail-foot');
+    const accs = (s.accounts || []).filter((a) => a.signedIn && a.read !== false);
+    if (accs.length) {
+      const use = el('div', 'fa-use');
+      use.setAttribute('role', 'group');
+      use.setAttribute('aria-label', 'Hesapların kullanımı');
+      for (const a of accs.slice(0, 4)) {
+        const v = a.h5 != null ? a.h5 : a.week;
+        const row = el('div', 'fa-u');
+        row.title = a.h5 != null ? '5 saatlik pencere' : a.week != null ? 'Bu hafta' : 'Kullanımı henüz söylenmedi';
+        const bar = el('span', `fa-bar${v == null ? ' nil' : v >= 90 ? ' hi' : ''}`);
+        const i = el('i');
+        i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
+        bar.append(i);
+        row.append(icon('user', 12), el('span', 'nm ell', [a.label, a.plan].filter(Boolean).join(' · ')), el('span', `pc${v == null ? ' nil' : v >= 90 ? ' hi' : ''}`, v == null ? '—' : `%${v}`), bar);
+        use.append(row);
+      }
+      foot.append(use);
+    }
+    foot.append(hubLine());
+    return foot;
+  }
+
   function inbox(s) {
-    const col = el('aside', 'panel inbox');
+    // design/'s rail: "+ Yeni ajan" and the search on top, the places (Ajanlar, Geçmiş), the chats
+    // by project, each account's use and the hub at the foot.
+    const col = el('aside', 'panel inbox rail');
+    const head = el('div', 'fa-rail-top');
+    const add = btn('', 'fa-new', () => post({ op: 'newAgent' }));
+    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
+    head.append(add);
     const top = el('div', 'searchrow');
     const search = el('label', 'search');
     const input = el('input');
@@ -386,12 +439,19 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     input.value = inboxQuery;
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
-    const hist = el('button', 'iconbtn');
-    hist.type = 'button';
-    hist.title = 'Geçmiş ve istatistik';
-    hist.append(icon('clock', 15));
-    hist.addEventListener('click', () => post({ op: 'route', route: 'history' }));
-    top.append(search, hist);
+    top.append(search);
+    // The places: the chats (here) and the closed ones with the figures.
+    const nav = el('div', 'fa-places');
+    const place = (route, label, iconName, on) => {
+      const p = el('button', `fa-place${on ? ' on' : ''}`);
+      p.type = 'button';
+      p.dataset.route = route;
+      if (on) { p.setAttribute('aria-current', 'page'); }
+      p.append(icon(iconName, 15), el('span', null, label));
+      if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
+      return p;
+    };
+    nav.append(place('chat', 'Ajanlar', 'grid', true), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -403,14 +463,18 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const chats = all.filter((c) => shownHere(c) && (!q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q)));
     // Its sub-tasks still running count as at work (chatoutcome.js).
     const busy = (c) => c.state === 'running' || c.state === 'starting' || c.outcome === 'children';
-    const dayStart = new Date().setHours(0, 0, 0, 0);
-    const today = (c) => !(c.last || c.since) || (c.last || c.since) >= dayStart;
+    // A question or a permission is not missed: on top. The rest by project (the hub's
+    // `projectPath`: a worktree's chats under their repository), the one last at work first;
+    // in each, the chats at work first, then the latest.
+    const projects = new Map();
+    for (const c of chats.filter((x) => !x.ask && !x.asking)) {
+      const k = c.projectPath || c.project || '';
+      if (!projects.has(k)) { projects.set(k, [c.project || 'Ev klasörü', []]); }
+      projects.get(k)[1].push(c);
+    }
     const groups = [
       ['Seni bekliyor', 'wait', chats.filter((c) => c.ask || c.asking)],
-      ['Çalışıyor', '', chats.filter((c) => !c.ask && !c.asking && busy(c))],
-      // The rest by when they last did something: today, or before (a chat brought back from yesterday is not today's).
-      ['Bugün', '', chats.filter((c) => !c.ask && !c.asking && !busy(c) && today(c))],
-      ['Daha önce', '', chats.filter((c) => !c.ask && !c.asking && !busy(c) && !today(c))],
+      ...[...projects.values()].map(([name, items]) => [name, 'proj', items.filter(busy).concat(items.filter((c) => !busy(c)))]),
     ];
     // The followed chats on top, in Takipte (media/shell/chat-order.js), folded ones too; important first in each group.
     const order = window.FaustianChatOrder;
@@ -419,7 +483,10 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     for (const [title, tone, items] of shownGroups) {
       if (!items.length) { continue; }
       const g = el('div', 'grp');
-      g.append(el('span', `h-label${tone ? ` ${tone}` : ''}`, tone || title === 'Çalışıyor' ? `${title} · ${items.length}` : title));
+      const label = el('span', `h-label${tone ? ` ${tone}` : ''}`);
+      // A project's name as it is (its own case); its count beside it.
+      if (tone === 'proj') { label.append(el('span', 'pn', title), el('span', 'cnt', ` · ${items.length}`)); } else { label.textContent = tone ? `${title} · ${items.length}` : title; }
+      g.append(label);
       list.append(g);
       for (const c of items) {
         list.append(inboxItem(c, c.id === data.chat));
@@ -440,11 +507,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     }
     // No chat yet: one plain line, as design/ says it (the middle says the rest); a search that finds none says so.
     if (!chats.length && !orphans.length) { list.append(q ? el('div', 'empty', 'Aramaya uyan sohbet yok.') : el('div', 'fa-nochat', `Henüz sohbet yok. ${MAC ? '⌘N' : 'Ctrl+N'} ile ilk ajanı başlat.`)); }
-    const foot = el('div', 'foot');
-    const add = btn('', 'primary', () => post({ op: 'newAgent' }));
-    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
-    foot.append(add);
-    col.append(top, list, foot);
+    col.append(head, top, nav, list, railFoot(s));
     // The row's right-click menu; Takipte's title in its words' own language (its capitals).
     const menuFor = rowMenu && (s.chats || []).find((c) => c.id === rowMenu.id);
     if (menuFor) { col.append(rowMenuOf(menuFor)); }
@@ -711,6 +774,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     ];
     // The owner's marks (chatflags.js) and the row's menu redraw the list as well.
     keys[0] += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words]);
+    // The rail's groups and foot: each chat's project, each account's use.
+    keys[0] += JSON.stringify([(s.chats || []).map((x) => [x.project, x.projectPath]), (s.accounts || []).map((a) => [a.id, a.label, a.plan, a.signedIn, a.read, a.h5, a.week])]);
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c), () => contextColumn(c)], keys);
   }
 

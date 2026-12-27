@@ -603,6 +603,9 @@ pub fn chat_row(c: &Value) -> Value {
         "accountId": s("account"),
         "color": fa_chat_pane::pane::agent_color(&s("key")),
         "project": s("project"),
+        // The rail groups the chats by it (the hub's: a worktree's chats under their
+        // repository); its folder where the hub does not say it.
+        "projectPath": c["projectPath"].as_str().filter(|p| !p.is_empty()).map_or_else(|| s("folder"), str::to_string),
         "since": last,
         "last": last,
         "outcome": s("outcome"),
@@ -670,12 +673,18 @@ impl Shell {
         let accounts: Vec<Value> = accounts_or_claude(&self.accounts)
             .into_iter()
             .map(|(id, label, signed, tool)| {
+                // Its use as its agents last said it ([`Account::usage`]): the rail's bars.
+                let usage = self
+                    .accounts
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map_or_else(|| json!({}), Account::usage);
                 json!({
                     "signIn": sign_in_of(&self.accounts, &id),
                     "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
-                    "color": CLAUDE_COLOR, "h5": null, "week": null, "opens": [],
-                    "signedIn": signed.unwrap_or(true), "expired": false, "noCredit": false,
-                    "group": "", "groupKey": "",
+                    "color": CLAUDE_COLOR, "h5": usage["h5"], "week": usage["week"],
+                    "opens": [], "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
+                    "expired": false, "noCredit": false, "group": "", "groupKey": "",
                 })
             })
             .collect();

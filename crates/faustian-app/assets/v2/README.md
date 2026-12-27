@@ -110,6 +110,14 @@ again. v2 itself (`main`) is not touched.
   `rateLimit` from its agents; a real agent does not say it in short turns): its bars say "—"
   and its line "Boşta" or "N ajan çalışıyor", not "kullanımı okunamıyor"; `shell/shell.js`'s
   "Hesaplar" list says its plan alone there.
+- `areas/ajanlar.js` and `.css`, the chat list as design/'s rail (`app/shell.js` `rail()`): "+ Yeni
+  ajan ⌘N" on top (v2: at the foot), the search, the places "Ajanlar" and "Geçmiş" (v2: a clock
+  button beside the search), the chats under their project (the hub's `projectPath`, its
+  `project` or "Ev klasörü" with the count; v2: "Çalışıyor", "Bugün", "Daha önce"; "Seni
+  bekliyor" stays on top), and at the foot each signed-in account's use (its 5 hours, else its
+  week) and the hub's line once the window says where the hub is (`shell.pageMsg {page:
+  "hub"}`). Not drawn, as nothing does them yet: design's other places, a project's "+", the
+  computers' count.
 - `areas/ajanlar.js`, a row stopped at its limit: its line ("Limit doldu · yarın 18:00'de
   açılır") goes on a second line rather than end in "…".
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's

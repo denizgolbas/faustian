@@ -314,7 +314,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
 
         // 8. The history has it; "Kaldığı yerden devam et" opens it again, with what was said.
         d.shell(
-            "const b = document.querySelector('#root .inbox .searchrow .iconbtn'); \
+            "const b = document.querySelector('#root .inbox .fa-place[data-route=\"history\"]'); \
              b.focus(); b.click(); return true;",
         )?;
         text_in(d, "shell", "#root .hs .hs-list .items > .hc", "merhaba")?;
@@ -454,7 +454,7 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         d.there("shell", "#root .inbox .list > .it.on")?;
         assert_eq!(rows(d)?, (vec![c2.clone()], Some(c2.clone())));
         d.shell(
-            "const b = document.querySelector('#root .inbox .searchrow .iconbtn'); \
+            "const b = document.querySelector('#root .inbox .fa-place[data-route=\"history\"]'); \
              b.focus(); b.click(); return true;",
         )?;
         d.there("shell", "#root .hs .hs-list .items")?;
