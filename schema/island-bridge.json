@@ -95,6 +95,7 @@
     { "t": "chat.restart", "dir": "p2h", "body": "Empty" },
     { "t": "chat.handover", "dir": "p2h", "body": "ChatHandover" },
     { "t": "chat.openHandedFrom", "dir": "p2h", "body": "Empty", "description": "A handed-over chat's note: show the chat it took the work over from." },
+    { "t": "chat.openFrom", "dir": "p2h", "body": "ChatItemRef", "description": "A reach card's \"Sohbeti aç\": show the chat that asks to reach this one." },
     { "t": "chat.showSubagent", "dir": "p2h", "body": "ChatItemRef" },
     { "t": "chat.revert", "dir": "p2h", "body": "ChatItemRef" },
     { "t": "chat.openAt", "dir": "p2h", "body": "ChatItemRef" },

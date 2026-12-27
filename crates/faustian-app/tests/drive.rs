@@ -7015,6 +7015,121 @@ fn a_reach_card_left_unanswered_is_drawn_closed_with_no_buttons() {
     r.end(steps, "quit");
 }
 
+/// Where the reach card in front is in its log: its top from the log's top, and the log's scroll.
+const CARD_PLACE_JS: &str = "const l = document.getElementById('log'); \
+    const c = l.querySelector('.perm'); \
+    return JSON.stringify([Math.round(c.getBoundingClientRect().top - l.getBoundingClientRect().top), \
+      Math.round(l.scrollTop)]);";
+
+/// The asking chat's name in a reach card's head ("Sohbet 2 bu sohbete mesaj göndermek istiyor.").
+fn card_head_name(card: &Value) -> String {
+    let head = card["head"].as_str().unwrap_or_default();
+    head.strip_suffix(" bu sohbete mesaj göndermek istiyor.")
+        .unwrap_or(head)
+        .to_string()
+}
+
+/// A real hub's reach card says who asks with v2's "Sohbeti aç": the click shows the chat that
+/// asks, so the user can look before answering. It neither answers the card nor closes it: back
+/// in the chat, the card waits where it was.
+#[test]
+fn a_reach_cards_open_shows_the_chat_that_asks() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    const OPEN: &str = "#log .perm .head button[data-act=\"openFrom\"]";
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": OPEN, "text": "Sohbeti aç", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no open button on B's card: {e}"))?;
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("reach-open.png")}),
+            )?;
+        }
+        // A screen reader hears which chat it opens.
+        let label = r.call(
+            "island.eval",
+            json!({"js": format!("return document.querySelector({}).getAttribute('aria-label');",
+                json!(OPEN))}),
+        )?;
+        let asks = card_head_name(&reach_card(&r)?);
+        assert_eq!(label, json!(format!("Sohbeti aç: {asks}")), "{label}");
+        let b_name = list_until(&r, "showed B", "rows.some((r) => r[1])")?
+            .into_iter()
+            .find(|(_, shown)| *shown)
+            .map(|(n, _)| n)
+            .unwrap_or_default();
+        let card = reach_card(&r)?;
+        let place = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
+        let after = r.seq()?;
+        r.call("island.click", json!({"selector": OPEN}))?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(a), "{shown}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#log", "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("reach-opened.png")}),
+            )?;
+        }
+        // Opening it neither answers the card nor closes it: in B it still waits.
+        let p = hub_page_until(&rt, &hub, &b, |_| true)?;
+        assert!(
+            hub_items(&p)
+                .iter()
+                .any(|i| i["code"] == "reach_ask" && i["state"] == "open"),
+            "{p}"
+        );
+        // Back in B, the card waits where it was, its answers there.
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!(
+                "[...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}).click(); return true;",
+                json!(b_name)
+            )}),
+        )?;
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(b), "{back}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": OPEN, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(reach_card(&r)?, card);
+        let again = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
+        assert_eq!(again, place, "the card moved: {place} then {again}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;
