@@ -39,6 +39,7 @@
 //! | `chat.page {chat, limit: 200, before?}`, page by page to the chat's start | [`ShellPane::background`], which the host calls after each step: a chat just shown, and again once its turn is over and it changed | the right panel's changed files (`areaData.detail.changes`, [`state::changes`]) |
 
 pub mod pane;
+pub mod plans;
 pub mod state;
 
 pub use pane::{App, Call, HubIn, Out, ShellPane, Slot};

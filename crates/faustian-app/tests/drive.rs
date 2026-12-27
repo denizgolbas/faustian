@@ -12897,6 +12897,130 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
     r.end(steps, "quit");
 }
 
+/// A planner's draft versions on the projects view through the real hub (dvvkc0's
+/// `plan.versions`, `plan.saveVersion`, `plan.dropVersion`), as v2's Planla keeps them: Phase A's
+/// drafts are its first version ("1. sürüm"); a draft written meanwhile (as a planner writes
+/// one) makes the second, marked "YENİ" in the list and in "önceki sürümle karşılaştır"; "Geri
+/// al" puts the drafts back as they were in the first, and the second is forgotten. A picture
+/// goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-plan-versions.png`).
+#[test]
+fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects/plan");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/plid01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let items = work.join(".faustian/project/items");
+    // The drafts' titles under Phase A, as their files say.
+    let drafts = || -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(&items)
+            .unwrap()
+            .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+            .filter(|t| t.contains("\ndraft: true\n") && t.contains("\nparent: pa0001\n"))
+            .filter_map(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("title: ")
+                        .map(|v| v.trim_matches('"').to_string())
+                })
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(drafts(), ["Draft one", "Draft two"]);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let plan = format!("{pj} .fa-pj-main > .fa-pj-plan");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let box_ = shell(&format!(
+                    "const b = document.querySelector({}); return b ? b.innerText : null;",
+                    json!(plan)
+                ))
+                .unwrap_or_default();
+                format!("{sel} with {text:?}: {e}; the box: {box_}")
+            })
+        };
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+            .map_err(|e| format!("{sel} still there: {e}"))
+        };
+        go_to(&r, "projects")?;
+        wait(format!("{pj} [data-view=\"phase:pa0001\"]"), "Phase A")?;
+        click(format!("{pj} [data-view=\"phase:pa0001\"]"))?;
+        // Its drafts now: the first version.
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        assert_eq!(
+            shell(&format!(
+                "return !!document.querySelector('{plan} .fa-pj-undo');"
+            ))?,
+            false,
+            "nothing before the first"
+        );
+
+        // A draft written meanwhile, as a planner writes one: the second.
+        let mut three = std::fs::read_to_string(items.join("pd0004.md")).unwrap();
+        three = three
+            .replace("id: pd0004", "id: pd0009")
+            .replace("title: Draft two", "title: Draft three")
+            .replace("order: v", "order: w");
+        std::fs::write(items.join("pd0009.md"), three).unwrap();
+        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
+        wait(
+            format!("{pj} tbody tr[data-item=\"pd0009\"] .fa-pj-pmark"),
+            "YENİ",
+        )?;
+        click(format!("{plan} .fa-pj-compare"))?;
+        wait(format!("{plan} .fa-pj-changes"), "Draft three")?;
+        wait(format!("{plan} .fa-pj-changes .fa-pj-pmark"), "YENİ")?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-plan-versions.png")}),
+        )?;
+
+        // "Geri al": as they were in the first; the second forgotten.
+        click(format!("{plan} .fa-pj-undo"))?;
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        gone(format!("{plan} .fa-pj-undo"))?;
+        gone(format!("{pj} tbody tr[data-item=\"pd0009\"]"))?;
+        assert_eq!(drafts(), ["Draft one", "Draft two"]);
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An item's planner and reviewer started from the projects view through the real hub
 /// (dvvkc0's `plan.start`, `review.start`), with v2's words: "Bir ajanla planla" over the list
 /// (the goal's; "Parçala" a phase's in view, which "İptal" closes) asks "Hangi hesap

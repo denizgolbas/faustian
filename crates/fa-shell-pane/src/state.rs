@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub use fa_chat_pane::outcome::Lang;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
@@ -605,6 +606,11 @@ pub struct Projects {
     /// The project made last: `{id, title, restored}` (v2's "… projesi hazır.", or its
     /// "olduğu gibi geri geldi" for one taken off the list before).
     pub created: Option<Value>,
+    /// The draft versions of each item asked about (`(project, item)`: `plan.versions`, kept
+    /// as the hub answers).
+    pub plans: BTreeMap<(String, String), Vec<Value>>,
+    /// The items whose versions are being read or kept now.
+    pub plans_busy: BTreeSet<(String, String)>,
     /// How many answers came to a chat started on an item (its agent's, its planner's, its
     /// reviewer's) or continued: the page knows its own was answered though the state said in
     /// between was drawn with the answer's.
@@ -612,6 +618,22 @@ pub struct Projects {
 }
 
 impl Projects {
+    /// The shown project's items whose versions were read: each one's [`crate::plans::view`]
+    /// with its drafts now.
+    fn plans_data(&self) -> Value {
+        let (Some(pick), Some(snap)) = (self.pick.as_deref(), self.snapshot.as_ref()) else {
+            return json!({});
+        };
+        let mut out = Map::new();
+        for ((p, item), versions) in &self.plans {
+            if p == pick {
+                let cur = crate::plans::draft_tree(snap, item);
+                out.insert(item.clone(), crate::plans::view(versions, &cur));
+            }
+        }
+        Value::Object(out)
+    }
+
     /// The projects as the page reads them (`areaData.projects`): `list` null until the hub
     /// answered, `snap` the picked project's items when they came.
     pub fn data(&self) -> Value {
@@ -629,6 +651,7 @@ impl Projects {
             "createNote": self.create_note,
             "created": self.created,
             "startAnswers": self.start_answers,
+            "plans": self.plans_data(),
         })
     }
 
@@ -1957,6 +1980,13 @@ pub enum Ask {
         account: String,
         may_accept: bool,
     },
+    /// The projects view's drafts under an item: its versions read (`planVersions {item}`,
+    /// the hub's `plan.versions`), once; then kept after each of its planner's turns.
+    PlanVersions { item: String },
+    /// v2's "Geri al" (`planUndo {item}`): the drafts under the item go back to the version
+    /// before (`plan.discard`, `items.create` of that version, then `plan.dropVersion` when the
+    /// drafts were the last one kept).
+    PlanUndo { item: String },
     /// The projects view's detail: an item's title, description, acceptance criteria, flags or
     /// what it waits for written (`itemEdit {item, fields, rev}`): the hub's `item.edit` with
     /// those fields. `fields` holds only what the page may change, as the hub keeps it: a title
@@ -2250,6 +2280,14 @@ pub fn ask(m: &Value) -> Ask {
                         account: text(&a["account"]),
                         rev: a["rev"].as_u64(),
                     },
+                    None => Ask::Nothing,
+                },
+                Some("planVersions") => match text(&a["item"]) {
+                    Some(item) => Ask::PlanVersions { item },
+                    None => Ask::Nothing,
+                },
+                Some("planUndo") => match text(&a["item"]) {
+                    Some(item) => Ask::PlanUndo { item },
                     None => Ask::Nothing,
                 },
                 Some(op @ ("planStart" | "reviewStart")) => {

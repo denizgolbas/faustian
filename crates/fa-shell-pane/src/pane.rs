@@ -217,6 +217,19 @@ enum Waiting {
     ProjectCreate,
     /// `plan.accept` or `plan.discard` of the drafts under an item of this project.
     Plan(String),
+    /// `plan.versions` of an item (project, item).
+    PlanVersions(String, String),
+    /// `plan.saveVersion` of an item (project, item).
+    PlanSave(String, String),
+    /// "Geri al" on an item's drafts, at its `step`: 0 `plan.discard`, 1 `items.create` of
+    /// `back` (the version they go back to), 2 `plan.dropVersion` (when `drop`).
+    PlanUndo {
+        project: String,
+        item: String,
+        back: Value,
+        drop: bool,
+        step: u8,
+    },
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -1138,6 +1151,73 @@ impl ShellPane {
         out
     }
 
+    /// Whether the planner of `item` (the last of its chats with that role) is in a turn: its
+    /// drafts are kept as a version once it is not (v2's).
+    fn planner_busy(&self, snap: &Value, item: &str) -> bool {
+        let Some(it) = snap["items"]
+            .as_array()
+            .and_then(|l| l.iter().find(|i| i["id"] == item))
+        else {
+            return false;
+        };
+        let chat = it["runtime"]["chats"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|c| c["role"] == "planner")
+            .and_then(|c| c["chat"].as_str());
+        chat.is_some_and(|key| {
+            self.shell.chats.iter().any(|c| {
+                c["key"] == key
+                    && matches!(
+                        c["state"].as_str(),
+                        Some("starting" | "running" | "permission")
+                    )
+            })
+        })
+    }
+
+    /// The drafts of each item of the shown project whose versions were read, kept as a new
+    /// version where they are not the last one kept and its planner is not in a turn (v2's
+    /// `planOut`).
+    fn plans_due(&mut self) -> Vec<Out> {
+        let pj = &self.shell.projects;
+        let (Some(pick), Some(snap)) = (pj.pick.clone(), pj.snapshot.clone()) else {
+            return vec![];
+        };
+        let due: Vec<(String, Value)> = pj
+            .plans
+            .iter()
+            .filter(|((p, _), _)| *p == pick)
+            .filter(|(key, _)| !pj.plans_busy.contains(*key))
+            .filter_map(|((_, item), versions)| {
+                let cur = crate::plans::draft_tree(&snap, item);
+                let new = cur.as_array().is_some_and(|l| !l.is_empty())
+                    && !versions.last().is_some_and(|l| crate::plans::is(l, &cur));
+                new.then(|| (item.clone(), cur))
+            })
+            .collect();
+        let folders = self.project_folders();
+        let mut out = Vec::new();
+        for (item, cur) in due {
+            if self.planner_busy(&snap, &item) {
+                continue;
+            }
+            self.shell
+                .projects
+                .plans_busy
+                .insert((pick.clone(), item.clone()));
+            let args = json!({"project": pick, "item": item, "items": cur, "folders": folders});
+            out.push(self.call(
+                "plan.saveVersion",
+                args,
+                Waiting::PlanSave(pick.clone(), item),
+            ));
+        }
+        out
+    }
+
     /// The work items of this project, for the projects view.
     fn read_snapshot(&mut self, project: String) -> Out {
         let folders = self.project_folders();
@@ -1726,6 +1806,59 @@ impl ShellPane {
                 out.push(self.call(op, args, Waiting::ItemStart(project)));
                 out
             }
+            Ask::PlanVersions { item } => {
+                let pj = &self.shell.projects;
+                let (Some(project), Some(snap)) = (pj.pick.clone(), pj.snapshot.as_ref()) else {
+                    return vec![];
+                };
+                let known = snap["items"].as_array().is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                });
+                let key = (project.clone(), item.clone());
+                if !known || pj.plans.contains_key(&key) || pj.plans_busy.contains(&key) {
+                    return vec![];
+                }
+                self.shell.projects.plans_busy.insert(key);
+                let args =
+                    json!({"project": project, "item": item, "folders": self.project_folders()});
+                vec![self.call("plan.versions", args, Waiting::PlanVersions(project, item))]
+            }
+            Ask::PlanUndo { item } => {
+                let pj = &self.shell.projects;
+                let (Some(project), Some(snap), None) =
+                    (pj.pick.clone(), pj.snapshot.as_ref(), pj.writing.as_ref())
+                else {
+                    return vec![];
+                };
+                let key = (project.clone(), item.clone());
+                let Some(versions) = pj.plans.get(&key).filter(|_| !pj.plans_busy.contains(&key))
+                else {
+                    return vec![];
+                };
+                let cur = crate::plans::draft_tree(snap, &item);
+                let Some((back, drop)) = crate::plans::undo(versions, &cur) else {
+                    return vec![];
+                };
+                self.shell.projects.plans_busy.insert(key);
+                self.shell.projects.writing = Some(item.clone());
+                self.shell.projects.note = None;
+                let args =
+                    json!({"project": project, "item": item, "folders": self.project_folders()});
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "plan.discard",
+                    args,
+                    Waiting::PlanUndo {
+                        project,
+                        item,
+                        back,
+                        drop,
+                        step: 0,
+                    },
+                ));
+                out
+            }
             Ask::ItemEdit { item, fields, rev } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -1970,6 +2103,8 @@ impl ShellPane {
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 if ended {
                     out.extend(self.read_accounts_again());
+                    // A planner's turn that ended: its drafts kept as a version.
+                    out.extend(self.plans_due());
                 }
                 out.extend(self.read_reviews());
                 out.extend(self.read_review_projects(false));
@@ -1998,6 +2133,7 @@ impl ShellPane {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
                         | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemAdd(p)
                         | Waiting::ItemDelete(p) | Waiting::ItemMove(p) | Waiting::Plan(p)
+                        | Waiting::PlanUndo { project: p, .. }
                         if *p == project)
                 });
                 if !shown || waiting {
@@ -2472,7 +2608,93 @@ impl ShellPane {
                         if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>
                     {
                         self.shell.projects.snapshot = Some(v);
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.plans_due());
+                        out
+                    }
+                    // An item's versions: kept as the hub has them (none when it could not say),
+                    // and the drafts now kept when they are a new one.
+                    (Waiting::PlanVersions(project, item), result) => {
+                        let pj = &mut self.shell.projects;
+                        let key = (project, item);
+                        pj.plans_busy.remove(&key);
+                        let versions = result
+                            .ok()
+                            .and_then(|v| v["versions"].as_array().cloned())
+                            .unwrap_or_default();
+                        pj.plans.insert(key, versions);
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.plans_due());
+                        out
+                    }
+                    (Waiting::PlanSave(project, item), result) => {
+                        let pj = &mut self.shell.projects;
+                        let key = (project, item);
+                        pj.plans_busy.remove(&key);
+                        if let Some(v) = result.ok().and_then(|v| v["versions"].as_array().cloned())
+                        {
+                            pj.plans.insert(key, v);
+                        }
                         self.state().into_iter().collect()
+                    }
+                    // "Geri al", step by step; done or refused, the project is read again.
+                    (
+                        Waiting::PlanUndo {
+                            project,
+                            item,
+                            back,
+                            drop,
+                            step,
+                        },
+                        result,
+                    ) => {
+                        let folders = self.project_folders();
+                        let next = match (&result, step) {
+                            (Ok(_), 0) if back.as_array().is_some_and(|l| !l.is_empty()) => Some((
+                                1,
+                                "items.create",
+                                json!({"project": project, "parent": item,
+                                    "draft": true, "items": crate::plans::spec(&back),
+                                    "folders": folders}),
+                            )),
+                            (Ok(_), 0 | 1) if drop => Some((
+                                2,
+                                "plan.dropVersion",
+                                json!({"project": project, "item": item, "folders": folders}),
+                            )),
+                            _ => None,
+                        };
+                        if let Some((step, op, args)) = next {
+                            let w = Waiting::PlanUndo {
+                                project,
+                                item,
+                                back,
+                                drop,
+                                step,
+                            };
+                            return vec![self.call(op, args, w)];
+                        }
+                        let pj = &mut self.shell.projects;
+                        let key = (project.clone(), item.clone());
+                        pj.plans_busy.remove(&key);
+                        pj.writing = None;
+                        match result {
+                            Ok(v) if step == 2 => {
+                                if let Some(l) = v["versions"].as_array() {
+                                    pj.plans.insert(key, l.clone());
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(text) => {
+                                pj.note = Some(json!({"item": item, "text": text}));
+                            }
+                        }
+                        if pj.pick.as_deref() != Some(project.as_str()) {
+                            return self.state().into_iter().collect();
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(self.read_snapshot(project));
+                        out
                     }
                     (Waiting::Snapshot(p), Err(e))
                         if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>

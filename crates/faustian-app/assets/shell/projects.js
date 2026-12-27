@@ -98,6 +98,13 @@
    * list) | 'detail', review, account (picked), may (the reviewer may accept or reopen),
    * sent: '' | 'posted', answers (the pane's `startAnswers` when it was sent)}. */
   let helping = null;
+  /** The item whose drafts are compared with their version before (v2's "önceki sürümle
+   * karşılaştır"); the versions asked of the pane, once per project and item; and the marks of
+   * the drafts over the list (v2's YENİ, TAŞINDI, DEĞİŞTİ, "+N ÖLÇÜT"), by title in lower case. */
+  let comparing = null;
+  const versionsAsked = new Set();
+  let rowMarks = {};
+  const markWord = (m) => (m === 'new' ? 'YENİ' : m === 'moved' ? 'TAŞINDI' : m === 'changed' ? 'DEĞİŞTİ' : `${m} ÖLÇÜT`);
 
   /** The items in the tree's order: the goal's children are the phases, each followed by what is under it. */
   function shape(snap) {
@@ -218,7 +225,12 @@
       sub.append(el('span', 'ell', w ? w.name : 'Atanmadı'));
       const waits = waitsFor(it, sh).length;
       if (waits) { const n = el('span', 'nowrap'); n.append(document.createTextNode('·'), icon('link', 11), document.createTextNode(` ${waits} maddeyi bekliyor`)); sub.append(n); }
-      if (it.draft) { sub.append(el('span', 'nowrap', '· taslak')); }
+      if (it.draft) {
+        sub.append(el('span', 'nowrap', '· taslak'));
+        // What changed from the draft's version before (the list's plan).
+        const m = rowMarks[String(it.title || '').trim().toLowerCase()];
+        if (m) { sub.append(el('span', `fa-pj-pmark ${m === 'new' ? 'nw' : m === 'moved' ? 'mv' : m === 'changed' ? 'ch' : 'ad'}`, markWord(m))); }
+      }
     }
     ttl.append(name, sub);
     const st = el('td');
@@ -603,7 +615,28 @@
     const tag = el('span', 'fa-pj-draftn');
     tag.append(icon('spark', 12), document.createTextNode(`${n} taslak iş`));
     head.append(el('span', 'fa-pj-label', 'Alt işler'), tag);
+    // Its versions (v2's "Taslak · N. sürüm"): asked once; "Geri al" (the draft goes back to
+    // the version before) and "önceki sürümle karşılaştır" when there is one before.
+    const pv = (pj.plans || {})[it.id];
+    if (!pv) {
+      const k = `${pj.pick}\n${it.id}`;
+      if (!versionsAsked.has(k)) { versionsAsked.add(k); Promise.resolve().then(() => post({ op: 'planVersions', item: it.id })); }
+    } else if (pv.version) {
+      head.append(el('span', 'fa-pj-ver', `${pv.version}. sürüm`));
+    }
+    if (pv && pv.canUndo && !(mine && mine.ask)) {
+      head.append(el('span', 'grow'));
+      const undoing = pj.writing === it.id && !(mine && mine.sent);
+      const undo = button('fa-pj-btn ghost fa-pj-undo', undoing ? 'Geri alınıyor…' : 'Geri al', () => { if (!pj.writing) { post({ op: 'planUndo', item: it.id }); } });
+      undo.title = 'Taslak bir önceki sürümüne döner';
+      undo.disabled = busy;
+      const open = comparing === it.id;
+      const cmp = button('fa-pj-btn ghost fa-pj-compare', open ? 'karşılaştırmayı kapat' : 'önceki sürümle karşılaştır', () => { comparing = open ? null : it.id; FS.redraw(); });
+      cmp.setAttribute('aria-expanded', String(open));
+      head.append(undo, cmp);
+    }
     box.append(head);
+    if (pv && pv.canUndo && comparing === it.id && !(mine && mine.ask)) { box.append(changes(it, sh, pv)); }
     const note = pj.note && pj.note.item === it.id && !(mine && mine.sent) ? pj.note.text : '';
     if (note) { const t = el('p', 'fa-pj-note', note); t.setAttribute('role', 'alert'); box.append(t); }
     const acts = el('div', 'row wrap fa-pj-askacts');
@@ -643,6 +676,41 @@
     drop.disabled = busy;
     acts.append(drop, yes);
     box.append(acts);
+    return box;
+  }
+  /** What changed from the version before (v2's marks, the criteria taken out, and "Önceki
+   * sürümde vardı" with what was taken out). */
+  function changes(it, sh, pv) {
+    const box = el('div', 'fa-pj-changes');
+    box.setAttribute('aria-label', 'Önceki sürümle karşılaştırma');
+    const titled = new Map();
+    for (const x of sh.byId.values()) { if (x.draft) { titled.set(String(x.title || '').trim().toLowerCase(), x.title || x.id); } }
+    const marks = Object.entries(pv.marks || {});
+    const dropped = pv.dropped || {};
+    const removed = Array.isArray(pv.removed) ? pv.removed : [];
+    if (!marks.length && !removed.length && !Object.keys(dropped).length) { box.append(el('p', 'meta', 'Önceki sürümle aynı.')); return box; }
+    const list = el('ul', 'fa-pj-chlist');
+    for (const [t, m] of marks) {
+      const li = el('li', 'row');
+      li.append(el('span', 'ell grow', titled.get(t) || t), el('span', `fa-pj-pmark ${m === 'new' ? 'nw' : m === 'moved' ? 'mv' : m === 'changed' ? 'ch' : 'ad'}`, markWord(m)));
+      list.append(li);
+      for (const c of dropped[t] || []) { list.append(el('li', 'meta strike', c)); }
+    }
+    for (const [t, cs] of Object.entries(dropped)) {
+      if (pv.marks && pv.marks[t]) { continue; }
+      for (const c of cs) { list.append(el('li', 'meta strike', `${titled.get(t) || t}: ${c}`)); }
+    }
+    if (marks.length || Object.keys(dropped).length) { box.append(list); }
+    if (removed.length) {
+      box.append(el('p', 'fa-pj-label', 'Önceki sürümde vardı'));
+      const gone = el('ul', 'fa-pj-chlist');
+      for (const x of removed) {
+        const li = el('li', 'row');
+        li.append(el('span', 'ell grow strike', x.title || ''), el('span', 'fa-pj-pmark rm', 'ÇIKARILDI'));
+        gone.append(li);
+      }
+      box.append(gone);
+    }
     return box;
   }
   const underCount = (sh, id) => {
@@ -1240,6 +1308,7 @@
     // The drafts under the phase in view (a phase is no row, so its detail is here), or in
     // "Hepsi" under the goal (a plan of the whole project), over the list.
     const planned = phase ? phase.item : (view === 'all' && sh.rootId ? sh.byId.get(sh.rootId) : null);
+    rowMarks = (planned && pj.plans && pj.plans[planned.id] && pj.plans[planned.id].marks) || {};
     const listPlan = planned ? planner(planned, sh, pj, post) : null;
     if (listPlan) { listPlan.classList.add('fa-pj-goalplan'); main.append(listPlan); }
     const scroll = el('div', 'fa-pj-scroll');
@@ -1255,7 +1324,7 @@
   const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
     adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent],
     making && making.sent, planning && [planning.item, planning.ask, planning.sent],
-    helping && [helping.item, helping.where, helping.review, helping.sent]]);
+    helping && [helping.item, helping.where, helping.review, helping.sent], comparing]);
 
   window.FaustianProjects = { screen, key };
 })();
