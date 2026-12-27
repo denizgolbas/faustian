@@ -436,12 +436,12 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       for (const a of accs.slice(0, 4)) {
         const v = a.h5 != null ? a.h5 : a.week;
         const row = el('span', 'fa-u');
-        row.title = a.h5 != null ? '5 saatlik pencere' : a.week != null ? 'Bu hafta' : 'Kullanımı henüz söylenmedi';
+        row.title = a.h5 != null ? '5 saatlik pencere' : a.week != null ? 'Bu hafta' : 'Kullanımı bilinmiyor: ajanları henüz söylemedi';
         const bar = el('span', `fa-bar${v == null ? ' nil' : v >= 90 ? ' hi' : ''}`);
         const i = el('i');
         i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
         bar.append(i);
-        row.append(icon('user', 12), el('span', 'nm ell', [a.label, a.plan].filter(Boolean).join(' · ')), el('span', `pc${v == null ? ' nil' : v >= 90 ? ' hi' : ''}`, v == null ? '—' : `%${v}`), bar);
+        row.append(icon('user', 12), el('span', 'nm ell', [a.label, a.plan].filter(Boolean).join(' · ')), el('span', `pc${v == null ? ' nil' : v >= 90 ? ' hi' : ''}`, v == null ? 'bilinmiyor' : `%${v}`), bar);
         use.append(row);
       }
       foot.append(use);
