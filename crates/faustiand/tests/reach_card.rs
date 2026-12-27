@@ -503,6 +503,29 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
     }
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(got["always"], pair, "still there");
+    // Named, so the settings can say whom.
+    let named = |got: &Value| {
+        let mut rows: Vec<(String, String, bool)> = got["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["chat"].as_str().unwrap().to_string(),
+                    c["nickname"].as_str().unwrap().to_string(),
+                    c["closed"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+    let mut want = vec![
+        (a.clone(), "Chat 1".to_string(), false),
+        (far.clone(), "Chat 2".to_string(), false),
+    ];
+    want.sort();
+    assert_eq!(named(&got), want);
 
     // Either order; the file and reach.changed say it, and the next read asks again.
     let left = app
@@ -526,6 +549,17 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
         .unwrap();
     assert_eq!(reach_changed(&mut events).await["always"], pair);
     answered(&app, &a, &format!("echo: {read}")).await;
+    // A closed chat is still named, and said closed.
+    app.call_raw("chat.close", json!({"chat": far, "stop": true}))
+        .await
+        .unwrap();
+    let got = app.call_raw("reach.get", json!({})).await.unwrap();
+    let closed: Vec<bool> = named(&got)
+        .into_iter()
+        .filter(|(k, ..)| *k == far)
+        .map(|(.., c)| c)
+        .collect();
+    assert_eq!(closed, [true], "{got}");
     app.call_raw("chat.forget", json!({"chat": far}))
         .await
         .unwrap();
