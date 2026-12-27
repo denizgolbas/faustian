@@ -628,7 +628,10 @@ impl Projects {
         for ((p, item), versions) in &self.plans {
             if p == pick {
                 let cur = crate::plans::draft_tree(snap, item);
-                out.insert(item.clone(), crate::plans::view(versions, &cur));
+                let mut v = crate::plans::view(versions, &cur);
+                // Being read or kept now: "Geri al" waits for it.
+                v["busy"] = json!(self.plans_busy.contains(&(p.clone(), item.clone())));
+                out.insert(item.clone(), v);
             }
         }
         Value::Object(out)
@@ -1983,10 +1986,12 @@ pub enum Ask {
     /// The projects view's drafts under an item: its versions read (`planVersions {item}`,
     /// the hub's `plan.versions`), once; then kept after each of its planner's turns.
     PlanVersions { item: String },
-    /// v2's "Geri al" (`planUndo {item}`): the drafts under the item go back to the version
-    /// before (`plan.discard`, `items.create` of that version, then `plan.dropVersion` when the
-    /// drafts were the last one kept).
-    PlanUndo { item: String },
+    /// v2's "Geri al" (`planUndo {item, confirmed}`): the drafts under the item go back to the
+    /// version before (`plan.discard`, `items.create` of that version, then `plan.dropVersion`
+    /// when the drafts were the last one kept). Where that deletes items that are no drafts
+    /// (under a draft), only `confirmed` (the page asked: "Geri al, altındaki taslak olmayan N
+    /// işi de siler. Devam edilsin mi?"); v2 deleted them unasked.
+    PlanUndo { item: String, confirmed: bool },
     /// The projects view's detail: an item's title, description, acceptance criteria, flags or
     /// what it waits for written (`itemEdit {item, fields, rev}`): the hub's `item.edit` with
     /// those fields. `fields` holds only what the page may change, as the hub keeps it: a title
@@ -2287,7 +2292,10 @@ pub fn ask(m: &Value) -> Ask {
                     None => Ask::Nothing,
                 },
                 Some("planUndo") => match text(&a["item"]) {
-                    Some(item) => Ask::PlanUndo { item },
+                    Some(item) => Ask::PlanUndo {
+                        item,
+                        confirmed: a["confirmed"] == true,
+                    },
                     None => Ask::Nothing,
                 },
                 Some(op @ ("planStart" | "reviewStart")) => {

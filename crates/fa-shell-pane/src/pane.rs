@@ -1824,7 +1824,7 @@ impl ShellPane {
                     json!({"project": project, "item": item, "folders": self.project_folders()});
                 vec![self.call("plan.versions", args, Waiting::PlanVersions(project, item))]
             }
-            Ask::PlanUndo { item } => {
+            Ask::PlanUndo { item, confirmed } => {
                 let pj = &self.shell.projects;
                 let (Some(project), Some(snap), None) =
                     (pj.pick.clone(), pj.snapshot.as_ref(), pj.writing.as_ref())
@@ -1836,6 +1836,10 @@ impl ShellPane {
                 else {
                     return vec![];
                 };
+                // Never an item that is no draft deleted unasked.
+                if !confirmed && crate::plans::kept_under_drafts(snap, &item) > 0 {
+                    return vec![];
+                }
                 let cur = crate::plans::draft_tree(snap, &item);
                 let Some((back, drop)) = crate::plans::undo(versions, &cur) else {
                     return vec![];
@@ -2100,12 +2104,14 @@ impl ShellPane {
                     .any(|o| !list.iter().any(|c| c["key"] == o["key"] && busy(c)));
                 self.shell.chats = list;
                 self.changes_due = Some(self.changes_due == Some(true));
+                // A planner's turn that ended: its drafts kept as a version (first: the state
+                // says it is under way).
+                let saves = if ended { self.plans_due() } else { vec![] };
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 if ended {
                     out.extend(self.read_accounts_again());
-                    // A planner's turn that ended: its drafts kept as a version.
-                    out.extend(self.plans_due());
                 }
+                out.extend(saves);
                 out.extend(self.read_reviews());
                 out.extend(self.read_review_projects(false));
                 out
@@ -2608,8 +2614,10 @@ impl ShellPane {
                         if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>
                     {
                         self.shell.projects.snapshot = Some(v);
+                        // Kept first: the state says it is under way ("Geri al" waits).
+                        let saves = self.plans_due();
                         let mut out: Vec<Out> = self.state().into_iter().collect();
-                        out.extend(self.plans_due());
+                        out.extend(saves);
                         out
                     }
                     // An item's versions: kept as the hub has them (none when it could not say),
@@ -2623,8 +2631,9 @@ impl ShellPane {
                             .and_then(|v| v["versions"].as_array().cloned())
                             .unwrap_or_default();
                         pj.plans.insert(key, versions);
+                        let saves = self.plans_due();
                         let mut out: Vec<Out> = self.state().into_iter().collect();
-                        out.extend(self.plans_due());
+                        out.extend(saves);
                         out
                     }
                     (Waiting::PlanSave(project, item), result) => {

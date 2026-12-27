@@ -12901,8 +12901,11 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
 /// `plan.versions`, `plan.saveVersion`, `plan.dropVersion`), as v2's Planla keeps them: Phase A's
 /// drafts are its first version ("1. sürüm"); a draft written meanwhile (as a planner writes
 /// one) makes the second, marked "YENİ" in the list and in "önceki sürümle karşılaştır"; "Geri
-/// al" puts the drafts back as they were in the first, and the second is forgotten. A picture
-/// goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-plan-versions.png`).
+/// al" puts the drafts back as they were in the first, and the second is forgotten. Unlike v2,
+/// an item that is no draft under a draft ("Kept under a draft") is never deleted unasked:
+/// "Geri al" asks first ("İptal" keeps it, on disk); only drafts (Phase B's) go back unasked.
+/// Pictures go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-plan-versions.png`,
+/// `projects-plan-undo-ask.png`).
 #[test]
 fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
     let s = Scratch::new();
@@ -13010,12 +13013,53 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
             json!({"island": "shell", "path": look.join("projects-plan-versions.png")}),
         )?;
 
-        // "Geri al": as they were in the first; the second forgotten.
+        // "Geri al" would delete "Kept under a draft", no draft: asked first; "İptal" keeps it.
+        let kept = items.join("pk0003.md");
+        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
         click(format!("{plan} .fa-pj-undo"))?;
+        wait(
+            format!("{plan} .fa-pj-q"),
+            "Geri al, altındaki taslak olmayan 1 işi de siler. Devam edilsin mi?",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-plan-undo-ask.png")}),
+        )?;
+        click(format!("{plan} .fa-pj-no"))?;
+        gone(format!("{plan} .fa-pj-q"))?;
+        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
+        assert!(kept.is_file(), "İptal deletes nothing");
+        assert_eq!(drafts(), ["Draft one", "Draft three", "Draft two"]);
+        // Asked and answered: as they were in the first; the second forgotten.
+        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
+        click(format!("{plan} .fa-pj-undo"))?;
+        click(format!("{plan} .fa-pj-go"))?;
         wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
         gone(format!("{plan} .fa-pj-undo"))?;
         gone(format!("{pj} tbody tr[data-item=\"pd0009\"]"))?;
         assert_eq!(drafts(), ["Draft one", "Draft two"]);
+        assert!(!kept.exists(), "deleted once asked");
+
+        // Phase B's: only drafts, gone back unasked (as v2's).
+        click(format!("{pj} [data-view=\"phase:pb0001\"]"))?;
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        let mut more = std::fs::read_to_string(items.join("pe0002.md")).unwrap();
+        more = more
+            .replace("id: pe0002", "id: pe0009")
+            .replace("title: \"Draft in B, too\"", "title: Draft in B, three");
+        std::fs::write(items.join("pe0009.md"), more).unwrap();
+        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
+        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
+        click(format!("{plan} .fa-pj-undo"))?;
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        assert!(!items.join("pe0009.md").exists(), "the new draft is gone");
+        assert_eq!(
+            shell(&format!(
+                "return !!document.querySelector('{plan} .fa-pj-q');"
+            ))?,
+            false,
+            "nothing asked"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
