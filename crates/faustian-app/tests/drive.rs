@@ -12000,8 +12000,9 @@ fn the_projects_view_adds_and_deletes_items_as_files() {
 /// The projects view's detail moves an item through the real hub (`item.move`), into its file:
 /// v2's "Şunun altına taşı…" opens the goal and the project's other items, its own place
 /// ticked; "Aşağı" puts it after the item beside it at once and stays open; "Taşı" puts it
-/// under the item ticked. Esc moves nothing. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
-/// set (`projects-item-move.png`).
+/// under the item ticked. Esc moves nothing; nor does a move the hub refuses (the tree and the
+/// file as they were, why said over the places). A picture goes to `FAUSTIAN_LOOK_DIR` when it
+/// is set (`projects-item-move.png`).
 #[test]
 fn the_projects_detail_moves_an_item_in_its_file() {
     let s = Scratch::new();
@@ -12117,8 +12118,26 @@ fn the_projects_detail_moves_an_item_in_its_file() {
             "document.querySelector('{det} .fa-pj-moving').dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true}})); return true;"
         ))?;
         gone(format!("{det} .fa-pj-moving"))?;
+        assert_eq!(rows()?, after);
+        // Refused by the hub first (its log is a folder: nothing is written): why, over the
+        // places still open; the tree and the file as they were. Then "Taşı" again.
+        let log = file.with_file_name("h7j8k9.log.jsonl");
+        let _ = std::fs::remove_file(&log);
+        std::fs::create_dir(&log).map_err(|e| e.to_string())?;
         click(format!("{det} .fa-pj-move"))?;
         click(format!("{det} .fa-pj-moving input[value=\"r9s8t7\"]"))?;
+        click(format!("{det} .fa-pj-moving .fa-pj-go"))?;
+        wait(
+            format!("{det} .fa-pj-moving .fa-pj-note"),
+            "not a plain file",
+        )?;
+        let open = shell(&format!(
+            "return [document.querySelector('{det} .fa-pj-moving input[value=\"r9s8t7\"]').checked, document.querySelector('{det} .fa-pj-moving .fa-pj-go').disabled];"
+        ))?;
+        assert_eq!(open, json!([true, false]), "still ticked, \"Taşı\" again");
+        assert_eq!(rows()?, after);
+        assert_eq!(field("parent").as_deref(), Some("d4e5f6"));
+        std::fs::remove_dir(&log).map_err(|e| e.to_string())?;
         click(format!("{det} .fa-pj-moving .fa-pj-go"))?;
         gone(format!("{det} .fa-pj-moving"))?;
         wait(format!("{pj} .fa-pj-tree"), "Accepted leaf")?;
