@@ -8,7 +8,9 @@
 //! unanswered for [`ask_seconds`] is refused (`expired`, `decidedBy: "timeout"`, a
 //! `reach_timeout {from, fromName}` notice in the chat); one open when the hub ended is
 //! refused when it starts again (`decidedBy: "restart"`). While a card is open its chat's state
-//! is `permission`, its agent idle or not.
+//! is `permission`, its agent idle or not; a chat only a card holds so is not at work (it closes
+//! without `stop`, it is not counted as running). A chat closed or deleted takes its cards away,
+//! and those it asked for (`cancelled`): the waiting call is refused at once.
 //!
 //! `args` by op: `read`, `stop`; `message` with `text` (its first [`TEXT_SHOWN`] characters);
 //! `flag` with `flag` (`starred` or `important`) and `on`; `option` with `settings` (`model`,
@@ -434,6 +436,35 @@ impl Hub {
             self.save_reach_soon();
         }
         Ok(json!({"chat": e.chat.key, "decision": kind, "decidedBy": "you"}))
+    }
+
+    /// Chat `key` is closed or deleted: the cards it is in, or asked for, go (`state:
+    /// "cancelled"`), and the call waiting for one hears that its chat is closed at once.
+    pub(in crate::hub) fn cancel_cards(
+        &self,
+        chats: &mut std::collections::BTreeMap<String, super::Entry>,
+        key: &str,
+    ) {
+        let gone: Vec<Ask> = {
+            let mut r = self.reach.lock().unwrap();
+            let ids: Vec<String> = r
+                .asks
+                .iter()
+                .filter(|(_, a)| a.pair.0 == key || a.pair.1 == key)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter().filter_map(|id| r.asks.remove(id)).collect()
+        };
+        for ask in gone {
+            if let Some(e) = chats.get_mut(&ask.chat) {
+                e.chat.update_item(ask.n, |it| {
+                    it.insert("state".into(), json!("cancelled"));
+                });
+                closed_card(e);
+            }
+            // Its sender dropped: the waiting call ends now.
+            drop(ask.tx);
+        }
     }
 
     /// Writes the reach file with what is there when it runs, off the caller's locks.

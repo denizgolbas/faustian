@@ -342,3 +342,74 @@ async fn a_card_left_unanswered_is_a_no_and_its_chat_says_so() {
     assert_eq!(cards(&page_until(&app, &far, |_| true).await).len(), 1);
     stop(app, &root).await;
 }
+
+/// A chat only a card keeps in `permission` is not at work: it closes without `stop`, it is not
+/// counted as running, and closing it takes its card away (the waiting call is refused at once).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_only_a_card_holds_is_not_at_work_and_closing_it_takes_the_card_away() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+        .await
+        .unwrap();
+    let a = start(&app, &dir.path().join("a"), "hello a", true).await;
+    let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    let read = call("read_chat", json!({"chat": far}));
+    send(&app, &a, &read).await;
+    let (card, p) = open_card(&app, &far).await;
+    assert_eq!(p["meta"]["state"], "permission");
+
+    // Only a's turn (waiting for the answer) runs on the account.
+    let accounts = app.call_raw("accounts.list", json!({})).await.unwrap();
+    let row = accounts["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "claude")
+        .cloned()
+        .unwrap();
+    assert_eq!(row["running"], 1, "{row}");
+
+    let r = app.call_raw("chat.close", json!({"chat": far})).await;
+    assert_eq!(r.unwrap()["closed"], true, "no stop needed");
+    let echo = answered(&app, &a, &format!("echo: {read}")).await;
+    assert!(echo.contains("refused: team_closed: "), "{echo}");
+    let p = page_until(&app, &far, |_| true).await;
+    let gone = cards(&p).pop().unwrap();
+    assert_eq!(
+        (&gone["id"], &gone["state"]),
+        (&card["id"], &json!("cancelled"))
+    );
+    stop(app, &root).await;
+}
+
+/// A card that comes while the chat's own turn runs: the chat says `running`, then `permission`
+/// once its turn ends with the card still open, then `idle` once the card is answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_that_outlives_its_chats_turn_keeps_the_chat_waiting_until_it_is_answered() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+        .await
+        .unwrap();
+    let a = start(&app, &dir.path().join("a"), "hello a", true).await;
+    let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    send(&app, &far, "slow").await;
+    page_until(&app, &far, |p| p["meta"]["state"] == "running").await;
+    let read = call("read_chat", json!({"chat": far}));
+    send(&app, &a, &read).await;
+    let (card, p) = open_card(&app, &far).await;
+    assert_eq!(p["meta"]["state"], "running", "its own turn goes on");
+    app.call_raw("chat.stop", json!({"chat": far}))
+        .await
+        .unwrap();
+    let p = page_until(&app, &far, |p| p["meta"]["state"] != "running").await;
+    assert_eq!(p["meta"]["state"], "permission", "the card is still open");
+    app.call_raw("permission.answer", answer(&far, &card, "allow_hour"))
+        .await
+        .unwrap();
+    let echo = answered(&app, &a, &format!("echo: {read}")).await;
+    assert!(echo.contains("\"text\":\"hello o\""), "{echo}");
+    page_until(&app, &far, |p| p["meta"]["state"] == "idle").await;
+    stop(app, &root).await;
+}
