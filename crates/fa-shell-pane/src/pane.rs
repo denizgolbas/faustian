@@ -1761,6 +1761,31 @@ impl ShellPane {
                 };
                 let changed = detail["code"] == "conflict"
                     && self.waiting.iter().any(|(t, w)| *t == tag && item(w));
+                // The item as it is now comes with it: the page has it with the words, so the
+                // next try goes at its new revision, not the one refused again before the
+                // project is read again.
+                if changed {
+                    let current = &detail["current"];
+                    let of = self.waiting.iter().find(|(t, _)| *t == tag).map(|(_, w)| w);
+                    match of {
+                        Some(Waiting::ItemStatus(p) | Waiting::ItemStart(p))
+                            if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>
+                        {
+                            if let Some(snap) = self.shell.projects.snapshot.as_mut() {
+                                state::item_now(snap, current);
+                            }
+                        }
+                        Some(Waiting::ReviewDecide { project, .. }) => {
+                            let projects = self.shell.review.projects.iter_mut();
+                            if let Some((_, snap)) =
+                                projects.into_iter().find(|(p, _)| p == project)
+                            {
+                                state::item_now(snap, current);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 let start = self
                     .waiting
                     .iter()

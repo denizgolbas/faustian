@@ -2402,6 +2402,29 @@ pub fn changes(items: &[Value], cwds: &[&str]) -> Vec<Value> {
         .collect()
 }
 
+/// The item as the hub has it now (a CONFLICT's `detail.current`, as `item.get` gives it) put in
+/// a project's snapshot over the one read: the fields the snapshot's item has (its status, its
+/// revision…), not `item.get`'s own (its dependencies, children, log…). Whether it was there.
+pub fn item_now(snapshot: &mut Value, current: &Value) -> bool {
+    let (Some(id), Some(now)) = (current["id"].as_str(), current.as_object()) else {
+        return false;
+    };
+    let items = snapshot["items"].as_array_mut().into_iter().flatten();
+    let Some(item) = items
+        .filter(|i| i["error"].is_null())
+        .find(|i| i["id"] == id)
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    for (k, v) in now {
+        if let Some(had) = item.get_mut(k) {
+            *had = v.clone();
+        }
+    }
+    true
+}
+
 /// The most files the review shows of one chat (the rest: "ve N dosya daha"), the most edits of
 /// one file, and the most lines one edit is drawn with (a longer one: "Kodda aç").
 pub const REVIEW_FILES_MAX: usize = 40;
