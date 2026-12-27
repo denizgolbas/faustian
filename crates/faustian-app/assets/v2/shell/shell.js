@@ -457,8 +457,8 @@
       const info = el('div');
       const n = el('div', 'n');
       const b = el('b', null, a.label); b.style.fontWeight = '500';
-      const unread = a.signedIn && a.h5 == null && a.week == null;
-      const side = el('span', null, a.opens ? `${DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}'de açılır` : !a.signedIn ? 'Oturum yok' : unread ? [a.plan, 'kullanımı okunamıyor'].filter(Boolean).join(' · ') : a.plan);
+      // A use never said (no `rateLimit` from its agents) is not a fault: its bars say "—".
+      const side = el('span', null, a.opens ? `${DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}'de açılır` : !a.signedIn ? 'Oturum yok' : a.plan);
       if (a.opens) { side.style.color = 'var(--err)'; }
       n.append(b, side);
       // Each bar with its percentage beside it; "—" where it cannot be read.
