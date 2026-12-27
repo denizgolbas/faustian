@@ -1,0 +1,157 @@
+// The accounts view (design/app/screens/hesaplar.js) beside the rail, opened from the rail's
+// use at its foot: a card for each account (its name and tool, signed in or not, the command to
+// sign it in, its use as its agents last said it) and "Hesap ekle", which asks a name and adds a
+// Claude account of its own (the hub's `accounts.add`; the card then says how to sign it in).
+// The data is the page's `accounts` (the shell pane's, from `accounts.list`) and the pane's
+// `areaData.accountsView` ({adding, added, error}). Everything is built with el()/textContent.
+(function () {
+  'use strict';
+  const FS = window.FaustianShell;
+  if (!FS) { return; }
+  const { el, svg } = FS;
+
+  const ICONS = {
+    plus: [['line', { x1: 12, y1: 5, x2: 12, y2: 19 }], ['line', { x1: 5, y1: 12, x2: 19, y2: 12 }]],
+    check: [['polyline', { points: '5 12 10 17 19 7' }]],
+    term: [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]],
+  };
+  const icon = (name, size) => {
+    const s = svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  };
+  const button = (cls, text, onClick) => {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  /** The page's own: "Hesap ekle" is open, and what was typed in it (kept across redraws). */
+  let open = false;
+  let draft = '';
+  let lastAdded = null;
+
+  /** One use window: its name, its percent and a meter, or "—" when its agents did not say. */
+  function meter(label, v) {
+    const row = el('div', 'fa-ac-m');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', label);
+    row.append(el('span', null, label), el('b', `pc${v == null ? ' nil' : v >= 85 ? ' hi' : ''}`, v == null ? '—' : `%${v}`));
+    const bar = el('span', `fa-bar${v == null ? ' nil' : v >= 85 ? ' hi' : ''}`);
+    const i = el('i');
+    i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
+    bar.append(i);
+    row.append(bar);
+    return row;
+  }
+
+  function card(a, added) {
+    const name = a.label || a.id;
+    const c = el('section', `fa-ac-card${added ? ' fa-new' : ''}`);
+    c.dataset.account = a.id;
+    c.setAttribute('aria-label', name);
+    const head = el('div', 'fa-ac-h');
+    const mk = el('span', 'mk', 'CC');
+    mk.setAttribute('aria-hidden', 'true');
+    const who = el('div', 'who');
+    who.append(el('h2', 'ell', name), el('span', 'tool', 'Claude Code'));
+    const signed = a.signedIn !== false;
+    const tag = el('span', `fa-tag ${!a.read ? 'idle' : signed ? 'ok' : 'wait'}`, !a.read ? 'Okunmadı' : signed ? 'Giriş yapılmış' : 'Oturum kapalı');
+    head.append(mk, who, tag);
+    c.append(head);
+    const body = el('div', 'fa-ac-b');
+    if (added) { body.append(el('p', 'fa-ac-said', 'Hesap eklendi.')); }
+    if (a.read && !signed) {
+      const sign = a.signIn && typeof a.signIn.command === 'string' ? a.signIn : null;
+      if (sign) {
+        body.append(el('p', 'how', sign.then
+          ? `Giriş için bir terminalde şunu çalıştır, Claude açılınca ${sign.then} yaz, sonra buraya dön:`
+          : 'Giriş için bir terminalde şunu çalıştır; Claude giriş ekranını açar. Girişi tamamlayınca buraya dön:'));
+        const cmd = el('div', 'cmd');
+        cmd.append(icon('term', 12), el('code', null, sign.command));
+        body.append(cmd);
+      } else {
+        body.append(el('p', 'how', 'Oturumu kapalı; giriş komutu alınamadı.'));
+      }
+    } else {
+      body.append(meter('5 saatlik', a.h5), meter('Haftalık', a.week));
+      if (a.h5 == null && a.week == null) { body.append(el('p', 'quiet', 'Kullanımı henüz söylenmedi: bu hesapla bir tur bitince görünür.')); }
+    }
+    c.append(body);
+    return c;
+  }
+
+  /** "Hesap ekle": a dashed tile, or the box that asks the new account's name. */
+  function addTile(view, post) {
+    if (!open) {
+      const t = button('fa-ac-add', '', () => { open = true; draft = ''; FS.redraw(); });
+      t.append(icon('plus', 18), el('b', null, 'Hesap ekle'), el('span', 'tool', 'Claude Code'));
+      return t;
+    }
+    const box = el('form', 'fa-ac-add fa-ac-form');
+    box.setAttribute('aria-label', 'Hesap ekle');
+    const id = 'fa-ac-name';
+    const label = el('label', null, 'Hesabın adı');
+    label.htmlFor = id;
+    const input = el('input');
+    input.id = id;
+    input.type = 'text';
+    input.maxLength = 80;
+    input.autocomplete = 'off';
+    input.placeholder = 'Örneğin İş';
+    input.value = draft;
+    input.disabled = !!view.adding;
+    input.addEventListener('input', () => { draft = input.value; go.disabled = !draft.trim() || !!view.adding; });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); open = false; FS.redraw(); }
+    });
+    const help = el('p', 'quiet', 'Kendi klasörüyle yeni bir Claude hesabı açılır; girişi bir terminalde yaparsın.');
+    const go = el('button', 'fa-ac-go', view.adding ? 'Ekleniyor…' : 'Ekle');
+    go.type = 'submit';
+    go.disabled = !draft.trim() || !!view.adding;
+    const no = button('fa-ac-no', 'Vazgeç', () => { open = false; FS.redraw(); });
+    const acts = el('div', 'acts');
+    acts.append(no, go);
+    box.append(label, input, help);
+    if (view.error) {
+      const err = el('p', 'err', view.error);
+      err.setAttribute('role', 'alert');
+      box.append(err);
+    }
+    box.append(acts);
+    box.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = draft.trim();
+      if (name && !view.adding) { post({ op: 'accountAdd', label: name }); }
+    });
+    // Back in the box after a redraw (the pane's answer redraws the view).
+    setTimeout(() => { if (open && !input.disabled && document.activeElement !== input) { input.focus(); } }, 0);
+    return box;
+  }
+
+  function screen(accounts, view, post) {
+    view = view || {};
+    const all = (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.id);
+    // Added: the box closes, and the new card says so.
+    if (view.added && view.added !== lastAdded) { lastAdded = view.added; open = false; draft = ''; }
+    const col = el('section', 'panel fa-ac');
+    col.setAttribute('aria-label', 'Hesaplar');
+    const bar = el('div', 'fa-ac-bar');
+    const off = all.filter((a) => a.read && a.signedIn === false).length;
+    bar.append(el('h1', null, 'Hesaplar'), el('span', 'meta ell', [`${all.length} hesap`, off ? `${off} oturumu kapalı` : null].filter(Boolean).join(' · ')));
+    col.append(bar);
+    const grid = el('div', 'fa-ac-grid');
+    for (const a of all) { grid.append(card(a, a.id === view.added)); }
+    grid.append(addTile(view, post));
+    const scroll = el('div', 'fa-ac-scroll');
+    scroll.append(grid);
+    col.append(scroll);
+    return col;
+  }
+
+  /** What the view draws from besides the pane's data: it is drawn again when this changes. */
+  const key = () => JSON.stringify([open]);
+
+  window.FaustianAccounts = { screen, key };
+})();

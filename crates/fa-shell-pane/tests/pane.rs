@@ -465,6 +465,76 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
 }
 
 #[test]
+fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    // The view opens: the accounts are read again; nothing said of an add yet.
+    let out = pane.on_page(&area(json!({"op": "route", "route": "accounts"})));
+    let s = state_of(&out);
+    assert_eq!(s["areaData"]["route"], "accounts");
+    assert_eq!(
+        s["areaData"]["accountsView"],
+        json!({"adding": false, "added": null, "error": null})
+    );
+    let read = calls(&out)
+        .iter()
+        .find(|c| c.op == "accounts.list")
+        .and_then(|c| c.tag)
+        .expect("the accounts read again");
+    pane.on_hub(HubIn::Reply {
+        tag: read,
+        result: Ok(json!({"accounts": [{"id": "claude", "signedIn": true}]})),
+    });
+    // "Hesap ekle" with a name: one `accounts.add` at a time.
+    assert!(
+        pane.on_page(&area(json!({"op": "accountAdd", "label": "  "})))
+            .is_empty()
+    );
+    let out = pane.on_page(&area(json!({"op": "accountAdd", "label": " İş "})));
+    assert_eq!(state_of(&out)["areaData"]["accountsView"]["adding"], true);
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "accounts.add"), "{out:?}");
+    assert_eq!(c[0].args, json!({"label": "İş"}));
+    let add = c[0].tag.unwrap();
+    assert!(
+        pane.on_page(&area(json!({"op": "accountAdd", "label": "Ev"})))
+            .is_empty()
+    );
+    // Added: which one, and the accounts read again for its card.
+    let out = pane.on_hub(HubIn::Reply {
+        tag: add,
+        result: Ok(
+            json!({"account": {"id": "claude-is", "label": "İş", "signedIn": false,
+            "signIn": {"command": "claude"}}}),
+        ),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["accountsView"],
+        json!({"adding": false, "added": "claude-is", "error": null})
+    );
+    assert!(calls(&out).iter().any(|c| c.op == "accounts.list"));
+    // The same name again: the hub's refusal in the page's words.
+    let out = pane.on_page(&area(json!({"op": "accountAdd", "label": "İş"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "an account claude-is is there".into(),
+        detail: json!({"code": "account_exists", "args": {"id": "claude-is"}}),
+    });
+    let view = &state_of(&out)["areaData"]["accountsView"];
+    assert_eq!(view["adding"], false);
+    let said = view["error"].as_str().unwrap_or_default();
+    assert!(
+        said == "Bu adla bir hesap zaten var. Başka bir ad seç."
+            || said == "an account claude-is is there",
+        "{view}"
+    );
+    // Another view: the accounts view's own data goes.
+    let s = state_of(&pane.on_page(&area(json!({"op": "route", "route": "chat"}))));
+    assert_eq!(s["areaData"]["accountsView"], Value::Null);
+}
+
+#[test]
 fn a_chat_asked_for_is_shown_and_the_slot_is_said_when_it_changes() {
     let mut pane = ShellPane::new("/w", "/v2/tools/");
     pane.on_page_ready();

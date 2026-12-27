@@ -8145,6 +8145,130 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
     r.end(steps, "quit");
 }
 
+/// The rail's use at its foot is design/'s button to the accounts: beside the rail, a card for
+/// each account and "Hesap ekle". A name typed there adds a Claude account of its own through
+/// the hub (`accounts.add`): its card is new, not signed in, with the command to sign it in.
+/// The same name again is refused, in the page's words, and nothing is added; "Vazgeç" closes
+/// the box, and Escape goes back to the chats. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
+/// set.
+#[test]
+fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: Option<&str>| {
+            let mut a = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
+            if let Some(t) = text {
+                a["text"] = json!(t);
+            }
+            r.call("island.wait_for", a).map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-ac'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector} {text:?}: {e}; the view: {page}")
+            })
+        };
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
+        )?;
+        wait("#root .ajan.fa-acpage .fa-ac .fa-ac-card", None)?;
+        let cards = || {
+            shell(
+                "return [...document.querySelectorAll('#root .fa-ac .fa-ac-card')].map(c => \
+                   [c.querySelector('h2').textContent, c.querySelector('.fa-tag').textContent, \
+                    c.classList.contains('fa-new'), !!c.querySelector('.cmd code')]);",
+            )
+        };
+        let before = cards()?;
+        let first = before.as_array().map_or(0, Vec::len);
+        assert!(first >= 1, "{before}");
+        let current = shell(
+            "return [document.querySelector('#root .fa-rail-foot .fa-use').getAttribute('aria-current'), \
+               [...document.querySelectorAll('#root .ajan .fa-place[aria-current]')].length];",
+        )?;
+        assert_eq!(
+            current,
+            json!(["page", 0]),
+            "the use is where the view is: {current}"
+        );
+
+        // "Hesap ekle" with a name.
+        let add = |name: &str| -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .fa-ac button.fa-ac-add"}),
+            )?;
+            wait("#root .fa-ac .fa-ac-form #fa-ac-name", None)?;
+            r.call(
+                "island.type",
+                json!({"island": "shell", "selector": "#fa-ac-name", "text": name}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-form .fa-ac-go"}),
+            )?;
+            Ok(())
+        };
+        add("İş")?;
+        wait("#root .fa-ac .fa-ac-card.fa-new h2", Some("İş"))?;
+        let after = cards()?;
+        assert_eq!(after.as_array().map_or(0, Vec::len), first + 1, "{after}");
+        assert!(
+            after
+                .as_array()
+                .unwrap()
+                .contains(&json!(["İş", "Oturum kapalı", true, true])),
+            "new, not signed in, with its command: {after}"
+        );
+        assert_eq!(
+            shell("return !!document.querySelector('#root .fa-ac .fa-ac-form');")?,
+            false,
+            "the box closed"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("accounts-added.png")}),
+            )?;
+        }
+
+        // The same name: refused, said in the box, nothing added.
+        add("İş")?;
+        wait(
+            "#root .fa-ac .fa-ac-form .err",
+            Some("Bu adla bir hesap zaten var. Başka bir ad seç."),
+        )?;
+        assert_eq!(
+            cards()?.as_array().map_or(0, Vec::len),
+            first + 1,
+            "nothing added"
+        );
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-form .fa-ac-no"}),
+        )?;
+        wait("#root .fa-ac button.fa-ac-add", None)?;
+
+        // Escape: back to the chats.
+        shell(
+            "document.activeElement && document.activeElement.blur(); \
+             document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true;",
+        )?;
+        wait(
+            "#root > .ajan:not(.fa-acpage) .fa-place[data-route=\"chat\"][aria-current=\"page\"]",
+            None,
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler": the projects view beside the rail. The hub here has no project, and the
 /// view says so. A project's items as the pane gives them
 /// (`common::PROJECTS`) are drawn as design/ does: the phases and views with their counts, the
