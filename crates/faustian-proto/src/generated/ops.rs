@@ -1114,6 +1114,253 @@ pub struct ProjectOverviewArgs {
     pub depth: Option<u64>,
 }
 
+/// `project.snapshot` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotArgs {
+    /// The project: its id, folder or title (the only one when left out).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `project.snapshot` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotData {
+    /// The project's id.
+    pub id: String,
+    /// Its title (its id when it has none).
+    pub title: String,
+    /// Its folder, a full path.
+    pub folder: String,
+    /// Kept under the home (~/.faustian/projects), not in the folder.
+    pub personal: bool,
+    /// The folder its files are in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Its project.json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The goal's id.
+    #[serde(rename = "rootId")]
+    pub root_id: String,
+    /// Grows when the project changes; 1 until the hub watches the files.
+    pub seq: u64,
+    pub items: Vec<ProjectSnapshotDataItems>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProjectSnapshotDataItemsStatus {
+    #[serde(rename = "todo")]
+    Todo,
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "toReview")]
+    ToReview,
+    #[serde(rename = "accepted")]
+    Accepted,
+    #[serde(rename = "reopened")]
+    Reopened,
+    #[serde(rename = "dropped")]
+    Dropped,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ProjectSnapshotDataItemsStatus {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ProjectSnapshotDataItemsStatus::Todo => "todo",
+            ProjectSnapshotDataItemsStatus::Running => "running",
+            ProjectSnapshotDataItemsStatus::Done => "done",
+            ProjectSnapshotDataItemsStatus::ToReview => "toReview",
+            ProjectSnapshotDataItemsStatus::Accepted => "accepted",
+            ProjectSnapshotDataItemsStatus::Reopened => "reopened",
+            ProjectSnapshotDataItemsStatus::Dropped => "dropped",
+            ProjectSnapshotDataItemsStatus::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotDataItemsCriteria {
+    /// The criterion.
+    pub text: String,
+    /// Ticked.
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotDataItemsProgressBar {
+    /// Accepted.
+    pub accepted: u64,
+    /// Done or to review.
+    pub review: u64,
+    /// Running or reopened.
+    pub running: u64,
+    /// To do.
+    pub todo: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotDataItemsProgress {
+    /// Every non-dropped child is complete (and the item accepted when it had work of its own); a leaf when accepted.
+    pub complete: bool,
+    /// Complete direct children.
+    pub done: u64,
+    /// Direct children counted.
+    pub total: u64,
+    /// The leaves under it by state.
+    pub bar: ProjectSnapshotDataItemsProgressBar,
+    /// Leaves under it (1 for a leaf).
+    pub leaves: u64,
+    /// Items under it that wait for the user.
+    #[serde(rename = "needYou")]
+    pub need_you: u64,
+    /// Items under it done or to review.
+    #[serde(rename = "toReview")]
+    pub to_review: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotDataItemsRuntimeChats {
+    /// The chat that worked on it, as the runtime file names it (a v2 session id).
+    #[serde(rename = "sessionId")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Its account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Its nickname.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    /// worker, planner or reviewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// When it started (ISO 8601).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    /// When its work ended; null while it goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    /// When it was closed; null when not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<String>,
+    /// A reviewer that may accept or reopen.
+    #[serde(rename = "mayAccept")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_accept: Option<bool>,
+    /// What the chat does now; null until the hub's chats are tied to items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotDataItemsRuntime {
+    /// The account its work runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Its worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// The branch its worktree started from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// The chats that worked on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chats: Option<Vec<ProjectSnapshotDataItemsRuntimeChats>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectSnapshotDataItems {
+    /// Its id: its file's name.
+    pub id: String,
+    /// Why its file cannot be read (only on such an item).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Its file, a full path (only on an item that cannot be read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Its parent's id; null for the goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Its order key among its siblings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// Its title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ProjectSnapshotDataItemsStatus>,
+    /// Its flags.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<Vec<String>>,
+    /// Who works on it; empty when nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Its folder, when not the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Its branch; empty when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The ids it waits for.
+    #[serde(rename = "blockedBy")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_by: Option<Vec<String>>,
+    /// Its pull request's address; empty when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<String>,
+    /// S, M or L as its planner guessed; empty when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    /// Who made it.
+    #[serde(rename = "createdBy")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    /// A draft: nobody starts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<bool>,
+    /// When it was made (ISO 8601).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    /// When it last changed (ISO 8601).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<String>,
+    /// Its file's revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<u64>,
+    /// Its description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Its acceptance criteria.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub criteria: Option<Vec<ProjectSnapshotDataItemsCriteria>>,
+    /// Its result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    /// Its outline number (1.2.3); empty outside the tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
+    /// Its progress, worked out from the tree (never stored): done of total direct children (drafts and dropped ones left out), the leaves under it by state, and how many under it wait for the user or for review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<ProjectSnapshotDataItemsProgress>,
+    /// The ids in blockedBy not met yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<Vec<String>>,
+    /// It waits for the user (a question it asked).
+    #[serde(rename = "needsYou")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs_you: Option<bool>,
+    /// What this computer keeps of it (runtime.json): null when nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<ProjectSnapshotDataItemsRuntime>,
+}
+
 /// `item.get` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemGetArgs {
@@ -3914,6 +4161,27 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "depth", kind: "integer", required: false, cli: false, description: "Levels below the item (10 by default; 0: the item only)." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "project.snapshot",
+        area: "projects",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the Projeler page's data; agents and the CLI read project.overview and item.get"),
+        description: "A whole project for a window, as v2 sent it to its windows: every item with its fields, outline number, progress, blockers and what this computer keeps of it (its chats, account, worktree). Read from the files v2 keeps; nothing is written.",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its id, folder or title (the only one when left out)." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.get",

@@ -1,0 +1,20 @@
+[
+  {"op": "project.list", "args": {}},
+  {"op": "project.list", "args": {"folders": ["@REPO@"]}},
+  {"op": "project.snapshot", "args": {"project": "fixt01"}},
+  {"op": "project.snapshot", "args": {"project": "@REPO@"}},
+  {"op": "project.overview", "args": {}},
+  {"op": "project.overview", "args": {"item": "d4e5f6", "depth": 0}},
+  {"op": "project.overview", "args": {"item": "2", "depth": 1}},
+  {"op": "project.overview", "args": {"project": "örnek proje: v2 ile aynı okuma", "depth": 1}},
+  {"op": "project.overview", "args": {"project": "nope"}},
+  {"op": "item.get", "args": {"item": "d4e5f6"}},
+  {"op": "item.get", "args": {"item": "a1b2c3"}},
+  {"op": "item.get", "args": {"item": "write the"}},
+  {"op": "item.get", "args": {"item": "3.2"}},
+  {"op": "item.get", "args": {"item": "t6v7w8"}},
+  {"op": "item.get", "args": {"item": "a"}},
+  {"op": "item.get", "args": {"item": "bad001"}},
+  {"op": "item.get", "args": {"item": "nothing here"}},
+  {"op": "item.get", "args": {}}
+]

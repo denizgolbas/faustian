@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "fixt01",
+  "title": "Örnek proje: v2 ile aynı okuma",
+  "root": "g0al00",
+  "baseBranch": "main",
+  "review": "always",
+  "depsNeed": "accepted",
+  "branching": "nested",
+  "defaults": {
+    "tool": "claude",
+    "mode": "default"
+  }
+}
