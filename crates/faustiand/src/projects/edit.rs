@@ -14,7 +14,7 @@
 //! may change of an item comes with v2's permissions, later.
 
 use super::model::{self, Entry, Item, Items};
-use super::write::{self, bad, bad_coded, conflict, failed};
+use super::write::{self, bad_coded, conflict, failed};
 use super::{Project, Projects, frontmatter, plain};
 use faustian_hub_wire::HubError;
 use serde_json::{Map, Value, json};
@@ -341,7 +341,11 @@ fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> 
     let root = p.root_id();
     let it = p.item_of(args.get("item").and_then(Value::as_str))?;
     if it.id == root {
-        return Err(bad("the project's goal cannot be moved"));
+        return Err(bad_coded(
+            "item_goal_kept",
+            json!({}),
+            "the project's goal cannot be moved",
+        ));
     }
     let named = |k: &str| args.get(k).filter(|v| super::truthy(v)).map(js_string);
     let parent = match named("parent") {
@@ -352,7 +356,11 @@ fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> 
         },
     };
     if parent == it.id || model::ancestors(&p.items, &parent, &root).contains(&it.id) {
-        return Err(bad("an item cannot move under itself"));
+        return Err(bad_coded(
+            "item_under_itself",
+            json!({}),
+            "an item cannot move under itself",
+        ));
     }
     let idx = model::index(&p.items, &root);
     let siblings: Vec<&Item> = idx
@@ -366,9 +374,9 @@ fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> 
         Ok(siblings.iter().position(|s| s.id == x.id))
     };
     let at = if let Some(b) = named("before") {
-        place(b)?.ok_or_else(|| bad("before: not a sibling there"))?
+        place(b)?.ok_or_else(|| not_sibling("before"))?
     } else if let Some(a) = named("after") {
-        place(a)?.ok_or_else(|| bad("after: not a sibling there"))? + 1
+        place(a)?.ok_or_else(|| not_sibling("after"))? + 1
     } else {
         siblings.len()
     };
@@ -420,12 +428,25 @@ fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> 
     Ok(brief_in(p, &items, &moved))
 }
 
+/// v2's refusal of a `before` or `after` that is no sibling under the new parent.
+fn not_sibling(side: &str) -> HubError {
+    bad_coded(
+        "item_not_sibling",
+        json!({"side": side}),
+        format!("{side}: not a sibling there"),
+    )
+}
+
 /// v2's `updateItems`: a list of changes, each to one item, each written (its revision counted)
 /// and logged with the keys it gave. An empty title is no change. A change refused after others
 /// were written leaves them written, as v2 does, and says which.
 fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
     let Some(Value::Array(specs)) = args.get("items") else {
-        return Err(bad("items must be a list"));
+        return Err(bad_coded(
+            "items_not_a_list",
+            json!({}),
+            "items must be a list",
+        ));
     };
     let mut out = Vec::new();
     match update_each(p, specs, &mut out) {
@@ -447,7 +468,11 @@ fn update_each(p: &Project, specs: &[Value], out: &mut Vec<Value>) -> Result<(),
     let mut items = p.items.clone();
     for spec in specs {
         let Value::Object(spec) = spec else {
-            return Err(bad("every change must be an object"));
+            return Err(bad_coded(
+                "item_not_an_object",
+                json!({}),
+                "every change must be an object",
+            ));
         };
         let at = with_items(p, items.clone());
         let id = at

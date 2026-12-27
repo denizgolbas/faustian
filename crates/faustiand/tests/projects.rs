@@ -2192,8 +2192,9 @@ async fn items_are_made_and_deleted_with_their_logs_and_runtime() {
 
 /// Moving where two siblings' keys leave no room (written by hand): the siblings are numbered
 /// again as v2 numbers them (what v2 gives on the same files: gn, nb, tn), each written whose key
-/// changes (CRLF kept), and the move logged. A list of changes logs the keys each gave. Any
-/// connection but the app's is refused.
+/// changes (CRLF kept), and the move logged. A list of changes logs the keys each gave. A move or
+/// a list v2 refuses is refused with a code (`detail {code, args}`), an item not found with
+/// `item_unknown {ref}`. Any connection but the app's is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_with_no_room_numbers_the_siblings_again() {
     let dir = scratch();
@@ -2229,6 +2230,24 @@ async fn a_move_with_no_room_numbers_the_siblings_again() {
             json!({"items": [{"item": "a1b2c3", "flags": ["half"]}, {"item": "nothing here"}]}),
         )
         .await;
+    // Refused with a code for the page to say each in its own words; nothing written.
+    let mut refused = Vec::new();
+    for (op, args) in [
+        ("item.move", json!({"item": "g0al00", "after": "m0n1p2"})),
+        ("item.move", json!({"item": "d4e5f6", "parent": "h7j8k9"})),
+        ("item.move", json!({"item": "h7j8k9", "before": "a1b2c3"})),
+        ("item.move", json!({"item": "h7j8k9", "after": "a1b2c3"})),
+        ("items.update", json!({"items": "h7j8k9"})),
+        ("items.update", json!({"items": [3]})),
+    ] {
+        match c.call_raw(op, args).await {
+            Err(LinkError::Hub { code, detail, .. }) => {
+                let d = Value::Object(detail.unwrap_or_default());
+                refused.push((code, json!({"code": d["code"], "args": d["args"]})));
+            }
+            other => panic!("{op} is not refused: {other:?}"),
+        }
+    }
     let mut o = opts(&root, &base.join("home"));
     o.link.role = Role::Cli;
     let cli = HubClient::connect(o).await.unwrap();
@@ -2331,12 +2350,32 @@ async fn a_move_with_no_room_numbers_the_siblings_again() {
                 (&d["written"][0]["id"], &d["written"][0]["flags"]),
                 (&json!("a1b2c3"), &json!(["half"]))
             );
+            assert_eq!(
+                (d.get("code"), d.get("args")),
+                (
+                    Some(&json!("item_unknown")),
+                    Some(&json!({"ref": "nothing here"}))
+                )
+            );
         }
         other => panic!("a half-done list is not refused: {other:?}"),
     }
     assert!(
         read("a1b2c3").contains("\nflags: [half]\n"),
         "the first change is written"
+    );
+    let bad = Some(faustian_proto::ErrorCode::BadArgs);
+    let coded = |code: &str, args: Value| (bad, json!({"code": code, "args": args}));
+    assert_eq!(
+        refused,
+        [
+            coded("item_goal_kept", json!({})),
+            coded("item_under_itself", json!({})),
+            coded("item_not_sibling", json!({"side": "before"})),
+            coded("item_not_sibling", json!({"side": "after"})),
+            coded("items_not_a_list", json!({})),
+            coded("item_not_an_object", json!({})),
+        ]
     );
 }
 

@@ -570,7 +570,14 @@ impl Project {
             }
         }
         match found {
-            None => Err(not_found("item", format!("no item {text}"))),
+            None => {
+                let mut e = not_found("item", format!("no item {text}"));
+                if let Some(d) = e.detail.as_mut() {
+                    d.insert("code".into(), json!("item_unknown"));
+                    d.insert("args".into(), json!({"ref": text}));
+                }
+                Err(e)
+            }
             Some((id, Entry::Error { error, .. })) => Err(HubError::new(
                 ErrorCode::Failed,
                 format!("the file of item {id} cannot be read ({error}); fix it by hand"),
