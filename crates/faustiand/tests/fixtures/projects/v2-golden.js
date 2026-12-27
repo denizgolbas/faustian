@@ -46,13 +46,16 @@ function normal(v, root, made) {
   return out;
 }
 
+/** A path as it goes inside a JSON string: Windows' backslashes escaped. */
+const inJson = (p) => JSON.stringify(p).slice(1, -1);
+
 (async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dvvkc0-')));
   copy(path.join(here, 'home'), path.join(root, 'home'));
   copy(path.join(here, 'repo'), path.join(root, 'repo'));
   for (const id of fs.readdirSync(path.join(root, 'home', '.faustian', 'projects'))) {
     const f = path.join(root, 'home', '.faustian', 'projects', id, 'runtime.json');
-    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('@REPO@').join(path.join(root, 'repo')));
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('@REPO@').join(inJson(path.join(root, 'repo'))));
   }
   const svc = new ProjectsService({ home: path.join(root, 'home'), pollMs: 0 });
   const out = [];
@@ -60,7 +63,7 @@ function normal(v, root, made) {
   const hide = (t) => { for (const [id, k] of fresh) { t = t.split(id).join(k); } return t; };
   try {
     for (const c of cases) {
-      const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(path.join(root, 'repo')));
+      const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(inJson(path.join(root, 'repo'))));
       const r = await svc.run({ kind: 'user' }, c.op, args);
       const real = (id) => [...fresh].find(([, k]) => k === id)?.[0] || id;
       const itemFile = (id) => {
