@@ -141,8 +141,9 @@ fn a_rows_second_line_is_the_title_its_agent_gave_once_it_gave_one() {
 #[test]
 fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
     let answer = json!({"accounts": [
-        {"id": "own", "signedIn": true, "rateLimit": {"status": "allowed", "type": "seven_day",
-            "seenAt": 9, "windows": {"five_hour": {"utilization": 0.3}, "seven_day": {"utilization": 0.55}}}},
+        {"id": "own", "signedIn": true, "usage": [
+            {"name": "win5h", "percent": 30, "resetsAt": null},
+            {"name": "winWeek", "percent": 55.4, "resetsAt": null}]},
         {"id": "quiet", "signedIn": true},
     ]});
     let shell = Shell {
@@ -174,10 +175,9 @@ fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
 
 #[test]
 fn a_week_said_alone_is_the_rails_use() {
-    // What Claude Code 2 says with no 5-hour window: the week alone, as a fraction.
-    let answer = json!({"accounts": [{"id": "own", "signedIn": true, "rateLimit": {
-        "status": "allowed", "seenAt": 9,
-        "windows": {"seven_day": {"utilization": 0.42, "resetsAt": 1798000000000_i64}}}}]});
+    // What Claude Code 2 says with no 5-hour window: the week alone.
+    let answer = json!({"accounts": [{"id": "own", "signedIn": true, "usage": [
+        {"name": "winWeek", "percent": 42, "resetsAt": 1798000000000_i64}]}]});
     let shell = Shell {
         accounts: Account::list(&answer),
         ..Shell::default()
@@ -235,8 +235,8 @@ fn the_accounts_are_read_again_when_a_turn_ends_for_the_use_its_agent_said() {
     let s = state_of(&pane.on_hub(HubIn::Reply {
         tag: read.tag.unwrap(),
         result: Ok(
-            json!({"accounts": [{"id": "own", "signedIn": true, "rateLimit": {
-            "status": "allowed", "seenAt": 9, "windows": {"seven_day": {"utilization": 0.1}}}}]}),
+            json!({"accounts": [{"id": "own", "signedIn": true, "usage": [
+            {"name": "winWeek", "percent": 10, "resetsAt": null}]}]}),
         ),
     }));
     assert_eq!(s["accounts"][0]["week"], 10, "{s}");
@@ -4050,41 +4050,38 @@ fn a_chat_an_agent_started_folds_under_its_starter_or_says_its_starter_is_closed
 
 #[test]
 fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() {
-    // `rateLimit`: what the account's agents last said of its rate limit (none read from the
-    // service). Its `utilization` is the bar of its window: the 5-hour one, the week's (any
-    // `seven_day…`), or another's; `rejected` is its limit, open at `resetsAt`.
+    // `usage`: the account's limits as its agents last said them, as the hub lists them for
+    // Faustian 2's bars (#822): the 5-hour window (`win5h`), the week (`winWeek`), a model's
+    // week (`group`). A window not listed is not known: its bar is null, none guessed from
+    // another. `rateLimit` says only whether it is refused (`rejected`, open at `resetsAt`) and
+    // when it was said (`seenAt`).
+    let five = |p: f64| json!({"name": "win5h", "percent": p, "resetsAt": null});
+    let week = |p: f64| json!({"name": "winWeek", "percent": p, "resetsAt": null});
     let answer = json!({"accounts": [
         {"id": "own", "signedIn": true},
-        {"id": "five", "signedIn": true, "rateLimit": {"status": "allowed_warning",
-            "type": "five_hour", "utilization": 0.8, "resetsAt": 1_830_297_600_000i64,
-            "seenAt": 1_800_000_000_000i64}},
-        {"id": "week", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "seven_day_opus", "utilization": 0.426, "seenAt": 7}},
-        {"id": "other", "signedIn": true, "rateLimit": {"status": "allowed",
+        {"id": "five", "signedIn": true, "usage": [five(80.0)], "rateLimit": {
+            "status": "allowed_warning", "seenAt": 1_800_000_000_000i64}},
+        // A model's week alone: its own bar, not the week's.
+        {"id": "week", "signedIn": true, "rateLimit": {"status": "allowed", "seenAt": 7},
+            "usage": [{"name": "winWeek", "group": "Opus", "percent": 42.6, "resetsAt": null}]},
+        // Extra use past the plan: no window of v2's, the hub lists none.
+        {"id": "other", "signedIn": true, "usage": [], "rateLimit": {"status": "allowed",
             "type": "overage", "utilization": 0.1, "seenAt": 7}},
-        {"id": "said", "signedIn": true, "rateLimit": {"status": "rejected",
-            "type": "seven_day", "utilization": 1, "resetsAt": 1_830_297_600_000i64,
-            "seenAt": 7}},
-        // Its reset passed: allowed again, with nothing left of the use it measured.
-        {"id": "passed", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "seven_day", "resetsAt": 5, "seenAt": 7}},
-        {"id": "bare", "signedIn": true, "rateLimit": {"utilization": 0.5}},
-        // Each window the agents said (a real Claude Code says its use only there); the top
-        // one is the window of its `type`.
-        {"id": "both", "signedIn": true, "rateLimit": {"status": "allowed", "type": "seven_day",
-            "utilization": 0.55, "seenAt": 9, "windows": {
-                "five_hour": {"utilization": 0.3, "resetsAt": 5},
-                "seven_day": {"utilization": 0.55},
-                "seven_day_opus": {"utilization": 0.9},
-                "overage": {"status": "allowed"}}}},
-        // Only the week said: the 5-hour bar is not.
-        {"id": "weekonly", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "seven_day", "seenAt": 9, "windows": {"seven_day": {"utilization": 0.2}}}},
-        // The week's reset passed (emptied on its own), the 5 hours' not; the top one says
-        // a window `windows` does not.
-        {"id": "fivestill", "signedIn": true, "rateLimit": {"status": "allowed",
-            "type": "overage", "utilization": 0.05, "seenAt": 9, "windows": {
-                "five_hour": {"utilization": 0.7}, "seven_day": {"resetsAt": 5}}}},
+        {"id": "said", "signedIn": true, "usage": [week(100.0)], "rateLimit": {
+            "status": "rejected", "resetsAt": 1_830_297_600_000i64, "seenAt": 7}},
+        // Its reset passed: the hub lists nothing of the use it measured.
+        {"id": "passed", "signedIn": true, "rateLimit": {"status": "allowed", "seenAt": 7}},
+        // A use the rate limit says but `usage` does not: not read from there.
+        {"id": "bare", "signedIn": true, "rateLimit": {"status": "allowed", "utilization": 0.5,
+            "windows": {"five_hour": {"utilization": 0.5}}}},
+        {"id": "both", "signedIn": true, "rateLimit": {"status": "allowed", "seenAt": 9},
+            "usage": [{"name": "win5h", "percent": 30, "resetsAt": 5}, week(55.0),
+                {"name": "winWeek", "group": "Opus", "percent": 90, "resetsAt": 6}]},
+        {"id": "weekonly", "signedIn": true, "usage": [week(20.0)],
+            "rateLimit": {"status": "allowed", "seenAt": 9}},
+        // A window of a name it does not know, and one without a percent: nothing.
+        {"id": "odd", "signedIn": true, "usage": [{"name": "winMonth", "percent": 5},
+            {"name": "win5h", "percent": null}], "rateLimit": {"status": "allowed", "seenAt": 9}},
     ]});
     let shell = Shell {
         accounts: Account::list(&answer),
@@ -4106,6 +4103,7 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
     let none = || (Value::Null, Value::Null, json!([]), Value::Null);
     let row =
         |id, (h5, week, windows, seen): (Value, Value, Value, Value)| (id, h5, week, windows, seen);
+    let opus = |p: u64, at: Value| json!([{"name": "winWeek", "group": "Opus", "percent": p, "resetsAt": at}]);
     assert_eq!(
         bars,
         vec![
@@ -4119,30 +4117,17 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
                     json!(1_800_000_000_000i64)
                 )
             ),
-            row("week", (Value::Null, json!(43), json!([]), json!(7))),
             row(
-                "other",
-                (
-                    Value::Null,
-                    Value::Null,
-                    json!([{"type": "overage", "percent": 10}]),
-                    json!(7)
-                )
+                "week",
+                (Value::Null, Value::Null, opus(43, Value::Null), json!(7))
             ),
+            row("other", none()),
             row("said", (Value::Null, json!(100), json!([]), json!(7))),
             row("passed", none()),
             row("bare", none()),
-            row("both", (json!(30), json!(55), json!([]), json!(9))),
+            row("both", (json!(30), json!(55), opus(90, json!(6)), json!(9))),
             row("weekonly", (Value::Null, json!(20), json!([]), json!(9))),
-            row(
-                "fivestill",
-                (
-                    json!(70),
-                    Value::Null,
-                    json!([{"type": "overage", "percent": 5}]),
-                    json!(9)
-                )
-            ),
+            row("odd", none()),
         ]
     );
     // v2's card says "Limit doldu" and when it opens for the one its agents said is refused.
@@ -4162,14 +4147,14 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
         offered,
         vec![
             ("five", &Value::Null, &json!(80), &Value::Null),
-            ("week", &Value::Null, &Value::Null, &json!(43)),
+            ("week", &Value::Null, &Value::Null, &Value::Null),
             ("other", &Value::Null, &Value::Null, &Value::Null),
             ("said", &json!("limit"), &Value::Null, &json!(100)),
             ("passed", &Value::Null, &Value::Null, &Value::Null),
             ("bare", &Value::Null, &Value::Null, &Value::Null),
             ("both", &Value::Null, &json!(30), &json!(55)),
             ("weekonly", &Value::Null, &Value::Null, &json!(20)),
-            ("fivestill", &Value::Null, &json!(70), &Value::Null),
+            ("odd", &Value::Null, &Value::Null, &Value::Null),
         ]
     );
     assert_eq!(menu[3]["opens"], 1_830_297_600_000i64);

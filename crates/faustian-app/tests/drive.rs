@@ -9904,9 +9904,82 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
     r.end(steps, "quit");
 }
 
+/// The accounts' bars read the use the hub lists for them (`accounts.list` `usage`, #822): before
+/// its agents said any, an account's 5-hour and week bars say it is not known ("bilinmiyor"),
+/// no number guessed; once a turn of the stand-in agent said it as Claude Code 2 does
+/// ("rate-windows": the 5-hour window 50%, the week 23%), the bars say those. Pictures go to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`accounts-usage-unknown.png`, `accounts-usage.png`).
+#[test]
+fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let card = "#root .ajan .fa-ac-card[data-account=\"claude\"]";
+        let accounts = || -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .ajan .inbox .fa-use"}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{card} .fa-ac-m"), "timeout_ms": 20000}),
+            )?;
+            Ok(())
+        };
+        let meters = || {
+            shell(&format!(
+                "return [...document.querySelectorAll('{card} .fa-ac-m')].map((m) => [m.firstChild.textContent, m.querySelector('b').textContent]);"
+            ))
+        };
+        accounts()?;
+        assert_eq!(
+            meters()?,
+            json!([["5 saatlik", "bilinmiyor"], ["Haftalık", "bilinmiyor"]]),
+            "no number before its agents said one"
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("accounts-usage-unknown.png")}),
+        )?;
+
+        // A turn that says the use; the accounts are read again as it ends.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"chat\"]"}),
+        )?;
+        send(&r, "rate-windows")?;
+        drawn(&r, "echo: rate-windows")?;
+        accounts()?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{card} .fa-ac-m b"), "text": "%50",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the bars did not say the use: {e}; they say {:?}", meters()))?;
+        assert_eq!(
+            meters()?,
+            json!([["5 saatlik", "%50"], ["Haftalık", "%23"]])
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("accounts-usage.png")}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail (design/'s `rail()`): "+ Yeni ajan" and the search on top, the places "Ajanlar"
 /// (here), "İnceleme", "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
-/// account's use at the foot ("—" before its agents said it), and the hub's line once the
+/// account's use at the foot ("bilinmiyor" before its agents said it), and the hub's line once the
 /// window said where it is (`shell.pageMsg {page: "hub"}`): ready, or lost with the window's
 /// words.
 #[test]
@@ -9949,7 +10022,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
             rail["group"].as_str().is_some_and(|g| g.ends_with(" · 1")) && rail["row"] == true,
             "{rail}"
         );
-        assert_eq!(rail["use"], json!([["claude", "—"]]), "{rail}");
+        assert_eq!(rail["use"], json!([["claude", "bilinmiyor"]]), "{rail}");
         // The window said where the hub is once the page was ready (#694): ready.
         assert_eq!(rail["hub"], "hub hazır", "{rail}");
         // The window says where the hub is: ready, then lost with its words.

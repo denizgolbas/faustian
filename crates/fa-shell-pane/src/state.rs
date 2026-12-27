@@ -80,6 +80,11 @@ pub struct Account {
     /// `utilization`, once its reset has passed). `windows {<type>: {utilization?, resetsAt?,
     /// status?}}`: each window its agents said, emptied on its own once its reset has passed.
     pub rate_limit: Option<Value>,
+    /// `usage [{name: win5h | winWeek, group?, percent, resetsAt}]`: its limits as its agents
+    /// last said them, as the hub lists them for Faustian 2's bars (the five-hour window first,
+    /// then the week, then a model's week, `group` its model); none until its agents say a use.
+    /// The bars are read from it alone ([`Account::usage`]).
+    pub usage: Vec<Value>,
     /// `defaultModel`: the model its new chats start on when they ask for none (its card's, set
     /// in the settings' "Hesap başına varsayılan model"); none: the tool's own.
     pub default_model: Option<String>,
@@ -162,6 +167,13 @@ impl Account {
                 .get("rateLimit")
                 .filter(|r| r["status"].is_string())
                 .cloned(),
+            usage: row["usage"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|w| w["percent"].as_f64().is_some_and(f64::is_finite))
+                .cloned()
+                .collect(),
             default_model: s("defaultModel").filter(|m| !m.is_empty()),
         })
     }
@@ -189,45 +201,44 @@ impl Account {
         })
     }
 
-    /// The use its agents last said, as v2's bars read it: `{h5, week, windows, usageSeen}`,
-    /// the percent used of the 5-hour window, of the week (`seven_day`, else another
-    /// `seven_day…`) or of another (`windows: [{type, percent}]`), and when it was said (ms).
-    /// Each window of `rateLimit.windows` with a `utilization`, and the top one for its `type`
-    /// where `windows` does not say it. A window not said is null: its bar says "—". All null
-    /// (and no window) without any `utilization`: then nothing is known of the use.
+    /// The use its agents last said, as the hub lists it (`usage`, Faustian 2's bars): `{h5,
+    /// week, windows, usageSeen}`, the percent used of the five-hour window and of the week, a
+    /// model's own windows (`windows: [{name, group, percent, resetsAt}]`, "Opus" for the week's
+    /// limit of Opus), and when its agents said it (`rateLimit.seenAt`, ms). A window not said is
+    /// null: its bar says the use is not known; none is guessed from another.
     pub fn usage(&self) -> Value {
         let mut out = json!({ "h5": null, "week": null, "windows": [], "usageSeen": null });
-        let Some(r) = &self.rate_limit else {
+        if self.usage.is_empty() {
             return out;
+        }
+        let percent = |w: &Value| {
+            let p = w["percent"].as_f64().unwrap_or(0.0);
+            json!(p.round().clamp(0.0, 999.0) as u64)
         };
-        let used = |w: &Value| w["utilization"].as_f64().filter(|u| u.is_finite());
-        let mut said: Vec<(&str, f64)> = r["windows"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter_map(|(kind, w)| Some((kind.as_str(), used(w)?)))
-            .collect();
-        let top = r["type"].as_str().unwrap_or("");
-        if let Some(u) = used(r).filter(|_| !said.iter().any(|(k, _)| *k == top)) {
-            said.push((top, u));
-        }
-        if said.is_empty() {
-            return out;
-        }
-        let mut others = Vec::new();
-        for (kind, u) in said {
-            let percent = json!((u * 100.0).round().clamp(0.0, 999.0) as u64);
-            if kind == "five_hour" {
-                out["h5"] = percent;
-            } else if kind == "seven_day" || kind.starts_with("seven_day") && out["week"].is_null()
-            {
-                out["week"] = percent;
-            } else if !kind.starts_with("seven_day") {
-                others.push(json!({ "type": kind, "percent": percent }));
+        let mut models = Vec::new();
+        for w in &self.usage {
+            let key = match w["name"].as_str() {
+                Some("win5h") => "h5",
+                Some("winWeek") => "week",
+                _ => continue,
+            };
+            match w["group"].as_str().filter(|g| !g.is_empty()) {
+                Some(group) => models.push(json!({
+                    "name": w["name"], "group": group, "percent": percent(w),
+                    "resetsAt": w["resetsAt"],
+                })),
+                None if out[key].is_null() => out[key] = percent(w),
+                None => {}
             }
         }
-        out["windows"] = json!(others);
-        out["usageSeen"] = r["seenAt"].clone();
+        if out["h5"].is_null() && out["week"].is_null() && models.is_empty() {
+            return out;
+        }
+        out["windows"] = json!(models);
+        out["usageSeen"] = self
+            .rate_limit
+            .as_ref()
+            .map_or(Value::Null, |r| r["seenAt"].clone());
         out
     }
 
@@ -886,6 +897,7 @@ impl Shell {
                     "signIn": sign_in_of(&self.accounts, &id),
                     "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
                     "color": CLAUDE_COLOR, "h5": usage["h5"], "week": usage["week"],
+                    "windows": usage["windows"],
                     "opens": [], "signedIn": signed.unwrap_or(true), "read": signed.is_some(),
                     "expired": false, "noCredit": false, "group": "", "groupKey": "",
                 })

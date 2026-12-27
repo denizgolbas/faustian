@@ -46,7 +46,8 @@
     const row = el('div', 'fa-ac-m');
     row.setAttribute('role', 'group');
     row.setAttribute('aria-label', label);
-    row.append(el('span', null, label), el('b', `pc${v == null ? ' nil' : v >= 85 ? ' hi' : ''}`, v == null ? '—' : `%${v}`));
+    // Not said by its agents: not known, no number guessed.
+    row.append(el('span', null, label), el('b', `pc${v == null ? ' nil' : v >= 85 ? ' hi' : ''}`, v == null ? 'bilinmiyor' : `%${v}`));
     const bar = el('span', `fa-bar${v == null ? ' nil' : v >= 85 ? ' hi' : ''}`);
     const i = el('i');
     i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
@@ -127,7 +128,9 @@
       }
     } else {
       body.append(meter('5 saatlik', a.h5), meter('Haftalık', a.week));
-      if (a.h5 == null && a.week == null) { body.append(el('p', 'quiet', 'Kullanımı henüz söylenmedi: bu hesapla bir tur bitince görünür.')); }
+      // A model's own limit (the hub's `usage` with its `group`: "Opus · haftalık").
+      for (const w of a.windows || []) { body.append(meter(`${w.group} · ${w.name === 'win5h' ? '5 saatlik' : 'haftalık'}`, w.percent)); }
+      if (a.h5 == null && a.week == null && !(a.windows || []).length) { body.append(el('p', 'quiet', 'Kullanımı henüz söylenmedi: bu hesapla bir tur bitince görünür.')); }
     }
     c.append(body, removeFoot(a, name, view, post));
     return c;
