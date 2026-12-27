@@ -371,7 +371,27 @@ fn run_cmd(a: &Args) -> ExitCode {
             })
             .collect()
     };
-    let results = if hub == Hub::Rust && hub_bin.is_none() {
+    // On a developer's machine the files the rules keep to CI are never run, named or not.
+    let (files, held) = faustian_oracle::local::split(
+        files,
+        faustian_oracle::local::in_ci(|k| std::env::var(k).ok()),
+    );
+    for (f, why) in &held {
+        eprintln!("oracle: not run here: {f}: {why}");
+    }
+    let held = held.into_iter().map(|(f, why)| FileResult {
+        file: f.rsplit('/').next().unwrap_or(&f).to_string(),
+        status: Status::Transit,
+        passed: 0,
+        failed: 0,
+        exit: None,
+        seconds: 0,
+        hub_spawns: 0,
+        evidence: Evidence::default(),
+        failures: Vec::new(),
+        note: Some(format!("not run outside CI: {why}")),
+    });
+    let mut results = if hub == Hub::Rust && hub_bin.is_none() {
         // No Rust hub yet (2mwct1): every file is in transit, nothing is run.
         files
             .iter()
@@ -403,6 +423,7 @@ fn run_cmd(a: &Args) -> ExitCode {
         run::not_equivalent(&mut results, hub, &m.not_equivalent);
         results
     };
+    results.extend(held);
     let result = RunResult {
         oracle: 1,
         hub,

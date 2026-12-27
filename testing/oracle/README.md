@@ -65,6 +65,8 @@ Bilinen istisna (yalnız okuma): v2'nin `devices/env.js` `realHome()` işlevi An
 - Liste boşsa, bir girdinin gerekçesi yoksa ya da girdi v2 ağacında olmayan bir dosyayı anıyorsa `discover` reddeder.
 - Bir dosya hub'ını başlatamadan düşerse `manifest.json` değişmez; sonuç `manifest.json.new` dosyasına yazılır.
 
+**Yerelde hiç koşulmayanlar.** Bu üç dosyayı `run` de yalnız CI'da koşar (`CI` ya da `GITHUB_ACTIONS` `true` ise): ortak kurallar onları yerelde koşmayı yasaklıyor. Geliştiricinin makinesinde, komut satırında adları verilse bile koşulmazlar. Her biri iletimde görünür ve notu `not run outside CI: <neden>` olur; yerel bir koşu onlar için asla yeşil değildir. Liste koddadır (`crates/faustian-oracle/src/local.rs`), çünkü bir dosya düzenlenerek kural kaldırılamamalı. Başlatma korumasıyla aynı olduğunu bir test sabitler. `tests/ci_only.rs` adı verilmiş bir `cli.test.js` taklidinin CI dışında hiç başlamadığını, CI'da başladığını sınar.
+
 ## Kümenin nasıl çıkarıldığı (`oracle discover`)
 
 v2'nin varsayılan olarak koşturduğu her `*.test.js` dosyası (`-live` dosyaları hariç) v2'nin kendi `test/run.js` dosyasıyla koşar. Hiçbir şey yönlendirilmez. Preload, `remote/hub.js` dosyasını başlatan test dosyalarını yazar. Hub'ı başlatmadan düşen dosya da ayrıca bildirilir, çünkü o durumda küme eksik çıkabilir. 824d0c7 commit'inde sonuç **29 dosya**:
