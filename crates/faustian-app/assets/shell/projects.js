@@ -6,7 +6,9 @@
 // refused) and `accounts` (each one's id, label and whether it is signed in). The detail's
 // buttons change the picked item's status (`itemStatus`) or start its agent ("Ajan başlat",
 // `itemStart`: the hub's `item.start` makes its worktree and branch, starts the agent there and
-// marks it running; its chat is shown); "Sohbete git" shows the chat at work on it (`resume`).
+// marks it running; its chat is shown); "Sohbete git" (on a running item) or "Sürdür" (on
+// another) shows the chat that worked on it last (`itemContinue`: the hub's `item.continue`
+// opens it again when closed, or starts a new one taking its session up).
 // Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
@@ -99,6 +101,14 @@
     const chats = (it.runtime && Array.isArray(it.runtime.chats)) ? it.runtime.chats : [];
     const c = chats.filter((x) => x && x.role === 'worker' && !x.ended).pop();
     return c ? { name: c.nickname || c.account || '', live: true, chat: typeof c.chat === 'string' ? c.chat : '' } : it.owner ? { name: it.owner, live: false } : null;
+  };
+  /** The chat that worked on the item last (its worker row started last, ended or not), as
+   * `item.continue` picks it: one to continue. */
+  const lastWorker = (it) => {
+    const chats = (it.runtime && Array.isArray(it.runtime.chats)) ? it.runtime.chats : [];
+    // As the hub compares them: two strings (v2's ISO times) as strings, else as numbers.
+    const later = (x, y) => (typeof x === 'string' && typeof y === 'string' ? x >= y : (Number(x) || 0) >= (Number(y) || 0));
+    return chats.filter((x) => x && x.role === 'worker').reduce((a, c) => (!a || later(c.started, a.started) ? c : a), null);
   };
   const waitsFor = (it, sh) => (it.blockedBy || []).filter((id) => { const d = sh.byId.get(id); return !d || !(d.status === 'accepted' || (sh.need === 'done' && d.status === 'done')); });
   const criteria = (it) => { const c = Array.isArray(it.criteria) ? it.criteria : []; return [c.filter((x) => x && x.done).length, c.length]; };
@@ -257,13 +267,23 @@
     }
     if (it.result) { const col = el('div', 'col'); col.append(el('span', 'fa-pj-label', 'Sonuç'), el('p', 'desc', it.result)); inner.append(col); }
     const w = worker(it);
-    if (w) {
+    const had = lastWorker(it);
+    if (w || had) {
+      const who = w || { name: had.nickname || had.account || '', live: false };
       const r = el('div', 'row fa-pj-who');
       const words = el('div', 'col');
-      words.append(el('span', 'nm', w.name), el('span', 'meta', w.live ? 'Bu maddede çalışıyor' : 'Maddenin sahibi'));
+      words.append(el('span', 'nm', who.name), el('span', 'meta', who.live ? 'Bu maddede çalışıyor' : w ? 'Maddenin sahibi' : 'Bu maddede çalıştı'));
       r.append(icon('user', 15), words);
-      if (w.live && w.chat) {
-        r.append(el('span', 'grow'), button('fa-pj-btn fa-pj-chat', 'Sohbete git', () => post({ op: 'resume', id: w.chat })));
+      // The chat that worked on it last, whatever became of it: the hub opens it, opens it
+      // again, or takes its session up in a new one.
+      if (had) {
+        const say = it.status === 'running' ? 'Sohbete git' : 'Sürdür';
+        const go = button('fa-pj-btn fa-pj-chat', pj.writing === it.id ? `${say}…` : say, () => {
+          if (pj.writing) { return; }
+          post({ op: 'itemContinue', item: it.id });
+        });
+        go.disabled = !!pj.writing;
+        r.append(el('span', 'grow'), go);
       }
       inner.append(r);
     }

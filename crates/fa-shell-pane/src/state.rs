@@ -1802,6 +1802,10 @@ pub enum Ask {
         account: Option<String>,
         rev: Option<u64>,
     },
+    /// The projects view's detail: "Sürdür" or "Sohbete git" (`itemContinue {item}`): the hub's
+    /// `item.continue` gives the chat that worked on the item last, opened again when closed, or
+    /// a new one taking its session up; that chat is shown.
+    ItemContinue { item: String },
     /// A pane's head: its "Bölmeyi kapat", "Odakta aç" or a click that takes the keyboard
     /// (`paneClose`, `paneExpand` or `paneFocus {chat}`).
     Pane { op: PaneOp, chat: String },
@@ -2020,6 +2024,10 @@ pub fn ask(m: &Value) -> Ask {
                         account: text(&a["account"]),
                         rev: a["rev"].as_u64(),
                     },
+                    None => Ask::Nothing,
+                },
+                Some("itemContinue") => match text(&a["item"]) {
+                    Some(item) => Ask::ItemContinue { item },
                     None => Ask::Nothing,
                 },
                 Some(op @ ("paneClose" | "paneExpand" | "paneFocus")) => match text(&a["chat"]) {
@@ -2331,6 +2339,35 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
                 format!("Maddenin worktree'si ve dalı açılamadı; hiçbir şey değişmedi. Git: {t}")
             }
         }
+        _ => return None,
+    })
+}
+
+/// Why `item.continue` ("Sürdür") was refused, in the user's language: no chat worked on the
+/// item yet, its chat is gone with no session to take up, no account is known to take it up
+/// with; the account's sign-in or what this computer lacks as for a start. `None` for the
+/// rest ([`refusal`] then, else the hub's words).
+pub fn item_continue_refusal(detail: &Value, text: &str) -> Option<String> {
+    item_continue_refusal_in(language(), detail, text)
+}
+
+/// [`item_continue_refusal`] in `lang`.
+pub fn item_continue_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(match detail["code"].as_str()? {
+        "item_no_chat" => {
+            "Bu maddede henüz hiçbir ajan çalışmadı; sürdürülecek sohbet yok. Ajanı başlat."
+                .to_string()
+        }
+        "item_chat_gone" => "Maddenin sohbeti silinmiş ve sürdürülecek oturumu yok. Ajanı \
+                             yeniden başlat."
+            .to_string(),
+        "account_missing" => "Maddenin hangi hesapla çalıştığı bilinmiyor; sohbeti sürdürülemez. \
+                              Ajanı yeniden başlat."
+            .to_string(),
+        "sign_in_needed" | "setup_needed" => return item_start_refusal_in(lang, detail, text),
         _ => return None,
     })
 }
