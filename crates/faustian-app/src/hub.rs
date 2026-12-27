@@ -397,11 +397,10 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
             }
         }
         ToHub::Shown(chat) => {
-            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
             let shown = match app.hub().call_raw("chats.list", json!({})).await {
                 Ok(chats) => chats.as_array().and_then(|rows| {
                     let row = rows.iter().find(|r| r["key"] == chat.as_str())?;
-                    crate::crumb::shown(row, home.as_deref())
+                    crate::crumb::shown(row)
                 }),
                 Err(_) => None,
             };

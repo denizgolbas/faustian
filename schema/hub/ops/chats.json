@@ -33,7 +33,16 @@
           "type": "string"
         },
         "project": {
-          "type": "string"
+          "type": "string",
+          "description": "The project its folder is in, by name: the git repository it is in (the main one for a worktree, so a chat in a worktree the hub made is with the others of its repository), else the folder's own name; \"\" for the home folder."
+        },
+        "projectPath": {
+          "type": "string",
+          "description": "That project's folder (its real path), the same for every chat of it: the key to group chats by project."
+        },
+        "branch": {
+          "type": "string",
+          "description": "The git branch checked out where it works, read again each time a turn ends; absent when detached or not in a repository."
         },
         "state": {
           "type": "string",

@@ -3694,9 +3694,7 @@ impl Hub {
             }
             (used.into_iter().collect::<Vec<_>>(), open)
         };
-        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-            .filter(|h| !h.is_empty())
-            .map(std::path::PathBuf::from);
+        let home = places::home();
         // The home's code folders are looked through only when the used ones do not fill the list.
         let found = match places_home(home.as_deref(), &self.root) {
             Some(h) if used.len() < limit => places::discover(&h),

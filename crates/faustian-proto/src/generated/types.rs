@@ -1787,8 +1787,16 @@ pub struct ChatSummary {
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The project its folder is in, by name: the git repository it is in (the main one for a worktree, so a chat in a worktree the hub made is with the others of its repository), else the folder's own name; "" for the home folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// That project's folder (its real path), the same for every chat of it: the key to group chats by project.
+    #[serde(rename = "projectPath")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_path: Option<String>,
+    /// The git branch checked out where it works, read again each time a turn ends; absent when detached or not in a repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// starting, idle, running, permission, failed or ended.
     pub state: String,
     #[serde(rename = "waitingPermission")]

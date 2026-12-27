@@ -171,6 +171,35 @@ async fn a_new_chat_can_work_in_a_new_worktree_the_hub_picks() {
         "{r}"
     );
 
+    // chats.list says each chat's project: the repository, the same for the chats in its
+    // worktrees (however the path was reached), each with the branch it works on.
+    let plain_chat = r["chat"].as_str().unwrap().to_string();
+    let list = c.call_raw("chats.list", json!({})).await.unwrap();
+    let project = |key: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == key)
+            .unwrap_or_else(|| panic!("{key} listed: {list}"))
+            .clone()
+    };
+    let (one, two, three) = (project(chat), project(&second), project(&plain_chat));
+    assert_eq!(one["project"], "my repo", "{list}");
+    assert_eq!(
+        (&one["projectPath"], &two["projectPath"]),
+        (&three["projectPath"], &three["projectPath"]),
+        "{list}"
+    );
+    assert_eq!(
+        (&one["branch"], &two["branch"], &three["branch"]),
+        (
+            &json!("faustian/my-repo-1"),
+            &json!("faustian/my-repo-2"),
+            &json!("main")
+        ),
+        "{list}"
+    );
+
     // places.list says the worktrees the hub made, and whether they keep work; it removes none.
     let kept = || {
         let c = &c;
