@@ -1008,6 +1008,64 @@ async fn a_start_that_fails_midway_leaves_nothing_behind() {
     );
 }
 
+/// v2's start checks a branch: a child branches from its parent's branch (the nearest
+/// ancestor's, the project being `branching: nested` by default), its worktree on its own
+/// branch at the parent's last commit, not the base branch's. And in the repository itself
+/// git sees only the plan's files changed: the worktree is kept out of git, the runtime is
+/// not there.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_starts_from_its_parents_branch_and_git_sees_only_the_plan() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    // The parent's branch (its file names it), a commit ahead of main.
+    git(&repo, &["switch", "-q", "-c", "item/d4e5f6"]);
+    std::fs::write(repo.join("parent.txt"), "the parent's work\n").unwrap();
+    git(&repo, &["add", "parent.txt"]);
+    git(&repo, &["commit", "-q", "-m", "parent"]);
+    let parent_tip = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "-q", "main"]);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    let branch = "faustian/write-the-status-m0n1p2";
+    assert_eq!(
+        (&started["base"], &started["branch"]),
+        (&json!("item/d4e5f6"), &json!(branch)),
+        "{started}"
+    );
+    let worktree = std::path::PathBuf::from(started["cwd"].as_str().unwrap());
+    assert_eq!(
+        git(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        branch
+    );
+    assert_eq!(
+        git(&worktree, &["rev-parse", "HEAD"]),
+        parent_tip,
+        "at the parent's last commit"
+    );
+    assert!(worktree.join("parent.txt").exists());
+    let status = git(&repo, &["status", "--porcelain", "--untracked-files=all"]);
+    let lines: Vec<&str> = status.lines().filter(|l| !l.is_empty()).collect();
+    assert!(
+        !lines.is_empty()
+            && lines
+                .iter()
+                // `XY path`; the helper trims the first line's leading space.
+                .filter_map(|l| l.trim_start().split_once(' '))
+                .all(|(_, p)| p.trim_start().starts_with(".faustian/project/")),
+        "{lines:?}"
+    );
+}
+
 /// Reads a chat (its subscription's first answer `snap`, then its deltas) until it is idle with
 /// the agent's answer starting with `text`: the answer may have come before the subscription.
 #[cfg(unix)]
