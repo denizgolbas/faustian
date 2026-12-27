@@ -186,4 +186,15 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 /* A planner's drafts under an item (v2's "Planı kabul et", "Taslakları sil"). */
 .fa-pj-plan .fa-pj-draftn { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; color: var(--info, var(--tx2)); background: color-mix(in srgb, var(--info, var(--tx2)) 14%, transparent); }
 .fa-pj-plan .row { align-items: center; gap: 8px; }
+/* The drafts' versions (v2's Planla): "N. sürüm", what changed from the one before. */
+.fa-pj-plan .fa-pj-ver { font-size: 12px; color: var(--tx2); }
+.fa-pj-pmark { display: inline-block; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; white-space: nowrap; }
+.fa-pj-pmark.nw { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.fa-pj-pmark.mv, .fa-pj-pmark.ad { color: var(--info, var(--tx2)); background: color-mix(in srgb, var(--info, var(--tx2)) 14%, transparent); }
+.fa-pj-pmark.ch { color: var(--ember-ink); background: var(--ember-soft); }
+.fa-pj-pmark.rm { color: var(--tx2); background: var(--bg2); }
+.fa-pj-changes { display: flex; flex-direction: column; gap: 6px; }
+.fa-pj-chlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.fa-pj-chlist .row { gap: 8px; align-items: center; }
+.fa-pj-changes .strike { text-decoration: line-through; color: var(--tx2); }
 .fa-pj-main > .fa-pj-goalplan { margin: 10px 14px 4px; flex: none; }
