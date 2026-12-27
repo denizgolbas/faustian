@@ -3344,6 +3344,7 @@ impl Handler for Hub {
                 )
             })),
             "accounts.add" => me.add_account(&args),
+            "accounts.remove" => me.remove_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
                 // starts at once, not at the daemon's next look.
@@ -3550,6 +3551,58 @@ impl Hub {
             .unwrap_or_else(|| json!({"id": id}));
         self.accounts_looked(true);
         Ok(json!({"account": row}))
+    }
+
+    /// `accounts.remove {id}`: v2's Kaldır, once the app asked: its folder (a link there only as
+    /// the link) and its card go ([`crate::accounts::remove`]), and `accounts.changed` says it. An
+    /// account with a chat that is not closed is refused (`account_busy`), as v2 refuses one with
+    /// an open chat: that chat's next turn would make its folder again.
+    fn remove_account(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let id = args
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("accounts.remove needs id"))?;
+        let open = self
+            .chats
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| e.chat.account == id && !e.chat.closed)
+            .count();
+        if open > 0 {
+            return Err(refused(
+                ErrorCode::Conflict,
+                Notice::new(
+                    "account_busy",
+                    json!({"id": id, "chats": open}),
+                    format!("account {id:?} has {open} chat(s) not closed; close them first"),
+                ),
+            ));
+        }
+        crate::accounts::remove(&self.root, id).map_err(|e| match e {
+            crate::accounts::RemoveError::BadId => bad(format!(
+                "accounts.remove: {id:?} is not an account (a plain folder name in accounts)"
+            )),
+            crate::accounts::RemoveError::NotFound => {
+                HubError::new(ErrorCode::NotFound, format!("no account {id:?}"))
+            }
+            crate::accounts::RemoveError::Unreadable => refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "accounts_file_unreadable",
+                    json!({"file": crate::accounts::FILE}),
+                    "accounts.json is there but is not a list of accounts; it is not written over",
+                ),
+            ),
+            crate::accounts::RemoveError::Io(e) => HubError::new(
+                ErrorCode::Internal,
+                format!("the account could not be removed: {e}"),
+            ),
+        })?;
+        // What its agents said of its sign-in was of the folder that is gone.
+        self.auth.lock().unwrap().remove(id);
+        self.accounts_looked(true);
+        Ok(json!({"id": id, "removed": true}))
     }
 
     /// The closed chats' rows, newest first.

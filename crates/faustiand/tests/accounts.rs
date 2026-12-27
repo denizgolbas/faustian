@@ -346,3 +346,120 @@ async fn an_account_is_added_with_its_card_and_says_how_to_sign_in() {
     );
     stop(c, &root).await;
 }
+
+/// Kaldır (`accounts.remove`): refused while a chat of the account is not closed, then its
+/// folder and card go and `accounts.changed` says so; a link where the folder is goes as the link
+/// alone; `..` and an account none has are refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_is_removed_once_its_chats_are_closed() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    c.call_raw("accounts.add", json!({"label": "Work"}))
+        .await
+        .unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude-work", "folder": folder.to_string_lossy(), "prompt": "hi"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+
+    let refusal = |op: &'static str, args: Value| {
+        let c = &c;
+        async move {
+            match c.call_raw(op, args).await {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(code),
+                    detail,
+                    ..
+                }) => (code, detail.map(Value::Object)),
+                other => panic!("refused, not {other:?}"),
+            }
+        }
+    };
+    use faustian_proto::ErrorCode::{BadArgs, Conflict, NotFound};
+    assert_eq!(
+        refusal("accounts.remove", json!({"id": "claude-work"})).await,
+        (
+            Conflict,
+            Some(json!({"code": "account_busy", "args": {"id": "claude-work", "chats": 1}}))
+        )
+    );
+    let work = root.path().join("accounts/claude-work");
+    assert!(work.is_dir(), "nothing removed while it is busy");
+
+    c.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    let (_, mut events) = c
+        .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
+        .await
+        .unwrap();
+    assert_eq!(
+        c.call_raw("accounts.remove", json!({"id": "claude-work"}))
+            .await
+            .unwrap(),
+        json!({"id": "claude-work", "removed": true})
+    );
+    assert!(!work.exists());
+    let cards: Value =
+        serde_json::from_slice(&std::fs::read(root.path().join("accounts.json")).unwrap()).unwrap();
+    assert_eq!(cards, json!([]), "its card gone");
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let faustian_link::StreamItem::Event(ev) =
+                events.next().await.expect("the stream goes on")
+                && ev.event == "accounts.changed"
+                && !ev.data["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a["id"] == "claude-work")
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("accounts.changed without it in time");
+
+    // A link where the folder is (Faustian 2's folder of the account, say): the link alone.
+    #[cfg(unix)]
+    {
+        let v2 = dir.path().join("v2-account");
+        std::fs::create_dir_all(&v2).unwrap();
+        std::fs::write(v2.join(".claude.json"), "{}").unwrap();
+        let linked = root.path().join("accounts/claude-v2");
+        std::os::unix::fs::symlink(&v2, &linked).unwrap();
+        c.call_raw("accounts.remove", json!({"id": "claude-v2"}))
+            .await
+            .unwrap();
+        assert!(linked.symlink_metadata().is_err(), "the link is gone");
+        assert!(v2.join(".claude.json").exists(), "what it names is left");
+    }
+
+    assert_eq!(
+        refusal("accounts.remove", json!({"id": ".."})).await.0,
+        BadArgs
+    );
+    assert_eq!(
+        refusal("accounts.remove", json!({"id": "/tmp"})).await.0,
+        BadArgs
+    );
+    assert_eq!(
+        refusal("accounts.remove", json!({"id": "claude-none"}))
+            .await
+            .0,
+        NotFound
+    );
+    assert!(
+        root.path().join("accounts").is_dir(),
+        "the accounts folder stays"
+    );
+    stop(c, &root).await;
+}

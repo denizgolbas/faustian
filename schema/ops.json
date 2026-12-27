@@ -2336,6 +2336,47 @@
     },
     {
       "area": "accounts",
+      "name": "accounts.remove",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the accounts page's Kaldır only, after the app asked"
+      },
+      "description": "Removes an account, as Faustian 2's Kaldır does once the user said yes (the app asks): its folder accounts/<id> in the data root with all in it, then its card in accounts.json (the other cards as they were), then accounts.changed. Only that folder: an id that is not a plain folder name (.., a path) is BAD_ARGS, and where the folder is a link (to Faustian 2's folder of the account, say) the link is removed and what it names is left. Unlike v2 the folder is deleted, not put in the system's trash. An account none has is NOT_FOUND. A refusal carries detail {code, args}: account_busy {id, chats} (CONFLICT: chats of the account are not closed; close them first, as their next turn would make its folder again); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts; nothing is removed).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The account's id (accounts.list id).",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "true"
+          }
+        },
+        "required": [
+          "id",
+          "removed"
+        ]
+      }
+    },
+    {
+      "area": "accounts",
       "name": "usage.history",
       "grant": "read",
       "agents": true,
