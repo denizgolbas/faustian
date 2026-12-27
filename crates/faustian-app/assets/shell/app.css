@@ -153,6 +153,9 @@
 .ajanlar.ajan .fa-pn-grid[data-n="4"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 .ajanlar.ajan .fa-pn-grid[data-n="5"], .ajanlar.ajan .fa-pn-grid[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 .ajanlar.ajan .fa-pn-grid[data-n="3"] > .fa-pane:first-child, .ajanlar.ajan .fa-pn-grid[data-n="5"] > .fa-pane:first-child { grid-row: 1 / 3; }
+/* Seven or more (`ui.maxPanes` raised; ajanlar.js sets the counts): 3×3 up to nine, 4×3 up to
+   twelve, then ⌈√n⌉ columns. */
+.ajanlar.ajan .fa-pn-grid.fa-many { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
 .ajanlar.ajan .fa-pn[data-layout="stack"] .fa-pn-grid { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); }
 .ajanlar.ajan .fa-pn[data-layout="stack"] .fa-pn-grid > .fa-pane:first-child { grid-row: auto; }
 .ajanlar.ajan .fa-pn[data-layout="focus"] .fa-pn-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -187,6 +190,7 @@
   .ajanlar.ajan.fa-panes { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
   .ajanlar.ajan .fa-pn-grid[data-n="5"], .ajanlar.ajan .fa-pn-grid[data-n="6"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
   .ajanlar.ajan .fa-pn-grid[data-n="5"] > .fa-pane:first-child { grid-row: auto; grid-column: 1 / 3; }
+  .ajanlar.ajan .fa-pn-grid.fa-many { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(var(--rows2), minmax(0, 1fr)); }
   .ajanlar.ajan .fa-pn[data-layout="stack"] .fa-pn-grid { grid-template-columns: minmax(0, 1fr) 240px; }
 }
 @media (max-width: 900px) {

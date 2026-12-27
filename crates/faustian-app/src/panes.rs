@@ -59,15 +59,21 @@ fn cuts(total: f64, n: usize, gap: f64) -> Vec<(f64, f64)> {
 
 /// Where each of `n` panes goes in `area` (`[x, y, w, h]`, logical px) in [`Layout::Grid`]:
 /// two side by side; three with the first as tall as the two others; four in two rows of two;
-/// five or six in two rows of three. Fewer columns when they would be narrower than
-/// [`MIN_PANE`]; none when not even two fit side by side.
+/// five or six in two rows of three; seven to nine in three columns, ten to twelve in four, more
+/// in ⌈√n⌉ (the shell page's, `ui.maxPanes` raised). Fewer columns when they would be narrower
+/// than [`MIN_PANE`]; none when not even two fit side by side.
 pub fn grid(area: [f64; 4], n: usize) -> Option<Vec<[f64; 4]>> {
     let [x, y, w, h] = area;
     if n <= 1 {
         return Some(vec![area]);
     }
     let fits = |cols: usize| cols as f64 * MIN_PANE + (cols as f64 - 1.0) * PANE_GAP <= w;
-    let mut cols = if n <= 4 { 2 } else { 3 };
+    let mut cols = match n {
+        0..=4 => 2,
+        5..=9 => 3,
+        10..=12 => 4,
+        _ => (n as f64).sqrt().ceil() as usize,
+    };
     while cols > 2 && !fits(cols) {
         cols -= 1;
     }
@@ -125,6 +131,30 @@ mod tests {
         // Last cells reach the area's right and bottom edges.
         assert_eq!(six[5][0] + six[5][2], 1200.0);
         assert_eq!(six[5][1] + six[5][3], 700.0);
+    }
+
+    /// Seven to nine: three columns; ten to twelve: four; more: ⌈√n⌉, as many rows as it takes.
+    #[test]
+    fn the_grid_lays_out_more_than_six_panes() {
+        let shape = |area: [f64; 4], n: usize| {
+            let g = grid(area, n).unwrap();
+            let mut xs: Vec<i64> = g.iter().map(|r| r[0] as i64).collect();
+            let mut ys: Vec<i64> = g.iter().map(|r| r[1] as i64).collect();
+            xs.sort();
+            xs.dedup();
+            ys.sort();
+            ys.dedup();
+            (g.len(), xs.len(), ys.len())
+        };
+        let wide = [0.0, 0.0, 3000.0, 1600.0];
+        assert_eq!(shape(wide, 7), (7, 3, 3));
+        assert_eq!(shape(wide, 9), (9, 3, 3));
+        assert_eq!(shape(wide, 10), (10, 4, 3));
+        assert_eq!(shape(wide, 12), (12, 4, 3));
+        assert_eq!(shape(wide, 13), (13, 4, 4));
+        assert_eq!(shape(wide, 17), (17, 5, 4));
+        // No narrower than 360 px: three columns where four do not fit.
+        assert_eq!(shape([0.0, 0.0, 1200.0, 900.0], 10), (10, 3, 4));
     }
 
     /// Too narrow for three columns of 360 px: two, in more rows; too narrow for two: none.
