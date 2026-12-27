@@ -8009,3 +8009,136 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     })();
     r.end(steps, "quit");
 }
+
+/// The rail's "Projeler" against the real hub (dvvkc0): a project in the app's folder, kept as
+/// v2 keeps one (`.faustian/project` there, and its runtime file under the home's
+/// `.faustian/projects`), the files faustiand's own tests read
+/// (`crates/faustiand/tests/fixtures/projects`). The page reads it through the hub's
+/// `project.list` and `project.snapshot`: the phases, the items under them with their status,
+/// the ones that could not be read, and the picked one's details; never "Projeler okunamadı".
+/// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let (a, b) = (e.path(), to.join(e.file_name()));
+            if e.file_type().unwrap().is_dir() {
+                copy(&a, &b);
+            } else {
+                std::fs::copy(&a, &b).unwrap();
+            }
+        }
+    }
+    copy(&fixture.join("repo"), &s.work());
+    copy(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj",
+                "until": "const e = document.querySelector('#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3'); \
+                    if (e && !/okunuyor/.test(e.textContent)) return 'empty: ' + e.textContent; \
+                    return document.querySelector('#root .ajan.fa-pjpage .fa-pj tbody tr[data-item]') ? 'items' : null;",
+                "timeout_ms": 20000}),
+        )?;
+        let seen = shell(
+            "const el = document.querySelector('#root .ajan.fa-pjpage .fa-pj'); \
+             const q = (s) => [...el.querySelectorAll(s)]; \
+             const det = el.querySelector('.fa-pj-det'); \
+             return { empty: (el.querySelector('.fa-pj-empty h3') || {}).textContent || null, \
+               meta: (el.querySelector('.fa-pj-bar .meta') || {}).textContent || null, \
+               pick: q('.fa-pj-pick option').map(o => [o.value, o.selected]), \
+               tree: q('.fa-pj-row').map(b => [b.dataset.view, b.querySelector('.ell').textContent, b.querySelector('.end').textContent]), \
+               groups: q('.fa-pj-grp td').map(t => t.textContent), \
+               rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
+               banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
+               det: det ? [det.querySelector('h2').textContent, det.querySelectorAll('.crit').length, (det.querySelector('.fa-pj-who .nm') || {}).textContent || null] : null };",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-from-hub.png")}),
+        )?;
+        assert_eq!(
+            seen["empty"],
+            Value::Null,
+            "no \"Projeler okunamadı\": {seen}"
+        );
+        assert_eq!(
+            seen["meta"], "Örnek proje: v2 ile aynı okuma · 8 madde · 1 incelemede · 2 okunamadı",
+            "{seen}"
+        );
+        // The goal's children: the one with items is a phase; the others are items of their own.
+        assert_eq!(
+            seen["tree"][1],
+            json!(["phase:d4e5f6", "Hub: projects service", "3"]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["groups"],
+            json!(["Hub: projects service", "Okunamayanlar"]),
+            "{seen}"
+        );
+        // Each item with the status its file says, its criteria as the hub read them, its PR.
+        let rows: Vec<Value> = seen["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| json!([r[0], r[2], r[3], r[4]]))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                json!(["a1b2c3", "Kabul edildi", "2/2", "#165"]),
+                json!(["r9s8t7", "Kabul edildi", "—", "—"]),
+                json!(["q3r4s5", "Bırakıldı", "—", "—"]),
+                json!(["h7j8k9", "Yapılacak", "—", "—"]),
+                json!(["m0n1p2", "Bitti", "—", "—"]),
+                json!(["t6v7w8", "İncelemede", "0/1", "—"]),
+                json!(["bad001", "Okunamadı", "—", "—"]),
+                json!(["bad002", "Okunamadı", "—", "—"]),
+            ],
+            "{seen}"
+        );
+        assert!(
+            seen["banner"]
+                .as_str()
+                .is_some_and(|b| b.starts_with("2 madde okunamadı.")),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["det"],
+            json!([
+                "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+                2,
+                "agent Sonnet (a1b2c3)"
+            ]),
+            "{seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
