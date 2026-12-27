@@ -27,7 +27,7 @@ use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell};
 use faustian_hub_client::Account;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    Styled, Window, div, px, rgb,
+    Styled, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 use s1_bridge::{envelope::Envelope, origin::Platform, session::Inbound};
 use serde_json::json;
@@ -1825,29 +1825,38 @@ impl Render for AppWindow {
                         ),
                 )
         });
-        // The close question, in the islands' place (a native view would cover anything drawn
-        // over it): what works, and the three answers.
+        // The close question, a band under the top bar: the pages stay in sight under it (a
+        // native view would cover anything drawn over them). What works, what the two ways
+        // of leaving do, and the three answers, "Arka planda bitsin" first, in v2's colours.
         let question = self.leaving.as_ref().map(|l| {
             let line = faustian_app::leave::working_line(l.working, lang::turkish());
+            // The design's banner: `--bg-2` with a `--line-2` under it; the first answer the main
+            // button (`--ember`, `--ember-on` text), the others `--bg-4`.
             let more = leave_more();
             let buttons: Vec<_> = Leave::ALL
                 .iter()
                 .zip(self.leave_stops.iter())
                 .map(|(&answer, stop)| {
                     let label = answer.label();
+                    let first = answer == Leave::Finish;
+                    let (bg, text) = if first {
+                        (tok(T.ember), tok(T.ember_on))
+                    } else {
+                        (tok(T.bg_4), tok(T.tx_1))
+                    };
                     drive::tag(div(), format!("app.button.leave-{}", answer.name()), label)
                         .track_focus(stop)
+                        .flex_none()
                         .px_3()
                         .py_1()
                         .rounded_md()
                         .border_1()
-                        .border_color(rgb(0x3a3d47))
+                        .border_color(bg)
                         .focus(|style| style.border_color(rgb(FOCUS_RING)))
-                        .bg(rgb(if answer == Leave::Finish {
-                            0x2f5a8a
-                        } else {
-                            0x3a3d47
-                        }))
+                        .bg(bg)
+                        .text_color(text)
+                        .text_sm()
+                        .when(first, |b| b.font_weight(FontWeight::SEMIBOLD))
                         .cursor_pointer()
                         .child(label)
                         .on_mouse_down(
@@ -1857,29 +1866,31 @@ impl Render for AppWindow {
                 })
                 .collect();
             div()
-                .absolute()
-                .size_full()
+                .flex_none()
                 .flex()
                 .items_center()
-                .justify_center()
+                .gap_4()
+                .px_4()
+                .py_3()
+                .bg(tok(T.bg_2))
+                .border_b_1()
+                .border_color(tok(T.line_2))
                 .on_key_down(cx.listener(Self::leave_key))
                 .child(
                     div()
+                        .flex_1()
                         .flex()
                         .flex_col()
-                        .gap_3()
-                        .p_4()
-                        .max_w(px(460.0))
-                        .rounded_md()
-                        .bg(rgb(0x2a2c33))
+                        .gap_1()
                         .child(
                             drive::tag(div(), "app.label.leave".into(), &line)
                                 .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .child(line.clone()),
                         )
-                        .child(div().text_xs().text_color(rgb(0xa0a4ad)).child(more))
-                        .child(div().flex().gap_2().children(buttons)),
+                        .child(div().text_xs().text_color(tok(T.tx_2)).child(more)),
                 )
+                .child(div().flex().flex_none().gap_2().children(buttons))
         });
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
@@ -1998,14 +2009,14 @@ impl Render for AppWindow {
             )
             .children(failure)
             .children(page_failure)
+            .children(question)
             .child(
                 div()
                     .flex_1()
                     .relative()
                     .bg(rgb(ISLAND_BG))
-                    .children(shell_view.filter(|_| question.is_none()))
-                    .children(chat_view.filter(|_| question.is_none()))
-                    .children(question),
+                    .children(shell_view)
+                    .children(chat_view),
             )
             .children(drive::frame_end())
     }
