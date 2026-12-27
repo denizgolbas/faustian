@@ -800,7 +800,7 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
         ),
         "stop" => asks(
             "bu sohbette süren turu durdurmak istiyor.",
-            "wants to stop this chat's turn.",
+            "wants to stop the turn running in this chat.",
         ),
         "flag" => {
             let on = args["on"].as_bool().unwrap_or(true);
@@ -819,7 +819,7 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
                 ),
                 ("important", false) => asks(
                     "bu sohbetin önemli işaretini kaldırmak istiyor.",
-                    "wants to take this chat's important mark away.",
+                    "wants to remove this chat's important mark.",
                 ),
                 _ => return None,
             }
@@ -1269,7 +1269,7 @@ mod tests {
             ),
             (
                 json!({"op": "stop"}),
-                "Chat 1 wants to stop this chat's turn.",
+                "Chat 1 wants to stop the turn running in this chat.",
             ),
             (
                 json!({"op": "flag", "flag": "starred", "on": true}),
@@ -1285,7 +1285,7 @@ mod tests {
             ),
             (
                 json!({"op": "flag", "flag": "important", "on": false}),
-                "Chat 1 wants to take this chat's important mark away.",
+                "Chat 1 wants to remove this chat's important mark.",
             ),
             (
                 json!({"op": "option", "settings": {"model": "opus", "effort": "high", "mode": "plan"},
