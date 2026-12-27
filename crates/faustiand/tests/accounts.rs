@@ -1,6 +1,7 @@
 //! `accounts.list` for the new agent dialog: each account's plan (from its sign-in), how many of
 //! its chats are at work, and the model and effort choices a new agent of it can start on, from
-//! the settings its agents offered last (kept when they end; another account's when it has none).
+//! the settings its agents offered last (kept when they end; another account's when it has none);
+//! and the name, colour and group Faustian 2's card of it gives it.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -190,5 +191,51 @@ async fn an_account_whose_last_turn_hit_its_limit_says_so_until_a_turn_ends_well
         .unwrap();
     meta_until(&c, &chat, |m| m["outcome"] == "limit").await;
     assert!(account(&c, "claude").await.get("limit").is_none());
+    stop(c, &root).await;
+}
+
+/// Faustian 2's account cards (`accounts.json` in the data root, as v2 writes it): an account's
+/// row says its card's name, colour, group and default model; its card's `directory` is not
+/// followed; another tool's card and a folder with no card are as they were.
+#[tokio::test]
+async fn v2s_account_cards_name_and_colour_the_accounts() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    for id in ["claude-work", "claude-plain"] {
+        std::fs::create_dir_all(root.path().join("accounts").join(id)).unwrap();
+    }
+    std::fs::write(
+        root.path().join("accounts.json"),
+        serde_json::to_vec_pretty(&json!([
+            {"id": "claude-work", "tool": "claude", "label": "Work",
+                "directory": "~/.faustian/accounts/claude-work", "isDefault": false,
+                "color": "#c96442", "group": "Client A", "defaultModel": "opus"},
+            {"id": "codex-default", "tool": "codex", "label": "Codex",
+                "directory": "~/.codex", "isDefault": true},
+        ]))
+        .unwrap(),
+    )
+    .unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let w = account(&c, "claude-work").await;
+    assert_eq!(
+        (&w["label"], &w["color"], &w["group"], &w["defaultModel"]),
+        (
+            &json!("Work"),
+            &json!("#c96442"),
+            &json!("Client A"),
+            &json!("opus")
+        )
+    );
+    assert!(w.get("directory").is_none(), "its folder is the root's");
+    let p = account(&c, "claude-plain").await;
+    assert_eq!(p["label"], "claude-plain", "no card: its folder's name");
+    assert!(p.get("color").is_none() && p.get("group").is_none());
+    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(
+        r["accounts"].as_array().unwrap().len(),
+        2,
+        "the Codex card has no folder: {r}"
+    );
     stop(c, &root).await;
 }

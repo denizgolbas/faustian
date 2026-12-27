@@ -3377,6 +3377,8 @@ impl Hub {
                 rows = agent::list_accounts(&self.root);
             }
         }
+        // Faustian 2's cards name them (its accounts.json, read as it is).
+        crate::accounts::dress(&mut rows, &crate::accounts::entries(&self.root));
         // What its agents said it is signed in as goes over what its folder says.
         for row in &mut rows {
             let id = row["id"].as_str().unwrap_or("").to_string();

@@ -870,6 +870,15 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     same::<AccountsListData>(&auth, "accounts.list with what its agents said");
     assert_eq!(check_data("accounts.list", Some(&auth)), "");
     assert!(list.description.contains("_auth/status_update"));
+    // Its Faustian 2 card names it.
+    let card = serde_json::json!({"accounts": [{"id": "claude-work", "label": "Work",
+        "color": "#c96442", "group": "Client A", "defaultModel": "opus"}]});
+    same::<AccountsListData>(&card, "accounts.list with v2's card");
+    assert_eq!(check_data("accounts.list", Some(&card)), "");
+    assert!(
+        list.description
+            .contains("Faustian 2 card's (accounts.json")
+    );
     let older = serde_json::json!({"accounts": []});
     same::<AccountsListData>(&older, "accounts.list without setup");
     assert_eq!(check_data("accounts.list", Some(&older)), "");

@@ -25,6 +25,7 @@ macro_rules! errln {
     }};
 }
 
+pub mod accounts;
 pub mod ask;
 pub mod attach;
 pub mod chats;
