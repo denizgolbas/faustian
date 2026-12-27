@@ -10,7 +10,9 @@
 //! With `FAUSTIAN_LOOK_DIR` set, the window before and after ⌃` is saved there
 //! (`term-0-before.png`, `term-1-after.png`), and before the app closes and after it opens
 //! again (`term-2-before-restart.png`, `term-3-after-restart.png`), and before and after
-//! "Giriş yap" (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`).
+//! "Giriş yap" (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`), and the first
+//! screen's and the accounts card's sign-in buttons (`term-6-first-screen.png`,
+//! `term-7-accounts-card.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -581,6 +583,125 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
             "the picture would show the machine's user name"
         );
         look(d, &dir, "term-5-after-sign-in.png", true)?;
+        Ok(())
+    });
+}
+
+/// "Claude ile giriş yap" on the first screen and "Giriş yap" on the accounts view's card of an
+/// account that is not signed in: each asks the window for the account's sign-in (`sign_in`, as
+/// the new agent dialog's "Giriş yap"), and the drawer opens on its terminal ("Giriş · claude")
+/// with the keyboard. The command stays on its line, for a terminal of the owner's. Once the
+/// account signs in, the hub says so (`accounts.changed`) and the card says "Giriş yapılmış" with
+/// no button, the window never left. With `FAUSTIAN_LOOK_DIR` set, the first screen and the card
+/// are saved there (`term-6-first-screen.png`, `term-7-accounts-card.png`).
+#[test]
+fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rc = s.dir.path().join("shrc");
+    std::fs::write(&rc, "PS1='$ '\n").unwrap();
+    let mut env: Vec<(&str, String)> = quiet_shell(&s)
+        .into_iter()
+        .filter(|(k, _)| *k != "ENV")
+        .collect();
+    env.push(("ENV", rc.display().to_string()));
+    // No stand-in agent: what an agent runs on stands installed in the test's own folders, so
+    // that only the sign-in is missing.
+    env.push(("FAUSTIAN_TEST_ACP", String::new()));
+    for (k, v) in s.tools() {
+        env.push((k, v.to_string_lossy().into_owned()));
+    }
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        let signed_in = |t: u64| -> Result<Value, String> {
+            let e = d.call(
+                "wait_for",
+                json!({"cond": {"event": "sign_in", "after": t}, "timeout_ms": WAIT_MS}),
+            )?;
+            Ok(e["event"]["data"]["account"].clone())
+        };
+
+        // The first screen.
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell",
+                   "selector": "#root section.panel.chat > .none.fa-signin button.fa-signin-go",
+                   "text": "Claude ile giriş yap", "timeout_ms": WAIT_MS}),
+        )?;
+        let first = d.shell(
+            "const n = document.querySelector('#root section.panel.chat > .none'); \
+             return [n.querySelectorAll('button').length, n.querySelector('.fa-cmd').textContent];",
+        )?;
+        assert_eq!(first[0], 1, "only the sign-in's button: {first}");
+        assert!(
+            first[1]
+                .as_str()
+                .is_some_and(|c| c.contains("CLAUDE_CONFIG_DIR=")),
+            "the command stays, to copy: {first}"
+        );
+        look(d, &dir, "term-6-first-screen.png", false)?;
+        let t = d.last_seq()?;
+        d.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .none.fa-signin button.fa-signin-go"}),
+        )?;
+        assert_eq!(signed_in(t)?, "claude");
+        d.event("drawer", t)?;
+        d.event("term_ready", t)?;
+        d.owner(t, "term")?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "term", "selector": "#title", "text": "Giriş · claude",
+                   "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the drawer does not show the sign-in's terminal: {e}"))?;
+
+        // The accounts view's card.
+        d.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell",
+                   "selector": "#root .fa-ac .fa-ac-card[data-account=\"claude\"] button.fa-ac-sign",
+                   "text": "Giriş yap", "timeout_ms": WAIT_MS}),
+        )?;
+        let card = d.shell(
+            "const c = document.querySelector('#root .fa-ac .fa-ac-card[data-account=\"claude\"]'); \
+             return [c.querySelector('.fa-tag').textContent, !!c.querySelector('.cmd code')];",
+        )?;
+        assert_eq!(card, json!(["Oturum kapalı", true]), "{card}");
+        look(d, &dir, "term-7-accounts-card.png", true)?;
+        let t = d.last_seq()?;
+        d.call(
+            "island.click",
+            json!({"island": "shell",
+                   "selector": "#root .fa-ac .fa-ac-card[data-account=\"claude\"] button.fa-ac-sign"}),
+        )?;
+        // (The drawer is open with the keyboard already: the driver's click does not take it.)
+        assert_eq!(signed_in(t)?, "claude");
+
+        // Signed in (as `/login` leaves it): the card follows, with no window activation.
+        let t = d.last_seq()?;
+        s.sign_in("claude");
+        d.event("accounts_changed", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell",
+                   "selector": "#root .fa-ac .fa-ac-card[data-account=\"claude\"] .fa-tag",
+                   "text": "Giriş yapılmış", "timeout_ms": WAIT_MS}),
+        )?;
+        let left =
+            d.shell("return document.querySelectorAll('#root .fa-ac button.fa-ac-sign').length;")?;
+        assert_eq!(left, 0, "no sign-in button once signed in");
         Ok(())
     });
 }

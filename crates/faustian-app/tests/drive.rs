@@ -7078,7 +7078,8 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
             "const n = document.querySelector('#root section.panel.chat > .none'); \
              const c = n.querySelector('.fa-cmd'); const st = getComputedStyle(c); \
              return JSON.stringify({ text: n.textContent, cmd: c.textContent, \
-               select: st.userSelect || st.webkitUserSelect, buttons: n.querySelectorAll('button').length, \
+               select: st.userSelect || st.webkitUserSelect, \
+               buttons: [...n.querySelectorAll('button')].map((b) => b.textContent), \
                wrap: [st.overflowWrap, st.wordBreak] });",
         )?;
         let first: Value = serde_json::from_str(first.as_str().unwrap_or("{}"))
@@ -7104,7 +7105,11 @@ fn the_first_screen_says_how_to_sign_in_until_an_account_is_signed_in() {
             json!(["anywhere", "normal"]),
             "the command breaks at a space, not inside a word: {first}"
         );
-        assert_eq!(first["buttons"], 0, "no \"+ Yeni ajan\" yet: {first}");
+        assert_eq!(
+            first["buttons"],
+            json!(["Claude ile giriş yap"]),
+            "the sign-in's button, no \"+ Yeni ajan\" yet: {first}"
+        );
         picture("first-signed-out.png")?;
 
         s.sign_in("claude");
