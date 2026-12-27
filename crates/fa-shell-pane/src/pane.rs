@@ -290,6 +290,9 @@ pub struct ShellPane {
     /// A changes reading is due ([`ShellPane::background`]): `Some(true)` for a chat just
     /// shown, `Some(false)` to read again if the shown chat changed since.
     changes_due: Option<bool>,
+    /// The accounts are to be read again once the read out now is answered: something may
+    /// have come since it went (the models a chat's agent offered, a turn's use).
+    accounts_again: bool,
     /// `places.list` is due ([`ShellPane::background`]): at the start, after each dialog, after
     /// each agent started and when a new chat is listed.
     places_due: bool,
@@ -338,6 +341,7 @@ impl ShellPane {
             picked: Vec::new(),
             changes_read: None,
             changes_due: None,
+            accounts_again: false,
             attachments: Attachments::default(),
             dialog_open: false,
             places_due: true,
@@ -636,13 +640,15 @@ impl ShellPane {
         )]
     }
 
-    /// `accounts.list` again for the page's state (the rail's use, the accounts view), unless a
-    /// read is out already.
+    /// `accounts.list` again for the page's state (the rail's use, the accounts view, the
+    /// settings); when a read is out already, once it is answered (it may have gone before what
+    /// is asked for now was there).
     fn read_accounts_again(&mut self) -> Option<Out> {
         let reading = self
             .waiting
             .iter()
             .any(|(_, w)| matches!(w, Waiting::Accounts { .. }));
+        self.accounts_again = reading;
         (!reading).then(|| {
             self.call(
                 "accounts.list",
@@ -650,6 +656,15 @@ impl ShellPane {
                 Waiting::Accounts { dialog: false },
             )
         })
+    }
+
+    /// The read asked for while another was out ([`Self::read_accounts_again`]), once that one
+    /// is answered.
+    fn accounts_read_due(&mut self) -> Option<Out> {
+        if !std::mem::take(&mut self.accounts_again) {
+            return None;
+        }
+        self.read_accounts_again()
     }
 
     /// Deletes `chat` (open or closed).
@@ -1956,10 +1971,13 @@ impl ShellPane {
                                 json!({ "op": "newAccounts", "accounts": accounts, "best": null }),
                             )));
                         }
+                        out.extend(self.accounts_read_due());
                         out
                     }
                     // No accounts: the page offers `claude` (a new root).
-                    (Waiting::Accounts { .. }, Err(_)) => vec![],
+                    (Waiting::Accounts { .. }, Err(_)) => {
+                        self.accounts_read_due().into_iter().collect()
+                    }
                     (Waiting::History, Ok(v)) => {
                         self.shell.history = v
                             .get("list")
