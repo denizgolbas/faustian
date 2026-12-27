@@ -1,9 +1,11 @@
-//! The island manager's two limits from the limit registry (plan/18-limitler-tr.md §3):
+//! The island manager's two limits from the limit registry (plan/18-limitler-tr.md §3), and
+//! the window's cap on its panes, whose islands these are:
 //!
 //! | Key | Default | Range | Unit |
 //! |---|---|---|---|
 //! | `ui.liveIslands` | 4 | 1–16 | islands |
 //! | `ui.islandMemoryBudget` | plan/03's budget, per platform (below) | 128–4096 | MB |
+//! | `ui.maxPanes` | 6 | 1–64 | panes |
 //!
 //! The registry itself is item 0zx3k0 (not written yet). The manager reads it only through
 //! [`LimitSource`], so the registry plugs in without a change here; [`MemLimits`] is the
@@ -40,6 +42,16 @@ pub const MEMORY_BUDGET: Spec = Spec {
     min: 128,
     max: 4096,
     unit: "MB",
+};
+
+/// The most panes a window holds (design/'s rule of six, made a limit: plan/03 "no fixed
+/// 6-pane cap", plan/13). With these many, another pane makes the layout a stack instead.
+pub const MAX_PANES: Spec = Spec {
+    key: "ui.maxPanes",
+    default: 6,
+    min: 1,
+    max: 64,
+    unit: "panes",
 };
 
 /// At most this many warm islands (plan/03 §4.8; a plan constant, not a registry row).
@@ -116,13 +128,13 @@ impl std::fmt::Display for LimitError {
                 max,
                 unit,
             } => write!(f, "{key}: {value} is outside {min}–{max} {unit}"),
-            LimitError::UnknownKey(k) => write!(f, "{k}: not an island limit"),
+            LimitError::UnknownKey(k) => write!(f, "{k}: not an island or pane limit"),
         }
     }
 }
 
 fn spec(key: &str) -> Option<Spec> {
-    [LIVE_ISLANDS, MEMORY_BUDGET]
+    [LIVE_ISLANDS, MEMORY_BUDGET, MAX_PANES]
         .into_iter()
         .find(|s| s.key == key)
 }
@@ -165,6 +177,16 @@ impl Limits {
             budget_kb: budget as u64 * 1024,
         })
     }
+}
+
+/// `ui.maxPanes` from `src` (refused when the stored value is out of range, as [`Limits::read`]
+/// refuses its own).
+pub fn max_panes(src: &dyn LimitSource) -> Result<usize, LimitError> {
+    let n = match src.get(MAX_PANES.key) {
+        Some(v) => checked(MAX_PANES, v)?,
+        None => MAX_PANES.default,
+    };
+    Ok(n as usize)
 }
 
 /// The in-memory registry stand-in (tests, the E2E harness) until 0zx3k0 exists. `set`
@@ -214,6 +236,7 @@ mod tests {
         );
         let l = Limits::read(&MemLimits::default(), Platform::Win).unwrap();
         assert_eq!(l.budget_kb, 400 * 1024);
+        assert_eq!(max_panes(&MemLimits::default()), Ok(6));
     }
 
     #[test]
@@ -246,5 +269,14 @@ mod tests {
         assert_eq!(e.to_string(), "ui.liveIslands: 0 is outside 1–16 islands");
         m.reset("ui.liveIslands");
         assert_eq!(Limits::read(&m, Platform::Linux).unwrap().live, 4);
+        // The panes' cap: 1–64.
+        m.set("ui.maxPanes", 64).unwrap();
+        assert_eq!(max_panes(&m), Ok(64));
+        assert_eq!(
+            m.set("ui.maxPanes", 0).unwrap_err().to_string(),
+            "ui.maxPanes: 0 is outside 1–64 panes"
+        );
+        m.set_unchecked("ui.maxPanes", 65);
+        assert!(max_panes(&m).is_err());
     }
 }

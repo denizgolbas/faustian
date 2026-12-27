@@ -348,6 +348,24 @@ fn save_runtime(
     Ok(text)
 }
 
+/// Deleted items' runtime entries go with them (v2's `removeItem`); the runtime file is written
+/// only when one of them had an entry there.
+pub fn forget_items(file: &Path, folder: &Path, ids: &[String]) -> Result<(), HubError> {
+    let (old, mut r) = read_runtime(file, folder);
+    let items = r
+        .get_mut("items")
+        .and_then(Value::as_object_mut)
+        .expect("items is an object");
+    let mut any = false;
+    for id in ids {
+        any |= items.shift_remove(id).is_some();
+    }
+    if any {
+        save_runtime(file, old.as_deref(), &r)?;
+    }
+    Ok(())
+}
+
 /// Step 1: whether the item may start (see the module), with nothing written or made.
 /// `account_ok`: the hub's word on the account (asked last).
 pub fn check<'a>(

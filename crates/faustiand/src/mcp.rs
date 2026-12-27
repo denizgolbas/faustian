@@ -94,12 +94,10 @@ const OPS_JSON: &str = include_str!("../../../schema/ops.json");
 /// words are the table's (v2's, for a v2 op): the arguments for the user's terminal only
 /// (`x-cli`) are left out.
 fn from_ops(name: &str) -> Value {
-    static TABLE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| serde_json::from_str(OPS_JSON).expect("schema/ops.json"));
-    let op = table["ops"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    static TABLE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| table_ops(TABLE_OPS));
+    let op = table
+        .iter()
         .find(|o| o["name"] == name)
         .expect("an op of the table");
     let mut schema = op["args"].clone();
@@ -118,6 +116,98 @@ fn from_ops(name: &str) -> Value {
     }
     let description = agents_words(name).map_or_else(|| op["description"].clone(), |d| json!(d));
     json!({"name": op["tool"], "description": description, "inputSchema": schema})
+}
+
+/// The ops of the table the tools are made of ([`from_ops`]).
+const TABLE_OPS: &[&str] = &[
+    "chats.list",
+    "chat.read",
+    "chat.send",
+    "reply.wait",
+    "chat.stop",
+    "chat.flag",
+    "accounts.list",
+    "projects.list",
+    "chat.setOption",
+];
+
+/// The ops named `wanted` of the op table, read in one pass and each other op passed over
+/// unbuilt: a chat's MCP server keeps a few ops, not the whole table (its memory is each
+/// chat's, as v2's was; g19yb1).
+fn table_ops(wanted: &[&str]) -> Vec<Value> {
+    use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
+    use std::fmt;
+
+    struct Ops<'a>(&'a [&'a str]);
+    impl<'de> Visitor<'de> for Ops<'_> {
+        type Value = Vec<Value>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("the op table's ops")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut kept = Vec::new();
+            while let Some(op) = seq.next_element_seed(One(self.0))? {
+                kept.extend(op);
+            }
+            Ok(kept)
+        }
+    }
+    impl<'de> DeserializeSeed<'de> for Ops<'_> {
+        type Value = Vec<Value>;
+        fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_seq(self)
+        }
+    }
+    /// One op: built when it is wanted (its name comes first in the table), else passed over.
+    struct One<'a>(&'a [&'a str]);
+    impl<'de> Visitor<'de> for One<'_> {
+        type Value = Option<Value>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("an op")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut op = serde_json::Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if key == "name" {
+                    let name: String = map.next_value()?;
+                    if !self.0.contains(&name.as_str()) {
+                        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                        return Ok(None);
+                    }
+                    op.insert(key, Value::String(name));
+                } else {
+                    op.insert(key, map.next_value()?);
+                }
+            }
+            Ok(Some(Value::Object(op)))
+        }
+    }
+    impl<'de> DeserializeSeed<'de> for One<'_> {
+        type Value = Option<Value>;
+        fn deserialize<D: de::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_map(self)
+        }
+    }
+    struct Table<'a>(&'a [&'a str]);
+    impl<'de> Visitor<'de> for Table<'_> {
+        type Value = Vec<Value>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("the op table")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut ops = Vec::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if key == "ops" {
+                    ops = map.next_value_seed(Ops(self.0))?;
+                } else {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+            Ok(ops)
+        }
+    }
+    let mut d = serde_json::Deserializer::from_str(OPS_JSON);
+    de::Deserializer::deserialize_map(&mut d, Table(wanted)).expect("schema/ops.json")
 }
 
 /// The MCP tool of hub op `name` with the op table's arguments (v2's) and the team's own

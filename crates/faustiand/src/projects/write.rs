@@ -55,6 +55,14 @@ pub(super) fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
 }
 
+/// A refused call (BAD_ARGS) with its code and args (`{code, args}`), for a page to say it in its
+/// own words; the message stays v2's English.
+pub(super) fn bad_coded(code: &str, args: Value, msg: impl Into<String>) -> HubError {
+    let mut e = bad(msg);
+    e.detail = json!({"code": code, "args": args}).as_object().cloned();
+    e
+}
+
 pub(super) fn conflict(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::Conflict, msg)
 }

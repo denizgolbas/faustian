@@ -10,7 +10,7 @@
 //! [`super::call`]): what an agent may change of an item comes with v2's permissions, later.
 
 use super::model::{self, Item};
-use super::write::{self, bad, conflict, failed};
+use super::write::{self, bad_coded, conflict, failed};
 use super::{Projects, frontmatter, plain};
 use faustian_hub_wire::HubError;
 use serde_json::{Map, Value, json};
@@ -124,7 +124,11 @@ fn changes(p: &super::Project, now: &Item, args: &Map<String, Value>) -> Result<
     if args.contains_key("title") {
         let t = frontmatter::js_trim(&text(args.get("title"), 200)).to_string();
         if t.is_empty() {
-            return Err(bad("a title is needed"));
+            return Err(bad_coded(
+                "item_title_needed",
+                json!({}),
+                "a title is needed",
+            ));
         }
         c.lines.push(("title", json!(t)));
         c.item.title = t;
@@ -156,10 +160,18 @@ fn changes(p: &super::Project, now: &Item, args: &Map<String, Value>) -> Result<
             ids.push(id);
         }
         if ids.contains(&now.id) {
-            return Err(bad("an item cannot wait for itself"));
+            return Err(bad_coded(
+                "item_waits_for_itself",
+                json!({}),
+                "an item cannot wait for itself",
+            ));
         }
         if model::makes_cycle(&p.items, &now.id, &ids) {
-            return Err(bad("these dependencies would make a cycle"));
+            return Err(bad_coded(
+                "item_dependency_cycle",
+                json!({}),
+                "these dependencies would make a cycle",
+            ));
         }
         let mut seen = std::collections::HashSet::new();
         ids.retain(|i| seen.insert(i.clone()));

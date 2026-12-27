@@ -1644,8 +1644,9 @@ pub struct Start {
     pub nickname: Option<String>,
 }
 
-/// The most chats in panes at once (the window's; design/'s `ui.maxPanes`).
-pub const MAX_PANES: usize = 6;
+/// The most chats in panes the page takes: `ui.maxPanes`' highest value (plan/18: 1–64). The
+/// limit itself is the window's, which holds the panes to it.
+pub const MAX_PANES: usize = 64;
 
 /// Chats in panes: their keys in the panes' order, the one at work (the window's), and how
 /// they are laid out.

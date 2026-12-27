@@ -12180,3 +12180,178 @@ fn a_resize_after_a_quiet_while_moves_the_chat_where_the_page_has_it() {
     })();
     r.end(steps, "quit");
 }
+
+/// The most panes is the limit `ui.maxPanes` (here set as the limit registry will): with 3, a
+/// fourth makes it a stack and no pane is added; raised to 4, the grid and a fourth pane again.
+/// Lowered to 2 with four open, none of them closes: the grid becomes the stack, and ⌥⌘1 keeps
+/// it a stack (focus, one alone, is let); raised again, the grid. Out of range it is refused
+/// with the range.
+#[test]
+fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let mac = cfg!(target_os = "macos");
+    let chord = |mac_keys: &str, other: &str| {
+        if mac {
+            mac_keys.to_string()
+        } else {
+            other.to_string()
+        }
+    };
+    let steps = (|| {
+        r.call("limits.set", json!({"key": "ui.liveIslands", "value": 6}))?;
+        let split = || -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": chord("cmd-\\", "ctrl-\\")}))?;
+            let side = r.event("chat_side", after)?;
+            if !side["chat"].is_null() {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+                )?;
+            }
+            Ok(side)
+        };
+        // The page's places for the panes after event `after`, once they are drawn (`Some`) or
+        // not as `shown` says, in order.
+        let laid = |after: u64, shown: &[bool]| -> Result<(), String> {
+            let mut at = after;
+            loop {
+                let got = r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+                )?;
+                let slots = got["event"]["data"]["slots"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if slots.len() == shown.len()
+                    && slots.iter().zip(shown).all(|(s, on)| s.is_null() != *on)
+                {
+                    return Ok(());
+                }
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+        };
+        let layout = |keys: String| -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": keys}))?;
+            r.event("pane_layout", after)
+        };
+        let limit = |n: i64| -> Result<u64, String> {
+            let after = r.seq()?;
+            r.call("limits.set", json!({"key": "ui.maxPanes", "value": n}))?;
+            let set = r.event("limit_set", after)?;
+            assert_eq!(set["panes"], json!(n), "{set}");
+            Ok(after)
+        };
+        let grid = || chord("alt-cmd-1", "alt-shift-1");
+        // Pictures of the islands and their places, to `FAUSTIAN_LOOK_DIR` when it is set.
+        let shots = |step: &str, islands: &[&str]| -> Result<(), String> {
+            let Some(l) = look.as_ref() else {
+                return Ok(());
+            };
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            let mut places = serde_json::Map::new();
+            for island in islands {
+                let got = r.call(
+                    "island.snapshot",
+                    json!({"island": island, "timeout_ms": 20000,
+                        "path": l.join(format!("max-panes-{step}-{}.png", island.replace(':', "")))}),
+                )?;
+                places.insert(island.to_string(), got["place"].clone());
+            }
+            std::fs::write(
+                l.join(format!("max-panes-{step}.json")),
+                Value::Object(places).to_string(),
+            )
+            .map_err(|e| e.to_string())
+        };
+
+        limit(3)?;
+        chat(&r, "bir")?;
+        chat(&r, "iki")?;
+        assert_eq!(split()?["panes"].as_array().map(Vec::len), Some(2));
+        chat(&r, "üç")?;
+        assert_eq!(split()?["panes"].as_array().map(Vec::len), Some(3));
+        chat(&r, "dört")?;
+        let after = r.seq()?;
+        let side = split()?;
+        assert_eq!(
+            (
+                &side["why"],
+                &side["layout"],
+                side["panes"].as_array().map(Vec::len)
+            ),
+            (&json!("limit"), &json!("stack"), Some(3)),
+            "{side}"
+        );
+        laid(after, &[true, false, false])?;
+
+        // Raised to 4: the grid again, and a fourth pane.
+        limit(4)?;
+        let said = layout(grid())?;
+        assert_eq!(
+            (&said["layout"], &said["why"]),
+            (&json!("grid"), &Value::Null),
+            "{said}"
+        );
+        chat(&r, "beş")?;
+        let after = r.seq()?;
+        let side = split()?;
+        assert_eq!(side["panes"].as_array().map(Vec::len), Some(4), "{side}");
+        laid(after, &[true, true, true, true])?;
+
+        // Lowered to 2 with four open: all four stay, as a stack.
+        let after = limit(2)?;
+        let said = r.event("pane_layout", after)?;
+        assert_eq!(
+            (
+                &said["layout"],
+                &said["why"],
+                said["panes"].as_array().map(Vec::len)
+            ),
+            (&json!("stack"), &json!("limit"), Some(4)),
+            "{said}"
+        );
+        laid(after, &[true, false, false, false])?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"stack\"] .fa-pn-strips li:nth-child(3) .fa-strip",
+                "timeout_ms": 20000}),
+        )?;
+        shots("lowered", &["shell", "chat"])?;
+        let said = layout(grid())?;
+        assert_eq!(
+            (&said["layout"], &said["why"]),
+            (&json!("stack"), &json!("limit")),
+            "{said}"
+        );
+        let said = layout(chord("alt-cmd-3", "alt-shift-3"))?;
+        assert_eq!(said["layout"], "focus", "{said}");
+        let said = layout(chord("alt-cmd-2", "alt-shift-2"))?;
+        assert_eq!(said["layout"], "stack", "{said}");
+
+        // Out of range: refused, with the range.
+        let refused = r
+            .call("limits.set", json!({"key": "ui.maxPanes", "value": 0}))
+            .expect_err("0 is out of range");
+        assert!(refused.contains("1–64"), "{refused}");
+
+        // Raised again: the grid, all four drawn.
+        limit(6)?;
+        let after = r.seq()?;
+        let said = layout(grid())?;
+        assert_eq!(
+            (&said["layout"], said["panes"].as_array().map(Vec::len)),
+            (&json!("grid"), Some(4)),
+            "{said}"
+        );
+        laid(after, &[true, true, true, true])?;
+        shots("raised", &["shell", "chat", "side", "side:2", "side:3"])?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

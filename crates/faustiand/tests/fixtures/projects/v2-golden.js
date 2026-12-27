@@ -6,7 +6,9 @@
 // It copies the fixture to a temporary folder (the service writes runtime.json as it loads), asks
 // each case and writes v2-golden.json beside this file; --check fails when the file differs. A
 // case that names a `file` (an item id) records that item's file after the call too, its
-// `updated:` line as @NOW@ (the cases run in order, on the same files).
+// `updated:` line as @NOW@ (the cases run in order, on the same files). An item a case makes has
+// a random id: each is @ID1@, @ID2@, ... in the order the answers first give them, and a case
+// with `files` records the files it made (their `created:` line as @NOW@ too).
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -27,15 +29,18 @@ function copy(from, to) {
   }
 }
 
-/** Item lists in id order (v2 keeps them in the order the folder lists them), paths as @ROOT@. */
-function normal(v, root) {
+/**
+ * Item lists in id order (v2 keeps them in the order the folder lists them), paths as @ROOT@; a
+ * batch just made keeps its order (`made`: its ids are random).
+ */
+function normal(v, root, made) {
   const text = JSON.stringify(v).split(JSON.stringify(root).slice(1, -1)).join('@ROOT@');
   const out = JSON.parse(text);
   const sortItems = (x) => {
     if (Array.isArray(x)) { x.forEach(sortItems); return; }
     if (!x || typeof x !== 'object') { return; }
     for (const k of Object.keys(x)) { sortItems(x[k]); }
-    if (Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string')) { x.items.sort((a, b) => (a.id < b.id ? -1 : 1)); }
+    if (!made && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string')) { x.items.sort((a, b) => (a.id < b.id ? -1 : 1)); }
   };
   sortItems(out);
   return out;
@@ -51,14 +56,22 @@ function normal(v, root) {
   }
   const svc = new ProjectsService({ home: path.join(root, 'home'), pollMs: 0 });
   const out = [];
+  const fresh = new Map();
+  const hide = (t) => { for (const [id, k] of fresh) { t = t.split(id).join(k); } return t; };
   try {
     for (const c of cases) {
       const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(path.join(root, 'repo')));
       const r = await svc.run({ kind: 'user' }, c.op, args);
-      const file = c.file
-        ? { file: c.file, text: fs.readFileSync(path.join(root, 'repo', '.faustian', 'project', 'items', `${c.file}.md`), 'utf8').replace(/^updated: .*$/m, 'updated: @NOW@') }
-        : {};
-      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: normal(r.data, root) } : { error: r.error }), ...file });
+      const itemFile = (id) => fs.readFileSync(path.join(root, 'repo', '.faustian', 'project', 'items', `${id}.md`), 'utf8').replace(/^updated: .*$/m, 'updated: @NOW@');
+      const made = [];
+      if (r.ok && c.op === 'items.create') {
+        const walk = (list) => { for (const x of list) { made.push(x.id); walk(x.children || []); } };
+        walk(r.data.items);
+        for (const id of made) { if (!fresh.has(id)) { fresh.set(id, `@ID${fresh.size + 1}@`); } }
+      }
+      const file = c.file ? { file: c.file, text: hide(itemFile(c.file)) } : {};
+      const files = c.files ? { texts: made.map((id) => hide(itemFile(id).replace(/^created: .*$/m, 'created: @NOW@'))) } : {};
+      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, c.op === 'items.create')))) } : { error: r.error }), ...file, ...files });
     }
   } finally {
     svc.close();

@@ -1104,12 +1104,19 @@ fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
             chat: "hub:5".into()
         }]
     );
-    // More than the window has room for: the first six.
-    let many: Vec<String> = (1..=8).map(|i| format!("hub:{i}")).collect();
+    // Seven and more as the window has them (its `ui.maxPanes` raised); more than the limit's
+    // highest value, 64: the first 64.
+    let seven: Vec<String> = (1..=7).map(|i| format!("hub:{i}")).collect();
+    let s = state_of(&pane.panes(seven, None, Layout::Grid));
+    assert_eq!(
+        s["areaData"]["panes"]["chats"].as_array().map(Vec::len),
+        Some(7)
+    );
+    let many: Vec<String> = (1..=70).map(|i| format!("hub:{i}")).collect();
     let s = state_of(&pane.panes(many, None, Layout::Grid));
     assert_eq!(
         s["areaData"]["panes"]["chats"].as_array().map(Vec::len),
-        Some(6)
+        Some(64)
     );
     // One again: the page has none, and a head's button does nothing.
     let s = state_of(&pane.panes(vec![], None, Layout::Grid));

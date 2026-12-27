@@ -4,7 +4,8 @@
 //! (`hub:N`) start again at 1.
 
 use crate::last::Last;
-use crate::panes::{Layout, MAX_PANES};
+use crate::panes::Layout;
+use fa_islands::limits::MAX_PANES;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -52,12 +53,13 @@ pub fn load(root: &Path) -> Option<Kept> {
 
 impl Kept {
     /// The panes' chats that the hub still has (`chats.list`'s entries), in their order, at
-    /// most [`MAX_PANES`], each once; the layout (the grid for a name it does not know); and
+    /// most `ui.maxPanes`' highest value ([`MAX_PANES`]`.max`: the window makes them a stack
+    /// when they are more than the limit now), each once; the layout (the grid for a name it does not know); and
     /// the focused one, if it is among them.
     pub fn found(&self, chats: &Value) -> (Vec<String>, Layout, Option<String>) {
         let mut found: Vec<String> = Vec::new();
         for p in &self.panes {
-            if found.len() < MAX_PANES && p.find(chats) && !found.contains(&p.chat) {
+            if found.len() < MAX_PANES.max as usize && p.find(chats) && !found.contains(&p.chat) {
                 found.push(p.chat.clone());
             }
         }
@@ -173,18 +175,19 @@ mod tests {
                 None
             )
         );
-        // At most six, each once.
+        // More than six (the window makes them a stack), at most `ui.maxPanes`' highest, 64;
+        // each once.
         let many = Kept {
             focused: None,
             layout: "grid".into(),
-            panes: (1..=8)
+            panes: (1..=70)
                 .map(|i| pane(&format!("hub:{i}"), "/a"))
                 .chain([pane("hub:1", "/a")])
                 .collect(),
         };
-        let list: Vec<Value> = (1..=8).map(|i| row(&format!("hub:{i}"), "/a")).collect();
+        let list: Vec<Value> = (1..=70).map(|i| row(&format!("hub:{i}"), "/a")).collect();
         let (found, _, _) = many.found(&json!(list));
-        assert_eq!(found.len(), MAX_PANES);
+        assert_eq!(found.len(), 64);
         assert_eq!(found[0], "hub:1");
     }
 }

@@ -383,7 +383,8 @@ pub struct AppWindow {
     slot: Option<Option<Slot>>,
     /// The panes beside the shown chat when the window is split (⌘\, `pane.split`), in their
     /// order after it: each its own island and pane ([`AppWindow::places`]). The shown chat
-    /// and these are at most [`panes::MAX_PANES`].
+    /// and these are at most `ui.maxPanes` ([`AppWindow::split`]); more only when the limit
+    /// was lowered after they opened, or the panes kept from the last run are more.
     beside: Vec<Pane>,
     /// How the panes are laid out (⌥⌘1 / ⌥⌘2 / ⌥⌘3, `layout.set`).
     layout: panes::Layout,
@@ -1287,6 +1288,10 @@ impl AppWindow {
                             self.beside.push(Pane::Chat(c));
                         }
                     }
+                    // More kept than `ui.maxPanes` now: all of them, as a stack.
+                    if self.layout == panes::Layout::Grid && self.over_limit() {
+                        self.set_layout(panes::Layout::Grid);
+                    }
                 }
             }
             FromHub::Kept { chats, layout } => {
@@ -1918,8 +1923,8 @@ impl AppWindow {
     /// ⌘\ (`pane.split`, carried out with the tick after it): the chat shown before the one
     /// shown now gets a pane of its own after the others. Nothing without a chat shown, or
     /// with no other chat shown before, or with that one in a pane already (said in the status
-    /// line); with [`panes::MAX_PANES`] already, the layout is the stack instead (design/'s
-    /// rule: the seventh pane makes it a stack).
+    /// line); with `ui.maxPanes` already, the layout is the stack instead (design/'s rule: the
+    /// seventh pane makes it a stack, the seventh with the limit's default).
     fn split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.pane_chats();
         let other = self
@@ -1927,7 +1932,7 @@ impl AppWindow {
             .clone()
             .filter(|b| self.chat.is_some() && !shown.contains(b));
         match other {
-            Some(_) if shown.len() >= panes::MAX_PANES => {
+            Some(_) if shown.len() >= self.sleep.max_panes() => {
                 self.layout = panes::Layout::Stack;
                 report(
                     "chat_side",
@@ -2001,13 +2006,21 @@ impl AppWindow {
     }
 
     /// ⌥⌘1 / ⌥⌘2 / ⌥⌘3 (`layout.set {mode}`): the panes laid out as a grid, a stack or one in
-    /// focus.
+    /// focus. With more panes than `ui.maxPanes` (the limit lowered since they opened), the
+    /// grid is the stack: none of them closes, and only the shown one is drawn whole.
     pub(crate) fn set_layout(&mut self, layout: panes::Layout) {
-        self.layout = layout;
+        let limit = layout == panes::Layout::Grid && self.over_limit();
+        self.layout = if limit { panes::Layout::Stack } else { layout };
         report(
             "pane_layout",
-            json!({"ms": ms(self.started), "layout": layout.as_str(), "panes": self.pane_chats()}),
+            json!({"ms": ms(self.started), "layout": self.layout.as_str(),
+                "panes": self.pane_chats(), "why": limit.then_some("limit")}),
         );
+    }
+
+    /// More panes open than `ui.maxPanes` now.
+    pub(super) fn over_limit(&self) -> bool {
+        self.pane_chats().len() > self.sleep.max_panes()
     }
 
     fn open_chat(&mut self, chat_key: &str, window: &mut Window, cx: &mut Context<Self>) {

@@ -36,5 +36,15 @@
   {"op": "item.edit", "args": {"item": "d4e5f6", "blockedBy": ["d4e5f6"]}, "file": "d4e5f6"},
   {"op": "item.edit", "args": {"item": "d4e5f6", "blockedBy": ["nothing here"]}, "file": "d4e5f6"},
   {"op": "item.edit", "args": {"item": "g0al00", "title": "The goal, edited", "expectRev": 3}, "file": "g0al00"},
-  {"op": "item.edit", "args": {"item": "bad002", "title": "over a broken file"}, "file": "bad002"}
+  {"op": "item.edit", "args": {"item": "bad002", "title": "over a broken file"}, "file": "bad002"},
+  {"op": "items.create", "args": {"items": [{"title": " First new ", "description": "Words.", "criteria": ["One", {"text": "Two"}, "  "], "flags": ["New One"], "size": "s", "children": [{"title": "Child a"}, {"title": "Child b", "after": ["Child a"]}]}, {"title": "Second new", "blockedBy": ["d4e5f6", "nothing here", "Second new"], "after": ["first NEW"]}]}, "files": true},
+  {"op": "items.create", "args": {"parent": "d4e5f6", "draft": true, "items": [{"title": "Draft child"}, {"title": "Loop a", "after": ["Loop b"]}, {"title": "Loop b", "after": ["Loop a"]}]}, "files": true},
+  {"op": "items.create", "args": {"items": "x"}},
+  {"op": "items.create", "args": {"items": [{"title": "  "}]}},
+  {"op": "items.create", "args": {"parent": "nothing here", "items": [{"title": "x"}]}},
+  {"op": "item.delete", "args": {"item": "g0al00"}},
+  {"op": "item.delete", "args": {"item": "First new"}},
+  {"op": "item.delete", "args": {"item": "First new", "withChildren": true}},
+  {"op": "item.delete", "args": {"item": "bad002"}},
+  {"op": "item.delete", "args": {"item": "nothing here"}}
 ]

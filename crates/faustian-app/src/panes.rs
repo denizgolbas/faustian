@@ -1,13 +1,10 @@
-//! Several chat panes in the window (9k7wqw): how many there may be, the layouts design/'s
+//! Several chat panes in the window (9k7wqw; how many there may be is the limit `ui.maxPanes`,
+//! `fa_islands::limits::MAX_PANES`): the layouts design/'s
 //! Ajanlar offers (Izgara / Yığın / Odak, ⌥⌘1 / ⌥⌘2 / ⌥⌘3), and where each pane goes in the
 //! island area when the shell page has not laid them out itself.
 //!
 //! The shown chat is the first pane: the grid's first cell (the tall one with three), the
 //! stack's big one, the only one in focus.
-
-/// The most panes the window holds (design/'s rule of six). One place for it, until the
-/// limits' `ui.maxPanes` gives it.
-pub const MAX_PANES: usize = 6;
 
 /// The narrowest a pane is drawn (design/'s `.panes`: each pane ≥ 360 px).
 pub const MIN_PANE: f64 = 360.0;
