@@ -25,6 +25,7 @@ The web-island bridge, version 1 (plan/03-ui-stack-deep.md §4.3–4.4). One env
 | `chat` | `sys`, `focus`, `key`, `clip`, `attach`, `link`, `file`, `diff`, `ui`, `theme`, `locale`, `chat`, `test` |
 | `shell` | `sys`, `focus`, `key`, `clip`, `attach`, `link`, `file`, `diff`, `ui`, `theme`, `locale`, `shell`, `test` |
 | `viewer` | `sys`, `focus`, `key`, `clip`, `attach`, `link`, `file`, `diff`, `ui`, `theme`, `locale`, `viewer`, `test` |
+| `term` | `sys`, `focus`, `key`, `ui`, `theme`, `locale`, `term`, `test` |
 | `web` | none: no handler |
 
 Automation builds only: `test` (plan §4.1: the test probe is injected only in automation builds).
@@ -100,6 +101,12 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `viewer.load` | h2p |  | `ViewerLoad` |  | 1048576 |  |  |
 | `viewer.find` | h2p |  | `ViewerFind` |  | 1048576 |  |  |
 | `viewer.page` | h2p |  | `ViewerPage` |  | 1048576 |  |  |
+| `term.output` | h2p |  | `TermBytes` |  | 1048576 |  | What the terminal's program printed next, in order (the host keeps each under 512 KiB of bytes). |
+| `term.reset` | h2p |  | `TermReset` |  | 4194304 |  | The screen anew: the page clears its emulator, sizes it, and writes data (the hub's snapshot, or the bytes from the start). After a reconnect the hub could not replay from where the page was. |
+| `term.state` | h2p |  | `TermState` |  | 1048576 |  | The terminal's title and whether its program runs; the page says it in its language. |
+| `term.input` | p2h |  | `TermInput` |  | 1048576 |  | What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those. |
+| `term.resize` | p2h |  | `TermSize` |  | 1048576 |  | The page's emulator fits a new size (cells). |
+| `term.restart` | p2h |  | `Empty` |  | 1048576 |  | The program ended and the user asked for a new terminal. |
 | `test.query` | h2p | yes | `TestSelector` | `Any` | 1048576 |  |  |
 | `test.click` | h2p | yes | `TestSelector` | `Any` | 1048576 |  |  |
 | `test.type` | h2p | yes | `TestType` | `Any` | 1048576 |  |  |

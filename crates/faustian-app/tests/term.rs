@@ -1,0 +1,566 @@
+//! The terminal drawer (fpbz85): ⌃` opens it under the window's pages, with one of the hub's
+//! terminals in it (xterm.js in a web island), and the keyboard goes there. The app opens
+//! hidden under the test driver (`t01-driver`, as in `tests/focus.rs`) against the real hub.
+//!
+//! The terminal's program is `/bin/sh` (`SHELL`), in the test's scratch home, with no start
+//! file of the machine's own: `HOME`, `ZDOTDIR` are the scratch folder's, `ENV` and `BASH_ENV`
+//! are empty. Keys are dispatched in the page, on xterm.js's text area, in the order a browser
+//! sends them (keydown, then keypress unless the keydown was taken, then input).
+//!
+//! With `FAUSTIAN_LOOK_DIR` set, the window before and after ⌃` is saved there
+//! (`term-0-before.png`, `term-1-after.png`).
+
+#![cfg(target_os = "macos")]
+
+mod common;
+// The helpers this file does not use are other tests'.
+#[allow(dead_code)]
+#[path = "keys/driven.rs"]
+mod driven;
+
+use std::path::PathBuf;
+
+use common::Scratch;
+use driven::{Driven, WAIT_MS, driven_on_machine, press};
+use image::{Rgba, RgbaImage, imageops};
+use serde_json::{Value, json};
+use t01_driver::client;
+
+/// The page's text so far (the whole buffer, scrollback too), one line per row.
+const TEXT_JS: &str = "const b = window.faustianTerm.term.buffer.active; const out = []; \
+     for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
+     return out.join('\\n');";
+
+/// What the test watches in the page: every `onData` (what goes to the hub as term.input),
+/// and an attribute that changes each time xterm.js parsed a write, so that a wait on the page
+/// looks again (a hidden page may not draw).
+const WATCH_JS: &str = "window.__sent = []; \
+     window.faustianTerm.term.onData((d) => window.__sent.push(d)); \
+     let n = 0; window.faustianTerm.term.onWriteParsed(() => \
+       document.documentElement.setAttribute('data-parsed', String(++n))); \
+     return true;";
+
+/// Typing in the page as a browser delivers it, on xterm.js's text area: `text(s)` as the text
+/// a keyboard layout gives (input events), `key(k, code, keyCode, shift)` as one key (keydown,
+/// keypress unless taken, input unless taken), `dead(mark, letter, result)` as a dead key and
+/// the letter after it (a composition), `enter()`.
+const TYPE_JS: &str = "const ta = document.querySelector('.xterm-helper-textarea'); ta.focus(); \
+     const legacy = (e, keyCode, charCode) => { \
+       for (const [k, v] of [['keyCode', keyCode], ['which', keyCode || charCode], ['charCode', charCode]]) \
+         Object.defineProperty(e, k, { get: () => v }); return e; }; \
+     const fire = (type, init, keyCode, charCode) => { \
+       const e = legacy(new KeyboardEvent(type, Object.assign({ bubbles: true, cancelable: true }, init)), keyCode, charCode); \
+       ta.dispatchEvent(e); return e.defaultPrevented; }; \
+     const input = (data, inputType) => { ta.value += data; \
+       ta.dispatchEvent(new InputEvent('input', { data, inputType, bubbles: true })); }; \
+     const text = (s) => { for (const ch of s) input(ch, 'insertText'); }; \
+     const key = (k, code, keyCode, shift) => { \
+       const init = { key: k, code, shiftKey: !!shift }; \
+       if (fire('keydown', init, keyCode, 0)) return; \
+       if (fire('keypress', init, 0, k.codePointAt(0))) return; \
+       input(k, 'insertText'); }; \
+     const enter = () => { if (!fire('keydown', { key: 'Enter', code: 'Enter' }, 13, 0)) \
+       fire('keypress', { key: 'Enter', code: 'Enter' }, 0, 13); }; \
+     const dead = (mark, letter, result) => { \
+       fire('keydown', { key: 'Dead', code: 'Quote' }, 229, 0); \
+       ta.dispatchEvent(new CompositionEvent('compositionstart', { data: '' })); \
+       ta.value += mark; \
+       ta.dispatchEvent(new CompositionEvent('compositionupdate', { data: mark })); \
+       fire('keydown', { key: letter, code: 'KeyE' }, 229, 0); \
+       ta.value = ta.value.slice(0, -mark.length) + result; \
+       ta.dispatchEvent(new CompositionEvent('compositionend', { data: result })); };";
+
+/// The environment of a terminal whose program reads no start file of the machine's.
+fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
+    let zdot = s.dir.path().join("zdot");
+    std::fs::create_dir_all(&zdot).unwrap();
+    vec![
+        ("SHELL", "/bin/sh".into()),
+        ("ZDOTDIR", zdot.display().to_string()),
+        ("ENV", String::new()),
+        ("BASH_ENV", String::new()),
+        ("TERM_PROGRAM", String::new()),
+    ]
+}
+
+/// Runs a function body in the terminal's page.
+fn in_term(d: &Driven, js: &str) -> Result<Value, String> {
+    d.call("island.eval", json!({"island": "term", "js": js}))
+}
+
+/// Waits until the terminal's text has `want`; the text.
+fn shows(d: &Driven, want: &str) -> Result<String, String> {
+    let until = format!(
+        "const s = (() => {{ {TEXT_JS} }})(); return s.includes({}) ? s : null;",
+        json!(want)
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let so_far = in_term(d, TEXT_JS).unwrap_or_default();
+            format!("waiting for {want:?} in the terminal: {e}; it shows {so_far}")
+        })?;
+    Ok(got["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// Waits until a line of the terminal's text matches the JavaScript regular expression `re`
+/// (not the typed command, whose line starts with the prompt); the text.
+fn line(d: &Driven, re: &str) -> Result<String, String> {
+    let until = format!(
+        "const s = (() => {{ {TEXT_JS} }})(); const re = new RegExp({}); \
+         return s.split('\\n').some((l) => re.test(l)) ? s : null;",
+        json!(re)
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("waiting for a line {re:?} in the terminal: {e}"))?;
+    Ok(got["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// Types `text` and Enter in the terminal (text as input events).
+fn run(d: &Driven, line: &str) -> Result<(), String> {
+    in_term(
+        d,
+        &format!("{TYPE_JS} text({}); enter(); return true;", json!(line)),
+    )?;
+    Ok(())
+}
+
+/// The window as the user sees it, put together from the top bar's frame, the shell page under
+/// it and the drawer (when open) at the bottom; saved as `name` when `FAUSTIAN_LOOK_DIR` is set.
+/// Checks that the drawer drew something.
+fn look(d: &Driven, dir: &std::path::Path, name: &str, drawer: bool) -> Result<(), String> {
+    let stem = name.trim_end_matches(".png");
+    let pic = |island: Option<&str>, file: String| -> Result<RgbaImage, String> {
+        let path = dir.join(file);
+        match island {
+            Some(island) => d.call(
+                "island.snapshot",
+                json!({"island": island, "path": path, "timeout_ms": WAIT_MS}),
+            )?,
+            None => d.call("window.render", json!({"path": path}))?,
+        };
+        Ok(image::open(&path)
+            .map_err(|e| format!("{path:?}: {e}"))?
+            .to_rgba8())
+    };
+    let shell = pic(Some("shell"), format!("{stem}-shell.png"))?;
+    let term = if drawer {
+        // A hidden page gets no animation frames, and xterm.js draws in one (the frame it
+        // asked for first never comes): for its picture the test runs xterm.js's drawing step
+        // itself, through its renderer's own (unminified) fields.
+        in_term(
+            d,
+            "const t = window.faustianTerm.term; const rs = t._core._renderService; \
+             rs._isPaused = false; t.refresh(0, t.rows - 1); \
+             rs._renderDebouncer._innerRefresh(); return true;",
+        )?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS,
+                   "until": "const r = document.querySelector('.xterm-rows'); \
+                             return r && r.textContent.trim().length > 0 ? r.textContent : null;"}),
+        )?;
+        let t = pic(Some("term"), format!("{stem}-term.png"))?;
+        let mut seen = std::collections::HashSet::new();
+        for p in t.pixels().step_by(5) {
+            seen.insert(p.0);
+        }
+        assert!(
+            seen.len() >= 6,
+            "the drawer drew nothing ({} colours)",
+            seen.len()
+        );
+        Some(t)
+    } else {
+        None
+    };
+    let frame = pic(None, format!("{stem}-frame.png"))?;
+    if std::env::var_os("FAUSTIAN_LOOK_DIR").is_none() {
+        return Ok(());
+    }
+    let w = shell.width();
+    let bar = frame
+        .height()
+        .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()));
+    let height = bar + shell.height() + term.as_ref().map_or(0, |t| t.height());
+    let mut out = RgbaImage::from_pixel(w, height, Rgba([0, 0, 0, 255]));
+    imageops::overlay(&mut out, &frame, 0, 0);
+    imageops::overlay(&mut out, &shell, 0, i64::from(bar));
+    if let Some(t) = &term {
+        imageops::overlay(&mut out, t, 0, i64::from(bar + shell.height()));
+    }
+    out.save(dir.join(name)).map_err(|e| e.to_string())
+}
+
+/// Opens the drawer with ⌃` from the top bar; once its page is ready and has the keyboard, the
+/// test's watch is set in it.
+fn open_drawer(d: &Driven) -> Result<(), String> {
+    let t = d.last_seq()?;
+    d.key("ctrl-`")?;
+    d.event("drawer", t)?;
+    d.event("term_ready", t)?;
+    d.owner(t, "term")?;
+    in_term(d, WATCH_JS)?;
+    Ok(())
+}
+
+#[test]
+fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        look(d, &dir, "term-0-before.png", false)?;
+        // Pencere > Terminal carries the chord.
+        let menus = d.call("menu.items", json!({}))?;
+        let item = menus
+            .as_array()
+            .and_then(|m| m.iter().find(|m| m["name"] == "Pencere"))
+            .and_then(|m| m["items"].as_array())
+            .and_then(|i| i.iter().find(|i| i["name"] == "Terminal"))
+            .cloned()
+            .ok_or(format!("no Pencere > Terminal: {menus}"))?;
+        assert_eq!(item["chord"], "ctrl-`", "{item}");
+
+        open_drawer(d)?;
+        let words = in_term(
+            d,
+            "return [document.querySelector('#close').getAttribute('aria-label'), \
+              document.querySelector('#drawer').getAttribute('aria-label'), document.documentElement.lang];",
+        )?;
+        assert_eq!(
+            words,
+            json!(["Terminali kapat (⌃`)", "Terminal çekmecesi", "tr"])
+        );
+        // The program's prompt, then what is typed runs. (The system's start file puts the
+        // machine's and the user's names in the prompt: the picture gets a plain one, and the
+        // screen is cleared of the first.)
+        shows(d, "$")?;
+        run(d, "PS1='$ '; clear")?;
+        run(d, "echo \"merhaba $((6*7))\"")?;
+        let text = shows(d, "merhaba 42")?;
+        let user = std::env::var("USER").unwrap_or_default();
+        assert!(
+            user.is_empty() || !text.contains(&user),
+            "the picture would show the machine's user name"
+        );
+        look(d, &dir, "term-1-after.png", true)?;
+        Ok(())
+    });
+}
+
+/// The drawer and two chats side by side (⌘\, `Pane`) share the window and cover nothing of
+/// each other. The shell page fills the area the chats are laid in (their places are in its
+/// coordinates); the drawer is under that area. Opened, the area is shorter by just the
+/// drawer's height, and both chats are in it, still side by side and as tall as each other;
+/// the terminal is as wide as both. Closed, the chats are where they were.
+#[test]
+fn the_drawer_lies_under_two_chats_side_by_side() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = s.dir.path().join("look");
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.start_chat()?;
+        d.start_chat()?;
+        // Where the window laid a chat's island, in the shell page's coordinates.
+        let place = |island: &str| -> Result<[f64; 4], String> {
+            let got = d.call(
+                "island.snapshot",
+                json!({"island": island, "path": dir.join(format!("{island}.png")),
+                       "timeout_ms": WAIT_MS}),
+            )?;
+            got["place"]
+                .as_array()
+                .and_then(|p| p.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
+                .map(|p| [p[0], p[1], p[2], p[3]])
+                .ok_or_else(|| format!("{island} has no place: {got}"))
+        };
+        // A page's own size: its web view's.
+        let size = |island: &str| -> Result<[f64; 2], String> {
+            let got = d.call(
+                "island.eval",
+                json!({"island": island, "js": "return [window.innerWidth, window.innerHeight];"}),
+            )?;
+            match (got[0].as_f64(), got[1].as_f64()) {
+                (Some(w), Some(h)) => Ok([w, h]),
+                _ => Err(format!("{island} has no size: {got}")),
+            }
+        };
+        let t = d.last_seq()?;
+        d.call("menu.run", json!({"name": "Yan yana böl"}))?;
+        d.event("chat_slots", t)?;
+        d.event("chat_ready", t)?;
+        let (left, right, area) = (place("chat")?, place("side")?, size("shell")?);
+        assert!(
+            left[0] + left[2] <= right[0],
+            "side by side: {left:?} {right:?}"
+        );
+
+        let t = d.last_seq()?;
+        open_drawer(d)?;
+        d.event("chat_slots", t)?;
+        let (l, r, shorter, term) = (
+            place("chat")?,
+            place("side")?,
+            size("shell")?,
+            size("term")?,
+        );
+        assert_eq!(
+            (l[0], l[2], r[0], r[2]),
+            (left[0], left[2], right[0], right[2]),
+            "side by side as before: {l:?} {r:?}"
+        );
+        assert_eq!((l[1], l[3]), (r[1], r[3]), "as tall as each other");
+        assert_eq!(
+            (shorter[0], area[1] - shorter[1]),
+            (area[0], term[1]),
+            "the area is shorter by the drawer: {area:?} {shorter:?} {term:?}"
+        );
+        assert!(
+            l[3] < left[3] && l[1] + l[3] <= shorter[1],
+            "the chats are in the shorter area, above the drawer: {l:?} {shorter:?}"
+        );
+        assert!(
+            term[0] >= l[2] + r[2],
+            "the terminal is under both: {term:?}"
+        );
+
+        let t = d.last_seq()?;
+        d.call("menu.run", json!({"name": "Terminal"}))?;
+        d.event("drawer", t)?;
+        d.event("chat_slots", t)?;
+        assert_eq!(
+            (place("chat")?, place("side")?, size("shell")?),
+            (left, right, area),
+            "closed, the chats are where they were"
+        );
+        Ok(())
+    });
+}
+
+/// Only the hub answers what the program asks the terminal. The program asks where the cursor
+/// is, reads one answer, and then finds no second one; the page's xterm.js, given the queries
+/// itself, sends nothing. (A fresh xterm.js of the same file answers them: the check can fail.)
+#[test]
+fn only_the_hub_answers_the_programs_queries() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        // The program reads up to the R that ends a cursor report, then waits a second for
+        // another one (`read -t 1`: time inside the program, not the test's).
+        run(
+            d,
+            "printf '\\033[6n'; IFS= read -rs -t 5 -d R a; printf 'one:%s:\\n' \"${a#*[}\"; \
+             IFS= read -rs -t 1 -d R b; printf 'two:%s:\\n' \"${#b}\"",
+        )?;
+        let text = line(d, "^two:\\d+:$")?;
+        let one = text
+            .lines()
+            .find_map(|l| l.strip_prefix("one:"))
+            .ok_or(format!("no answer line in {text}"))?;
+        assert!(
+            one.trim_end_matches(':').split(';').count() == 2,
+            "the hub's answer is a row and a column: {one}"
+        );
+        assert!(
+            text.lines().any(|l| l == "two:0:"),
+            "a second answer reached the program: {text}"
+        );
+        let sent = in_term(d, "return window.__sent;")?;
+        let answers: Vec<&Value> = sent
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s.as_str().is_some_and(|s| s.starts_with('\u{1b}')))
+            .collect();
+        assert!(answers.is_empty(), "the page answered: {answers:?}");
+
+        // The queries xterm.js answers by itself, given to the page's terminal and to a fresh
+        // one: the page's sends nothing, the fresh one answers.
+        let queries = json!(
+            "\u{1b}[c\u{1b}[>c\u{1b}[5n\u{1b}[6n\u{1b}[?6n\u{1b}[?2004$p\u{1b}[14t\u{1b}[18t\u{1b}]11;?\u{7}\u{1b}]4;1;?\u{7}\u{1b}P$qm\u{1b}\\"
+        );
+        in_term(
+            d,
+            &format!(
+                "window.__sent = []; window.__fresh = []; \
+                 const fresh = new window.Terminal({{ allowProposedApi: false }}); \
+                 fresh.onData((d) => window.__fresh.push(d)); \
+                 let left = 2; const done = () => {{ if (--left === 0) \
+                   document.documentElement.setAttribute('data-queried', JSON.stringify([window.__sent, window.__fresh])); }}; \
+                 window.faustianTerm.term.write({queries}, done); fresh.write({queries}, done); \
+                 return true;"
+            ),
+        )?;
+        let got = d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS,
+                   "until": "return document.documentElement.getAttribute('data-queried');"}),
+        )?;
+        let got: Value = serde_json::from_str(got["text"].as_str().unwrap_or("null"))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(got[0], json!([]), "the page's terminal answered");
+        assert!(
+            got[1].as_array().is_some_and(|a| a.len() >= 4),
+            "a fresh xterm.js answers these: {}",
+            got[1]
+        );
+        Ok(())
+    });
+}
+
+/// Turkish as a Turkish keyboard types it reaches the program: ı, ş, ğ, ü, ö, ç as keys, İ with
+/// Shift, é as a dead key and its letter. What the page sends is the text, once each; the program
+/// prints it back.
+#[test]
+fn turkish_letters_and_dead_keys_reach_the_program() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        in_term(
+            d,
+            &format!(
+                "{TYPE_JS} window.__sent = []; text(\"printf 'tr:%s:\\\\n' '\"); \
+                 key('ı', 'KeyI', 73); key('ş', 'Semicolon', 186); key('ğ', 'BracketLeft', 219); \
+                 key('ü', 'BracketRight', 221); key('ö', 'Comma', 188); key('ç', 'Period', 190); \
+                 key('İ', 'Quote', 222, true); dead('´', 'e', 'é'); \
+                 return true;"
+            ),
+        )?;
+        // The composition's text goes after the event loop turns (xterm.js reads the text area
+        // then): wait until it was sent before the closing quote.
+        let typed = d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS,
+                   "until": "return window.__sent.join('').endsWith('é') ? window.__sent.join('') : null;"}),
+        )?;
+        assert_eq!(typed["text"], "printf 'tr:%s:\\n' 'ışğüöçİé");
+        run(d, "'")?;
+        let text = shows(d, "tr:ışğüöçİé:")?;
+        assert!(
+            text.lines().any(|l| l == "tr:ışğüöçİé:"),
+            "the program printed: {text}"
+        );
+        let sent = in_term(d, "return window.__sent.join('');")?;
+        assert_eq!(
+            sent.as_str().map(|s| s.matches('é').count()),
+            Some(1),
+            "the dead key's letter went once: {sent}"
+        );
+        Ok(())
+    });
+}
+
+/// In the terminal the app's reserved chords stay the app's: ⌃` pressed in the page closes the
+/// drawer and the keyboard leaves it. Any other chord is the terminal's: Ctrl+C goes to the
+/// program as ETX, not to the window.
+#[test]
+fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        let taken = in_term(
+            d,
+            &format!(
+                "{TYPE_JS} return fire('keydown', {{ key: 'c', code: 'KeyC', ctrlKey: true }}, 67, 0);"
+            ),
+        )?;
+        assert_eq!(taken, json!(true), "xterm.js takes Ctrl+C");
+        assert_eq!(in_term(d, "return window.__sent;")?, json!(["\u{3}"]));
+        let t = d.last_seq()?;
+        in_term(d, &press("`", "Backquote", "ctrlKey: true,"))?;
+        let closed = d.call(
+            "wait_for",
+            json!({"cond": {"event": "drawer", "after": t}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(closed["event"]["data"]["open"], false);
+        let mut after = t;
+        loop {
+            let e = d.call(
+                "wait_for",
+                json!({"cond": {"event": "focus", "after": after}, "timeout_ms": WAIT_MS}),
+            )?;
+            after = e["event"]["seq"]
+                .as_u64()
+                .ok_or("a focus event with no seq")?;
+            if e["event"]["data"]["owner"] != "term" {
+                break;
+            }
+        }
+        assert_eq!(
+            in_term(d, "return 1;")
+                .err()
+                .map(|e| e.contains("no island")),
+            Some(true),
+            "a closed drawer is not drawn"
+        );
+        Ok(())
+    });
+}
+
+/// The terminal lives in the hub: the window closes (the hub stays, a terminal runs in it), and
+/// the next window's drawer shows the same terminal with what it printed before.
+#[test]
+fn the_terminal_outlives_the_window() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        run(d, "echo \"kaldı-$((40+2))\"")?;
+        shows(d, "kaldı-42")?;
+        Ok(())
+    });
+    let hub = s.hub_pid().expect("the hub runs on with its terminal");
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "kaldı-42")?;
+        run(d, "echo \"yine-$((40+3))\"")?;
+        shows(d, "yine-43")?;
+        Ok(())
+    });
+    assert_eq!(s.hub_pid(), Some(hub), "the same hub, the same terminal");
+}

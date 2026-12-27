@@ -1003,8 +1003,9 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     assert!(
         remove
             .description
-            .contains("the link is removed and what it names is left")
+            .contains("the link itself moves and what it names is left")
     );
+    assert!(remove.description.contains("Nothing empties the trash"));
     assert_eq!(
         check_args(
             "accounts.remove",
@@ -1020,6 +1021,14 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         check_data(
             "accounts.remove",
             Some(&serde_json::json!({"id": "claude-work", "removed": true}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "accounts.remove",
+            Some(&serde_json::json!({"id": "claude-work", "removed": true,
+                "trash": "trash/accounts/claude-work-20261227T200000Z"}))
         ),
         ""
     );

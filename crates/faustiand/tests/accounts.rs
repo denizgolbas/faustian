@@ -348,8 +348,9 @@ async fn an_account_is_added_with_its_card_and_says_how_to_sign_in() {
 }
 
 /// Kaldır (`accounts.remove`): refused while a chat of the account is not closed, then its
-/// folder and card go and `accounts.changed` says so; a link where the folder is goes as the link
-/// alone; `..` and an account none has are refused.
+/// folder goes to the data root's trash (the answer says where) and its card goes, and
+/// `accounts.changed` says so; a link where the folder is moves as the link alone; `..` and an
+/// account none has are refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_account_is_removed_once_its_chats_are_closed() {
     let dir = scratch();
@@ -400,13 +401,22 @@ async fn an_account_is_removed_once_its_chats_are_closed() {
         .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
         .await
         .unwrap();
+    std::fs::write(work.join(".claude.json"), "{}").unwrap();
+    let r = c
+        .call_raw("accounts.remove", json!({"id": "claude-work"}))
+        .await
+        .unwrap();
     assert_eq!(
-        c.call_raw("accounts.remove", json!({"id": "claude-work"}))
-            .await
-            .unwrap(),
-        json!({"id": "claude-work", "removed": true})
+        (&r["id"], &r["removed"]),
+        (&json!("claude-work"), &json!(true))
     );
+    let trash = r["trash"].as_str().expect("where it went");
+    assert!(trash.starts_with("trash/accounts/claude-work-"), "{r}");
     assert!(!work.exists());
+    assert!(
+        root.path().join(trash).join(".claude.json").exists(),
+        "in the trash with all in it"
+    );
     let cards: Value =
         serde_json::from_slice(&std::fs::read(root.path().join("accounts.json")).unwrap()).unwrap();
     assert_eq!(cards, json!([]), "its card gone");
@@ -436,10 +446,17 @@ async fn an_account_is_removed_once_its_chats_are_closed() {
         std::fs::write(v2.join(".claude.json"), "{}").unwrap();
         let linked = root.path().join("accounts/claude-v2");
         std::os::unix::fs::symlink(&v2, &linked).unwrap();
-        c.call_raw("accounts.remove", json!({"id": "claude-v2"}))
+        let r = c
+            .call_raw("accounts.remove", json!({"id": "claude-v2"}))
             .await
             .unwrap();
         assert!(linked.symlink_metadata().is_err(), "the link is gone");
+        let m = root
+            .path()
+            .join(r["trash"].as_str().unwrap())
+            .symlink_metadata()
+            .unwrap();
+        assert!(m.file_type().is_symlink(), "the link itself in the trash");
         assert!(v2.join(".claude.json").exists(), "what it names is left");
     }
 
