@@ -257,16 +257,11 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
 /// test that looks for it once right after `ready` misses it. The events' count before the
 /// press.
 fn new_agent(r: &Run) -> Result<u64, String> {
-    const FIND: &str = "[...document.querySelectorAll('#root button')]\
-                        .find(b => b.textContent.includes('Yeni ajan'))";
-    r.call(
-        "island.wait_for",
-        json!({"island": "shell", "selector": "#root",
-            "until": format!("return {FIND} ? true : null;"), "timeout_ms": 20000}),
-    )
-    .map_err(|e| format!("no \"Yeni ajan\" drawn: {e}"))?;
+    new_agent_drawn(r)?;
     let after = r.seq()?;
-    let js = format!("const b = {FIND}; if (!b) return 'none'; b.click(); return 'pressed';");
+    let js = format!(
+        "const b = {NEW_AGENT_BUTTON}; if (!b) return 'none'; b.click(); return 'pressed';"
+    );
     let pressed = r.call("island.eval", json!({"island": "shell", "js": js}))?;
     if pressed != "pressed" {
         return Err(format!(
@@ -275,6 +270,21 @@ fn new_agent(r: &Run) -> Result<u64, String> {
     }
     r.event("new_agent_dialog", after)?;
     Ok(after)
+}
+
+/// The shell list's "+ Yeni ajan" button, found by its words.
+const NEW_AGENT_BUTTON: &str = "[...document.querySelectorAll('#root button')]\
+                    .find(b => b.textContent.includes('Yeni ajan'))";
+
+/// Waits until the shell page's list has drawn its "+ Yeni ajan".
+fn new_agent_drawn(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root",
+            "until": format!("return {NEW_AGENT_BUTTON} ? true : null;"), "timeout_ms": 20000}),
+    )
+    .map(|_| ())
+    .map_err(|e| format!("no \"Yeni ajan\" drawn: {e}"))
 }
 
 /// Starts a chat with the defaults on the first account (the driver's `chat.start`, as ⌘J);
@@ -10014,6 +10024,138 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
             .map_err(|e| format!("{island} {text:?}: {e}"))?;
         }
         shoot("2", &["shell", "chat", "side", "side:2"])?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// No empty pane comes back (v2's ghost tabs): three chats side by side, the app ended and the
+/// second chat deleted meanwhile (by another client of the hub, which kept running). The next
+/// start lays out the other two only, each in its pane with its chat; with those deleted too,
+/// the start after it reopens no pane at all.
+#[test]
+fn a_pane_whose_chat_was_deleted_while_the_app_was_closed_does_not_come_back_empty() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let forget = |chats: &[&str]| {
+        let hub = s.client(&rt);
+        for chat in chats {
+            let forgot = rt.block_on(hub.call_raw("chat.forget", json!({"chat": chat})));
+            assert!(forgot.is_ok(), "{chat}: {forgot:?}");
+        }
+        rt.block_on(hub.close());
+    };
+    let kill = |mut r: Run, steps: Result<(), String>| {
+        // Ended at once: what it keeps is on disk already, and the hub runs on.
+        let _ = r.app.kill();
+        let _ = r.app.wait();
+        steps.unwrap_or_else(|e| panic!("{e}"));
+    };
+    let mut chats = Vec::new();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let split = || -> Result<Value, String> {
+            let after = r.seq()?;
+            let keys = if cfg!(target_os = "macos") {
+                "cmd-\\"
+            } else {
+                "ctrl-\\"
+            };
+            r.call("key", json!({ "keys": keys }))?;
+            let side = r.event("chat_side", after)?;
+            r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+            )?;
+            Ok(side)
+        };
+        let c1 = chat(&r, "bir")?;
+        let c2 = chat(&r, "iki")?;
+        let c3 = chat(&r, "üç")?;
+        split()?;
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const it = [...document.querySelectorAll('#root .ajan .list .it')] \
+                .find((i) => i.querySelector('.nm').textContent === 'Sohbet 1'); it.click(); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: bir")?;
+        let after = r.seq()?;
+        assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+        // On disk once the three are.
+        let mut at = after;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "panes_kept", "after": at}, "timeout_ms": 20000}),
+            )?;
+            if got["event"]["data"]["panes"] == json!([c1, c2, c3]) {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        chats = vec![c1, c2, c3];
+        Ok(())
+    })();
+    kill(r, steps);
+    forget(&[chats[1].as_str()]);
+
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let again = r.event("panes_reopened", 0)?;
+        assert_eq!(
+            again["panes"],
+            json!([chats[0], chats[2]]),
+            "the deleted chat's pane is not reopened: {again}"
+        );
+        // The page lays out two panes, each with its chat and its answer; none empty.
+        let until = format!(
+            "const p = [...document.querySelectorAll('#root .ajan .fa-pane')].map((p) => p.dataset.chat); \
+             return JSON.stringify(p) === {:?} || null;",
+            json!([chats[0], chats[2]]).to_string()
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root", "until": until, "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let panes = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "return [...document.querySelectorAll('#root .ajan .fa-pane')].map((p) => p.dataset.chat || '');"}),
+            );
+            format!("the page's panes are not the two chats: {e} {panes:?}")
+        })?;
+        drawn(&r, "echo: bir")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "side", "selector": "#log", "text": "echo: üç", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the pane beside has no chat: {e}"))?;
+        Ok(())
+    })();
+    kill(r, steps);
+    forget(&[chats[0].as_str(), chats[2].as_str()]);
+
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("nothing_to_reopen", 0)?;
+        let since = r.call("events", json!({"after": 0}))?;
+        assert!(
+            !since.to_string().contains("chat_started"),
+            "no chat is shown: {since}"
+        );
+        // Once the shell page has drawn its list ("+ Yeni ajan"): no pane in it.
+        new_agent_drawn(&r)?;
+        let panes = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelectorAll('#root .fa-pane').length;"}),
+        )?;
+        assert_eq!(panes, 0, "no pane is drawn");
         Ok(())
     })();
     r.end(steps, "quit");
