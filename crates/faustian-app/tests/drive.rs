@@ -7727,6 +7727,107 @@ fn two_chats_are_shown_side_by_side() {
     r.end(steps, "quit");
 }
 
+/// With the window split, ⌥⌘→ (`pane.focusNext`; alt-shift-→ off the Mac) gives the keyboard to
+/// the other pane: the shell page shows it, so the two change places (the shown one is the left
+/// one, under the page's full head, its edge marked as the one at work), and its composer has
+/// the keyboard. A click in the one beside (its page takes the keyboard) gives it back. Pictures
+/// before and after the key go to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_keyboard_goes_from_pane_to_pane() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    // Pictures of the shell and the two chats when `FAUSTIAN_LOOK_DIR` is set.
+    let pictures = |step: &str| -> Result<(), String> {
+        let Some(look) = look.as_ref() else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(look).map_err(|e| e.to_string())?;
+        for island in ["shell", "chat", "side"] {
+            let got = r.call(
+                "island.snapshot",
+                json!({"island": island, "path": look.join(format!("pane-focus-{step}-{island}.png")),
+                    "timeout_ms": 20000}),
+            )?;
+            std::fs::write(
+                look.join(format!("pane-focus-{step}-{island}.json")),
+                got.to_string(),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    };
+    let steps = (|| {
+        let first = chat(&r, "birinci")?;
+        let second = chat(&r, "ikinci")?;
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Yan yana böl"}))?;
+        r.event("chat_ready", after)?;
+        // The page's column marked as at work, once it is `name`'s.
+        let at_work = |name: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajanlar.ajan.fa-split", "timeout_ms": 20000,
+                    "until": format!("const h = [...document.querySelectorAll('#root .ajanlar.ajan.fa-split > .panel.chat.fa-focus h1')]\
+                        .map(h => h.textContent); return h.length === 1 && h[0] === {name:?} ? h[0] : null;")}),
+            )
+            .map_err(|e| format!("{name} is not marked as at work: {e}"))
+        };
+        at_work("Sohbet 2")?;
+        pictures("1")?;
+        // The composer beside is not focused: the move focuses it.
+        r.call(
+            "island.eval",
+            json!({"island": "side", "js": "document.activeElement && document.activeElement.blur(); return true;"}),
+        )?;
+
+        let after = r.seq()?;
+        let next = if cfg!(target_os = "macos") {
+            "alt-cmd-right"
+        } else {
+            "alt-shift-right"
+        };
+        r.call("key", json!({"keys": next}))?;
+        let moved = r.event("pane_focus", after)?;
+        assert_eq!(moved["chat"], first.as_str(), "{moved}");
+        let swapped = r.event("chat_side", after)?;
+        assert_eq!(
+            (swapped["chat"].as_str(), swapped["swapped"].as_bool()),
+            (Some(second.as_str()), Some(true)),
+            "{swapped}"
+        );
+        at_work("Sohbet 1")?;
+        drawn(&r, "echo: birinci")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "body", "timeout_ms": 10000,
+                "until": "return document.activeElement && document.activeElement.id === 'input' \
+                    ? 'composer' : null;"}),
+        )
+        .map_err(|e| format!("the composer of the pane has not the keyboard: {e}"))?;
+        pictures("2")?;
+
+        // A click in the one beside: its page took the keyboard.
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "side", "js": "window.faustianBridge.send('focus.changed', \
+                {has: true, editable: true}); return true;"}),
+        )?;
+        let back = r.event("chat_side", after)?;
+        assert_eq!(
+            (back["chat"].as_str(), back["swapped"].as_bool()),
+            (Some(first.as_str()), Some(true)),
+            "{back}"
+        );
+        at_work("Sohbet 2")?;
+        drawn(&r, "echo: ikinci")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The shell page hears where the hub is, for its rail (`shell.pageMsg {page: "hub", msg:
 /// {type: "hubStatus", state, note?}}`, a `faustian-page` event): ready once the hub is; when
 /// the hub dies, lost with what the rail says while the link brings a new one, then ready

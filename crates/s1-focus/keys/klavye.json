@@ -36,6 +36,8 @@
   {"action": "layout.set", "args": {"mode": "focus"}, "mac": ["alt-cmd-3"], "other": ["alt-shift-3"], "island": true},
   {"action": "pane.close", "mac": ["cmd-w"], "other": ["ctrl-w"], "island": true},
   {"action": "pane.split", "mac": ["cmd-\\"], "other": ["ctrl-\\"], "island": true},
+  {"action": "pane.focusNext", "mac": ["alt-cmd-right"], "other": ["alt-shift-right"], "island": true},
+  {"action": "pane.focusPrev", "mac": ["alt-cmd-left"], "other": ["alt-shift-left"], "island": true},
   {"action": "pane.toggleFocusMode", "mac": ["cmd-shift-enter"], "other": ["ctrl-shift-enter"], "island": true},
   {"action": "agent.stop", "mac": ["cmd-."], "other": ["ctrl-."], "island": true},
   {"action": "settings.open", "mac": ["cmd-,"], "other": ["ctrl-,"], "island": true},
