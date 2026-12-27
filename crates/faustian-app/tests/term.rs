@@ -14,7 +14,8 @@
 //! a signed-out account's card (`term-6-first-screen.png`, `term-7-accounts-card.png`), with one
 //! tab and with three (`term-8-one-tab.png`, `term-9-three-tabs.png`), and asking before a tab
 //! where a program runs is closed (`term-10-close-asks.png`), and "Giriş yap" without Claude
-//! Code (`term-11-no-claude.png`).
+//! Code (`term-11-no-claude.png`), and a tab whose program ended with an error
+//! (`term-12-tab-failed.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -660,7 +661,8 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
 /// "+" opens a new terminal and shows it, as Ctrl+Shift+` pressed in the terminal does; a click
 /// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,
 /// asking first while a program runs in it (the hub's `busy`), naming it; at a prompt, or once
-/// its program ended, it asks nothing. The shown one closed, the tab left is shown.
+/// its program ended, it asks nothing. The shown one closed, the tab left is shown. A tab whose
+/// program ended with an error says so.
 #[test]
 fn the_drawers_tabs_open_terminals_and_switch_between_them() {
     let s = Scratch::new();
@@ -775,13 +777,21 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         )?;
         tabs(d, 1, 0)?;
         line(d, "^iki$")?;
-        // The shown terminal's program ends: its tab says so, and its × closes it without a
-        // question; with no tab left, a new terminal is shown.
-        run(d, "exit")?;
+        // The shown terminal's program ends with an error: its tab says so (a red dot, and in
+        // words), and its × closes it without a question; with no tab left, a new terminal is
+        // shown.
+        run(d, "exit 3")?;
         wait(
             "its tab to say it ended",
             "return document.querySelector('#tabs [aria-selected=true] .sr-only') ? true : null;",
         )?;
+        let said = in_term(
+            d,
+            "const t = document.querySelector('#tabs [aria-selected=true]'); \
+             return [t.querySelector('.sr-only').textContent, t.querySelector('.dot').className];",
+        )?;
+        assert_eq!(said, json!([", hata ile çıktı", "dot err"]));
+        look(d, &dir, "term-12-tab-failed.png", true)?;
         in_term(d, &close(0))?;
         wait(
             "a new terminal in its place",
