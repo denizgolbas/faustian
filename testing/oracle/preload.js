@@ -84,16 +84,48 @@ function homeOf(env) {
   return (process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || require('os').homedir();
 }
 
+// Where a non-Node hub may keep its data. It writes to FAUSTIAN_HOME, which the preload points
+// into the test's home, so that home must be a scratch folder: inside the oracle's sandbox root or
+// the temp folder (as they were when the test started), and never the real home or a folder above
+// it. The real home is the oracle's (FAUSTIAN_ORACLE_REAL_HOME) and the account database's.
+/** The real path; for a path not made yet, its nearest existing folder's real path and the rest. */
+function real(p) {
+  const abs = path.resolve(p);
+  try { return fs.realpathSync.native(abs); } catch { /* not made yet */ }
+  const up = path.dirname(abs);
+  return up === abs ? abs : path.join(real(up), path.basename(abs));
+}
+const SCRATCH = [process.env.FAUSTIAN_ORACLE_ROOT, require('os').tmpdir()].filter(Boolean).map(real);
+const REAL_HOMES = [process.env.FAUSTIAN_ORACLE_REAL_HOME, (() => { try { return require('os').userInfo().homedir; } catch { return ''; } })()].filter(Boolean).map(real);
+const within = (p, dir) => p !== dir && p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+/** Why a non-Node hub may not keep its data in `dir` (no path is named: it may be the real home). */
+function notScratch(what, dir) {
+  const d = real(dir);
+  if (REAL_HOMES.some((h) => h === d || within(h, d))) { return `${what} is the real home or a folder above it`; }
+  if (REAL_HOMES.some((h) => d === path.join(h, '.faustian') || d === path.join(h, '.faustian-preview') || within(d, path.join(h, '.faustian')) || within(d, path.join(h, '.faustian-preview')))) { return `${what} is in the real home's Faustian data`; }
+  if (!SCRATCH.some((t) => within(d, t))) { return `${what} is not inside the oracle's scratch folder or the temp folder`; }
+  return null;
+}
+
 /**
  * The env a redirected hub gets: the test's own, without the oracle's preload. What else the test
  * put in NODE_OPTIONS (mcp-agents: --require fixtures/clock-behind.js) is kept for a Node hub; a
  * non-Node hub cannot honour it, so the start is logged `notequivalent` and the file is not green.
  * A non-Node hub (v3's) keeps its data in `~/.faustian-preview` unless FAUSTIAN_HOME says where;
  * v2's tests look in `~/.faustian` (hub.json, the socket), so it is given that, in the test's home.
+ * A home (or FAUSTIAN_HOME) outside the scratch folders is refused: the start throws, is logged
+ * `refused` and the file is red.
  */
 function hubEnv(test, given) {
   const env = { ...(given || process.env) };
-  if (KIND !== 'node' && !env.FAUSTIAN_HOME) { env.FAUSTIAN_HOME = path.join(homeOf(env), '.faustian'); }
+  if (KIND !== 'node') {
+    if (!env.FAUSTIAN_HOME) { env.FAUSTIAN_HOME = path.join(homeOf(env), '.faustian'); }
+    const why = notScratch("the hub's HOME", homeOf(env)) || notScratch("the hub's FAUSTIAN_HOME", env.FAUSTIAN_HOME);
+    if (why) {
+      log(`refused ${test} ${why}`);
+      throw new Error(`oracle: refused to start the hub: ${why}`);
+    }
+  }
   const rest = stripOurs(env.NODE_OPTIONS);
   if (!rest) { delete env.NODE_OPTIONS; return env; }
   if (KIND === 'node') { env.NODE_OPTIONS = rest; return env; }

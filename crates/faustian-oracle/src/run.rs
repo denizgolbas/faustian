@@ -143,6 +143,9 @@ pub struct Evidence {
     /// Calls of the oracle's launch stub: the test tried to start Faustian (red in every lane).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launched: Vec<String>,
+    /// Hub starts the preload refused: the hub's home was not a scratch folder (red in every lane).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 impl Evidence {
@@ -161,6 +164,9 @@ impl Evidence {
     pub fn verdict(&self, expect_build: &str) -> Option<String> {
         if let Some(l) = self.launch_verdict() {
             return Some(l);
+        }
+        if let Some(r) = self.refused_verdict() {
+            return Some(r);
         }
         if !self.unredirected.is_empty() {
             return Some(format!(
@@ -223,6 +229,12 @@ impl Evidence {
 }
 
 impl Evidence {
+    /// Red in every lane: a hub start would have kept its data outside the scratch folders.
+    pub fn refused_verdict(&self) -> Option<String> {
+        (!self.refused.is_empty())
+            .then(|| format!("refused to start the hub: {}", self.refused.join("; ")))
+    }
+
     /// Red in every lane (v2 and discover too): the test ran the launch command.
     pub fn launch_verdict(&self) -> Option<String> {
         (!self.launched.is_empty()).then(|| {
@@ -252,6 +264,10 @@ pub fn evidence(log: &str) -> Evidence {
             Some("noanswer") => e.noanswer += 1,
             Some("notequivalent") => {
                 e.not_equivalent
+                    .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
+            }
+            Some("refused") => {
+                e.refused
                     .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
             }
             Some("launch") => {
@@ -304,9 +320,16 @@ fn run_one(o: &RunOpts, i: usize, file: &str) -> FileResult {
         .current_dir(&o.ext)
         .env("NODE_OPTIONS", node_options.trim())
         .env("FAUSTIAN_ORACLE_LOG", &log)
+        // The preload lets a non-Node hub keep its data only under this root or the temp folder,
+        // and never in the real home (testing/oracle/preload.js, notScratch).
+        .env("FAUSTIAN_ORACLE_ROOT", &sandbox.root)
         .env_remove("FAUSTIAN_ORACLE_TEST")
         .env_remove("HUB_NODE")
         .stdin(Stdio::null());
+    match crate::sandbox::real_home() {
+        Some(h) => cmd.env("FAUSTIAN_ORACLE_REAL_HOME", h),
+        None => cmd.env_remove("FAUSTIAN_ORACLE_REAL_HOME"),
+    };
     let stub = o.preload.with_file_name("launch-stub.js");
     sandbox.apply(
         &mut cmd,
@@ -354,7 +377,7 @@ fn run_one(o: &RunOpts, i: usize, file: &str) -> FileResult {
         ev.verdict(&o.expect_build)
     };
     let redirected = proof.is_none();
-    let launched = !ev.launched.is_empty();
+    let launched = !ev.launched.is_empty() || !ev.refused.is_empty();
     if let Some(p) = proof {
         note = Some(match note {
             Some(n) => format!("{n}; {p}"),
