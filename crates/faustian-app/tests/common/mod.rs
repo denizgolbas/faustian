@@ -256,6 +256,11 @@ impl Scratch {
 
     /// [`Scratch::app`] with more environment (the hub it starts inherits it).
     pub fn app_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        self.app_child(args, env).wait_with_output().unwrap()
+    }
+
+    /// [`Scratch::app_with`], running: its pid is known while it runs, its output read at the end.
+    pub fn app_child(&self, args: &[&str], env: &[(&str, &str)]) -> std::process::Child {
         std::fs::create_dir_all(self.work()).unwrap();
         let mut c = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
         c.args(args)
@@ -267,7 +272,11 @@ impl Scratch {
         for (k, v) in env {
             c.env(k, v);
         }
-        c.output().unwrap()
+        c.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
     }
 
     /// Marks `account` (a folder under `<root>/accounts`) as signed in to Claude Code, as

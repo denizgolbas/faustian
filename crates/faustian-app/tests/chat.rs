@@ -34,6 +34,38 @@ fn a_chat_through_the_pane_gets_the_agents_whole_answer() {
     assert_eq!(last["text"], "echo: merhaba dünya");
 }
 
+/// The app starts no agent itself: its chat's agent is the hub's child, and the hub is a process
+/// of its own (`faustian-app --hubd`), not the app. (Unix: the stand-in says its parent there.)
+#[cfg(unix)]
+#[test]
+fn the_app_starts_no_agent_itself_its_hub_does() {
+    let s = Scratch::new();
+    let app = s.app_child(&["--chat-check", "merhaba"], &[("FAUSTIAN_TEST_ACP", ACP)]);
+    let app_pid = app.id();
+    let out = app.wait_with_output().unwrap();
+    let ev = events(&out);
+    assert!(
+        out.status.success(),
+        "{ev:?} stderr {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(ev.last().unwrap()["text"], "echo: merhaba", "{ev:?}");
+    let hub = faustian_hub_life::hub_json::read(&faustian_hub_life::Root::new(s.home()).hub_json())
+        .unwrap()
+        .expect("the hub wrote hub.json")
+        .pid;
+    assert_ne!(hub, app_pid, "the hub is not the app's own process");
+    let parent: u32 = std::fs::read_to_string(s.work().join("stub.ppid"))
+        .expect("the agent wrote its parent")
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(
+        parent, hub,
+        "the agent's parent is the hub, not the app ({app_pid})"
+    );
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn the_window_draws_the_streamed_answer_on_the_chat_page() {
