@@ -7382,6 +7382,131 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
     r.end(steps, "quit");
 }
 
+/// ⌘\ (`pane.split`, Pencere > "Yan yana böl"): the chat shown before goes beside the shown
+/// one, in its own island: the shown one on the left, the other on its right, neither under
+/// the other, each at least 360 px wide, as tall as each other. Each has its own chat and
+/// answers its own messages. Showing the one on the right (its row) changes their places; ⌘\
+/// again, the shown one is alone. Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn two_chats_are_shown_side_by_side() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let steps = (|| {
+        let first = chat(&r, "birinci")?;
+        let second = chat(&r, "ikinci")?;
+        assert_ne!(first, second);
+        let picture = |island: &str, step: &str| {
+            r.call(
+                "island.snapshot",
+                json!({"island": island, "path": look.join(format!("split-{step}-{island}.png")),
+                    "timeout_ms": 20000}),
+            )
+        };
+        let place = |island: &str, step: &str| -> Result<[f64; 4], String> {
+            let got = picture(island, step)?;
+            got["place"]
+                .as_array()
+                .and_then(|p| p.iter().map(Value::as_f64).collect::<Option<Vec<_>>>())
+                .map(|p| [p[0], p[1], p[2], p[3]])
+                .ok_or_else(|| format!("{island} has no place: {got}"))
+        };
+        let alone = place("chat", "1")?;
+
+        let after = r.seq()?;
+        r.call("menu.run", json!({"name": "Yan yana böl"}))?;
+        let side = r.event("chat_side", after)?;
+        assert_eq!(side["chat"], first.as_str(), "{side}");
+        let ready = r.event("chat_ready", after)?;
+        assert_eq!(
+            (ready["chat"].as_str(), ready["side"].as_bool()),
+            (Some(first.as_str()), Some(true)),
+            "{ready}"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "side", "selector": "#log", "text": "echo: birinci",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the chat beside has not its own: {e}"))?;
+        let (left, right) = (place("chat", "2")?, place("side", "2")?);
+        picture("shell", "2")?;
+        r.call(
+            "window.render",
+            json!({"path": look.join("split-2-window.png")}),
+        )?;
+        assert_eq!(
+            left[0], alone[0],
+            "the shown one starts where it did: {left:?}"
+        );
+        assert!(
+            left[0] + left[2] <= right[0],
+            "side by side: {left:?} {right:?}"
+        );
+        assert!(left[2] >= 360.0 && right[2] >= 360.0, "{left:?} {right:?}");
+        assert_eq!(
+            (left[1], left[3]),
+            (right[1], right[3]),
+            "as tall as each other"
+        );
+        assert!(
+            !r.call("island.eval", json!({"island": "chat", "js": "return document.getElementById('log').textContent;"}))?
+                .as_str()
+                .unwrap_or_default()
+                .contains("echo: birinci"),
+            "the shown one keeps its own chat"
+        );
+        // Each answers its own.
+        r.call(
+            "island.type",
+            json!({"island": "side", "selector": "#input", "text": "yandaki"}),
+        )?;
+        r.call("island.click", json!({"island": "side", "selector": "#go"}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "side", "selector": "#log", "text": "echo: yandaki",
+                "timeout_ms": 20000}),
+        )?;
+        send(&r, "soldaki")?;
+        drawn(&r, "echo: soldaki")?;
+
+        // The row of the one on the right (of the two, the one not shown): the two change
+        // places, no island is made.
+        let after = r.seq()?;
+        let clicked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const rows = document.querySelectorAll('#root .ajan .inbox .list .it:not(.on)'); \
+                if (rows.length !== 1) return rows.length; rows[0].click(); return 'clicked';"}),
+        )?;
+        assert_eq!(clicked, "clicked", "one row not shown");
+        let swapped = r.event("chat_side", after)?;
+        assert_eq!(
+            (swapped["chat"].as_str(), swapped["swapped"].as_bool()),
+            (Some(second.as_str()), Some(true)),
+            "{swapped}"
+        );
+        drawn(&r, "echo: yandaki")?;
+
+        // ⌘\ again: the shown one alone, where it was.
+        let after = r.seq()?;
+        let chord = if cfg!(target_os = "macos") {
+            "cmd-\\"
+        } else {
+            "ctrl-\\"
+        };
+        r.call("key", json!({"keys": chord}))?;
+        let gone = r.event("chat_side", after)?;
+        assert!(gone["chat"].is_null(), "{gone}");
+        assert_eq!(place("chat", "3")?, alone);
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The shell page hears where the hub is, for its rail (`shell.pageMsg {page: "hub", msg:
 /// {type: "hubStatus", state, note?}}`, a `faustian-page` event): ready once the hub is; when
 /// the hub dies, lost with what the rail says while the link brings a new one, then ready
