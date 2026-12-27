@@ -2559,7 +2559,7 @@ impl Render for AppWindow {
                 .h(px(r[3] as f32))
                 .child(view)
         };
-        // A pane asleep: its last picture where it was, "uyuyor" over it; a click shows it
+        // A pane asleep: its last picture where it was, "duraklatıldı" over it; a click shows it
         // (it wakes as the shown one).
         let asleep = |r: [f64; 4], c: &ChatIsland, cx: &mut Context<Self>| {
             let chat = c.chat.clone();
@@ -2586,10 +2586,7 @@ impl Render for AppWindow {
                         .bg(tok(T.bg_3))
                         .text_xs()
                         .text_color(tok(T.tx_2))
-                        .child(lang::say(
-                            "uyuyor · bellek için duraklatıldı · tıkla, uyansın",
-                            "asleep · paused to save memory · click to wake",
-                        )),
+                        .child(lang::say(sleep::LABEL.0, sleep::LABEL.1)),
                 )
                 .on_mouse_down(
                     MouseButton::Left,

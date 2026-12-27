@@ -2,7 +2,7 @@
 //! (`fa_islands`, plan/03 §4.8 rule 1) keeps the ones used most recently live and freezes the
 //! others. A pane that goes to sleep is pictured first (`Island::snapshot`), then its page is
 //! told it freezes and saves its draft (`sys.visibility {freezing}`), then its web view goes
-//! ([`ChatIsland::freeze_step`]); its place shows the picture with "uyuyor" until it is used
+//! ([`ChatIsland::freeze_step`]); its place shows the picture with [`LABEL`] until it is used
 //! again. The shown chat has the keyboard and is never frozen: ⌥⌘→, a click on the sleeping
 //! pane or its row in the list shows it, and it wakes with what it saved.
 
@@ -18,6 +18,14 @@ use fa_islands::{
 };
 use gpui::{Context, Window};
 use serde_json::json;
+
+/// What a pane asleep says over its picture (Turkish, English). Not the word of an agent's
+/// state: the shell page says "Uyuyor" of an agent whose process is not running, which is
+/// another thing (a pane is paused whatever its agent does).
+pub(super) const LABEL: (&str, &str) = (
+    "duraklatıldı · bellek için · tıkla, açılsın",
+    "paused · to save memory · click to open",
+);
 
 use super::{AppWindow, ChatIsland, ms, report};
 
@@ -233,4 +241,25 @@ fn decoded(png: &[u8]) -> Option<gpui::RenderImage> {
         px.swap(0, 2);
     }
     Some(gpui::RenderImage::new(vec![image::Frame::new(rgba)]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LABEL;
+
+    /// The pane's label and the agent's state are told apart: the label never uses the shell
+    /// page's word for a sleeping agent ("Uyuyor", ajanlar.js), in either language.
+    #[test]
+    fn a_paused_panes_label_is_not_the_agents_sleeping_state() {
+        let page = include_str!("../../assets/v2/shell/areas/ajanlar.js");
+        assert!(
+            page.contains("'Uyuyor'"),
+            "the page's word for a sleeping agent moved"
+        );
+        for label in [LABEL.0, LABEL.1] {
+            let low = label.to_lowercase();
+            assert!(!low.contains("uyu") && !low.contains("sleep"), "{label}");
+        }
+        assert!(LABEL.0.starts_with("duraklatıldı"));
+    }
 }
