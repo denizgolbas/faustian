@@ -1416,11 +1416,27 @@ impl AppWindow {
                 report("chat_slot", json!({"ms": ms(self.started), "slot": at}));
                 self.slot = Some(slot);
             }
-            // Where the page laid the two chats side by side out (none: one again).
-            PaneApp::Slots(two) => {
-                let at = two.map(|s| s.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})));
+            // Where the page laid the chats in panes out (none: one again); the window has two.
+            PaneApp::Slots(all) => {
+                let at = all.as_ref().map(|s| {
+                    s.iter()
+                        .map(|r| r.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})))
+                        .collect::<Vec<_>>()
+                });
                 report("chat_slots", json!({"ms": ms(self.started), "slots": at}));
-                self.slots = two;
+                self.slots = all.and_then(|s| match s[..] {
+                    [Some(a), Some(b), ..] => Some([a, b]),
+                    _ => None,
+                });
+                cx.notify();
+            }
+            // The layout bar's "Izgara", "Yığın" or "Odak": as ⌥⌘1, ⌥⌘2, ⌥⌘3; its "Böl": as ⌘\.
+            PaneApp::Layout(layout) => {
+                self.set_layout(panes::Layout::parse(layout.name()).unwrap_or_default());
+                cx.notify();
+            }
+            PaneApp::Split => {
+                self.split_wanted = true;
                 cx.notify();
             }
             // A side by side pane's head: "Yan sohbeti kapat" (that one goes), "Odakta aç" (that
@@ -1434,6 +1450,21 @@ impl AppWindow {
                     }
                     fa_shell_pane::PaneOp::Expand if shown => self.beside.clear(),
                     fa_shell_pane::PaneOp::Expand => {}
+                    // A click in a pane's head not shown: the keyboard goes to it (⌥⌘→, or ⌥⌘←
+                    // for the last one).
+                    fa_shell_pane::PaneOp::Focus => {
+                        let at = self
+                            .beside
+                            .iter()
+                            .position(|p| p.chat().is_some_and(|c| c.chat == chat));
+                        match at {
+                            Some(0) => self.focus_pane(false),
+                            Some(i) if i + 1 == self.beside.len() => self.focus_pane(true),
+                            _ => {}
+                        }
+                        cx.notify();
+                        return;
+                    }
                 }
                 report(
                     "chat_side",
@@ -1709,6 +1740,7 @@ impl AppWindow {
         let _ = self.to_shell.send(ShellIn::Panes {
             chats: now.0,
             focused: now.1,
+            layout: fa_shell_pane::Layout::Grid,
         });
     }
 
