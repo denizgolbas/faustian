@@ -32,7 +32,8 @@
 //! folder whose name contains "with-effort" there is also an `effort` (thought_level: low, medium,
 //! high; settable). In a folder whose name contains "auto-mode" the session starts in bypassPermissions ("stuck-mode":
 //! and the mode cannot be set). A prompt containing "options?" adds "[mode=… model=…]" to its
-//! echo; one containing "switch" first sends its own `config_option_update` (mode plan), then
+//! echo; one containing "account?" adds "[account=…]", its account folder's name (the last part
+//! of `CLAUDE_CONFIG_DIR`, "none" without one); one containing "switch" first sends its own `config_option_update` (mode plan), then
 //! a subagent's (mode acceptEdits, to be ignored); one containing "mode-self" says the mode
 //! Claude Code went to by itself (`current_mode_update`, default).
 //!
@@ -105,7 +106,7 @@
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -629,6 +630,14 @@ fn main() {
                 }
                 if cue.contains("options?") {
                     answer = format!(" [mode={mode} model={model}]");
+                }
+                if cue.contains("account?") {
+                    let folder = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+                    let name = folder
+                        .as_deref()
+                        .and_then(Path::file_name)
+                        .map_or_else(|| "none".into(), |n| n.to_string_lossy().into_owned());
+                    answer = format!(" [account={name}]");
                 }
                 if cue.contains("permission") {
                     next += 1;

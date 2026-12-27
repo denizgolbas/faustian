@@ -4744,6 +4744,120 @@ fn the_dialogs_work_mode_is_the_one_the_chat_starts_in() {
     r.end(steps, "quit");
 }
 
+/// A new agent on the account picked in the dialog (F-CHAT-1): with two accounts signed in, the
+/// one not offered first is picked in "Hesap" and "Başlat" starts the chat on it: its agent runs
+/// with that account's folder (the stand-in's "account?"), a long answer is drawn as it streams
+/// in (more lines each time it is looked at), and the hub has the chat on that account.
+#[test]
+fn a_new_agent_starts_on_the_account_picked_and_its_answer_streams_in() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let lines = || -> Result<u64, String> {
+            let n = r.call(
+                "island.eval",
+                json!({"js": "return document.getElementById('log').textContent.split('slow line').length - 1;"}),
+            )?;
+            n.as_u64().ok_or_else(|| format!("not a count: {n}"))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let accounts = rt
+            .block_on(hub.call_raw("accounts.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        let label_of = |id: &str| {
+            accounts["accounts"]
+                .as_array()
+                .and_then(|a| a.iter().find(|a| a["id"] == id))
+                .and_then(|a| a["label"].as_str())
+                .map(str::to_string)
+                .ok_or_else(|| format!("no account {id}: {accounts}"))
+        };
+        let after = new_agent(&r)?;
+        // The account offered first, then the other one picked.
+        let field = ".na-modal .fld-account .v";
+        let offered = shell(&format!(
+            "return document.querySelector('{field}').textContent;"
+        ))?;
+        let offered = offered.as_str().unwrap_or_default().to_string();
+        let (pick, label) = ["claude", "claude-2"]
+            .into_iter()
+            .map(|id| Ok((id, label_of(id)?)))
+            .collect::<Result<Vec<_>, String>>()?
+            .into_iter()
+            // (The field says the label, then " · %<5-hour use>" when it is known.)
+            .find(|(_, label)| offered.split(" · ").next() != Some(label.as_str()))
+            .ok_or_else(|| format!("both accounts are offered first: {offered:?}"))?;
+        let picked = shell(&format!(
+            "document.querySelector('.na-modal .fld-account button.sel').click(); \
+             const c = [...document.querySelectorAll('.na-modal .fld-account .menu .nacc')]\
+               .find((c) => c.querySelector('.ell').textContent === {label:?}); \
+             if (!c) return 'none'; c.click(); \
+             return document.querySelector('{field}').textContent;"
+        ))?;
+        assert!(
+            picked
+                .as_str()
+                .is_some_and(|p| p.split(" · ").next() == Some(label.as_str())),
+            "{label:?} is not picked: {picked}"
+        );
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'account?'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        let chat = r.event("chat_started", after)?["chat"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        r.event("chat_ready", after)?;
+        // Its agent runs with the picked account's folder (`CLAUDE_CONFIG_DIR`, the stand-in
+        // says its name), one under the test's own root.
+        drawn(&r, &format!("[account={pick}]"))
+            .map_err(|e| format!("the agent does not run on {pick}: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        // Streamed: a few lines drawn first, more later, while the turn runs on.
+        send(&r, "slow please")?;
+        drawn(&r, "slow line 3")?;
+        let first = lines()?;
+        drawn(&r, &format!("slow line {}", first + 3))?;
+        assert!(lines()? > first, "the answer does not grow");
+        const STOP: &str = "#go[data-act=\"cancel\"]";
+        r.call("island.click", json!({"selector": STOP}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        let listed = rt
+            .block_on(hub.call_raw("chats.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        rt.block_on(hub.close());
+        let row = listed
+            .as_array()
+            .and_then(|a| a.iter().find(|c| c["key"] == json!(chat)).cloned())
+            .unwrap_or_default();
+        assert_eq!(row["account"], json!(pick), "{row}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An image pasted into the new agent dialog's text is one of its files (v2's chip, with ✕) and
 /// goes with the first message: the new chat's agent gets it as an image (the stand-in says so
 /// after its echo). A file of another type is taken as well and goes beside it (a link to the copy
