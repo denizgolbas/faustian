@@ -211,8 +211,9 @@ ${logo ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${under}"/
       const label = meta.autoApprove ? 'Otomatik' : opt ? modeTr(opt.currentName) : 'Kip';
       mode.replaceChildren(make('span', 'bolt', '⚡'), document.createTextNode(label));
       mode.title = meta.autoApprove ? 'Faustian her izin sorusuna "bir kez izin ver" diyor' : 'Kip';
+      // design/'s order: the model and its effort, then the mode.
       const model = left.querySelector('[data-act="settings"]');
-      if (model) { left.insertBefore(mode, model); } else { left.append(mode); }
+      if (model) { model.after(mode); } else { left.append(mode); }
     }
     let phone = right.querySelector('.skin-phone');
     if (shell.phones && !phone) { phone = make('span', 'skin-phone', 'telefonda da açık'); phone.title = 'Bu sohbet bağlı telefondan da görülüp yazılabiliyor.'; right.insertBefore(phone, right.querySelector('#go')); }

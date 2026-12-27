@@ -160,6 +160,12 @@ again. v2 itself (`main`) is not touched.
   `endedAt` less the item's `time`): "0,3 sn", "12 sn", "2 dk 5 sn", "<0,1 sn" for less
   (`tookSec`, `tookMin`; "0.3 s" in English); nothing while it runs or for an item from before
   the hub said `endedAt`. `chat-pane.css` puts it at the line's right end, as design/ does.
+- The composer as design/ draws it: `strings.json`'s placeholder is "Ajana yaz…" ("Ajana yaz…
+  (çalışırken yazdığın sıraya girer)" while the agent works; v2: "{0} ajanına yaz…", "Sıraya
+  mesaj ekle…"); `chat.js`'s settings button holds the model (`.fa-model`) and "efor <level>"
+  (`.fa-effort`, `effortWord`), still one button for its one menu; `shell/chat-skin.js` puts the
+  mode after it (v2's skin: before). `chat-pane.css` draws the clip, the picks with their marks
+  and the square send button. Not drawn: "@" (nothing mentions a file yet).
 - `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
   A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
   a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc
