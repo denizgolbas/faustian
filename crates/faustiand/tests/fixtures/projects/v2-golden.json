@@ -1,0 +1,1635 @@
+[
+  {
+    "op": "project.list",
+    "args": {},
+    "data": [
+      {
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "folder": "@ROOT@/repo",
+        "personal": false,
+        "items": 10,
+        "progress": "2/3 ▰▰▰▱▱",
+        "complete": false
+      }
+    ]
+  },
+  {
+    "op": "project.list",
+    "args": {
+      "folders": [
+        "@REPO@"
+      ]
+    },
+    "data": [
+      {
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "folder": "@ROOT@/repo",
+        "personal": false,
+        "items": 10,
+        "progress": "2/3 ▰▰▰▱▱",
+        "complete": false
+      }
+    ]
+  },
+  {
+    "op": "project.snapshot",
+    "args": {
+      "project": "fixt01"
+    },
+    "data": {
+      "id": "fixt01",
+      "title": "Örnek proje: v2 ile aynı okuma",
+      "folder": "@ROOT@/repo",
+      "personal": false,
+      "dir": "@ROOT@/repo/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "root": "g0al00",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "g0al00",
+      "seq": 1,
+      "items": [
+        {
+          "id": "a1b2c3",
+          "parent": "g0al00",
+          "order": "t",
+          "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+          "status": "accepted",
+          "flags": [
+            "sonnet"
+          ],
+          "owner": "agent Sonnet (a1b2c3)",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "https://example.com/repo/pull/165",
+          "size": "M",
+          "createdBy": "agent",
+          "draft": false,
+          "created": "2026-12-23T21:54:02Z",
+          "updated": "2026-12-25T10:57:53Z",
+          "rev": 9,
+          "description": "Colours, type and spacing tokens, and the components.",
+          "criteria": [
+            {
+              "text": "Tokens come out for both sides.",
+              "done": true
+            },
+            {
+              "text": "Every component has a test id and an accessible role.",
+              "done": true
+            }
+          ],
+          "result": "Merged; both dark surfaces carried over.",
+          "number": "1",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bad001",
+          "error": "unknown status later",
+          "file": "@ROOT@/repo/.faustian/project/items/bad001.md"
+        },
+        {
+          "id": "bad002",
+          "error": "title: list is not closed",
+          "file": "@ROOT@/repo/.faustian/project/items/bad002.md"
+        },
+        {
+          "id": "d4e5f6",
+          "parent": "g0al00",
+          "order": "y",
+          "title": "Hub: projects service",
+          "status": "running",
+          "flags": [
+            "p1",
+            "hub",
+            "opus"
+          ],
+          "owner": "agent Worker (d4e5f6)",
+          "folder": "",
+          "branch": "item/d4e5f6",
+          "blockedBy": [
+            "a1b2c3",
+            "h7j8k9",
+            "nope00"
+          ],
+          "pr": "",
+          "size": "L",
+          "createdBy": "agent Planner",
+          "draft": false,
+          "created": "2026-12-24T10:24:03Z",
+          "updated": "2026-12-24T10:58:00Z",
+          "rev": 5,
+          "description": "The hub reads and writes the work item files.",
+          "criteria": [
+            {
+              "text": "The files open in v3 as they are.",
+              "done": false
+            },
+            {
+              "text": "The log format is the same.",
+              "done": true
+            }
+          ],
+          "result": "",
+          "number": "3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 2,
+            "bar": {
+              "accepted": 0,
+              "review": 2,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 2,
+            "needYou": 1,
+            "toReview": 2
+          },
+          "blocked": [
+            "h7j8k9"
+          ],
+          "needsYou": false,
+          "runtime": {
+            "account": "example-account",
+            "worktree": "@ROOT@/repo/.worktrees/d4e5f6",
+            "base": "v3",
+            "question": null,
+            "chats": [
+              {
+                "sessionId": "s-0001",
+                "account": "example-account",
+                "nickname": "Worker",
+                "role": "worker",
+                "started": "2026-12-24T11:00:00Z",
+                "ended": null,
+                "closed": null,
+                "mayAccept": false,
+                "live": null
+              },
+              {
+                "sessionId": "s-0002",
+                "account": "example-account",
+                "nickname": "Reviewer",
+                "role": "reviewer",
+                "started": "2026-12-25T11:00:00Z",
+                "ended": "2026-12-25T12:00:00Z",
+                "closed": null,
+                "mayAccept": true,
+                "live": null
+              }
+            ]
+          }
+        },
+        {
+          "id": "g0al00",
+          "parent": null,
+          "order": "n",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "Planner",
+          "draft": false,
+          "created": "2026-12-23T20:03:58Z",
+          "updated": "2026-12-24T10:00:56Z",
+          "rev": 3,
+          "description": "The goal: every item below is read the way v2 reads it.\n\n## Atama\n\n- Kapsayıcı: kendi işi yok.",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 2,
+            "total": 3,
+            "bar": {
+              "accepted": 2,
+              "review": 2,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 4,
+            "needYou": 1,
+            "toReview": 2
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "h7j8k9",
+          "parent": "d4e5f6",
+          "order": "n",
+          "title": "Read only: list, overview, item",
+          "status": "todo",
+          "flags": [
+            "p1",
+            "hub"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": true,
+          "created": "2026-12-24T10:30:00Z",
+          "updated": "2026-12-24T10:30:00Z",
+          "rev": 1,
+          "description": "A draft: not counted in progress.",
+          "criteria": [],
+          "result": "",
+          "number": "3.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "m0n1p2",
+          "parent": "d4e5f6",
+          "order": "t",
+          "title": "Write the status",
+          "status": "done",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "agent",
+          "draft": false,
+          "created": "2026-12-24T11:00:00Z",
+          "updated": "2026-12-25T09:00:00Z",
+          "rev": 4,
+          "description": "Set the status, add a log line, bump rev.",
+          "criteria": [],
+          "result": "Done; waiting for review.",
+          "number": "3.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": true,
+          "runtime": {
+            "account": "",
+            "worktree": "",
+            "base": "",
+            "question": {
+              "text": "Which branch?",
+              "at": "2026-12-25T09:00:00Z"
+            },
+            "chats": []
+          }
+        },
+        {
+          "id": "q3r4s5",
+          "parent": "zzzzzz",
+          "order": "z",
+          "title": "Dropped, with a parent that is gone",
+          "status": "dropped",
+          "flags": [
+            "old"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "",
+          "updated": "",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "4",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "r9s8t7",
+          "parent": "g0al00",
+          "order": "w",
+          "title": "Accepted leaf",
+          "status": "accepted",
+          "flags": [
+            "p2"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "",
+          "updated": "",
+          "rev": 3,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "t6v7w8",
+          "parent": "d4e5f6",
+          "order": "w",
+          "title": "Windows line endings",
+          "status": "toReview",
+          "flags": [
+            "win"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-24T12:00:00Z",
+          "updated": "",
+          "rev": 2,
+          "description": "Written on Windows.",
+          "criteria": [
+            {
+              "text": "Read the same.",
+              "done": false
+            }
+          ],
+          "result": "",
+          "number": "3.3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.snapshot",
+    "args": {
+      "project": "@REPO@"
+    },
+    "data": {
+      "id": "fixt01",
+      "title": "Örnek proje: v2 ile aynı okuma",
+      "folder": "@ROOT@/repo",
+      "personal": false,
+      "dir": "@ROOT@/repo/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "root": "g0al00",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "g0al00",
+      "seq": 1,
+      "items": [
+        {
+          "id": "a1b2c3",
+          "parent": "g0al00",
+          "order": "t",
+          "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+          "status": "accepted",
+          "flags": [
+            "sonnet"
+          ],
+          "owner": "agent Sonnet (a1b2c3)",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "https://example.com/repo/pull/165",
+          "size": "M",
+          "createdBy": "agent",
+          "draft": false,
+          "created": "2026-12-23T21:54:02Z",
+          "updated": "2026-12-25T10:57:53Z",
+          "rev": 9,
+          "description": "Colours, type and spacing tokens, and the components.",
+          "criteria": [
+            {
+              "text": "Tokens come out for both sides.",
+              "done": true
+            },
+            {
+              "text": "Every component has a test id and an accessible role.",
+              "done": true
+            }
+          ],
+          "result": "Merged; both dark surfaces carried over.",
+          "number": "1",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bad001",
+          "error": "unknown status later",
+          "file": "@ROOT@/repo/.faustian/project/items/bad001.md"
+        },
+        {
+          "id": "bad002",
+          "error": "title: list is not closed",
+          "file": "@ROOT@/repo/.faustian/project/items/bad002.md"
+        },
+        {
+          "id": "d4e5f6",
+          "parent": "g0al00",
+          "order": "y",
+          "title": "Hub: projects service",
+          "status": "running",
+          "flags": [
+            "p1",
+            "hub",
+            "opus"
+          ],
+          "owner": "agent Worker (d4e5f6)",
+          "folder": "",
+          "branch": "item/d4e5f6",
+          "blockedBy": [
+            "a1b2c3",
+            "h7j8k9",
+            "nope00"
+          ],
+          "pr": "",
+          "size": "L",
+          "createdBy": "agent Planner",
+          "draft": false,
+          "created": "2026-12-24T10:24:03Z",
+          "updated": "2026-12-24T10:58:00Z",
+          "rev": 5,
+          "description": "The hub reads and writes the work item files.",
+          "criteria": [
+            {
+              "text": "The files open in v3 as they are.",
+              "done": false
+            },
+            {
+              "text": "The log format is the same.",
+              "done": true
+            }
+          ],
+          "result": "",
+          "number": "3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 2,
+            "bar": {
+              "accepted": 0,
+              "review": 2,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 2,
+            "needYou": 1,
+            "toReview": 2
+          },
+          "blocked": [
+            "h7j8k9"
+          ],
+          "needsYou": false,
+          "runtime": {
+            "account": "example-account",
+            "worktree": "@ROOT@/repo/.worktrees/d4e5f6",
+            "base": "v3",
+            "question": null,
+            "chats": [
+              {
+                "sessionId": "s-0001",
+                "account": "example-account",
+                "nickname": "Worker",
+                "role": "worker",
+                "started": "2026-12-24T11:00:00Z",
+                "ended": null,
+                "closed": null,
+                "mayAccept": false,
+                "live": null
+              },
+              {
+                "sessionId": "s-0002",
+                "account": "example-account",
+                "nickname": "Reviewer",
+                "role": "reviewer",
+                "started": "2026-12-25T11:00:00Z",
+                "ended": "2026-12-25T12:00:00Z",
+                "closed": null,
+                "mayAccept": true,
+                "live": null
+              }
+            ]
+          }
+        },
+        {
+          "id": "g0al00",
+          "parent": null,
+          "order": "n",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "Planner",
+          "draft": false,
+          "created": "2026-12-23T20:03:58Z",
+          "updated": "2026-12-24T10:00:56Z",
+          "rev": 3,
+          "description": "The goal: every item below is read the way v2 reads it.\n\n## Atama\n\n- Kapsayıcı: kendi işi yok.",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 2,
+            "total": 3,
+            "bar": {
+              "accepted": 2,
+              "review": 2,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 4,
+            "needYou": 1,
+            "toReview": 2
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "h7j8k9",
+          "parent": "d4e5f6",
+          "order": "n",
+          "title": "Read only: list, overview, item",
+          "status": "todo",
+          "flags": [
+            "p1",
+            "hub"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": true,
+          "created": "2026-12-24T10:30:00Z",
+          "updated": "2026-12-24T10:30:00Z",
+          "rev": 1,
+          "description": "A draft: not counted in progress.",
+          "criteria": [],
+          "result": "",
+          "number": "3.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "m0n1p2",
+          "parent": "d4e5f6",
+          "order": "t",
+          "title": "Write the status",
+          "status": "done",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "agent",
+          "draft": false,
+          "created": "2026-12-24T11:00:00Z",
+          "updated": "2026-12-25T09:00:00Z",
+          "rev": 4,
+          "description": "Set the status, add a log line, bump rev.",
+          "criteria": [],
+          "result": "Done; waiting for review.",
+          "number": "3.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": true,
+          "runtime": {
+            "account": "",
+            "worktree": "",
+            "base": "",
+            "question": {
+              "text": "Which branch?",
+              "at": "2026-12-25T09:00:00Z"
+            },
+            "chats": []
+          }
+        },
+        {
+          "id": "q3r4s5",
+          "parent": "zzzzzz",
+          "order": "z",
+          "title": "Dropped, with a parent that is gone",
+          "status": "dropped",
+          "flags": [
+            "old"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "",
+          "updated": "",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "4",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "r9s8t7",
+          "parent": "g0al00",
+          "order": "w",
+          "title": "Accepted leaf",
+          "status": "accepted",
+          "flags": [
+            "p2"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "",
+          "updated": "",
+          "rev": 3,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "t6v7w8",
+          "parent": "d4e5f6",
+          "order": "w",
+          "title": "Windows line endings",
+          "status": "toReview",
+          "flags": [
+            "win"
+          ],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-24T12:00:00Z",
+          "updated": "",
+          "rev": 2,
+          "description": "Written on Windows.",
+          "criteria": [
+            {
+              "text": "Read the same.",
+              "done": false
+            }
+          ],
+          "result": "",
+          "number": "3.3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.overview",
+    "args": {},
+    "data": {
+      "project": {
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "g0al00",
+        "number": "",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "status": "todo",
+        "progress": "2/3 ▰▰▰▱▱",
+        "complete": false,
+        "children": [
+          {
+            "id": "a1b2c3",
+            "number": "1",
+            "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+            "status": "accepted",
+            "flags": [
+              "sonnet"
+            ],
+            "complete": true
+          },
+          {
+            "id": "r9s8t7",
+            "number": "2",
+            "title": "Accepted leaf",
+            "status": "accepted",
+            "flags": [
+              "p2"
+            ],
+            "complete": true
+          },
+          {
+            "id": "d4e5f6",
+            "number": "3",
+            "title": "Hub: projects service",
+            "status": "running",
+            "flags": [
+              "p1",
+              "hub",
+              "opus"
+            ],
+            "progress": "0/2 ▱▱▱▱▱",
+            "complete": false,
+            "blocked": true,
+            "children": [
+              {
+                "id": "h7j8k9",
+                "number": "3.1",
+                "title": "Read only: list, overview, item",
+                "status": "todo",
+                "flags": [
+                  "p1",
+                  "hub"
+                ],
+                "draft": true,
+                "complete": false
+              },
+              {
+                "id": "m0n1p2",
+                "number": "3.2",
+                "title": "Write the status",
+                "status": "done",
+                "complete": false,
+                "needsYou": true
+              },
+              {
+                "id": "t6v7w8",
+                "number": "3.3",
+                "title": "Windows line endings",
+                "status": "toReview",
+                "flags": [
+                  "win"
+                ],
+                "complete": false
+              }
+            ]
+          },
+          {
+            "id": "q3r4s5",
+            "number": "4",
+            "title": "Dropped, with a parent that is gone",
+            "status": "dropped",
+            "flags": [
+              "old"
+            ],
+            "complete": false
+          }
+        ]
+      },
+      "errors": [
+        {
+          "id": "bad001",
+          "error": "unknown status later"
+        },
+        {
+          "id": "bad002",
+          "error": "title: list is not closed"
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "item": "d4e5f6",
+      "depth": 0
+    },
+    "data": {
+      "project": {
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "d4e5f6",
+        "number": "3",
+        "title": "Hub: projects service",
+        "status": "running",
+        "flags": [
+          "p1",
+          "hub",
+          "opus"
+        ],
+        "progress": "0/2 ▱▱▱▱▱",
+        "complete": false,
+        "blocked": true,
+        "children": "3 more"
+      },
+      "errors": [
+        {
+          "id": "bad001",
+          "error": "unknown status later"
+        },
+        {
+          "id": "bad002",
+          "error": "title: list is not closed"
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "item": "2",
+      "depth": 1
+    },
+    "data": {
+      "project": {
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "r9s8t7",
+        "number": "2",
+        "title": "Accepted leaf",
+        "status": "accepted",
+        "flags": [
+          "p2"
+        ],
+        "complete": true
+      },
+      "errors": [
+        {
+          "id": "bad001",
+          "error": "unknown status later"
+        },
+        {
+          "id": "bad002",
+          "error": "title: list is not closed"
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "project": "örnek proje: v2 ile aynı okuma",
+      "depth": 1
+    },
+    "data": {
+      "project": {
+        "id": "fixt01",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "g0al00",
+        "number": "",
+        "title": "Örnek proje: v2 ile aynı okuma",
+        "status": "todo",
+        "progress": "2/3 ▰▰▰▱▱",
+        "complete": false,
+        "children": [
+          {
+            "id": "a1b2c3",
+            "number": "1",
+            "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+            "status": "accepted",
+            "flags": [
+              "sonnet"
+            ],
+            "complete": true
+          },
+          {
+            "id": "r9s8t7",
+            "number": "2",
+            "title": "Accepted leaf",
+            "status": "accepted",
+            "flags": [
+              "p2"
+            ],
+            "complete": true
+          },
+          {
+            "id": "d4e5f6",
+            "number": "3",
+            "title": "Hub: projects service",
+            "status": "running",
+            "flags": [
+              "p1",
+              "hub",
+              "opus"
+            ],
+            "progress": "0/2 ▱▱▱▱▱",
+            "complete": false,
+            "blocked": true,
+            "children": "3 more"
+          },
+          {
+            "id": "q3r4s5",
+            "number": "4",
+            "title": "Dropped, with a parent that is gone",
+            "status": "dropped",
+            "flags": [
+              "old"
+            ],
+            "complete": false
+          }
+        ]
+      },
+      "errors": [
+        {
+          "id": "bad001",
+          "error": "unknown status later"
+        },
+        {
+          "id": "bad002",
+          "error": "title: list is not closed"
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "project": "nope"
+    },
+    "error": "no project nope"
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "d4e5f6"
+    },
+    "data": {
+      "id": "d4e5f6",
+      "parent": "g0al00",
+      "order": "y",
+      "title": "Hub: projects service",
+      "status": "running",
+      "flags": [
+        "p1",
+        "hub",
+        "opus"
+      ],
+      "owner": "agent Worker (d4e5f6)",
+      "folder": "",
+      "branch": "item/d4e5f6",
+      "blockedBy": [
+        "a1b2c3",
+        "h7j8k9",
+        "nope00"
+      ],
+      "pr": "",
+      "size": "L",
+      "createdBy": "agent Planner",
+      "draft": false,
+      "created": "2026-12-24T10:24:03Z",
+      "updated": "2026-12-24T10:58:00Z",
+      "rev": 5,
+      "description": "The hub reads and writes the work item files.",
+      "criteria": [
+        {
+          "text": "The files open in v3 as they are.",
+          "done": false
+        },
+        {
+          "text": "The log format is the same.",
+          "done": true
+        }
+      ],
+      "result": "",
+      "number": "3",
+      "blocked": [
+        "h7j8k9"
+      ],
+      "dependencies": [
+        {
+          "id": "a1b2c3",
+          "number": "1",
+          "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+          "status": "accepted",
+          "result": "Merged; both dark surfaces carried over."
+        },
+        {
+          "id": "h7j8k9",
+          "number": "3.1",
+          "title": "Read only: list, overview, item",
+          "status": "todo"
+        }
+      ],
+      "siblings": [
+        {
+          "id": "a1b2c3",
+          "number": "1",
+          "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+          "status": "accepted",
+          "result": "Merged; both dark surfaces carried over."
+        },
+        {
+          "id": "r9s8t7",
+          "number": "2",
+          "title": "Accepted leaf",
+          "status": "accepted"
+        }
+      ],
+      "children": [
+        {
+          "id": "h7j8k9",
+          "number": "3.1",
+          "title": "Read only: list, overview, item",
+          "status": "todo"
+        },
+        {
+          "id": "m0n1p2",
+          "number": "3.2",
+          "title": "Write the status",
+          "status": "done",
+          "result": "Done; waiting for review."
+        },
+        {
+          "id": "t6v7w8",
+          "number": "3.3",
+          "title": "Windows line endings",
+          "status": "toReview"
+        }
+      ],
+      "ancestors": [
+        {
+          "id": "g0al00",
+          "number": "",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": [
+        {
+          "at": "2026-12-24T10:24:03Z",
+          "by": "agent Planner",
+          "kind": "created",
+          "draft": true
+        },
+        {
+          "at": "2026-12-24T10:36:52Z",
+          "by": "agent Planner",
+          "kind": "edit",
+          "fields": [
+            "criteria"
+          ]
+        },
+        {
+          "at": "2026-12-25T10:57:53Z",
+          "by": "agent Coordinator",
+          "kind": "status",
+          "to": "running",
+          "note": "başladı"
+        }
+      ]
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "a1b2c3"
+    },
+    "data": {
+      "id": "a1b2c3",
+      "parent": "g0al00",
+      "order": "t",
+      "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+      "status": "accepted",
+      "flags": [
+        "sonnet"
+      ],
+      "owner": "agent Sonnet (a1b2c3)",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "https://example.com/repo/pull/165",
+      "size": "M",
+      "createdBy": "agent",
+      "draft": false,
+      "created": "2026-12-23T21:54:02Z",
+      "updated": "2026-12-25T10:57:53Z",
+      "rev": 9,
+      "description": "Colours, type and spacing tokens, and the components.",
+      "criteria": [
+        {
+          "text": "Tokens come out for both sides.",
+          "done": true
+        },
+        {
+          "text": "Every component has a test id and an accessible role.",
+          "done": true
+        }
+      ],
+      "result": "Merged; both dark surfaces carried over.",
+      "number": "1",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "r9s8t7",
+          "number": "2",
+          "title": "Accepted leaf",
+          "status": "accepted"
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "g0al00",
+          "number": "",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "write the"
+    },
+    "data": {
+      "id": "m0n1p2",
+      "parent": "d4e5f6",
+      "order": "t",
+      "title": "Write the status",
+      "status": "done",
+      "flags": [],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "agent",
+      "draft": false,
+      "created": "2026-12-24T11:00:00Z",
+      "updated": "2026-12-25T09:00:00Z",
+      "rev": 4,
+      "description": "Set the status, add a log line, bump rev.",
+      "criteria": [],
+      "result": "Done; waiting for review.",
+      "number": "3.2",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "t6v7w8",
+          "number": "3.3",
+          "title": "Windows line endings",
+          "status": "toReview"
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "g0al00",
+          "number": "",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo"
+        },
+        {
+          "id": "d4e5f6",
+          "number": "3",
+          "title": "Hub: projects service",
+          "status": "running"
+        }
+      ],
+      "question": {
+        "text": "Which branch?",
+        "at": "2026-12-25T09:00:00Z"
+      },
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "3.2"
+    },
+    "data": {
+      "id": "m0n1p2",
+      "parent": "d4e5f6",
+      "order": "t",
+      "title": "Write the status",
+      "status": "done",
+      "flags": [],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "agent",
+      "draft": false,
+      "created": "2026-12-24T11:00:00Z",
+      "updated": "2026-12-25T09:00:00Z",
+      "rev": 4,
+      "description": "Set the status, add a log line, bump rev.",
+      "criteria": [],
+      "result": "Done; waiting for review.",
+      "number": "3.2",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "t6v7w8",
+          "number": "3.3",
+          "title": "Windows line endings",
+          "status": "toReview"
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "g0al00",
+          "number": "",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo"
+        },
+        {
+          "id": "d4e5f6",
+          "number": "3",
+          "title": "Hub: projects service",
+          "status": "running"
+        }
+      ],
+      "question": {
+        "text": "Which branch?",
+        "at": "2026-12-25T09:00:00Z"
+      },
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "t6v7w8"
+    },
+    "data": {
+      "id": "t6v7w8",
+      "parent": "d4e5f6",
+      "order": "w",
+      "title": "Windows line endings",
+      "status": "toReview",
+      "flags": [
+        "win"
+      ],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "user",
+      "draft": false,
+      "created": "2026-12-24T12:00:00Z",
+      "updated": "",
+      "rev": 2,
+      "description": "Written on Windows.",
+      "criteria": [
+        {
+          "text": "Read the same.",
+          "done": false
+        }
+      ],
+      "result": "",
+      "number": "3.3",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "m0n1p2",
+          "number": "3.2",
+          "title": "Write the status",
+          "status": "done",
+          "result": "Done; waiting for review."
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "g0al00",
+          "number": "",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo"
+        },
+        {
+          "id": "d4e5f6",
+          "number": "3",
+          "title": "Hub: projects service",
+          "status": "running"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "a"
+    },
+    "data": {
+      "id": "r9s8t7",
+      "parent": "g0al00",
+      "order": "w",
+      "title": "Accepted leaf",
+      "status": "accepted",
+      "flags": [
+        "p2"
+      ],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "user",
+      "draft": false,
+      "created": "",
+      "updated": "",
+      "rev": 3,
+      "description": "",
+      "criteria": [],
+      "result": "",
+      "number": "2",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "a1b2c3",
+          "number": "1",
+          "title": "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+          "status": "accepted",
+          "result": "Merged; both dark surfaces carried over."
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "g0al00",
+          "number": "",
+          "title": "Örnek proje: v2 ile aynı okuma",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "bad001"
+    },
+    "error": "the file of item bad001 cannot be read (unknown status later); fix it by hand"
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "nothing here"
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "item.get",
+    "args": {},
+    "error": "which item? give its id, number or title"
+  }
+]
