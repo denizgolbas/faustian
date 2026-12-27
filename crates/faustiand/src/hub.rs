@@ -4338,6 +4338,16 @@ impl Handler for Hub {
         conn.reply(call.id, r);
     }
 
+    /// Said in the hub's log as v2 says it: `client connected` with the connection's label, the
+    /// name its hello gave (cut at 80 characters) and its role; never a token, a cookie or a path.
+    fn opened(&self, conn: &Conn) {
+        let name: String = conn.name().chars().take(80).collect();
+        (self.say)(
+            "client connected",
+            json!({"client": conn.label(), "name": name, "role": conn.role()}),
+        );
+    }
+
     fn closed(&self, conn: &Conn) {
         let _poke = PokeAfter(self);
         if self.test_ops {
