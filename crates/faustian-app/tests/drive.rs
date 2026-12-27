@@ -7946,8 +7946,8 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
     r.end(steps, "quit");
 }
 
-/// The rail's "Projeler": the projects view beside the rail. The hub here has no project, or no
-/// projects service yet, and the view says so. A project's items as the pane gives them
+/// The rail's "Projeler": the projects view beside the rail. The hub here has no project, and the
+/// view says so. A project's items as the pane gives them
 /// (`common::PROJECTS`) are drawn as design/ does: the phases and views with their counts, the
 /// items under their phase with their status, criteria and PR, one that could not be read with
 /// its error, and the picked one's details. A row picks its item; a view in the tree keeps its
@@ -7971,11 +7971,7 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
                     return h && !/okunuyor/.test(h.textContent) ? h.textContent : null;",
                 "timeout_ms": 20000}),
         )?;
-        assert!(
-            ["Projeler okunamadı", "Bu bilgisayarda proje yok"]
-                .contains(&said["text"].as_str().unwrap_or_default()),
-            "{said}"
-        );
+        assert_eq!(said["text"], "Bu bilgisayarda proje yok", "{said}");
         let places = shell(
             "return [...document.querySelectorAll('#root .ajan .fa-places .fa-place')].map(p => [p.textContent, p.getAttribute('aria-current')]);",
         )?;
@@ -8170,20 +8166,8 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
     let s = Scratch::new();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../faustiand/tests/fixtures/projects");
-    fn copy(from: &std::path::Path, to: &std::path::Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for e in std::fs::read_dir(from).unwrap() {
-            let e = e.unwrap();
-            let (a, b) = (e.path(), to.join(e.file_name()));
-            if e.file_type().unwrap().is_dir() {
-                copy(&a, &b);
-            } else {
-                std::fs::copy(&a, &b).unwrap();
-            }
-        }
-    }
-    copy(&fixture.join("repo"), &s.work());
-    copy(&fixture.join("home"), &s.user());
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
     let work = std::fs::canonicalize(s.work()).unwrap();
     let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
     let text = std::fs::read_to_string(&runtime).unwrap();
@@ -8224,6 +8208,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
                groups: q('.fa-pj-grp td').map(t => t.textContent), \
                rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
                banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
+               bad: q('tbody tr[data-item^=\"bad\"] .fa-pj-sub .mono').map(m => m.textContent), \
                det: det ? [det.querySelector('h2').textContent, det.querySelectorAll('.crit').length, (det.querySelector('.fa-pj-who .nm') || {}).textContent || null] : null };",
         )?;
         r.call(
@@ -8275,6 +8260,12 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
             seen["banner"]
                 .as_str()
                 .is_some_and(|b| b.starts_with("2 madde okunamadı.")),
+            "{seen}"
+        );
+        // The file of one that could not be read, from the project's folder on.
+        assert_eq!(
+            seen["bad"],
+            json!(["items/bad001.md", "items/bad002.md"]),
             "{seen}"
         );
         assert_eq!(

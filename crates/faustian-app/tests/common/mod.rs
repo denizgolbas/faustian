@@ -383,3 +383,17 @@ pub fn events(out: &Output) -> Vec<serde_json::Value> {
 /// A project's view as the shell pane gives it (`areaData.projects`: the hub's `project.list`
 /// and `project.snapshot`): three phases, the seven statuses, an item that could not be read.
 pub const PROJECTS: &str = include_str!("project.json");
+
+/// Copies `from` into `to`, folders and files (a fixture into a test's folder).
+pub fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dest = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), &dest).unwrap();
+        }
+    }
+}
