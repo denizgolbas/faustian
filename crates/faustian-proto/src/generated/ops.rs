@@ -398,10 +398,10 @@ pub struct AgentStartArgs {
     /// The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nickname: Option<String>,
-    /// The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).
+    /// The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). None: the account's defaultModel (accounts.update) when its card has one, else the tool's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option.
+    /// The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option. None: the account card's defaultEffort when it has one, else the tool's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     /// The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking.
@@ -3850,8 +3850,8 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
             ArgInfo { name: "prompt", kind: "string", required: false, cli: false, description: "The first message." },
             ArgInfo { name: "nickname", kind: "string", required: false, cli: false, description: "The chat's name (Chat N by default; Sohbet N in a hub started with FAUSTIAN_LANG=tr)." },
-            ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value)." },
-            ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option." },
+            ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). None: the account's defaultModel (accounts.update) when its card has one, else the tool's own." },
+            ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option. None: the account card's defaultEffort when it has one, else the tool's own." },
             ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking." },
             ArgInfo { name: "worktree", kind: "boolean", required: false, cli: false, description: "Work in a new git worktree of the folder's repository instead of the folder itself (false by default). The hub picks its place (under its data root) and its branch (faustian/<repo>-<n>, from HEAD); the answer has the worktree's folder and branch. Refused BAD_ARGS worktree_no_repo {folder} when the folder is in no repository, FAILED worktree_failed {folder, error} when git cannot make it." },
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply to the first message (false by default)." },

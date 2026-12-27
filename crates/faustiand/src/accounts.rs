@@ -362,6 +362,22 @@ fn colour(v: &Value) -> Option<String> {
     ok.then(|| s.to_ascii_lowercase())
 }
 
+/// What `id`'s entry says its new chats start on, as `agent.start` names it: `model` (its
+/// `defaultModel`) and `effort` (its `defaultEffort`), each only when the entry says it well;
+/// none for an account with no entry or another tool's.
+pub fn start_defaults(entries: &[Value], id: &str) -> Vec<(&'static str, String)> {
+    let Some(e) = entries.iter().find(|e| e["id"].as_str() == Some(id)) else {
+        return Vec::new();
+    };
+    if e["tool"].as_str().is_some_and(|t| t != "claude") {
+        return Vec::new();
+    }
+    [("model", "defaultModel"), ("effort", "defaultEffort")]
+        .into_iter()
+        .filter_map(|(k, field)| clean(&e[field], ID_MAX).map(|v| (k, v)))
+        .collect()
+}
+
 /// Puts each account's entry on its `accounts.list` row: `label` (its name, in place of its
 /// folder's), `color`, `group`, `defaultModel` and `defaultEffort`, each only when the entry says
 /// it well. A row with no entry is as it was.
@@ -394,6 +410,28 @@ pub fn dress(rows: &mut [Value], entries: &[Value]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cards_default_model_and_effort_are_what_its_new_chats_start_on() {
+        let entries = vec![
+            json!({"id": "work", "tool": "claude", "defaultModel": " opus ", "defaultEffort": "high"}),
+            json!({"id": "half", "defaultModel": "haiku", "defaultEffort": "  "}),
+            json!({"id": "other", "tool": "codex", "defaultModel": "gpt-5"}),
+            json!({"id": "bare", "tool": "claude", "defaultModel": 7}),
+        ];
+        let on = |id: &str| start_defaults(&entries, id);
+        assert_eq!(
+            on("work"),
+            [
+                ("model", "opus".to_string()),
+                ("effort", "high".to_string())
+            ]
+        );
+        assert_eq!(on("half"), [("model", "haiku".to_string())]);
+        assert!(on("other").is_empty(), "another tool's card");
+        assert!(on("bare").is_empty(), "not said well");
+        assert!(on("none").is_empty(), "no card");
+    }
 
     #[test]
     fn a_name_is_made_a_folder_name_as_v2_does() {
