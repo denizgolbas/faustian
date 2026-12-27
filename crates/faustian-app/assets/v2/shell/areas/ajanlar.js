@@ -766,14 +766,15 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const keys = [
       railKey(s),
       JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id), focused]),
-      side ? JSON.stringify(['side', side.id, side.name, side.title, side.color, headState(side).textContent, focused]) : JSON.stringify([c && c.id, c && c.color, d, rightTab]),
+      side ? JSON.stringify(['side', side.id, side.name, side.title, side.color, side.toolName, side.account, side.model, headState(side).textContent, focused]) : JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
     const main = columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, side ? focused === c.id : null), () => (side ? sideColumn(side, focused === side.id) : contextColumn(c))], keys);
     main.classList.toggle('fa-split', !!side);
     return main;
   }
 
-  /** The chat beside the shown one: design/'s pane head (its mark, name and state, "Odakta aç",
+  /** The chat beside the shown one: design/'s pane head (its mark, name, "tool · account · model"
+   * and state, "Odakta aç",
    * "Yan sohbeti kapat") over the place its chat island is laid in. */
   function sideColumn(c, focused) {
     const col = el('section', `panel chat fa-side${focused ? ' fa-focus' : ''}`);
@@ -781,6 +782,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const head = el('div', 'pane-head');
     const name = el('h2', 'nm ell', c.name);
     if (c.title) { name.title = c.title; }
+    const meta = el('span', 'fa-meta ell', [c.toolName, c.account, c.model].filter(Boolean).join(' · '));
     const acts = el('span', 'acts');
     const act = (iconName, tip, op) => {
       const x = el('button', `iconbtn sm fa-${op}`);
@@ -792,7 +794,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       return x;
     };
     acts.append(act('expand', 'Odakta aç', 'paneExpand'), act('x', 'Yan sohbeti kapat', 'paneClose'));
-    head.append(avatar(c.name, c.color, null, 'sm'), name, headState(c), el('span', 'grow'), acts);
+    head.append(avatar(c.name, c.color, null, 'sm'), name, meta, headState(c), el('span', 'grow'), acts);
     col.append(head, el('div', 'slot'));
     return col;
   }
