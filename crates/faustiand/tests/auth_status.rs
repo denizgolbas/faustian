@@ -187,15 +187,29 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
     );
     assert!(row.get("signIn").is_none(), "{row}");
     // The same again is no news, even with the folder written again meanwhile as it was (what
-    // the agent said is kept anew, but the accounts read the same).
+    // the agent said is kept anew, but who the account is signed in as reads the same). The
+    // word may be taken in after its turn ended: the row then says one chat less at work, and
+    // only that.
     sign_in(&folder);
     send(&c, &chat, "auth-account").await;
     answered(&c, &chat, 4).await;
 
     // Signed out in the terminal (the folder changes): the folder says again.
     std::fs::remove_file(folder.join(".claude.json")).unwrap();
-    let row = changed(&mut events).await;
-    assert_eq!(row["signedIn"], false, "{row}");
+    let row = loop {
+        let row = changed(&mut events).await;
+        if row["signedIn"] == false {
+            break row;
+        }
+        assert_eq!(
+            (&row["auth"], &row["running"]),
+            (
+                &json!({"kind": "account", "label": "Claude Max"}),
+                &json!(0)
+            ),
+            "no news of the sign-in: {row}"
+        );
+    };
     assert!(
         row.get("auth").is_none(),
         "what the agent said is past: {row}"
