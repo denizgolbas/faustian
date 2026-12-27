@@ -73,6 +73,20 @@ pub async fn run_keeping(
 ) {
     let mut pane = ChatPane::new(&chat).keeping_drafts(drafts);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
+    // What the user does in the chat (send, take back, steer, stop, answer…) reaches the hub in
+    // the order it was done, one call after the other: each was its own task, and two messages
+    // sent one right after another could wait in the other order. The hub answers these at
+    // once; reads (a page, the accounts), the subscription and a setting ([`in_order`]) still
+    // go side by side.
+    let (acts_tx, mut acts_rx) = mpsc::unbounded_channel::<Call>();
+    tokio::spawn({
+        let (app, done) = (app.clone(), done_tx.clone());
+        async move {
+            while let Some(call) = acts_rx.recv().await {
+                carry(app.clone(), call, done.clone()).await;
+            }
+        }
+    });
     let mut events: Option<EventStream> = None;
     let mut outs = pane.start();
     loop {
@@ -88,7 +102,11 @@ pub async fn run_keeping(
                     if call.op == "chat.subscribe" {
                         events = None;
                     }
-                    tokio::spawn(carry(app.clone(), call, done_tx.clone()));
+                    if in_order(call.op) {
+                        let _ = acts_tx.send(call);
+                    } else {
+                        tokio::spawn(carry(app.clone(), call, done_tx.clone()));
+                    }
                 }
             }
         }
@@ -134,7 +152,17 @@ async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
     }
 }
 
-/// One hub call, as its own task.
+/// Whether `op` is something the user did, to reach the hub in order. Not a read, and not
+/// `chat.option`: the hub answers it only once the agent took it (up to its start limit), and a
+/// stop or a message must not wait behind an agent that is slow to.
+fn in_order(op: &str) -> bool {
+    !matches!(
+        op,
+        "chat.subscribe" | "chat.page" | "accounts.list" | "chat.option"
+    )
+}
+
+/// One hub call.
 async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
     let Call { op, args, tag } = call;
     if op == "chat.subscribe" {

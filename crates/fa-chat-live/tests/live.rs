@@ -268,7 +268,6 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
                 Some(json!({ "text": text, "attachments": [], "mode": "queue" })),
             ))
         };
-        // One after the other: two sends may reach the hub in either order.
         page_tx.send(send("hold")).unwrap();
         loop {
             let b = post(&mut post_rx).await.b.unwrap();
@@ -276,13 +275,22 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
                 break;
             }
         }
-        page_tx.send(send("geri al")).unwrap();
-        loop {
-            let b = post(&mut post_rx).await.b.unwrap();
-            if b["meta"]["queued"] == json!(["geri al"]) {
-                break;
-            }
+        // Messages sent one right after another wait in the order they were sent (each hub
+        // call was its own task, and two of them could reach the hub the other way round).
+        let burst = ["geri al", "iki", "üç", "dört", "beş", "altı"];
+        for text in burst {
+            page_tx.send(send(text)).unwrap();
         }
+        let queued = loop {
+            let b = post(&mut post_rx).await.b.unwrap();
+            if b["meta"]["queued"]
+                .as_array()
+                .is_some_and(|q| q.len() == burst.len())
+            {
+                break b["meta"]["queued"].clone();
+            }
+        };
+        assert_eq!(queued, json!(burst), "in the order sent");
         page_tx
             .send(PageIn::App(Envelope::event(
                 "chat.unqueue",
