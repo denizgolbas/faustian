@@ -800,6 +800,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(unsaved.code.as_deref(), Some("not_saved"));
     assert_eq!(unsaved.resolved, Some(true));
+    // A stop its agent did not answer in time: the hub gave the turn up; no args.
+    let forced: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5e",
+            "text": "The agent did not answer the stop; the chat is free again.",
+            "code": "stop_forced", "args": {}}))
+        .unwrap();
+    assert_eq!(forced.code.as_deref(), Some("stop_forced"));
+    assert!(forced.args.is_some_and(|a| a.is_empty()));
     // An agent of the team stopped the chat's turn: who.
     let stopped: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5d",

@@ -137,6 +137,8 @@ struct Session {
     agent: Option<Arc<Agent>>,
     session_id: Option<SessionId>,
     busy: bool,
+    /// The turns sent so far: which one a stop waits on ([`Hub::give_up_turn`]).
+    turn_no: u64,
     queue: VecDeque<Waiting>,
     /// Open permission questions: item id → the agent's request and the item's `n`.
     perms: HashMap<String, (PermissionId, usize)>,
@@ -349,6 +351,7 @@ impl Session {
             agent: None,
             session_id: None,
             busy: false,
+            turn_no: 0,
             queue,
             perms: HashMap::new(),
             saved_session: None,
@@ -1049,6 +1052,11 @@ fn at_the_limit(chat: &Chat, n: Notice, error: &str) -> Notice {
 /// The least time between two `accounts.changed` for what agents said of rate limits: a turn's
 /// usage updates come one after another.
 const RATE_TELL_GAP: Duration = Duration::from_secs(2);
+
+/// How long a stopped turn waits for its agent to end it (`chat.stop`, ACP `session/cancel`)
+/// before the hub gives it up and the chat is free again ([`Hub::give_up_turn`]): v2's 5 s
+/// (session.js `cancel`). A constant until the limit registry (0zx3k0) has it.
+pub const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// [`Hub::rate_heard`]'s clock.
 #[derive(Default)]
@@ -3656,6 +3664,7 @@ impl Hub {
             set_waiting(e);
             let s = &mut e.session;
             s.busy = true;
+            s.turn_no += 1;
             s.cost_before = s.cost.as_ref().map(|c| c.0);
             // A new turn: its plan is a new item.
             s.plan = None;
@@ -4193,12 +4202,57 @@ impl Hub {
             && let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id)
         {
             agent.cancel(sid);
+            // An agent that never answers the stop would keep the chat busy for good.
+            let (key, turn) = (e.chat.key.clone(), e.session.turn_no);
+            let me = self.me.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(STOP_GRACE).await;
+                if let Some(me) = me.upgrade() {
+                    me.give_up_turn(&key, turn);
+                }
+            });
         }
         let answer = json!({"chat": e.chat.key, "state": e.chat.state});
         // The user's "stop" cuts its chain of team messages.
         let key = e.chat.key.clone();
         self.team_cut(&mut chats, &key, false);
         Ok(answer)
+    }
+
+    /// A stopped turn its agent did not end within [`STOP_GRACE`] (it is still turn `turn`):
+    /// the hub lets it go, as v2 does. Its tool calls still open fail, a notice says so
+    /// (`stop_forced`), the chat is idle and its next waiting message goes. The agent runs on;
+    /// what its turn's answer says when it comes late ends no turn ([`Agent::let_turn_go`]).
+    fn give_up_turn(self: &Arc<Self>, key: &str, turn: u64) {
+        let gave_up = self.with_chat(key, |e| {
+            if !e.session.busy || e.session.turn_no != turn {
+                return false;
+            }
+            if let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id) {
+                agent.let_turn_go(sid);
+            }
+            cancel_perms(e);
+            e.chat.close_open();
+            end_tools(e);
+            e.chat.set_stop("interrupted", None);
+            e.chat.notice(&Notice::new(
+                "stop_forced",
+                json!({}),
+                "The agent did not answer the stop; the chat is free again.",
+            ));
+            let mut reply = e.chat.last_reply();
+            reply.push_str("\n(stopped by the user)");
+            team_ops::answer_out(e, reply);
+            end_turn(e)
+        });
+        if gave_up != Some(true) {
+            return;
+        }
+        (self.say)("chat.stop_forced", json!({"chat": key}));
+        if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
+            self.team_answer(key, out);
+        }
+        self.next_turn(key);
     }
 
     /// `permission.answer`: the user's choice for an open permission question.
