@@ -198,5 +198,12 @@
       "item": "w0mzyq",
       "state": "runs"
     }
+  ],
+  "not_equivalent": [
+    {
+      "path": "test/link-hub.test.js",
+      "hub": "rust",
+      "why": "its two fake windows speak v2's window protocol (role window, a chats list, requests answered by the window), which v3's hub does not serve: v3 keeps the chats itself (faustian-hub-wire server.rs, role window gets bye PROTOCOL)"
+    }
   ]
 }

@@ -117,7 +117,7 @@ Bu kuralların düşebildiğini `tests/cannot_be_fooled.rs` gösterir. Sahte bir
 
 Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR) kendiliğinden koşar; ikili yokken o iş atlanır. Elle `--hub=rust` ikilisiz koşulursa her dosya "iletimde" görünür ve notu "no Rust hub binary yet" olur. Bütün dosyaları iletimde olan bir rust koşusu tasarım gereği 0 ile çıkar, yani iş yeşil görünür; tek işaret rapordaki yüzde ve iletim tablosudur. Hub'ın tel biçimi v2 ile birebir aynı olduğu sürece testlerde değişecek bir şey yok. Rust hub'ın kâhin için üç sözleşmesi var:
 - `<bin> <yol>/hub.js` biçiminde başlatılır; ikinci argümanı yok sayabilir.
-- Hazır olunca `~/.faustian/run/hub.json` dosyasına `{"pid": <kendi pid'i>, "build": "rust", "state": "ready"}` yazar (HUB-05 biçimi).
+- Hazır olunca `~/.faustian/run/hub.json` dosyasına `{"pid": <kendi pid'i>, "build": "dev", "state": "ready"}` yazar (HUB-05 biçimi; faustiand `dev` yazar). Preload ona `FAUSTIAN_HOME=<testin HOME'u>/.faustian` verir.
 - Testlerin hub'a ortamdan verdiği değişkenleri v2'nin hub'ı gibi uygular. 824d0c7'de 29 dosyanın hub koduna geçirdikleri:
   - `FAUSTIAN_JOBS_SYSTEM_STUB` (`jobs/alarm.js`): launchd, systemd ve Görev Zamanlayıcı'ya dokunma, yalnız yaz. Uygulanmazsa test gerçek sistem zamanlayıcısına iş kurar; `jobs-schedule` bunun için.
   - `FAUSTIAN_TEST_AGENT` (`jobs/runner.js`, `core/agents.js`): gerçek ajan yerine test ajanı.
@@ -126,5 +126,7 @@ Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR
   - `FAUSTIAN_JOBS_KILL_MS`, `FAUSTIAN_JOBS_QUOTA_MS` (`jobs/runner.js`): iş öldürme ve kota süreleri.
   - `FAUSTIAN_MACHINES_LOOPBACK`, `FAUSTIAN_MACHINES_PAIR_MS`, `FAUSTIAN_MACHINES_PING_MS` (`remote/hub.js`, `remote/peers.js`): makineleri yerel döngüde eşle, süreler.
   - `FAUSTIAN_CHAT`, `FAUSTIAN_CHAT_TOKEN`, `FAUSTIAN_JOB`, `FAUSTIAN_RUN`, `FAUSTIAN_MCP_TOKEN` test ayarı değil, hub'ın çocuklarına verdiği oturum bağlamıdır; protokolün parçası olarak aynen uygulanır.
+
+**Eşdeğer olamayan dosyalar.** v3'ün hub'ının bilerek yapmadığı bir şeye dayanan bir dosya, manifest'in `not_equivalent` listesine yazılır: `{path, hub: "rust", why}`. Böyle bir dosya yine koşulur ama o hub için hiçbir zaman yeşil sayılmaz; notu `not equivalent: <why>` olur. Kırmızıysa kırmızı kalır. Liste yalnız `rust`'ı adlandırabilir, yalnız manifest'in hub testlerini ve her girdinin bir sebebi olmalı; yoksa `verify` kırmızıdır. Bugün tek girdi `link-hub`: iki sahte penceresi v2'nin pencere protokolünü konuşuyor, v3'ün hub'ı ise pencere sunmuyor. Kontrollerinin v3 karşılıkları faustiand'ın testlerindedir.
 
 SEA derlemesi `ORACLE_TRACE=1` ile adım adım izlenir.
