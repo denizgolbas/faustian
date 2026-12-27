@@ -192,6 +192,9 @@ fn exited(title: &str, exit: &Value) -> Envelope {
     if let Some(code) = exit["code"].as_i64().filter(|_| exit["signal"].is_null()) {
         b["code"] = json!(code);
     }
+    if let Some(signal) = exit["signal"].as_str() {
+        b["signal"] = json!(signal.chars().take(64).collect::<String>());
+    }
     Envelope::event("term.state", Some(b))
 }
 
@@ -459,6 +462,19 @@ pub async fn run(
                                 let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
                             }
                             show = Some(Show::Again);
+                        }
+                        "term.rerun" => {
+                            if let Some((t, _)) = &term {
+                                let t = t.clone();
+                                let args = json!({ "term": t, "cols": size.0, "rows": size.1 });
+                                show = Some(match app.hub().call_raw("term.rerun", args).await {
+                                    // The same tab, or (again) the account's other sign-in,
+                                    // which runs.
+                                    Ok(r) => Show::Tab(r["term"].as_str().map_or(t, str::to_string)),
+                                    // Gone, or running again: as it is now.
+                                    Err(_) => Show::Tab(t),
+                                });
+                            }
                         }
                         "term.pick" => {
                             if let Some(t) = b["term"].as_str()
@@ -956,6 +972,10 @@ mod tests {
             "${p} is running in the ${t} terminal. Close it?",
             "tabFailed: \"hata ile çıktı\"",
             "tabFailed: \"exited with an error\"",
+            "Süreç ${c} koduyla çıktı.",
+            "The process exited with code ${c}.",
+            "rerun: \"Yeniden çalıştır\"",
+            "rerun: \"Run again\"",
         ] {
             assert!(js.contains(w), "{w}");
         }
@@ -1001,12 +1021,15 @@ mod tests {
             envs[1].b,
             Some(json!({"state": "exited", "title": "zsh", "code": 2}))
         );
-        // Ended by a signal: no code.
+        // Ended by a signal: no code, the signal.
         let e = exited(
             "zsh",
             &json!({"code": 1, "signal": "Hangup", "closed": true}),
         );
-        assert_eq!(e.b, Some(json!({"state": "exited", "title": "zsh"})));
+        assert_eq!(
+            e.b,
+            Some(json!({"state": "exited", "title": "zsh", "signal": "Hangup"}))
+        );
 
         // As faustiand's `term.list` answers.
         let list = json!({"terms": [

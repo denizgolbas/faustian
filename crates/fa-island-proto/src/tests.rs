@@ -574,6 +574,7 @@ fn the_terminal_island_sends_only_its_own_messages() {
         env("term.input", json!({"data": "ls ışık\r"})),
         env("term.resize", json!({"cols": 120, "rows": 30})),
         env("term.restart", json!({})),
+        env("term.rerun", json!({})),
         env("term.pick", json!({"term": "t2"})),
         env("term.new", json!({})),
         env("term.close", json!({"term": "t2"})),
@@ -610,6 +611,11 @@ fn the_terminal_island_sends_only_its_own_messages() {
     let no_claude = json!({"state": "failed", "why": "sign_in_no_claude",
                            "command": "curl -fsSL https://claude.ai/install.sh | bash"});
     assert!(check_host(&state(no_claude)).is_ok(), "why it did not open");
+    let stopped = json!({"state": "exited", "title": "make", "signal": "Terminated"});
+    assert!(
+        check_host(&state(stopped)).is_ok(),
+        "the signal that ended it"
+    );
     assert!(
         !check_host(&state(
             json!({"state": "failed", "command": "x".repeat(1001)})

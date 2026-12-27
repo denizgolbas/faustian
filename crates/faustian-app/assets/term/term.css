@@ -138,6 +138,11 @@ html, body {
 .ask .ell {
   flex: 1;
 }
+/* The band over a terminal whose program ended with an error. */
+.ask.err {
+  background: var(--err-soft);
+  color: var(--err);
+}
 .btn {
   height: 24px;
   padding: 0 10px;
