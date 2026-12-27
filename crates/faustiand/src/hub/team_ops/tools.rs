@@ -287,8 +287,9 @@ impl Hub {
     /// (`mayCreateProjects`), in the caller's folder, one inside it, or a folder the hub's chats
     /// work in. The answer is the project's snapshot; a refusal keeps its code
     /// (`project_create_off`, `project_create_outside {folder, cwd}`, `project_create_home`,
-    /// `project_create_data {folder}`, `project_create_removed`), any other v2's words
-    /// (`project_create_refused`).
+    /// `project_create_data {folder}`, `project_create_removed`, and the app's own
+    /// `project_folder_missing {folder}`, `project_title_needed`, `project_exists {folder, id}`),
+    /// any other v2's words (`project_create_refused`).
     pub(in crate::hub) fn team_create_project(
         &self,
         me: &str,
@@ -326,6 +327,9 @@ impl Hub {
                 Some("project_create_home") => "project_create_home",
                 Some("project_create_data") => "project_create_data",
                 Some("project_create_removed") => "project_create_removed",
+                Some("project_folder_missing") => "project_folder_missing",
+                Some("project_title_needed") => "project_title_needed",
+                Some("project_exists") => "project_exists",
                 _ => "project_create_refused",
             };
             let args = detail.get("args").cloned().unwrap_or_else(|| json!({}));

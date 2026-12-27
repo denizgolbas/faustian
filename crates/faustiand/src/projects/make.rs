@@ -69,7 +69,9 @@ pub struct Agent {
     pub chat: String,
 }
 
-/// `project.create`: the snapshot of the project made, or of the one brought back.
+/// `project.create`: the snapshot of the project made, or of the one brought back. A refusal
+/// keeps v2's words with a code for the page (`project_folder_missing {folder}`,
+/// `project_title_needed`, `project_exists {folder, id}`).
 pub fn call(home: Option<&Path>, args: &Map<String, Value>) -> Result<Value, HubError> {
     let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
     make(home, args, None)
@@ -220,11 +222,19 @@ fn make(
     let folder = crate::places::plain(resolve(Path::new(&text(Some(&json!(given)), 10000))));
     // A folder, followed through a link as v2's statSync does.
     if given.is_empty() || !std::fs::metadata(&folder).is_ok_and(|m| m.is_dir()) {
-        return Err(bad("the folder does not exist"));
+        return Err(write::bad_coded(
+            "project_folder_missing",
+            json!({"folder": given}),
+            "the folder does not exist",
+        ));
     }
     let title = frontmatter::js_trim(&text(args.get("title"), 200)).to_string();
     if title.is_empty() {
-        return Err(bad("a project needs a title"));
+        return Err(write::bad_coded(
+            "project_title_needed",
+            json!({}),
+            "a project needs a title",
+        ));
     }
     let base = home
         .map(|h| h.join(".faustian").join("projects"))
@@ -260,8 +270,12 @@ fn make(
         return Ok(snap);
     }
     let all = Projects::discover(home, &[folder.to_string_lossy().into_owned()]);
-    if all.list.iter().any(|p| same_path(&p.folder, &folder)) {
-        return Err(bad("this folder already has a project"));
+    if let Some(p) = all.list.iter().find(|p| same_path(&p.folder, &folder)) {
+        return Err(write::bad_coded(
+            "project_exists",
+            json!({"folder": folder.to_string_lossy(), "id": p.id}),
+            "this folder already has a project",
+        ));
     }
     let mut taken: HashSet<String> = all.list.iter().map(|p| p.id.clone()).collect();
     if let Ok(rd) = std::fs::read_dir(&base) {
