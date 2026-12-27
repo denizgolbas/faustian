@@ -7384,8 +7384,8 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
 
 /// The shell page hears where the hub is, for its rail (`shell.pageMsg {page: "hub", msg:
 /// {type: "hubStatus", state, note?}}`, a `faustian-page` event): ready once the hub is; when
-/// the hub dies, lost with the top bar's words while the link brings a new one, then ready
-/// again.
+/// the hub dies, lost with what the rail says while the link brings a new one, then ready
+/// again. The rail's foot says it; the top bar says nothing of the hub.
 #[test]
 fn the_shell_page_hears_where_the_hub_is() {
     let s = Scratch::new();
@@ -7422,17 +7422,24 @@ fn the_shell_page_hears_where_the_hub_is() {
         )?;
         assert_eq!(
             heard["text"],
-            "hubStatus:lost (hizmet: bağlantı koptu, yeniden bağlanıyor…) | hubStatus:ready",
+            "hubStatus:lost (hub bağlantısı koptu, yeniden bağlanıyor…) | hubStatus:ready",
             "what the page heard: {heard}"
         );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .fa-hub.ready",
+                "text": "hub hazır", "timeout_ms": 10000}),
+        )?;
+        let label = r.call("query", json!({"test_id": "app.label.hub"}))?;
+        assert_eq!(label, json!([]), "the top bar says nothing of the hub");
         Ok(())
     })();
     r.end(steps, "quit");
 }
 
-/// The hub dies under the open app (killed outright, as a crash would): the top bar says the
+/// The hub dies under the open app (killed outright, as a crash would): the rail says the
 /// connection dropped and that it is connecting again; the link starts a new hub on its own,
-/// the top bar is ready again, the list still has the chat, and the chat, read back from the
+/// the rail says it is ready again, the list still has the chat, and the chat, read back from the
 /// disk, shows its earlier answer and answers a new message.
 #[test]
 fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
@@ -7464,10 +7471,10 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         let after = r.seq()?;
         // (Ended at once, as a crash would: `kill -9`, `taskkill /F` on Windows.)
         assert!(Scratch::kill(old), "the hub {old} was not ended");
-        // Said in the top bar while it lasts (the restart takes a moment, but may be quick).
+        // Said in the rail while it lasts (the restart takes a moment, but may be quick).
         let lost = r.event("hub_lost", after)?;
         assert_eq!(
-            lost["says"], "hizmet: bağlantı koptu, yeniden bağlanıyor…",
+            lost["says"], "hub bağlantısı koptu, yeniden bağlanıyor…",
             "{lost}"
         );
         let back = r.event("hub_back", after)?;
@@ -7477,15 +7484,10 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
         );
         let new = s.hub_pid().ok_or("no hub runs after the crash")?;
         assert_ne!(new, old, "a new hub was started");
-        assert!(
-            back["says"]
-                .as_str()
-                .is_some_and(|t| t.starts_with("hizmet: hazır")),
-            "{back}"
-        );
         r.call(
-            "wait_for",
-            json!({"cond": {"test_id": "app.label.hub", "text": back["says"]}, "timeout_ms": 10000}),
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .fa-hub.ready",
+                "text": "hub hazır", "timeout_ms": 10000}),
         )?;
         r.call(
             "island.wait_for",

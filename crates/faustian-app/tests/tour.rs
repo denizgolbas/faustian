@@ -599,9 +599,8 @@ struct Words {
     /// A message that waited when the hub ended: its word, and its ↑'s name.
     held: &'static str,
     send_now: &'static str,
-    /// The top bar while the hub is gone, and how it begins when it is back.
+    /// The rail while the hub is gone.
     lost: &'static str,
-    ready: &'static str,
     /// In the notice of an account that is not signed in.
     signed_out: &'static str,
     /// How the notices of what is still to install begin (the `claude` command, Node.js, the
@@ -650,8 +649,7 @@ const TR: Words = Words {
     not_kept: " saklanamadı: ",
     held: "Gönderilmedi",
     send_now: "Şimdi gönder",
-    lost: "hizmet: bağlantı koptu, yeniden bağlanıyor…",
-    ready: "hizmet: hazır",
+    lost: "hub bağlantısı koptu, yeniden bağlanıyor…",
     signed_out: "henüz giriş yapmamış",
     setup: [
         "Claude Code (`claude` komutu) kurulu değil; giriş için gerekli.",
@@ -696,8 +694,7 @@ const EN: Words = Words {
     not_kept: " could not be kept: ",
     held: "Not sent",
     send_now: "Send now",
-    lost: "service: the connection dropped, connecting again…",
-    ready: "service: ready",
+    lost: "the hub connection dropped, connecting again…",
     signed_out: "is not signed in",
     setup: [
         "Claude Code (the `claude` command) is not installed; signing in needs it.",
@@ -1006,7 +1003,7 @@ fn what_goes_wrong(w: &Words) {
         no_turkish_left(d, w, "while a turn runs")?;
 
         // 6. The hub dies under the open window, in the middle of that turn and with a message
-        // waiting behind it: the top bar says that the connection dropped and is being made
+        // waiting behind it: the rail says that the connection dropped and is being made
         // again, then that it is ready. The window stays; the message that waited is in the
         // queue still, held: it says that it was not sent, a reader is told, and its ↑ sends it
         // now (✕ would take it back). After that the next message is answered too, and a new
@@ -1038,9 +1035,7 @@ fn what_goes_wrong(w: &Words) {
         assert_eq!(lost["says"], w.lost, "{lost}");
         let back = event(d, "hub_back", t)?;
         assert!(
-            back["says"]
-                .as_str()
-                .is_some_and(|t| t.starts_with(w.ready)),
+            back["accounts"].as_array().is_some_and(|a| !a.is_empty()),
             "{back}"
         );
         d.there("chat", "#go[data-act=\"send\"]")?;
@@ -2054,18 +2049,14 @@ fn nothing_of_the_machine_reaches_the_app_of_a_test() {
     driven_on_machine(&machine, &s, &drv, None, &no_stand_in, "quit", |d| {
         event(d, "hub_ready", 0)?;
         event(d, "ready", 0)?;
-        // Turkish, in the page and in the top bar.
+        // Turkish, in the page and in the rail's foot.
         text_in(
             d,
             "shell",
             "#root section.panel.chat > .none.fa-setup",
             "Önce kurulum",
         )?;
-        d.call(
-            "wait_for",
-            json!({"cond": {"test_id": "app.label.hub", "text": "hizmet: hazır · claude"},
-                "timeout_ms": WAIT_MS}),
-        )?;
+        text_in(d, "shell", "#root .ajan .inbox .fa-hub.ready", "hub hazır")?;
         // Nothing an agent runs on is found: not the machine's programs, not its adapter.
         let lacks = d.shell(
             "return [...document.querySelectorAll('.none.fa-setup .fa-need')]\

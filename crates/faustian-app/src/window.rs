@@ -554,7 +554,7 @@ impl AppWindow {
         Self {
             started,
             smoke: args.smoke,
-            // What the top bar says beside the hub: only what went wrong or is under way, not
+            // What the top bar says: only what went wrong or is under way, not
             // the window's state ("yükleniyor", "hazır", "sohbet" said nothing to a user).
             status: if shell.is_some() {
                 ""
@@ -907,11 +907,11 @@ impl AppWindow {
                 self.hub_state = Some(FromHub::Ready { accounts });
                 self.smoke_done(cx);
             }
-            // The hub died or stopped under a running app: said in the top bar until the link
-            // is back (it starts a hub that crashed); nothing is closed meanwhile.
+            // The hub died or stopped under a running app: the rail says so until the link is
+            // back (it starts a hub that crashed); nothing is closed meanwhile.
             FromHub::Lost { why } => {
                 let state = FromHub::Lost { why: why.clone() };
-                let says = hub::status_text(Some(&state));
+                let says = hub::lost_note(Some(&state));
                 self.hub_state = Some(state);
                 report(
                     "hub_lost",
@@ -924,11 +924,7 @@ impl AppWindow {
                 let ids: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
                 self.accounts = accounts.clone();
                 self.hub_state = Some(FromHub::Ready { accounts });
-                let says = hub::status_text(self.hub_state.as_ref());
-                report(
-                    "hub_back",
-                    json!({"ms": ms(self.started), "accounts": ids, "says": says}),
-                );
+                report("hub_back", json!({"ms": ms(self.started), "accounts": ids}));
             }
             // Signed in or out in a terminal: the top bar's buttons are the accounts now, and
             // the shell pane reads them again (the list, and the new agent dialog if it is open:
@@ -2052,10 +2048,6 @@ impl Render for AppWindow {
                                     div().text_color(tok(T.tx_2)).child(self.status.clone())
                                 }),
                             )
-                            .child({
-                                let text = hub::status_text(self.hub_state.as_ref());
-                                drive::tag(div(), "app.label.hub".into(), &text).child(text)
-                            })
                             .child(div().flex().gap_1().children(buttons)),
                     ),
             )
