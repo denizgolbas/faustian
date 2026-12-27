@@ -114,6 +114,26 @@
   /** Each code block gets its own copy button. */
   function copyButtons(pres) { pres.forEach((pre) => { const b = document.createElement('button'); b.className = 'copy'; b.dataset.act = 'copyCode'; b.textContent = T('copy'); pre.prepend(b); }); }
 
+  /** The ends of the blocks that grow as an answer streams, and where in their element what they get goes. */
+  const GROWS = { P: ['</p>', (el) => el], UL: ['</ul>', (el) => el], OL: ['</ol>', (el) => el], PRE: ['</code></pre>', (el) => el.querySelector('code')] };
+
+  /** When block `now` is block `was` with more before its end, adds that to `el` (the element drawn
+   * from `was`) and says so; else leaves it. A streaming paragraph was built again whole, every
+   * line and break of it, at each update: by tens of thousands of nodes a turn. */
+  function grewAtEnd(el, was, now) {
+    const g = GROWS[el && el.tagName];
+    if (!g) { return false; }
+    const [end, into] = g;
+    if (!was.endsWith(end) || !now.endsWith(end)) { return false; }
+    const head = was.slice(0, -end.length);
+    if (!now.startsWith(head)) { return false; }
+    const more = now.slice(head.length, -end.length);
+    const target = into(el);
+    if (!more || !target || more.toLowerCase().includes(end.slice(0, end.indexOf('>')))) { return false; }
+    target.insertAdjacentHTML('beforeend', more);
+    return true;
+  }
+
   /** An answer's text into its node: drawn whole the first time; after that only from its first block
    * that changed, as a streaming answer changes only its last (the web view's memory grew with every
    * drawing of the whole answer, and was not given back). */
@@ -130,6 +150,9 @@
     const was = node.faBlocks;
     let same = 0;
     while (same < was.length && same < now.length && was[same] === now[same]) { same++; }
+    // The first changed block only grew at its end (a paragraph's next line, a list's next item, a
+    // code block's next line): what it got is added to its element, the rest of it kept.
+    if (same < was.length && same < now.length && md.children.length === was.length && grewAtEnd(md.children[same], was[same], now[same])) { same++; }
     while (md.children.length > same) { md.lastElementChild.remove(); }
     md.insertAdjacentHTML('beforeend', now.slice(same).join(''));
     copyButtons([...md.children].slice(same).filter((n) => n.tagName === 'PRE'));
@@ -354,26 +377,30 @@
     }
     let tail = log.querySelector('.tail');
     if (!tail) { tail = document.createElement('div'); tail.className = 'tail'; log.append(tail); } else { log.append(tail); }
+    // The tail is built again only when it says something else (it was at every update of a turn).
+    let cls, html;
     if (!order.length && !busy()) {
-      tail.className = 'tail empty';
-      tail.innerHTML = `<b>${esc(meta.nickname)}</b>${esc(T('ready', toolName(), meta.account.label))}`;
+      cls = 'tail empty';
+      html = `<b>${esc(meta.nickname)}</b>${esc(T('ready', toolName(), meta.account.label))}`;
     } else if (busy()) {
-      tail.className = 'tail working';
+      cls = 'tail working';
       const key = meta.waking ? 'waking' : meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
       const subs = order.filter((id) => { const i = items.get(id); return i && i.kind === 'subagent' && i.state === 'running'; }).length;
-      tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(subs === 1 ? T('subRunning1') : T('subRunning', subs)) : ''}</span>`;
+      html = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(subs === 1 ? T('subRunning1') : T('subRunning', subs)) : ''}</span>`;
     } else if (meta.outcome && ['children', 'interrupted', 'limit'].includes(meta.outcome.key)) {
       // Its turn is over but the work is not (chatoutcome.js): sub-tasks still run, it stopped half
       // way ("Devam et"), or on the account's limit (another account takes it over).
       const o = meta.outcome;
-      tail.className = `tail outcome ${o.key === 'children' ? 'working' : o.key}`;
+      cls = `tail outcome ${o.key === 'children' ? 'working' : o.key}`;
       const act = o.key === 'interrupted' ? `<button class="btn" data-act="continueTurn">${esc(T('outcomeContinue'))}</button>`
         : o.key === 'limit' && (meta.accounts || []).length ? `<button class="btn" data-act="balanceOtherAccount">${esc(T('outcomeOtherAccount'))}</button>` : '';
-      tail.innerHTML = `<i>${o.key === 'children' ? '✱' : '⏸'}</i><span>${esc(o.text || '')}</span>${act}`;
+      html = `<i>${o.key === 'children' ? '✱' : '⏸'}</i><span>${esc(o.text || '')}</span>${act}`;
     } else {
-      tail.className = 'tail';
-      tail.innerHTML = '';
+      cls = 'tail';
+      html = '';
     }
+    if (tail.className !== cls) { tail.className = cls; }
+    if (tail.faHtml !== html) { tail.innerHTML = html; tail.faHtml = html; }
     // Before the scroll below: the card makes the log shorter.
     if (PHONE) { pinAsks(); }
     if (stick) { log.scrollTop = log.scrollHeight; }
