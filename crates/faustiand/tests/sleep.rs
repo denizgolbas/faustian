@@ -2,7 +2,8 @@
 //! `chats.sleepAfterMinutes` (15 by default; 0: never) a chat with nothing going on has its
 //! agent stopped, shows `sleeping`, and its next message wakes it with its session taken up
 //! (`session/load`). A chat at work, asking, with a process of its agent's still running, or
-//! with a timer inside its agent does not sleep; the limit changes at once. Only the stand-in
+//! with a timer inside its agent does not sleep, nor one the rule cannot check; the limit changes
+//! at once. Woken, a chat's record, settings and automatic approval are as they were. Only the stand-in
 //! agent, in scratch folders; a minute is made short (`FAUSTIAN_SLEEP_MINUTE_MS`).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -162,6 +163,91 @@ async fn an_idle_chat_sleeps_and_its_next_message_wakes_it_with_its_session() {
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 
+/// Each setting's id and current value, from a page's meta.
+fn settings(p: &Value) -> Vec<(String, String)> {
+    p["meta"]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            (
+                o["id"].as_str().unwrap().into(),
+                o["current"].as_str().unwrap().into(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_wakes_as_it_slept_its_record_settings_and_automatic_approval_the_same() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // The app's connection (only it turns automatic approval on); every round is the test's.
+    let mut o = opts(&root, 1, Some(3_600_000));
+    o.link.role = faustian_proto::Role::Ui;
+    let c = HubClient::connect(o).await.unwrap();
+    sleep_after(&c, 1).await;
+    let work = dir.path().join("with-effort");
+    let chat = start(&c, &work, "hello").await;
+    for (option, value) in [("mode", "plan"), ("model", "opus"), ("effort", "high")] {
+        c.call_raw(
+            "chat.option",
+            json!({"chat": chat, "option": option, "value": value}),
+        )
+        .await
+        .unwrap();
+    }
+    c.call_raw(
+        "chat.autoApprove",
+        json!({"chat": chat, "on": true, "confirmed": "yes"}),
+    )
+    .await
+    .unwrap();
+    let before = page(&c, &chat).await;
+    let chosen = vec![
+        ("mode".to_string(), "plan".to_string()),
+        ("model".into(), "opus".into()),
+        ("effort".into(), "high".into()),
+    ];
+    assert_eq!(settings(&before), chosen, "{}", before["meta"]);
+
+    assert_eq!(round(&c).await[&chat], "slept");
+    let asleep = row(&c, &chat).await;
+    assert_eq!(
+        (&asleep["sleeping"], &asleep["autoApprove"]),
+        (&json!(true), &json!(true)),
+        "asleep, still approving by itself: {asleep}"
+    );
+
+    // Woken: the agent the settings were set on is gone; the new one is set the same.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "options?"}))
+        .await
+        .unwrap();
+    answered(&c, &chat, "options?").await;
+    let after = page(&c, &chat).await;
+    let items = after["items"].as_array().unwrap();
+    let echo = items.iter().rev().find(|i| i["kind"] == "agent").unwrap();
+    assert_eq!(echo["text"], "echo: options? [mode=plan model=opus]");
+    assert_eq!(settings(&after), chosen, "{}", after["meta"]);
+    assert_eq!(after["meta"]["autoApprove"], true, "{}", after["meta"]);
+    // The record as it was, the new turn after it: nothing twice, no replayed history.
+    let had = before["items"].as_array().unwrap();
+    assert_eq!(&items[..had.len()], &had[..], "the record before the sleep");
+    let new: Vec<&Value> = items[had.len()..].iter().map(|i| &i["kind"]).collect();
+    assert_eq!(
+        new,
+        [&json!("user"), &json!("agent")],
+        "{:?}",
+        &items[had.len()..]
+    );
+    assert!(
+        !items.iter().any(|i| i["text"] == "replayed"),
+        "the history session/load replays is not added again"
+    );
+    assert_eq!(row(&c, &chat).await["autoApprove"], true);
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_chat_with_work_left_does_not_sleep_and_0_keeps_every_chat_awake() {
     let dir = scratch();
@@ -199,6 +285,14 @@ async fn a_chat_with_work_left_does_not_sleep_and_0_keeps_every_chat_awake() {
     assert_eq!(round(&c).await, json!({}), "0: the rule is off");
 
     sleep_after(&c, 1).await;
+    // Unsure, awake: a process tree that cannot be read lets none sleep.
+    let blind = c
+        .call_raw("test.sleepRound", json!({"noTree": true}))
+        .await
+        .unwrap()["chats"]
+        .clone();
+    assert_eq!(blind[&quiet], "noCheck", "{blind}");
+    assert_eq!(row(&c, &quiet).await["sleeping"], false);
     let seen = round(&c).await;
     assert_eq!(
         seen[&busy],

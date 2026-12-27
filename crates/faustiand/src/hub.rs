@@ -95,8 +95,9 @@
 //! - `test.drop {client}` → `{dropped}`: ends that connection (`welcome.client`) with no `bye`
 //! - `test.limit {key, value?}` → `{key, value}`: sets a row of the limit registry's stand-in
 //!   ([`crate::limits`]; no `value`: back to its default); one out of its range is refused
-//! - `test.sleepRound` → `{chats: {<key>: slept | why it stays awake}}`: a round of the sleep rule
-//!   now ([`sleeper`]), each chat whose agent is awake with what it found
+//! - `test.sleepRound {noTree?}` → `{chats: {<key>: slept | why it stays awake}}`: a round of the
+//!   sleep rule now ([`sleeper`]), each chat whose agent is awake with what it found; `noTree`:
+//!   as if the process tree could not be read
 //! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
 //!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
@@ -160,6 +161,9 @@ struct Session {
     /// The settings `agent.start` asked for (`model`, `effort`, `mode`: kind and value), set
     /// once its session is open, before its first message goes.
     start_with: Vec<(&'static str, String)>,
+    /// The settings a chat had when it went to sleep (id, value; its model first): set again, as
+    /// v2 sets them, once its next agent has taken its session up; one refused stays the agent's.
+    wake_with: Vec<(String, String)>,
     /// Handed over (`chat.handover`) and to close once the new chat is at work
     /// ([`handover`]).
     handover: Option<Handover>,
@@ -356,6 +360,7 @@ impl Session {
             nested: HashMap::new(),
             compactions: HashMap::new(),
             start_with: Vec::new(),
+            wake_with: Vec::new(),
             handover: None,
             team_token: None,
             turn_hops: 0,
@@ -3146,6 +3151,29 @@ impl Hub {
                 )),
             }
         }
+        // A chat woken from sleep: its settings again, said nowhere (v2's restoreOptions).
+        let wanted = self
+            .with_chat(key, |e| std::mem::take(&mut e.session.wake_with))
+            .unwrap_or_default();
+        for (id, value) in wanted {
+            let rows = options::parse(&agent.config_options(&sid));
+            let Some(now) = rows.iter().find(|o| o["id"] == id.as_str()) else {
+                continue;
+            };
+            let offered = now["choices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| c["value"] == value.as_str());
+            if now["current"] == value.as_str() || !offered {
+                continue;
+            }
+            let _ = tokio::time::timeout(start_limit(), agent.set_config_option(&sid, &id, &value))
+                .await;
+            if !self.is_current(key, agent) {
+                return;
+            }
+        }
         let rows = options::parse(&agent.config_options(&sid));
         self.with_chat(key, |e| {
             for n in &notes {
@@ -4449,7 +4477,8 @@ impl Handler for Hub {
             "test.sleepRound" if self.test_ops => {
                 let (me, conn, id) = (self.arc(), conn.clone(), call.id);
                 tokio::spawn(async move {
-                    let seen = me.sleep_round().await;
+                    let blind = args.get("noTree").and_then(Value::as_bool) == Some(true);
+                    let seen = me.sleep_round(blind).await;
                     conn.reply(id, Ok(json!({"chats": seen})));
                 });
                 return;

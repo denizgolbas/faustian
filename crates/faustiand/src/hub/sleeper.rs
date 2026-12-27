@@ -169,7 +169,7 @@ impl Hub {
                         return;
                     }
                 }
-                hub.sleep_round().await;
+                hub.sleep_round(false).await;
             }
         });
     }
@@ -186,7 +186,8 @@ impl Hub {
     /// with an agent awake, by key: `slept`, or why it stays awake (v2's reason keys: `recent`,
     /// `agent`, `state`, `permission`, `toolCall`, `scheduled`…, `noCheck`, `background`,
     /// `mcpChild`); `test.sleepRound` gives it.
-    pub(super) async fn sleep_round(self: &Arc<Self>) -> Map<String, Value> {
+    /// `blind` (a test's): as if the process tree could not be read.
+    pub(super) async fn sleep_round(self: &Arc<Self>, blind: bool) -> Map<String, Value> {
         let mut seen = Map::new();
         let after = crate::limits::sleep_after(&*self.limits.lock().unwrap()).unwrap_or_else(|e| {
             (self.say)("limits.unread", json!({"error": e.to_string()}));
@@ -240,7 +241,8 @@ impl Hub {
         }
         let root = self.root.clone();
         let found = tokio::task::spawn_blocking(move || {
-            let procs = processes();
+            // Not read: no agent is found in it, so none sleeps.
+            let procs = if blind { Vec::new() } else { processes() };
             candidates
                 .into_iter()
                 .map(|c| {
@@ -314,6 +316,22 @@ impl Hub {
         s.scheduled.clear();
         s.self_turn_at = None;
         s.self_turn_started_at = None;
+        // Its settings come back on its next agent, its model first (v2's order).
+        let mut wake_with: Vec<(bool, String, String)> = e
+            .chat
+            .options
+            .iter()
+            .filter_map(|o| {
+                let (id, current) = (o["id"].as_str()?, o["current"].as_str()?);
+                Some((
+                    o["category"] != "model",
+                    id.to_string(),
+                    current.to_string(),
+                ))
+            })
+            .collect();
+        wake_with.sort_by_key(|(later, _, _)| *later);
+        s.wake_with = wake_with.into_iter().map(|(_, id, v)| (id, v)).collect();
         e.chat.close_open();
         e.chat.options.clear();
         e.chat.commands.clear();
