@@ -3,8 +3,9 @@
 //! half done:
 //!
 //! 1. [`check`] writes and makes nothing. It refuses as v2 does: a draft ("accept the plan
-//!    first"), an item accepted or dropped, one blocked by items not done yet, no account (the
-//!    one given, else the one it last used; code `account_missing`). v3 adds `expectRev`, the
+//!    first"; v3's code `item_draft`), an item accepted or dropped (`item_closed {status}`),
+//!    one blocked by items not done yet (`item_blocked {blockers}`, their ids), no account
+//!    (the one given, else the one it last used; `account_missing`). v3 adds `expectRev`, the
 //!    revision the caller read, and the hub's own account checks (`account_invalid`,
 //!    `sign_in_needed`, `setup_needed`).
 //! 2. [`worktree`]: in a git repository (unless `folder: "main"`), the item's own worktree and
@@ -83,9 +84,10 @@ impl Started {
     }
 }
 
-/// A refusal with its code for the page to say it in its words (`{code, args}`).
-fn coded(mut e: HubError, code: &str) -> HubError {
-    e.detail = json!({"code": code, "args": {}}).as_object().cloned();
+/// A refusal with its code and args for the page to say it in its words (`{code, args}`; the
+/// message stays v2's English).
+fn coded(mut e: HubError, code: &str, args: Value) -> HubError {
+    e.detail = json!({"code": code, "args": args}).as_object().cloned();
     e
 }
 
@@ -190,10 +192,18 @@ pub fn check<'a>(
     }
     let root = p.root_id();
     if now.draft {
-        return Err(bad("a draft cannot be started; accept the plan first"));
+        return Err(coded(
+            bad("a draft cannot be started; accept the plan first"),
+            "item_draft",
+            json!({}),
+        ));
     }
     if ["accepted", "dropped"].contains(&now.status.as_str()) {
-        return Err(bad(format!("the item is {}", now.status)));
+        return Err(coded(
+            bad(format!("the item is {}", now.status)),
+            "item_closed",
+            json!({"status": now.status}),
+        ));
     }
     let waits = model::blockers(&p.items, &now, p.deps_need());
     if !waits.is_empty() {
@@ -208,7 +218,11 @@ pub fn check<'a>(
                     .unwrap_or_else(|| id.clone())
             })
             .collect();
-        return Err(bad(format!("the item is blocked by {}", names.join(", "))));
+        return Err(coded(
+            bad(format!("the item is blocked by {}", names.join(", "))),
+            "item_blocked",
+            json!({"blockers": waits}),
+        ));
     }
     let runtime_file = all.base.join(&p.id).join("runtime.json");
     let (_, mut runtime) = read_runtime(&runtime_file, &p.folder);
@@ -219,7 +233,11 @@ pub fn check<'a>(
         account = said("account");
     }
     if account.is_empty() {
-        return Err(coded(bad("which account? give account"), "account_missing"));
+        return Err(coded(
+            bad("which account? give account"),
+            "account_missing",
+            json!({}),
+        ));
     }
     account_ok(&account)?;
     // The log can take the start, before anything is made.
@@ -282,7 +300,13 @@ pub fn worktree(plan: &Plan) -> Result<Option<git::Worktree>, HubError> {
     };
     git::ensure_worktree(&plan.p.folder, &plan.now.id, branch, from)
         .map(Some)
-        .map_err(|e| coded(failed(e), "item_worktree_failed"))
+        .map_err(|e| {
+            coded(
+                failed(e.clone()),
+                "item_worktree_failed",
+                json!({"error": e}),
+            )
+        })
 }
 
 /// What the agent works in and is told: the item as it is now, where it belongs, what it

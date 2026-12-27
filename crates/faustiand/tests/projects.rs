@@ -836,8 +836,9 @@ fn code_of(r: &Result<Value, LinkError>) -> Option<Value> {
 }
 
 /// An item's start refused before anything is made: a connection but the app's
-/// (`item_start_ui_only`), no account given nor used before (`account_missing`), an account
-/// not signed in (`sign_in_needed`, looked at as with the real agent). No file, branch,
+/// (`item_start_ui_only`), v2's refusals with their codes (a draft, an item closed, one
+/// blocked), no account given nor used before (`account_missing`), an account not signed in
+/// (`sign_in_needed`, looked at as with the real agent). No file, branch,
 /// worktree or chat is left.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -872,6 +873,16 @@ async fn a_start_is_refused_before_anything_is_made() {
         said.push((format!("{role:?}"), r));
         c.close().await;
     }
+    let mut v2s = Vec::new();
+    for id in ["h7j8k9", "a1b2c3", "d4e5f6"] {
+        let r = app
+            .call_raw("item.start", json!({"item": id, "account": "claude"}))
+            .await;
+        v2s.push(match r {
+            Err(LinkError::Hub { detail, .. }) => detail.map(Value::Object),
+            other => panic!("{id}: {other:?}"),
+        });
+    }
     let none = app.call_raw("item.start", json!({"item": "t6v7w8"})).await;
     let signed_out = app
         .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
@@ -891,6 +902,15 @@ async fn a_start_is_refused_before_anything_is_made() {
             "{role}: {r:?}"
         );
     }
+    // v2's refusals (its English words) with a code and args, for the page's words.
+    assert_eq!(
+        v2s,
+        [
+            Some(json!({"code": "item_draft", "args": {}})),
+            Some(json!({"code": "item_closed", "args": {"status": "accepted"}})),
+            Some(json!({"code": "item_blocked", "args": {"blockers": ["h7j8k9"]}})),
+        ]
+    );
     assert_eq!(code_of(&none), Some(json!("account_missing")), "{none:?}");
     assert_eq!(
         code_of(&signed_out),
