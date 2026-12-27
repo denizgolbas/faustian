@@ -1,0 +1,670 @@
+//! Terminals for the hub (plan/05-deep §6, HUB-33).
+//!
+//! A [`Terminal`] is one program on a PTY (a Unix PTY, ConPTY on Windows) with:
+//!
+//! - a **byte ring** of its last output ([`ring::Ring`], 8 MB by default), addressed by `u64`
+//!   offsets counted from its first byte, so a viewer that comes back can ask for what it missed;
+//! - a **server-side screen** ([`screen::Screen`]) fed the same bytes, for [`Snapshot`]s and to
+//!   answer terminal queries while nobody watches;
+//! - any number of **viewers** ([`Viewer`]). A viewer that falls more than its limit behind
+//!   (2 MB by default) is not sent more bytes; once it has read what it was sent it gets a
+//!   [`Output::Gap`] with a snapshot and goes on from there (§6.4).
+//!
+//! [`Terminal::close`] hangs up the program's whole process group (Unix: `SIGHUP`, then `SIGKILL`
+//! after a grace of 3 s; Windows: the pseudo console is closed, then the job object the program
+//! runs in is terminated). Faustian's own variables (`FAUSTIAN_*`) never reach a terminal.
+//! Output is never logged here.
+
+pub mod ring;
+pub mod screen;
+
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+pub use screen::Snapshot;
+
+/// Bytes of output a terminal keeps for viewers that come back (plan/05-deep §6.2).
+pub const RING_BYTES: usize = 8 * 1024 * 1024;
+/// Lines of scrollback the server-side screen keeps for snapshots. Older output is still in the
+/// byte ring; S6 measured ~30 MB for a full terminal with 10,000 lines (finding 2).
+pub const HISTORY_LINES: usize = 2_000;
+/// Time between the hang-up and the kill in [`Terminal::close`].
+pub const CLOSE_GRACE: Duration = Duration::from_secs(3);
+/// Bytes a viewer may have unread before it is skipped to a snapshot (§6.4: "after 2 MB behind").
+pub const VIEWER_LIMIT: usize = 2 * 1024 * 1024;
+/// How long the exit waits for the last output once the program is gone. ConPTY gives no end of
+/// file while the pseudo console is open (S6 finding 6).
+const DRAIN: Duration = Duration::from_secs(2);
+
+/// A terminal's size in cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Size {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl Size {
+    fn at_least_one(self) -> Size {
+        Size {
+            cols: self.cols.max(1),
+            rows: self.rows.max(1),
+        }
+    }
+
+    fn pty(self) -> PtySize {
+        let s = self.at_least_one();
+        PtySize {
+            cols: s.cols,
+            rows: s.rows,
+            pixel_width: 0,
+            pixel_height: 0,
+        }
+    }
+}
+
+/// What to run in a new terminal.
+#[derive(Clone, Debug)]
+pub struct Spawn {
+    /// The program; `None` runs the user's login shell.
+    pub program: Option<String>,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    /// Variables set on top of the environment (they win over `TERM` and `COLORTERM`).
+    pub env: Vec<(String, String)>,
+    /// Start from this process's environment (without `FAUSTIAN_*`); otherwise from an empty one.
+    pub inherit_env: bool,
+    pub size: Size,
+    pub ring_bytes: usize,
+    pub history_lines: usize,
+    pub close_grace: Duration,
+}
+
+impl Spawn {
+    /// `program` with `args`, in this process's environment, 80×24.
+    pub fn program(program: impl Into<String>, args: &[&str]) -> Spawn {
+        Spawn {
+            program: Some(program.into()),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..Spawn::shell()
+        }
+    }
+
+    /// The user's login shell, in this process's environment, 80×24.
+    pub fn shell() -> Spawn {
+        Spawn {
+            program: None,
+            args: Vec::new(),
+            cwd: None,
+            env: Vec::new(),
+            inherit_env: true,
+            size: Size { cols: 80, rows: 24 },
+            ring_bytes: RING_BYTES,
+            history_lines: HISTORY_LINES,
+            close_grace: CLOSE_GRACE,
+        }
+    }
+
+    fn command(&self) -> CommandBuilder {
+        let mut cb = match &self.program {
+            Some(p) => {
+                let mut cb = CommandBuilder::new(p);
+                cb.args(&self.args);
+                cb
+            }
+            None => CommandBuilder::new_default_prog(),
+        };
+        if self.inherit_env {
+            let own: Vec<OsString> = std::env::vars_os()
+                .map(|(k, _)| k)
+                .filter(|k| k.to_string_lossy().starts_with("FAUSTIAN_"))
+                .collect();
+            for k in own {
+                cb.env_remove(k);
+            }
+        } else {
+            cb.env_clear();
+        }
+        cb.env("TERM", "xterm-256color");
+        cb.env("COLORTERM", "truecolor");
+        for (k, v) in &self.env {
+            cb.env(k, v);
+        }
+        if let Some(cwd) = &self.cwd {
+            cb.cwd(cwd);
+        }
+        cb
+    }
+}
+
+/// How a terminal's program ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exit {
+    /// The exit code; 1 when a signal ended it (Unix) or it was terminated (Windows).
+    pub code: u32,
+    /// The signal that ended it, when one did (Unix).
+    pub signal: Option<String>,
+    /// [`Terminal::close`] ended it, rather than the program itself (S6 finding 5: the sign-in
+    /// card tells "the user closed it" from "it failed").
+    pub closed: bool,
+}
+
+/// What a viewer receives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// Output bytes starting at offset `at`.
+    Bytes { at: u64, data: Vec<u8> },
+    /// The viewer fell behind: the bytes from `from` up to `snapshot.at` were not sent. The
+    /// viewer redraws from the snapshot and goes on with the bytes after it.
+    Gap { from: u64, snapshot: Snapshot },
+    /// The program ended; nothing comes after.
+    Exit(Exit),
+}
+
+/// Where a viewer starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// The bytes from `from` (the offset the viewer asked for) to the present, still in the ring.
+    Replay { from: u64, data: Vec<u8> },
+    /// What the screen shows now (a first attach, or what was asked for fell out of the ring).
+    Snapshot(Snapshot),
+}
+
+impl Start {
+    /// The offset the viewer's first [`Output::Bytes`] starts at.
+    pub fn end(&self) -> u64 {
+        match self {
+            Start::Replay { from, data } => from + data.len() as u64,
+            Start::Snapshot(s) => s.at,
+        }
+    }
+}
+
+enum Msg {
+    Out(Output),
+    /// The viewer was skipped from here: it should catch up with a snapshot.
+    Behind,
+}
+
+struct Sub {
+    id: u64,
+    tx: Sender<Msg>,
+    /// Bytes sent and not read yet.
+    pending: Arc<AtomicUsize>,
+    limit: usize,
+    /// The offset from which bytes were skipped, while the viewer is behind.
+    behind: Option<u64>,
+}
+
+struct State {
+    screen: screen::Screen,
+    ring: ring::Ring,
+    subs: Vec<Sub>,
+    next_sub: u64,
+    exit: Option<Exit>,
+    closing: bool,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    exited: Condvar,
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    pid: Option<u32>,
+    grace: Duration,
+    #[cfg(windows)]
+    job: Option<win::Job>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        let mut w = lock(&self.writer);
+        let w = w.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
+        w.write_all(bytes)?;
+        w.flush()
+    }
+
+    /// Feeds one chunk of output to the screen, the ring and the viewers.
+    fn output(&self, bytes: &[u8]) {
+        let reply = {
+            let mut st = self.state();
+            let reply = st.screen.feed(bytes);
+            let at = st.ring.end();
+            st.ring.push(bytes);
+            st.subs.retain_mut(|sub| {
+                if sub.behind.is_some() {
+                    return true;
+                }
+                let pending = sub.pending.load(Ordering::SeqCst);
+                if pending + bytes.len() > sub.limit {
+                    sub.behind = Some(at);
+                    return sub.tx.send(Msg::Behind).is_ok();
+                }
+                sub.pending.fetch_add(bytes.len(), Ordering::SeqCst);
+                let out = Output::Bytes {
+                    at,
+                    data: bytes.to_vec(),
+                };
+                sub.tx.send(Msg::Out(out)).is_ok()
+            });
+            reply
+        };
+        // Written without the state lock: a program that does not read must not stop the
+        // viewers (S6 review note).
+        if !reply.is_empty() {
+            let _ = self.write(&reply);
+        }
+    }
+
+    fn ended(&self, exit: Exit) {
+        let mut st = self.state();
+        st.exit = Some(exit.clone());
+        st.subs
+            .retain(|sub| sub.tx.send(Msg::Out(Output::Exit(exit.clone()))).is_ok());
+        self.exited.notify_all();
+    }
+
+    /// Asks the program's process group to end (the first half of [`Terminal::close`]).
+    fn hang_up(&self) {
+        #[cfg(unix)]
+        {
+            match self.pid {
+                // portable-pty starts the program in a session of its own (setsid), so its pid
+                // is its process group.
+                // SAFETY: kill() has no memory effects; a stale group gives ESRCH.
+                Some(pid) => unsafe {
+                    libc::kill(-(pid as libc::pid_t), libc::SIGHUP);
+                },
+                None => {
+                    let _ = lock(&self.killer).kill();
+                }
+            }
+        }
+        #[cfg(windows)]
+        {
+            // Closing the pseudo console sends CTRL_CLOSE_EVENT to every process attached to it.
+            lock(&self.writer).take();
+            lock(&self.master).take();
+        }
+    }
+
+    /// Ends whatever is left of the program's processes (the second half of `close`).
+    fn kill_tree(&self) {
+        #[cfg(unix)]
+        if let Some(pid) = self.pid {
+            // SAFETY: as in hang_up.
+            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        if self.state().exit.is_none() {
+            let _ = lock(&self.killer).kill();
+        }
+    }
+}
+
+/// One program on a PTY. Dropping it closes the terminal.
+pub struct Terminal {
+    shared: Arc<Shared>,
+}
+
+impl Terminal {
+    /// Starts `spawn` on a new PTY.
+    pub fn open(spawn: Spawn) -> io::Result<Terminal> {
+        let size = spawn.size.at_least_one();
+        let pair = native_pty_system().openpty(size.pty()).map_err(err)?;
+        let mut child = pair.slave.spawn_command(spawn.command()).map_err(err)?;
+        drop(pair.slave);
+        let pid = child.process_id();
+        #[cfg(windows)]
+        let job = pid.and_then(win::Job::with);
+        let reader = pair.master.try_clone_reader().map_err(err)?;
+        let writer = pair.master.take_writer().map_err(err)?;
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                screen: screen::Screen::new(size, spawn.history_lines),
+                ring: ring::Ring::new(spawn.ring_bytes.max(1)),
+                subs: Vec::new(),
+                next_sub: 0,
+                exit: None,
+                closing: false,
+            }),
+            exited: Condvar::new(),
+            writer: Mutex::new(Some(writer)),
+            master: Mutex::new(Some(pair.master)),
+            killer: Mutex::new(child.clone_killer()),
+            pid,
+            grace: spawn.close_grace,
+            #[cfg(windows)]
+            job,
+        });
+
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let pump = shared.clone();
+        thread::Builder::new()
+            .name("term-read".into())
+            .spawn(move || read_loop(pump, reader, done_tx))?;
+        let waiter = shared.clone();
+        thread::Builder::new()
+            .name("term-wait".into())
+            .spawn(move || {
+                let status = child.wait();
+                let _ = done_rx.recv_timeout(DRAIN);
+                let closed = waiter.state().closing;
+                let exit = match status {
+                    Ok(s) => Exit {
+                        code: s.exit_code(),
+                        signal: s.signal().map(str::to_string),
+                        closed,
+                    },
+                    Err(_) => Exit {
+                        code: 1,
+                        signal: None,
+                        closed,
+                    },
+                };
+                waiter.ended(exit);
+                lock(&waiter.writer).take();
+                lock(&waiter.master).take();
+            })?;
+        Ok(Terminal { shared })
+    }
+
+    /// The program's process id.
+    pub fn pid(&self) -> Option<u32> {
+        self.shared.pid
+    }
+
+    /// Writes input to the program (keys, pasted text).
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.shared.write(bytes)
+    }
+
+    /// Changes the size; the last resize wins when several viewers share a terminal.
+    pub fn resize(&self, size: Size) -> io::Result<()> {
+        let size = size.at_least_one();
+        {
+            let master = lock(&self.shared.master);
+            let master = master.as_ref().ok_or(io::ErrorKind::BrokenPipe)?;
+            master.resize(size.pty()).map_err(err)?;
+        }
+        self.shared.state().screen.resize(size);
+        Ok(())
+    }
+
+    pub fn size(&self) -> Size {
+        self.shared.state().screen.size()
+    }
+
+    /// The number of bytes printed so far.
+    pub fn offset(&self) -> u64 {
+        self.shared.state().ring.end()
+    }
+
+    /// What the screen shows now.
+    pub fn snapshot(&self) -> Snapshot {
+        let st = self.shared.state();
+        st.screen.snapshot(st.ring.end())
+    }
+
+    /// A new viewer with the default limit ([`VIEWER_LIMIT`]).
+    pub fn attach(&self, since: Option<u64>) -> (Start, Viewer) {
+        self.attach_with_limit(since, VIEWER_LIMIT)
+    }
+
+    /// A new viewer that may have `limit` bytes unread before it is skipped to a snapshot.
+    /// With `since`, it starts with the bytes from that offset when the ring still has them;
+    /// otherwise with a snapshot. Taken under one lock with the subscription: no byte is lost
+    /// or sent twice between the start and the first [`Output::Bytes`] (S6 finding 3).
+    pub fn attach_with_limit(&self, since: Option<u64>, limit: usize) -> (Start, Viewer) {
+        let mut st = self.shared.state();
+        let start = match since.and_then(|from| st.ring.since(from).map(|d| (from, d))) {
+            Some((from, data)) => Start::Replay { from, data },
+            None => Start::Snapshot(st.screen.snapshot(st.ring.end())),
+        };
+        let (tx, rx) = mpsc::channel();
+        if let Some(exit) = st.exit.clone() {
+            let _ = tx.send(Msg::Out(Output::Exit(exit)));
+        }
+        let id = st.next_sub;
+        st.next_sub += 1;
+        let pending = Arc::new(AtomicUsize::new(0));
+        st.subs.push(Sub {
+            id,
+            tx,
+            pending: pending.clone(),
+            limit: limit.max(1),
+            behind: None,
+        });
+        let viewer = Viewer {
+            id,
+            rx,
+            pending,
+            shared: self.shared.clone(),
+        };
+        (start, viewer)
+    }
+
+    /// How the program ended, once it has.
+    pub fn exit(&self) -> Option<Exit> {
+        self.shared.state().exit.clone()
+    }
+
+    /// Waits at most `timeout` for the program to end.
+    pub fn wait_timeout(&self, timeout: Duration) -> Option<Exit> {
+        let deadline = Instant::now() + timeout;
+        let mut st = self.shared.state();
+        while st.exit.is_none() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return None;
+            }
+            st = self
+                .shared
+                .exited
+                .wait_timeout(st, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        st.exit.clone()
+    }
+
+    /// Ends the program and everything it started in its process group: a hang-up now, a kill
+    /// after the grace (3 s by default) for what is left. Returns at once; the exit comes to the
+    /// viewers with `closed: true`.
+    pub fn close(&self) {
+        {
+            let mut st = self.shared.state();
+            // Once the program has ended its pid may be another process's: nothing is sent.
+            if st.closing || st.exit.is_some() {
+                return;
+            }
+            st.closing = true;
+        }
+        self.shared.hang_up();
+        let shared = self.shared.clone();
+        let _ = thread::Builder::new()
+            .name("term-close".into())
+            .spawn(move || {
+                {
+                    let st = shared.state();
+                    // Only a grace: whether the program ended in it or not, what is left of
+                    // its process group goes.
+                    let _ = shared
+                        .exited
+                        .wait_timeout_while(st, shared.grace, |st| st.exit.is_none());
+                }
+                shared.kill_tree();
+            });
+    }
+}
+
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        if self.shared.state().exit.is_none() {
+            self.close();
+        }
+    }
+}
+
+fn read_loop(shared: Arc<Shared>, mut reader: Box<dyn Read + Send>, done: Sender<()>) {
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => shared.output(&buf[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    let _ = done.send(());
+}
+
+/// One viewer of a terminal. Dropping it stops the output to it.
+pub struct Viewer {
+    id: u64,
+    rx: Receiver<Msg>,
+    pending: Arc<AtomicUsize>,
+    shared: Arc<Shared>,
+}
+
+impl Viewer {
+    /// The next output; waits at most `timeout`. `Disconnected` after the exit was read.
+    pub fn recv_timeout(&self, timeout: Duration) -> Result<Output, RecvTimeoutError> {
+        let msg = self.rx.recv_timeout(timeout)?;
+        Ok(self.take(msg))
+    }
+
+    /// The next output when there is one.
+    pub fn try_recv(&self) -> Result<Output, TryRecvError> {
+        let msg = self.rx.try_recv()?;
+        Ok(self.take(msg))
+    }
+
+    /// Bytes sent to this viewer and not read yet.
+    pub fn pending(&self) -> usize {
+        self.pending.load(Ordering::SeqCst)
+    }
+
+    fn take(&self, msg: Msg) -> Output {
+        match msg {
+            Msg::Out(out) => {
+                if let Output::Bytes { data, .. } = &out {
+                    self.pending.fetch_sub(data.len(), Ordering::SeqCst);
+                }
+                out
+            }
+            // Everything sent before the skip has been read (the channel keeps order): catch up
+            // under the state lock, so the next bytes sent start where the snapshot ends.
+            Msg::Behind => {
+                let mut st = self.shared.state();
+                let at = st.ring.end();
+                let from = st
+                    .subs
+                    .iter_mut()
+                    .find(|s| s.id == self.id)
+                    .and_then(|s| s.behind.take())
+                    .unwrap_or(at);
+                Output::Gap {
+                    from,
+                    snapshot: st.screen.snapshot(at),
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.shared.state().subs.retain(|s| s.id != self.id);
+    }
+}
+
+/// portable-pty's errors are `anyhow::Error`s; only their text is kept.
+fn err(e: impl std::fmt::Display) -> io::Error {
+    io::Error::other(e.to_string())
+}
+
+#[cfg(windows)]
+mod win {
+    //! The job object a terminal's program runs in: `TerminateJobObject` ends the program and
+    //! everything it started, and `KILL_ON_JOB_CLOSE` does so when the hub goes away.
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    };
+
+    pub struct Job(HANDLE);
+
+    // SAFETY: a job handle may be used from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        /// A new job holding process `pid`; `None` when the system refuses.
+        pub fn with(pid: u32) -> Option<Job> {
+            // SAFETY: plain Win32 calls on handles this function owns; each is checked.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return None;
+                }
+                let job = Job(job);
+                let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let set = SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if set == 0 {
+                    return None;
+                }
+                let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                if process.is_null() {
+                    return None;
+                }
+                let assigned = AssignProcessToJobObject(job.0, process);
+                CloseHandle(process);
+                (assigned != 0).then_some(job)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: the handle is open while self lives.
+            unsafe { TerminateJobObject(self.0, 1) };
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closed once, here.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
