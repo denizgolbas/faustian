@@ -204,14 +204,35 @@ impl Run {
 /// Waits until the chat island has its place again after `after` (the first `chat_slot` that
 /// is not null: a dialog, or another chat being shown, takes it away for a moment) and its page
 /// is of that place's size. A call made to the page before that may be lost (Windows: the page
-/// did not answer) or find it laid out for its old size (Linux).
+/// did not answer) or find it laid out for its old size (Linux). Where the place was not taken
+/// away (no `chat_slot` comes: Linux, a hand-over), the place it has is the one said last.
 fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
     let mut at = after;
+    let mut first = true;
     let slot = loop {
-        let done = r.call(
+        let waited = r.call(
             "wait_for",
-            json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
-        )?;
+            json!({"cond": {"event": "chat_slot", "after": at},
+                "timeout_ms": if first { 3000 } else { 20000 }}),
+        );
+        let done = match waited {
+            Ok(done) => done,
+            Err(_) if first => {
+                let kept = r
+                    .call("events", json!({}))?
+                    .as_array()
+                    .and_then(|e| e.iter().rev().find(|e| e["name"] == "chat_slot").cloned())
+                    .map(|e| e["data"]["slot"].clone())
+                    .unwrap_or(Value::Null);
+                if !kept.is_null() {
+                    break kept;
+                }
+                first = false;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        first = false;
         at = done["event"]["seq"]
             .as_u64()
             .ok_or("an event without its seq")?;
