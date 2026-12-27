@@ -1365,19 +1365,24 @@ fn nickname_arg(v: Option<&str>) -> Result<Option<&str>, HubError> {
     Ok(n)
 }
 
-/// A team refusal said on the hub's own socket: its text, its code and arguments in `detail`.
+/// A team refusal said on the hub's own socket, as [`refused`] says one: its text, and its code
+/// and arguments in `detail`.
 fn notice_error(n: Notice) -> HubError {
     let code = match n.code {
         "team_auto_mode" => ErrorCode::Refused,
         "team_option_failed" | "team_not_running" | "team_closed" => ErrorCode::Failed,
         _ => ErrorCode::BadArgs,
     };
-    let mut e = HubError::new(code, n.text);
-    let mut detail = Map::new();
-    detail.insert("notice".into(), json!(n.code));
-    detail.insert("args".into(), n.args);
-    e.detail = Some(detail);
-    e
+    refused(code, n)
+}
+
+/// Automatic approval asked of anyone but the app's own connection.
+fn auto_approve_ui_only() -> Notice {
+    Notice::new(
+        "auto_approve_ui_only",
+        json!({}),
+        "Only the Faustian app turns a chat's automatic approval on or off.",
+    )
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
@@ -3217,6 +3222,17 @@ impl Hub {
     /// them.
     fn chat_set_option(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
         let go = (|| {
+            // Automatic approval is no option here: it is `chat.autoApprove`, the app's alone.
+            let auto = args.contains_key("autoApprove")
+                || args.get("option").and_then(Value::as_str) == Some("autoApprove");
+            if auto && conn.role() != Role::Ui {
+                return Err(refused(ErrorCode::Refused, auto_approve_ui_only()));
+            }
+            if auto {
+                return Err(bad(
+                    "chat.setOption: automatic approval is chat.autoApprove's, not an option",
+                ));
+            }
             let why =
                 faustian_proto::check_args("chat.setOption", Some(&Value::Object(args.clone())));
             if !why.is_empty() {
@@ -4311,14 +4327,7 @@ impl Hub {
     /// notice in the chat (`auto_approve_on`, `auto_approve_off`).
     fn set_auto_approve(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         if conn.role() != Role::Ui {
-            return Err(refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "auto_approve_ui_only",
-                    json!({}),
-                    "Only the Faustian app turns a chat's automatic approval on or off.",
-                ),
-            ));
+            return Err(refused(ErrorCode::Refused, auto_approve_ui_only()));
         }
         let name = args
             .get("chat")
