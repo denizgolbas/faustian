@@ -758,6 +758,10 @@
         "nickname": {
           "type": "string"
         },
+        "agentTitle": {
+          "type": "string",
+          "description": "As ChatSummary agentTitle: the title the chat's agent gave it, beside its nickname."
+        },
         "state": {
           "type": "string"
         },

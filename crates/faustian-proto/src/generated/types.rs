@@ -977,6 +977,10 @@ impl LimitItemActions {
 pub struct ChatMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nickname: Option<String>,
+    /// As ChatSummary agentTitle: the title the chat's agent gave it, beside its nickname.
+    #[serde(rename = "agentTitle")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
     #[serde(rename = "sessionId")]
@@ -1798,6 +1802,10 @@ pub struct ChatSummary {
     /// The project its folder is in, by name: the git repository it is in (the main one for a worktree, so a chat in a worktree the hub made is with the others of its repository), else the folder's own name; "" for the home folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The title the chat's agent gave it (Claude's adapter names its session), at most 120 characters; beside its name (nickname), never in place of it: a name the user gave, or Sohbet N, stays. Absent until the agent gives one. Saved with the chat.
+    #[serde(rename = "agentTitle")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_title: Option<String>,
     /// That project's folder (its real path), the same for every chat of it: the key to group chats by project.
     #[serde(rename = "projectPath")]
     #[serde(default, skip_serializing_if = "Option::is_none")]

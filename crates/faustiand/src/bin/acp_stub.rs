@@ -406,6 +406,14 @@ fn main() {
                             "_meta": {"claudeCode": {"parentToolUseId": "toolu_1"}}}}}),
                     );
                 }
+                if cue.contains("titled") {
+                    // The title the adapter gives the session.
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "session_info_update", "title": "Fix the login page",
+                            "updatedAt": "2026-12-27T10:00:00.000Z"}}}),
+                    );
+                }
                 if cue.contains("say-notice") {
                     // As the adapter: a notice to a client that takes them, else a quoted line
                     // in the agent's answer.

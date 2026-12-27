@@ -2958,6 +2958,17 @@ impl Hub {
                         }
                         false
                     }
+                    // The title the adapter gave the session (its own, not a subagent's): said
+                    // beside the chat's name, which stays.
+                    AgentEvent::Other { session, update }
+                        if update["sessionUpdate"] == "session_info_update"
+                            && !from_sub(&session) =>
+                    {
+                        if let Some(t) = update["title"].as_str() {
+                            e.chat.set_agent_title(t);
+                        }
+                        false
+                    }
                     // What the adapter tells the user (it sends these as notices, not as
                     // the agent's words, since the hub says it takes them).
                     AgentEvent::Other { update, .. } if update["sessionUpdate"] == "notice" => {

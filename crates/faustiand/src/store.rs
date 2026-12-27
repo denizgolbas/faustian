@@ -3,7 +3,7 @@
 //! a chat's content never goes to the log.
 //!
 //! The file: `{v: 1, key, nickname, account, folder, sessionId?, lastActivity, items, stop?,
-//! resetsAt?, queued?, queuedAttachments?, ...}`; the items are the chat's `ChatPage` items as they are.
+//! resetsAt?, queued?, queuedAttachments?, agentTitle?, ...}`; the items are the chat's `ChatPage` items as they are.
 
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
@@ -47,6 +47,8 @@ pub struct Saved {
     /// Their attachments, by place (`queuedAttachments`, written when one has any; as the user
     /// item says them, [`crate::attach`]).
     pub queued_attachments: Vec<Vec<Value>>,
+    /// The title its agent gave it (`agentTitle`), if any.
+    pub agent_title: Option<String>,
 }
 
 impl Saved {
@@ -97,6 +99,9 @@ impl Saved {
         if self.queued_attachments.iter().any(|a| !a.is_empty()) {
             v["queuedAttachments"] = json!(self.queued_attachments);
         }
+        if let Some(t) = &self.agent_title {
+            v["agentTitle"] = json!(t);
+        }
         v
     }
 
@@ -126,6 +131,7 @@ impl Saved {
                 .unwrap_or(0),
             stop: s("stop"),
             resets_at: v["resetsAt"].as_i64(),
+            agent_title: s("agentTitle"),
             queued: v["queued"]
                 .as_array()
                 .map(|q| {
@@ -324,6 +330,7 @@ mod tests {
             } else {
                 Vec::new()
             },
+            agent_title: (n == 10).then(|| "Fix the login page".into()),
         }
     }
 
