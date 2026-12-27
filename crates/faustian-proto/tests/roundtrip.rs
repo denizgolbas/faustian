@@ -415,6 +415,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     same::<ChatResumeData>(&resumed, "chat.resume");
     let flag = serde_json::json!({"chat": "hub:1", "flag": "important", "on": true});
     same::<ChatFlagData>(&flag, "chat.flag");
+    // v2's set_chat_flag: an agent's tool, with the message grant.
+    let row = op("chat.flag").unwrap();
+    assert_eq!(
+        (row.tool, row.grant, row.agents),
+        (Some("set_chat_flag"), "message", true)
+    );
     assert_eq!(check_args("chat.flag", Some(&flag)), "");
     assert_ne!(
         check_args(

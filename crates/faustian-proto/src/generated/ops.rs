@@ -767,11 +767,11 @@ pub struct ChatRenameData {
 /// `chat.flag` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatFlagArgs {
-    /// The chat: its key or its nickname.
+    /// The chat: its nickname or its key.
     pub chat: String,
-    /// The mark.
+    /// starred or important.
     pub flag: ChatFlagArgsFlag,
-    /// Set (true) or clear (false).
+    /// Set the mark (true) or clear it (false).
     pub on: bool,
 }
 
@@ -3578,9 +3578,9 @@ pub const OPS: &[OpInfo] = &[
     OpInfo {
         name: "chat.flag",
         area: "chats",
-        grant: "control",
-        tool: None,
-        agents: false,
+        grant: "message",
+        tool: Some("set_chat_flag"),
+        agents: true,
         agents_if: None,
         agent_grant: None,
         read_only: false,
@@ -3590,11 +3590,11 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["flag"]),
-        description: "Sets or clears one of a chat's marks: starred (followed) or important. Saved with the chat; its row (ChatSummary starred, important) says so.",
+        description: "Marks a chat for the user, or clears the mark: starred (followed: it stays in the Takipte group at the top of the user's chat list) or important (a flag: it comes first in its group). list_chats gives both as starred and important. Mark a chat when the user asks for it, or when it plainly needs their attention. Saved with the chat; its row (ChatSummary starred, important) says so.",
         args: &[
-            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
-            ArgInfo { name: "flag", kind: "string", required: true, cli: false, description: "The mark." },
-            ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "Set (true) or clear (false)." },
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its nickname or its key." },
+            ArgInfo { name: "flag", kind: "string", required: true, cli: false, description: "starred or important." },
+            ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "Set the mark (true) or clear it (false)." },
         ],
         has_data: true,
     },
