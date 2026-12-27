@@ -7392,8 +7392,12 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
 /// ⌘\ (`pane.split`, Pencere > "Yan yana böl"): the chat shown before goes beside the shown
 /// one, in its own island: the shown one on the left, the other on its right, neither under
 /// the other, each at least 360 px wide, as tall as each other. Each has its own chat and
-/// answers its own messages. Showing the one on the right (its row) changes their places; ⌘\
-/// again, the shown one is alone. Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
+/// answers its own messages. The shell page lays them out (`areaData.panes`): the right panel
+/// goes, the one beside has design/'s pane head (its name and state, "Odakta aç", "Yan sohbeti
+/// kapat"), and each island is laid where the page said (`layout`'s `slots`). Showing the one on
+/// the right (its row) changes their places; ⌘\ again, the shown one is alone. Split again, its
+/// head's "Yan sohbeti kapat" closes the one beside, and "Odakta aç" shows it alone. Pictures of
+/// each go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn two_chats_are_shown_side_by_side() {
     let s = Scratch::new();
@@ -7423,6 +7427,23 @@ fn two_chats_are_shown_side_by_side() {
                 .ok_or_else(|| format!("{island} has no place: {got}"))
         };
         let alone = place("chat", "1")?;
+        // Alone again: the page says the shown one's place is the whole column once more (a
+        // `chat_slot` as wide as it was alone), after the split's.
+        let whole_again = |after: u64| -> Result<(), String> {
+            let mut at = after;
+            loop {
+                let done = r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+                )?;
+                if done["event"]["data"]["slot"]["w"].as_f64() == Some(alone[2]) {
+                    return Ok(());
+                }
+                at = done["event"]["seq"]
+                    .as_u64()
+                    .ok_or("an event without its seq")?;
+            }
+        };
 
         let after = r.seq()?;
         r.call("menu.run", json!({"name": "Yan yana böl"}))?;
@@ -7459,6 +7480,48 @@ fn two_chats_are_shown_side_by_side() {
             (left[1], left[3]),
             (right[1], right[3]),
             "as tall as each other"
+        );
+        // The page's two columns, each with its head; no right panel. The islands are where it
+        // laid them: the same widths, as far apart.
+        let page = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const m = document.querySelector('#root .ajanlar.ajan'); \
+                const at = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.width)]; }; \
+                const side = m.querySelector('.fa-side'); \
+                return { split: m.classList.contains('fa-split'), ctxp: !!m.querySelector('.ctxp'), \
+                  slots: [...m.querySelectorAll(':scope > .panel.chat > .slot')].map(at), \
+                  head: side && [side.dataset.chat, side.querySelector('.pane-head h2').textContent, \
+                    side.querySelector('.pane-head .st').textContent, \
+                    [...side.querySelectorAll('.pane-head .acts button')].map(b => b.getAttribute('aria-label'))], \
+                  focus: [...m.querySelectorAll(':scope > .panel.chat.fa-focus h1')].map(h => h.textContent) };"}),
+        )?;
+        assert_eq!(
+            (&page["split"], &page["ctxp"]),
+            (&json!(true), &json!(false)),
+            "{page}"
+        );
+        assert_eq!(
+            page["head"],
+            json!([
+                first,
+                "Sohbet 1",
+                "Bitti",
+                ["Odakta aç", "Yan sohbeti kapat"]
+            ]),
+            "{page}"
+        );
+        assert_eq!(
+            page["focus"],
+            json!(["Sohbet 2"]),
+            "the shown one is at work: {page}"
+        );
+        let slots = page["slots"].as_array().cloned().unwrap_or_default();
+        assert_eq!(slots.len(), 2, "{page}");
+        let x = |i: usize, k: usize| slots[i][k].as_f64().unwrap_or(-1.0);
+        assert_eq!(
+            (left[2], right[2], right[0] - left[0]),
+            (x(0, 1), x(1, 1), x(1, 0) - x(0, 0)),
+            "where the page laid them: {page} {left:?} {right:?}"
         );
         assert!(
             !r.call("island.eval", json!({"island": "chat", "js": "return document.getElementById('log').textContent;"}))?
@@ -7508,7 +7571,63 @@ fn two_chats_are_shown_side_by_side() {
         r.call("key", json!({"keys": chord}))?;
         let gone = r.event("chat_side", after)?;
         assert!(gone["chat"].is_null(), "{gone}");
+        whole_again(after)?;
         assert_eq!(place("chat", "3")?, alone);
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-split) > .ctxp",
+                "timeout_ms": 10000}),
+        )?;
+
+        // Split again (Sohbet 1 shown, Sohbet 2 beside it): the one beside's "Yan sohbeti kapat"
+        // closes it.
+        let head = |op: &str| -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("#root .ajan .fa-side .pane-head .fa-{op}")}),
+            )?;
+            Ok(())
+        };
+        let after = r.seq()?;
+        r.call("key", json!({"keys": chord}))?;
+        assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
+        let after = r.seq()?;
+        head("paneClose")?;
+        assert!(r.event("chat_side", after)?["chat"].is_null());
+        drawn(&r, "echo: yandaki")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-split) > .ctxp",
+                "timeout_ms": 10000}),
+        )?;
+
+        // And again: its "Odakta aç" shows it alone, in the shown one's place.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": chord}))?;
+        assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
+        let after = r.seq()?;
+        head("paneExpand")?;
+        r.event("chat_side", after)?;
+        // Both in one tick: the two change places, then the one beside goes.
+        let sides: Vec<Value> = r
+            .call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "chat_side")
+            .map(|e| e["data"].clone())
+            .collect();
+        assert_eq!(sides.len(), 2, "{sides:?}");
+        assert_eq!(sides[0]["swapped"], true, "{sides:?}");
+        assert!(sides[1]["chat"].is_null(), "{sides:?}");
+        drawn(&r, "echo: soldaki")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 2",
+                "timeout_ms": 10000}),
+        )?;
+        whole_again(after)?;
+        assert_eq!(place("chat", "4")?, alone);
         Ok(())
     })();
     r.end(steps, "quit");
