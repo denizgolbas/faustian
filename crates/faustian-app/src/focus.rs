@@ -121,13 +121,15 @@ pub enum AppAction {
     NewChat,
     /// Put focus in the shell's search box (the list's, or the history's while it is open).
     Search,
+    /// The chat shown before beside the one shown now; again, the shown one alone.
+    Split,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
 /// for yet (they are still reported as an `action` event line). The chords come from the
 /// table (`s1-focus/keys/`), not from here: in `klavye` these are ⌘. (`agent.stop`), ⌘W
-/// (`pane.close`), ⌘Q (`app.quit`), ⌘1…⌘9 (`agent.goto {index}`), ⌘N (`agent.new`) and ⌘J
-/// or ⌘⇧J (`chat.new`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
+/// (`pane.close`), ⌘Q (`app.quit`), ⌘1…⌘9 (`agent.goto {index}`), ⌘N (`agent.new`), ⌘J
+/// or ⌘⇧J (`chat.new`) and ⌘\ (`pane.split`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
 /// composer instead), `plan03` binds it to ⌘J.
 ///
 /// With one window and one pane, closing the pane and quitting are both "close the window".
@@ -141,6 +143,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "agent.new" => Some(AppAction::NewAgent),
         "chat.new" => Some(AppAction::NewChat),
         "chat.search" => Some(AppAction::Search),
+        "pane.split" => Some(AppAction::Split),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
             .filter(|n| *n >= 1)
@@ -724,6 +727,8 @@ mod tests {
             search_msg().to_json(),
             r#"{"v":1,"t":"shell.pageMsg","b":{"page":"focus","msg":{"search":true}}}"#
         );
+        // ⌘\: the chat shown before beside the shown one.
+        assert_eq!(action(&key(&mut f, "cmd-\\")), Some(AppAction::Split));
         // Bound in the table, nothing in the app yet; and not bound at all.
         assert_eq!(action(&key(&mut f, "cmd-k")), None);
         assert_eq!(key(&mut f, "cmd-b"), vec![]);

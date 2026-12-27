@@ -256,9 +256,10 @@ fn read_items(dir: &Path) -> Items {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
+        let path = format!("items/{name}");
         items.insert(
             id.to_string(),
-            model::read_item(&text, id, &full.to_string_lossy()),
+            model::read_item(&text, id, &full.to_string_lossy(), &path),
         );
     }
     items
@@ -385,7 +386,27 @@ impl Project {
             .items
             .iter()
             .map(|(id, e)| match e {
-                Entry::Error { error, file } => json!({"id": id, "error": error, "file": file}),
+                Entry::Error {
+                    error,
+                    file,
+                    path,
+                    line,
+                    code,
+                    args,
+                } => {
+                    // v2's id, error and file; then what a page says it with (v3).
+                    let mut m = Map::new();
+                    m.insert("id".into(), json!(id));
+                    m.insert("error".into(), json!(error));
+                    m.insert("file".into(), json!(file));
+                    m.insert("path".into(), json!(path));
+                    if let Some(n) = line {
+                        m.insert("line".into(), json!(n));
+                    }
+                    m.insert("code".into(), json!(code));
+                    m.insert("args".into(), args.clone());
+                    Value::Object(m)
+                }
                 Entry::Item(it) => {
                     let mut m = it.public();
                     m.insert(

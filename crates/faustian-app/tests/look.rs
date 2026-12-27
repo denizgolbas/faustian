@@ -29,8 +29,10 @@
 //!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button;
 //!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan";
 //!   - `8-history.png`: the history after a turn that spent: the period's figures by account.
-//!   - `9-projects.png`: the rail's "Projeler" with a project's items (`common::PROJECTS`): the
-//!     phases and views, the items' table, the picked one's details.
+//!   - `9-projects-hub.png`: the rail's "Projeler" with the project the hub read from the app's
+//!     folder (faustiand's fixture): its phase, its items, the two it could not read;
+//!   - `9-projects.png`: the same view with the design's sample (`common::PROJECTS`): the
+//!     phases and views, every status, the items' table, the picked one's details.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -498,6 +500,12 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
     // home has v2's own card, "Ev klasörü", with no branch.
     std::fs::create_dir_all(s.work().join(".git")).unwrap();
     std::fs::write(s.work().join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    // A work-item project in the app's folder (the home), the one the hub's tests read.
+    common::copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../faustiand/tests/fixtures/projects/repo/.faustian"),
+        &s.user().join(".faustian"),
+    );
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let mut l = Look::start(&s, &drv);
     let steps = (|| {
@@ -812,7 +820,12 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
              if (!b) return 'none'; b.click(); return 'opened';",
         )?;
         assert_eq!(opened, "opened", "no projects button");
-        l.in_shell("#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3", "")?;
+        // The project the hub read, then the design's sample with every status.
+        l.in_shell(
+            "#root .ajan.fa-pjpage .fa-pj .fa-pj-det h2",
+            "Tasarım sistemi",
+        )?;
+        l.look("9-projects-hub.png")?;
         l.shell(&format!(
             "const el = window.FaustianProjects.screen({}, () => {{}}); \
              document.querySelector('#root .ajan.fa-pjpage .fa-pj').replaceWith(el); return true;",

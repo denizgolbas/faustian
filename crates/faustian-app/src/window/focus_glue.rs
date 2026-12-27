@@ -211,11 +211,12 @@ impl AppWindow {
         }
     }
 
-    /// The island a driver call names with `"island": "shell" | "chat"`; without a name the
-    /// one [`AppWindow::island`] gives.
+    /// The island a driver call names with `"island": "shell" | "chat" | "side"` (the chat
+    /// beside the shown one); without a name the one [`AppWindow::island`] gives.
     #[cfg_attr(not(feature = "automation"), allow(dead_code))]
     pub(crate) fn island_named(&self, name: Option<&str>) -> Option<&Island> {
         match name {
+            Some("side") => self.side.as_ref()?.page().map(|p| &p.island),
             Some(name) => self.focus_island(name),
             None => self.island(),
         }
@@ -403,6 +404,9 @@ impl AppWindow {
             // After the close question when an agent is at work (with the next tick:
             // `AppWindow::request_close` wants the window's context).
             Some(AppAction::CloseWindow) => self.close_wanted = true,
+            // The chat shown before beside the one shown now, or no longer (with the next
+            // tick: opening an island wants the window's context).
+            Some(AppAction::Split) => self.split_wanted = true,
             // Carried out with the next tick, like what a page asks for.
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();

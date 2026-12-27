@@ -324,7 +324,7 @@ async fn the_user_turns_a_team_off_and_stops_a_team_down_its_chain() {
     );
     answered(&c, &child, "echo: [The answer from").await;
 
-    // Off: its agent's tools open nothing at once, and the others no longer see it.
+    // Off: its agent's tools open nothing at once, and the others see it outside the team.
     let r = c
         .call_raw("chat.team", json!({"chat": child, "on": false}))
         .await
@@ -334,10 +334,11 @@ async fn the_user_turns_a_team_off_and_stops_a_team_down_its_chain() {
     let r = said(&c, &child, "team-call list_chats {}").await;
     assert!(r.contains("[team list_chats refused: team_off"), "{r}");
     let listed = said(&c, &a, "team-call list_chats {}").await;
-    assert!(
-        !listed.contains(&format!("{{\"chat\":\"{child}\",\"nickname\"")),
-        "{listed}"
-    );
+    let at = listed
+        .find(&format!("{{\"chat\":\"{child}\",\"nickname\""))
+        .unwrap_or_else(|| panic!("{listed}"));
+    let its_row = &listed[at..at + listed[at..].find('}').unwrap()];
+    assert!(its_row.contains("\"team\":false"), "{listed}");
     // On again: from its next session.
     let r = c
         .call_raw("chat.team", json!({"chat": child, "on": true}))
