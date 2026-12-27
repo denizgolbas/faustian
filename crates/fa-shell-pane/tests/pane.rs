@@ -1682,6 +1682,62 @@ fn resuming_an_open_chat_shows_it_without_the_hub() {
     assert_eq!(state_of(&out)["areaData"]["route"], "chat");
 }
 
+/// Two chats that leave one after the other, the hub's new list not yet come: the second's
+/// place goes to one still open, never to the first (deleted or closed a moment before: its
+/// island would be made again). With none left, nothing is shown.
+#[test]
+fn a_chat_that_left_before_the_new_list_does_not_take_the_place_of_another() {
+    let answer = |p: &mut ShellPane, out: Vec<Out>, result: Value| {
+        let tag = calls(&out)[0].tag.unwrap();
+        p.on_hub(HubIn::Reply {
+            tag,
+            result: Ok(result),
+        })
+    };
+    // Deleted: hub:4 (not shown, the newest), then hub:3 (shown).
+    let mut p = showing_of_three();
+    let out = p.forget("hub:4");
+    let out = answer(&mut p, out, json!({"chat": "hub:4"}));
+    assert_eq!(apps(&out), vec![&done("chat.forget", "hub:4")]);
+    let rows = state_of(&out)["chats"].clone();
+    assert!(rows.to_string().contains("hub:5"), "{rows}");
+    assert!(
+        !rows.to_string().contains("hub:4"),
+        "the deleted row is gone at once: {rows}"
+    );
+    let out = p.forget("hub:3");
+    let out = answer(&mut p, out, json!({"chat": "hub:3"}));
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.forget", "hub:3"), &App::Show("hub:5".into())]
+    );
+
+    // Closed, the same.
+    let mut p = showing_of_three();
+    let out = p.close("hub:4", true);
+    let out = answer(&mut p, out, json!({"chat": "hub:4", "closed": true}));
+    assert_eq!(apps(&out), vec![&done("chat.close", "hub:4")]);
+    let out = p.close("hub:3", true);
+    let out = answer(&mut p, out, json!({"chat": "hub:3", "closed": true}));
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.close", "hub:3"), &App::Show("hub:5".into())]
+    );
+
+    // All of them: the last one's island goes, none comes back.
+    let mut p = showing_of_three();
+    for chat in ["hub:4", "hub:5"] {
+        let out = p.forget(chat);
+        answer(&mut p, out, json!({ "chat": chat }));
+    }
+    let out = p.forget("hub:3");
+    let out = answer(&mut p, out, json!({"chat": "hub:3"}));
+    assert_eq!(
+        apps(&out),
+        vec![&done("chat.forget", "hub:3"), &App::Hide("hub:3".into())]
+    );
+}
+
 #[test]
 fn a_deleted_chat_leaves_the_history_and_its_island() {
     let mut p = showing();

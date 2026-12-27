@@ -1569,14 +1569,23 @@ impl ShellPane {
                         self.state().into_iter().collect()
                     }
                     (Waiting::Search(_), _) => vec![],
+                    // A chat that left is out of the open chats at once, not when the hub's new
+                    // list comes: else another that leaves before that list would put it back
+                    // in its place (`hide`), a deleted chat shown again.
                     (Waiting::Close(chat), Ok(v)) => {
                         let key = key_in(&v, &chat);
+                        self.shell.chats.retain(|c| c["key"] != key.as_str());
                         let mut out = vec![called("chat.close", &key, None)];
-                        out.extend(self.hide(&key));
+                        let hid = self.hide(&key);
+                        if hid.is_empty() {
+                            out.extend(self.state());
+                        }
+                        out.extend(hid);
                         out
                     }
                     (Waiting::Forget(chat), Ok(v)) => {
                         let key = key_in(&v, &chat);
+                        self.shell.chats.retain(|c| c["key"] != key.as_str());
                         self.shell.history.retain(|c| c["key"] != key.as_str());
                         if self.shell.pick.as_deref() == Some(key.as_str()) {
                             self.shell.pick = None;
