@@ -187,7 +187,8 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
         .unwrap();
     assert!(page["meta"].get("team").is_none());
 
-    // The tools; the team lists itself, not the chat outside it.
+    // The tools; the team lists itself, and the chat outside it with nothing written in it and
+    // whether it may be reached (not yet: the user is not asked yet).
     let tools = said(&c, &mine, Some("team-tools"), "team-tools").await;
     assert!(
         tools.ends_with(
@@ -202,16 +203,20 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
         "team-call list_chats",
     )
     .await;
-    for (key, there) in [(&mine, true), (&peer, true), (&outside, false)] {
-        assert_eq!(
+    for key in [&mine, &peer, &outside] {
+        assert!(
             listed.contains(&format!("\"chat\":\"{key}\"")),
-            there,
             "{key}: {listed}"
         );
     }
     assert!(listed.contains("\"you\":true"), "{listed}");
+    assert!(
+        listed.contains("\"canMessage\":\"ask\"") && listed.contains("\"sameWork\":\"team\""),
+        "{listed}"
+    );
+    assert!(!listed.contains("private words"), "{listed}");
 
-    // Another team chat is read: its messages; the chat outside is as one that is not there.
+    // Another team chat is read: its messages; the chat outside is refused, saying nothing of it.
     let ask = format!("team-call read_chat {}", json!({"chat": peer}));
     let read = said(&c, &mine, Some(&ask), &ask).await;
     assert!(
@@ -229,14 +234,15 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let nowhere = refused("hub:99").await;
     assert!(
         not_team.contains(&format!(
-            "[team read_chat refused: team_unknown_chat: There is no team chat \"{outside}\""
+            "[team read_chat refused: reach_not_yet: {outside} is not on the team"
         )),
         "{not_team}"
     );
-    assert_eq!(
-        not_team.replace(&outside, "X"),
-        nowhere.replace("hub:99", "X"),
-        "a chat outside the team says no more than one that does not exist"
+    assert!(
+        nowhere.contains(
+            "[team read_chat refused: team_unknown_chat: There is no team chat \"hub:99\""
+        ),
+        "{nowhere}"
     );
     assert!(!not_team.contains("private words"));
 
