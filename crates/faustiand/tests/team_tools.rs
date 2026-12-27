@@ -363,3 +363,99 @@ async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
     assert_eq!(row(&c, &b).await["starred"], false);
     stop(c, &root).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    let accounts = dir.path().join("h").join("accounts");
+    // Signed in, with an email and a token where Claude Code keeps them; a second account not
+    // signed in (its sign-in command names its folder); Faustian 2's card naming the first.
+    let email = "someone@example.test";
+    let token = "sk-ant-oat01-secret-token-value";
+    std::fs::write(
+        accounts.join("claude").join(".claude.json"),
+        json!({"oauthAccount": {"accountUuid": "uuid-1", "emailAddress": email,
+            "planDisplayName": "Claude Max"}, "primaryApiKey": token})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        accounts.join("claude").join(".credentials.json"),
+        json!({"claudeAiOauth": {"accessToken": token}}).to_string(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(accounts.join("spare")).unwrap();
+    std::fs::write(
+        dir.path().join("h").join("accounts.json"),
+        json!([{"id": "claude", "tool": "claude", "label": "Work", "color": "#3366cc",
+            "group": "team", "directory": accounts.join("claude").to_string_lossy(),
+            "defaultModel": "opus"}])
+        .to_string(),
+    )
+    .unwrap();
+    // Its agent said how near its limit it is.
+    said(&c, &a, "rate-warning").await;
+    let hub_rows = c.call_raw("accounts.list", json!({})).await.unwrap();
+    assert!(
+        hub_rows.to_string().contains("signIn")
+            && hub_rows.to_string().contains(&*accounts.to_string_lossy()),
+        "the user's own list has the sign-in command, which names the folder: {hub_rows}"
+    );
+
+    let echo = said(&c, &a, &call("list_accounts", json!({}))).await;
+    let got = result(&echo, "list_accounts");
+    let rows = got["accounts"].as_array().unwrap();
+    let work = rows.iter().find(|r| r["id"] == "claude").expect("{got}");
+    assert_eq!(
+        (
+            &work["label"],
+            &work["color"],
+            &work["group"],
+            &work["plan"]
+        ),
+        (
+            &json!("Work"),
+            &json!("#3366cc"),
+            &json!("team"),
+            &json!("Claude Max")
+        )
+    );
+    assert_eq!(work["defaultModel"], "opus");
+    assert_eq!(
+        (
+            &work["rateLimit"]["utilization"],
+            &work["rateLimit"]["resetsAt"]
+        ),
+        (&json!(0.8), &json!(1_830_297_600_000_i64)),
+        "how much is used, and when it resets: {work}"
+    );
+    let spare = rows.iter().find(|r| r["id"] == "spare").expect("{got}");
+    assert_eq!(spare["signedIn"], false);
+    assert!(
+        spare["signInNote"]
+            .as_str()
+            .unwrap()
+            .contains("Not signed in")
+    );
+
+    // Nothing private anywhere in what the agent got: no folder, email, token, sign-in
+    // command, or what its sign-in says.
+    let all = echo.clone();
+    for private in [
+        email,
+        token,
+        "uuid-1",
+        &dir.path().to_string_lossy(),
+        &accounts.to_string_lossy(),
+        "CLAUDE_CONFIG_DIR",
+        "\"signIn\"",
+        "\"auth\"",
+        "\"setup\"",
+    ] {
+        assert!(!all.contains(private), "{private:?} is in {all}");
+    }
+    stop(c, &root).await;
+}

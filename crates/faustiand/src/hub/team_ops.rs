@@ -34,8 +34,8 @@
 //!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
 //!   the caller is closed or deleted), `team_start_failed {error}`.
 //!
-//! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`) and `team.flag` (`set_chat_flag`):
-//!   see [`tools`].
+//! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`) and
+//!   `team.accounts` (`list_accounts`): see [`tools`].
 //!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
@@ -519,6 +519,7 @@ impl Hub {
             "team.wait" => self.team_wait(&me, args),
             "team.stopTurn" => self.team_stop_turn(&me, args),
             "team.flag" => self.team_flag(args),
+            "team.accounts" => Ok(self.team_accounts()),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
