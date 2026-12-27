@@ -450,8 +450,8 @@ pub fn history_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
     json!({
         "id": s("key"),
-        // The first message's first line; none before a message (v2's empty-chat words).
-        "title": c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(say("Henüz mesaj yok", "No message yet")),
+        // What it is about ([`about`]); none before a message (v2's empty-chat words).
+        "title": Some(about(c)).filter(|t| !t.is_empty()).unwrap_or(say("Henüz mesaj yok", "No message yet")),
         "name": s("nickname"),
         "account": s("account"),
         "accountName": s("account"),
@@ -582,6 +582,18 @@ pub fn permission_ask(c: &Value) -> Value {
 /// A permission question's words in the row when the hub gives no title for it.
 pub const PERMISSION_WAITS: &str = "onayını bekliyor";
 
+/// What a chat is about, as v2's `title` (the row's second line, the card, the history): the
+/// title its agent gave it (`agentTitle`, Claude's adapter's, in the agent's language) once it
+/// gave one, else its first message's first line (`title`); "" before either. The name
+/// (`nickname`) stays as it is beside it.
+fn about(c: &Value) -> &str {
+    [&c["agentTitle"], &c["title"]]
+        .into_iter()
+        .filter_map(|t| t.as_str().map(str::trim))
+        .find(|t| !t.is_empty())
+        .unwrap_or("")
+}
+
 pub fn chat_row(c: &Value) -> Value {
     let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
     let last = c["lastActivity"].as_u64().unwrap_or(0);
@@ -593,7 +605,7 @@ pub fn chat_row(c: &Value) -> Value {
     json!({
         "id": s("key"),
         "name": s("nickname"),
-        "title": s("title"),
+        "title": about(c),
         // A chat kept from an earlier run and not running now: v2 draws it as "Uyuyor".
         "state": if c["sleeping"] == true { "sleeping".to_string() } else { s("state") },
         "tool": tool,

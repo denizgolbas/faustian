@@ -123,6 +123,22 @@ fn a_chat_row_has_what_v2s_list_reads() {
 }
 
 #[test]
+fn a_rows_second_line_is_the_title_its_agent_gave_once_it_gave_one() {
+    let mut c = summary();
+    c["title"] = json!("fix the login page please, it 500s");
+    assert_eq!(chat_row(&c)["title"], "fix the login page please, it 500s");
+    c["agentTitle"] = json!("  Fix the login page ");
+    let r = chat_row(&c);
+    assert_eq!(
+        (&r["title"], &r["name"]),
+        (&json!("Fix the login page"), &json!("Chat 3"))
+    );
+    assert_eq!(history_row(&c)["title"], "Fix the login page");
+    c["agentTitle"] = json!(" ");
+    assert_eq!(chat_row(&c)["title"], "fix the login page please, it 500s");
+}
+
+#[test]
 fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
     let answer = json!({"accounts": [
         {"id": "own", "signedIn": true, "rateLimit": {"status": "allowed", "type": "seven_day",
