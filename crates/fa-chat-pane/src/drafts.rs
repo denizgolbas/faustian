@@ -5,10 +5,11 @@
 //! the next page of the chat ([`crate::ChatPane::on_page_ready`]).
 //!
 //! Each write is atomic: a temporary file, then a rename, so a crash leaves the old draft or
-//! the new one. A root that cannot be written to is no error to the user: the draft then
-//! lives only as long as the page.
+//! the new one. A draft is the user's own words: its file is readable by the user alone (0600,
+//! its folder 0700, on Unix), and its text goes into no log. A root that cannot be written to
+//! is no error to the user: the draft then lives only as long as the page.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// At most this many characters are kept and given back (the page's own `DRAFT_MAX`).
@@ -52,11 +53,31 @@ impl Drafts {
             };
         }
         let text: String = text.chars().take(MAX_CHARS).collect();
-        std::fs::create_dir_all(&self.dir)?;
+        own_dir(&self.dir)?;
         let tmp = file.with_extension("txt.tmp");
-        std::fs::write(&tmp, text)?;
+        // A temporary file left by a crash may have other rights: made anew.
+        let _ = std::fs::remove_file(&tmp);
+        own_file(&tmp)?.write_all(text.as_bytes())?;
         std::fs::rename(&tmp, &file)
     }
+}
+
+/// `dir` and the folders above it, made as needed; `dir` itself readable by the user alone.
+fn own_dir(dir: &Path) -> io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
+}
+
+/// A new file at `path`, readable and writable by the user alone.
+fn own_file(path: &Path) -> io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(path)
 }
 
 #[cfg(test)]
@@ -83,6 +104,14 @@ mod tests {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         assert_eq!(left, ["6875623a32.txt"], "no temporary file is left");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            let dir = root.path().join("app/drafts");
+            assert_eq!(mode(dir.join("6875623a32.txt")), 0o600, "the user's alone");
+            assert_eq!(mode(dir), 0o700);
+        }
     }
 
     #[test]
