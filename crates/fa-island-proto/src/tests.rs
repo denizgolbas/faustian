@@ -561,8 +561,10 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
     );
 }
 
-/// The terminal's island (fpbz85) sends its own messages and the common ones, nothing that
-/// opens a link, a file, a diff or another page's action: a program's output cannot become one.
+/// The terminal's island (fpbz85) sends its own messages and the common ones, and a web link the
+/// user asked to open from its menu (`link.open`, http and https only, as any page's); nothing
+/// that opens a file, a diff, writes the clipboard or does another page's action: a program's
+/// output cannot become one.
 /// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
 /// it picks or closes is a terminal's id, nothing else (closing may say the user is sure); its
 /// tabs come from the host, and so do why a terminal did not open and the question before a
@@ -584,11 +586,32 @@ fn the_terminal_island_sends_only_its_own_messages() {
         env("term.close", json!({"term": "t2"})),
         env("term.close", json!({"term": "t2", "sure": true})),
         env("ui.action", json!({"id": "drawer.toggle"})),
+        env(
+            "link.open",
+            json!({"url": "https://example.com/", "where": "browser"}),
+        ),
     ] {
         assert_eq!(check_page("term", false, &ok), Verdict::Ok, "{}", ok.t);
     }
+    // Only a web address, as from any page.
+    let mut b = bridge("term", false);
+    let now = Instant::now();
+    let from = "faustian-island://term/index.html";
+    b.receive(
+        from,
+        r#"{"v":1,"t":"sys.hello","id":1,"b":{"proto":1,"kind":"term","page":"1"}}"#,
+        now,
+    );
+    for (url, opens) in [
+        ("https://example.com/yol", true),
+        ("file:///etc/passwd", false),
+        ("javascript:alert(1)", false),
+    ] {
+        let open = json!({"v": 1, "t": "link.open", "b": {"url": url, "where": "browser"}});
+        let got = b.receive(from, &open.to_string(), now).inbound;
+        assert_eq!(matches!(got, Inbound::App(_)), opens, "{url}: {got:?}");
+    }
     for denied in [
-        env("link.open", json!({"url": "https://example.com/"})),
         env("file.open", json!({"path": "/etc/passwd"})),
         env("clip.write", json!({"text": "x"})),
         env(
