@@ -87,6 +87,7 @@ pub fn tools() -> Value {
         from_ops("reply.wait"),
         from_ops("chat.stop"),
         from_ops("chat.flag"),
+        from_ops("accounts.list"),
     ])
 }
 
@@ -132,6 +133,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "wait_reply" => Some("team.wait"),
         "stop" => Some("team.stopTurn"),
         "set_chat_flag" => Some("team.flag"),
+        "list_accounts" => Some("team.accounts"),
         _ => None,
     }
 }
@@ -278,7 +280,7 @@ mod tests {
                 .iter()
                 .find(|o| o.tool == Some(name))
                 .unwrap_or_else(|| panic!("{name} is no tool of the op table"));
-            if ["wait_reply", "stop", "set_chat_flag"].contains(&name) {
+            if ["wait_reply", "stop", "set_chat_flag", "list_accounts"].contains(&name) {
                 let schema = &t["inputSchema"];
                 let mut args: Vec<&str> =
                     op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
@@ -307,7 +309,8 @@ mod tests {
                 "start_agent",
                 "wait_reply",
                 "stop",
-                "set_chat_flag"
+                "set_chat_flag",
+                "list_accounts"
             ]
         );
         // The table's limits come along: the team waits as long as they say at most.

@@ -18,11 +18,57 @@
 //!   (the caller's own among them) for the user, as the user's `chat.flag` does: `starred`
 //!   (followed) or `important`. Refused: `team_unknown_chat {chat}`, `team_closed {chat}`,
 //!   `team_bad_args {arg}` (a flag that is neither, an `on` that is no boolean).
+//! - `team.accounts {}` (`list_accounts`) → `{accounts: [...]}`: the user's accounts as the
+//!   hub's `accounts.list` gives them, with only the fields of [`ACCOUNT_FIELDS`] (v2's: no
+//!   folder, email, token or sign-in command); one not signed in says so in words
+//!   (`signInNote`).
 
 use super::{Answer, Hub, closed, limits, team_chat, team_off, unknown_chat};
 use crate::chats::Notice;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
+
+/// What an agent sees of an account (`list_accounts`), as v2 gave it: its name and card, its
+/// plan and models, and its usage limits (percent used, when they reset). Never its folder
+/// (the sign-in command names it), the words its sign-in says (an email, say) or what this
+/// computer lacks (`setup`, commands with paths).
+const ACCOUNT_FIELDS: [&str; 20] = [
+    "id",
+    "label",
+    "tool",
+    "toolName",
+    "color",
+    "group",
+    "plan",
+    "signedIn",
+    "defaultModel",
+    "defaultEffort",
+    "running",
+    "model",
+    "models",
+    "level",
+    "levels",
+    "limit",
+    "resetsAt",
+    "rateLimit",
+    "balanceEmpty",
+    "balanceNote",
+];
+
+/// An account row as an agent sees it.
+fn shown_account(row: &Value) -> Value {
+    let mut shown: Map<String, Value> = ACCOUNT_FIELDS
+        .iter()
+        .filter_map(|k| row.get(*k).map(|v| ((*k).to_string(), v.clone())))
+        .collect();
+    if row["signedIn"] == false {
+        shown.insert(
+            "signInNote".into(),
+            json!("Not signed in: the user signs it in from Faustian; its agents cannot start until then."),
+        );
+    }
+    Value::Object(shown)
+}
 use tokio::sync::oneshot;
 
 /// The messageId as given: the string `send_message` gave, or the number.
@@ -171,5 +217,11 @@ impl Hub {
                 format!("The mark could not be set: {}", e.message),
             )
         })
+    }
+
+    /// `team.accounts`.
+    pub(in crate::hub) fn team_accounts(&self) -> Answer {
+        let rows: Vec<Value> = self.accounts().iter().map(shown_account).collect();
+        Answer::Now(json!({"accounts": rows}))
     }
 }
