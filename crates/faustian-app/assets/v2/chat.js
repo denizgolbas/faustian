@@ -81,6 +81,8 @@
   /** What a permission request wants, by its tool's kind, as design/'s card heads it ("Komut çalıştırmak istiyor"). */
   const inTr = () => STR.lang === 'tr';
   function permAsk(item) {
+    // A question that says what it wants in words of its own (b3's reach question: "Sohbet 1 bu sohbetin mesajlarını okumak istiyor.").
+    if (item.ask) { return item.ask; }
     const k = item.toolKind || '';
     const writes = k === 'edit' && /^Write\b/.test(item.title || '');
     const [tr, en] = k === 'execute' ? ['Komut çalıştırmak istiyor', 'Wants to run a command']

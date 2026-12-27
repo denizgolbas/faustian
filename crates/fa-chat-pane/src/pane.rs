@@ -430,6 +430,19 @@ pub fn page_item(item: &Value) -> Value {
         _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
+    // b3's reach question ([`crate::reach`]): its head, what with and its answers in the user's
+    // words; the hub's English title only when its `op` is not known here.
+    let reach = item["code"] == crate::reach::CODE;
+    let lang = outcome::language();
+    if reach {
+        if let Some(ask) = crate::reach::ask(lang, &item["args"]) {
+            out.insert("ask".into(), json!(ask));
+            out.insert("title".into(), json!(""));
+        }
+        if let Some(detail) = crate::reach::detail(lang, &item["args"]) {
+            out.insert("detail".into(), json!(detail));
+        }
+    }
     let mut options: Vec<Value> = item["options"].as_array().cloned().unwrap_or_default();
     let kinds: Vec<String> = options
         .iter()
@@ -442,6 +455,11 @@ pub fn page_item(item: &Value) -> Value {
             o.insert("label".into(), name);
         }
         let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
+        if let Some(words) = reach.then(|| crate::reach::answer(lang, kind)).flatten() {
+            o.insert("label".into(), json!(words));
+            o.remove("key");
+            continue;
+        }
         let alone = kinds.iter().filter(|k| *k == kind).count() == 1;
         if let (false, true, Some(key)) = (o.contains_key("key"), alone, option_key(kind)) {
             o.insert("key".into(), json!(key));
@@ -458,6 +476,11 @@ pub fn page_item(item: &Value) -> Value {
             (Some(label), chosen.and_then(|o| o.get("key").cloned()))
         }
         Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
+        // A reach question no one answered: why it is closed, with no buttons.
+        Some("expired") if reach => {
+            let by = item["decidedBy"].as_str().unwrap_or("timeout");
+            (Some(json!(crate::reach::closed(lang, by))), None)
+        }
         Some(_) => (Some(Value::Null), None),
     };
     if let Some(d) = decision {
