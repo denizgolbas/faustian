@@ -583,6 +583,12 @@ pub fn words_at(
     ) {
         return command_words(lang, code, args);
     }
+    // The card of an agent that would reach this chat outside its work (g19yb1's
+    // `reach_ask {from, fromName, op, …}`, a permission item): what it asks, by op, in both
+    // languages. Its options are [`reach_option_in`]'s, its closed line [`reach_closed_in`]'s.
+    if code == "reach_ask" {
+        return reach_asks(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -762,11 +768,8 @@ pub fn words_at(
              Devam etmesi için ajana yaz.",
             args["max"].as_u64()?
         ),
-        // The card of an agent that would reach this chat outside its work (g19yb1's
-        // `reach_ask {from, fromName, op, …}`, a permission item): what it asks, by op. Its
-        // options are [`reach_option_in`]'s.
-        "reach_ask" => reach_asks(lang, args)?,
-        // A card no one answered in time (its notice, and the card's own line).
+        // A card no one answered in time: its notice (the card's own line is
+        // [`reach_closed_in`]'s).
         "reach_timeout" => format!("Cevap verilmedi; {} bu sohbete ulaşamadı.", s("fromName")?),
         // A card open when the hub ended: refused when it started again.
         "reach_restart" => format!(
@@ -778,26 +781,46 @@ pub fn words_at(
     })
 }
 
-/// A `reach_ask` card's question in Turkish, by its `op`: `read`, `message`, `stop`, `flag`
+/// A `reach_ask` card's question in `lang`, by its `op`: `read`, `message`, `stop`, `flag`
 /// (`flag` starred or important, `on`) or `option` (`settings` and their `names`, said as the
-/// dialog and the chat's chips say them).
+/// dialog and the chat's chips say them). None for an op this pane does not know, or no name.
 fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
     let name = args["fromName"].as_str().filter(|n| !n.is_empty())?;
+    let tr = lang == Lang::Tr;
+    let asks =
+        |tr_words: &str, en_words: &str| format!("{name} {}", if tr { tr_words } else { en_words });
     Some(match args["op"].as_str()? {
-        "read" => format!("{name} bu sohbetin mesajlarını okumak istiyor."),
-        "message" => format!("{name} bu sohbete mesaj göndermek istiyor."),
-        "stop" => format!("{name} bu sohbette süren turu durdurmak istiyor."),
+        "read" => asks(
+            "bu sohbetin mesajlarını okumak istiyor.",
+            "wants to read this chat's messages.",
+        ),
+        "message" => asks(
+            "bu sohbete mesaj göndermek istiyor.",
+            "wants to send this chat a message.",
+        ),
+        "stop" => asks(
+            "bu sohbette süren turu durdurmak istiyor.",
+            "wants to stop the turn running in this chat.",
+        ),
         "flag" => {
             let on = args["on"].as_bool().unwrap_or(true);
             match (args["flag"].as_str()?, on) {
-                ("starred", true) => format!("{name} bu sohbeti takibe almak istiyor."),
-                ("starred", false) => format!("{name} bu sohbeti takipten çıkarmak istiyor."),
-                ("important", true) => {
-                    format!("{name} bu sohbeti önemli olarak işaretlemek istiyor.")
-                }
-                ("important", false) => {
-                    format!("{name} bu sohbetin önemli işaretini kaldırmak istiyor.")
-                }
+                ("starred", true) => asks(
+                    "bu sohbeti takibe almak istiyor.",
+                    "wants to follow this chat.",
+                ),
+                ("starred", false) => asks(
+                    "bu sohbeti takipten çıkarmak istiyor.",
+                    "wants to stop following this chat.",
+                ),
+                ("important", true) => asks(
+                    "bu sohbeti önemli olarak işaretlemek istiyor.",
+                    "wants to mark this chat important.",
+                ),
+                ("important", false) => asks(
+                    "bu sohbetin önemli işaretini kaldırmak istiyor.",
+                    "wants to remove this chat's important mark.",
+                ),
                 _ => return None,
             }
         }
@@ -813,39 +836,61 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
             }
             if let Some(v) = set("effort") {
                 what.push(format!(
-                    "efor {}",
+                    "{} {}",
+                    if tr { "efor" } else { "effort" },
                     effort_name(lang, v, named("effort").unwrap_or(v))
                 ));
             }
             if let Some(v) = set("mode") {
                 what.push(format!(
-                    "kip {}",
+                    "{} {}",
+                    if tr { "kip" } else { "mode" },
                     mode_name(lang, named("mode").unwrap_or(v))
                 ));
             }
+            let head = asks(
+                "bu sohbetin ayarlarını değiştirmek istiyor",
+                "wants to change this chat's settings",
+            );
             match what.is_empty() {
-                true => format!("{name} bu sohbetin ayarlarını değiştirmek istiyor."),
-                false => format!(
-                    "{name} bu sohbetin ayarlarını değiştirmek istiyor: {}.",
-                    what.join(", ")
-                ),
+                true => format!("{head}."),
+                false => format!("{head}: {}.", what.join(", ")),
             }
         }
         _ => return None,
     })
 }
 
-/// A card's option in `lang`, by its code and the option's `kind`; `None` for English (the
-/// hub's `name`) and one this pane does not know. A `reach_ask` card's "Allow" lets the two
+/// A card's option in `lang`, by its code and the option's `kind`; `None` for one this pane
+/// does not know (the hub's `name` is said then). A `reach_ask` card's "Allow" lets the two
 /// reach each other for an hour, so it says so.
 pub fn reach_option_in(lang: Lang, code: &str, kind: &str) -> Option<&'static str> {
-    if lang == Lang::En || code != "reach_ask" {
+    if code != "reach_ask" {
         return None;
     }
-    Some(match kind {
-        "allow_once" => "1 saat izin ver",
-        "allow_always" => "Her zaman izin ver",
-        "reject_once" => "Reddet",
+    Some(match (lang, kind) {
+        (Lang::Tr, "allow_once") => "1 saat izin ver",
+        (Lang::Tr, "allow_always") => "Her zaman izin ver",
+        (Lang::Tr, "reject_once") => "Reddet",
+        (Lang::En, "allow_once") => "Allow for an hour",
+        (Lang::En, "allow_always") => "Always allow",
+        (Lang::En, "reject_once") => "Deny",
+        _ => return None,
+    })
+}
+
+/// Why a `reach_ask` card closed with no one's answer, its decision line in `lang` (short: the
+/// chat's notice says the rest): no answer came in time (`decidedBy: "timeout"`), the hub
+/// started again (`"restart"`), or a chat of the two was closed (`state: "cancelled"`, `why`
+/// `"cancelled"`). None for another why.
+pub fn reach_closed_in(lang: Lang, why: &str) -> Option<&'static str> {
+    Some(match (lang, why) {
+        (Lang::Tr, "timeout") => "Reddedildi (cevap gelmedi)",
+        (Lang::Tr, "restart") => "Kapandı (Faustian yeniden başladı)",
+        (Lang::Tr, "cancelled") => "İptal (sohbet kapatıldı)",
+        (Lang::En, "timeout") => "Denied (no answer came)",
+        (Lang::En, "restart") => "Closed (Faustian started again)",
+        (Lang::En, "cancelled") => "Cancelled (the chat was closed)",
         _ => return None,
     })
 }
@@ -1137,9 +1182,9 @@ mod tests {
         assert_eq!(words_in(Lang::Tr, "stopped_by", &json!({})), None);
     }
 
-    /// g19yb1's card (`reach_ask`): what the agent asks, by op, in Turkish; its options by kind
-    /// ("Allow" is for an hour); the lines of one not answered; the reach setting's names.
-    /// English keeps the hub's title and names.
+    /// g19yb1's card (`reach_ask`): what the agent asks, by op, in Turkish and in English; its
+    /// options by kind ("Allow" is for an hour); the notices and the card's short line of one
+    /// not answered, closed by a restart or by a closed chat; the reach setting's names.
     #[test]
     fn an_agents_reach_card_says_what_it_asks_in_turkish() {
         let card = |op: Value| {
@@ -1206,14 +1251,56 @@ mod tests {
             words_in(Lang::Tr, "reach_ask", &json!({"op": "read"})),
             None
         );
-        assert_eq!(
-            words_in(
-                Lang::En,
-                "reach_ask",
-                &json!({"op": "read", "fromName": "Chat 1"})
+        let en = |op: Value| {
+            let mut args = json!({"from": "hub:1", "fromName": "Chat 1"});
+            args.as_object_mut()
+                .unwrap()
+                .extend(op.as_object().unwrap().clone());
+            words_in(Lang::En, "reach_ask", &args)
+        };
+        let cases = [
+            (
+                json!({"op": "read"}),
+                "Chat 1 wants to read this chat's messages.",
             ),
-            None
-        );
+            (
+                json!({"op": "message", "text": "hi"}),
+                "Chat 1 wants to send this chat a message.",
+            ),
+            (
+                json!({"op": "stop"}),
+                "Chat 1 wants to stop the turn running in this chat.",
+            ),
+            (
+                json!({"op": "flag", "flag": "starred", "on": true}),
+                "Chat 1 wants to follow this chat.",
+            ),
+            (
+                json!({"op": "flag", "flag": "starred", "on": false}),
+                "Chat 1 wants to stop following this chat.",
+            ),
+            (
+                json!({"op": "flag", "flag": "important", "on": true}),
+                "Chat 1 wants to mark this chat important.",
+            ),
+            (
+                json!({"op": "flag", "flag": "important", "on": false}),
+                "Chat 1 wants to remove this chat's important mark.",
+            ),
+            (
+                json!({"op": "option", "settings": {"model": "opus", "effort": "high", "mode": "plan"},
+                    "names": {"model": "Opus", "effort": "High", "mode": "Plan"}}),
+                "Chat 1 wants to change this chat's settings: model Opus, effort High, mode Plan first.",
+            ),
+            (
+                json!({"op": "option", "settings": {}, "names": {}}),
+                "Chat 1 wants to change this chat's settings.",
+            ),
+        ];
+        for (op, said) in cases {
+            assert_eq!(en(op.clone()).as_deref(), Some(said), "{op}");
+        }
+        assert_eq!(en(json!({"op": "fly"})), None);
 
         let opts: Vec<_> = ["allow_once", "allow_always", "reject_once", "other"]
             .iter()
@@ -1228,7 +1315,19 @@ mod tests {
                 None
             ]
         );
-        assert_eq!(reach_option_in(Lang::En, "reach_ask", "allow_once"), None);
+        assert_eq!(
+            ["allow_once", "allow_always", "reject_once", "other"].map(|k| reach_option_in(
+                Lang::En,
+                "reach_ask",
+                k
+            )),
+            [
+                Some("Allow for an hour"),
+                Some("Always allow"),
+                Some("Deny"),
+                None
+            ]
+        );
         assert_eq!(reach_option_in(Lang::Tr, "other_card", "allow_once"), None);
 
         let from = json!({"from": "hub:1", "fromName": "Chat 1"});
@@ -1241,6 +1340,24 @@ mod tests {
             Some("Faustian yeniden başladı; kart cevapsız kapandı. Chat 1 bu sohbete ulaşamadı.")
         );
         assert_eq!(words_in(Lang::En, "reach_timeout", &from), None);
+        assert_eq!(
+            ["timeout", "restart", "cancelled", "you"].map(|w| reach_closed_in(Lang::Tr, w)),
+            [
+                Some("Reddedildi (cevap gelmedi)"),
+                Some("Kapandı (Faustian yeniden başladı)"),
+                Some("İptal (sohbet kapatıldı)"),
+                None
+            ]
+        );
+        assert_eq!(
+            ["timeout", "restart", "cancelled", "you"].map(|w| reach_closed_in(Lang::En, w)),
+            [
+                Some("Denied (no answer came)"),
+                Some("Closed (Faustian started again)"),
+                Some("Cancelled (the chat was closed)"),
+                None
+            ]
+        );
 
         assert_eq!(
             ["ask", "linked", "all", "x"].map(|k| reach_setting_in(Lang::Tr, k)),

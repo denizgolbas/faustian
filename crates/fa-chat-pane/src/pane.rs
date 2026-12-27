@@ -439,7 +439,7 @@ pub fn page_item(item: &Value) -> Value {
             out.insert("ask".into(), json!(ask));
             out.insert("title".into(), json!(""));
         }
-        if let Some(detail) = crate::reach::detail(lang, &item["args"]) {
+        if let Some(detail) = crate::reach::detail(&item["args"]) {
             out.insert("detail".into(), json!(detail));
         }
     }
@@ -475,12 +475,13 @@ pub fn page_item(item: &Value) -> Value {
                 .unwrap_or(json!(""));
             (Some(label), chosen.and_then(|o| o.get("key").cloned()))
         }
-        Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
-        // A reach question no one answered: why it is closed, with no buttons.
-        Some("expired") if reach => {
+        // A reach question no one answered, or one whose chat was closed: why it is closed,
+        // with no buttons.
+        Some(state @ ("expired" | "cancelled")) if reach => {
             let by = item["decidedBy"].as_str().unwrap_or("timeout");
-            (Some(json!(crate::reach::closed(lang, by))), None)
+            (Some(json!(crate::reach::closed(lang, state, by))), None)
         }
+        Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
         Some(_) => (Some(Value::Null), None),
     };
     if let Some(d) = decision {
