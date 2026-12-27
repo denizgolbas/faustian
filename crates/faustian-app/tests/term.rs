@@ -2021,3 +2021,63 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         Ok(())
     });
 }
+
+/// Copy and paste as in v2's terminal: ⌘C and ⌘V reach the page through the app's Edit menu as
+/// its copy and paste events; the copy event takes the terminal's selection, the paste event's
+/// text is typed into the program. On Windows/Linux Ctrl+Shift+C copies and Ctrl+Shift+V
+/// pastes, never sent to the program as ^C or ^V; Ctrl+C stays the program's. The events carry
+/// their own data here, so the system clipboard is not touched.
+#[test]
+fn the_selection_is_copied_and_a_paste_is_typed_into_the_program() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        run(d, "echo kopya-$((20+3))")?;
+        line(d, "^kopya-23$")?;
+
+        // The printed line selected, then the copy event ⌘C's menu item sends the page.
+        let copied = in_term(
+            d,
+            "const t = window.faustianTerm.term; const b = t.buffer.active; let row = -1; \
+             for (let y = 0; y < b.length; y++) \
+               if (b.getLine(y).translateToString(true) === 'kopya-23') row = y; \
+             t.select(0, row, 8); \
+             const dt = new DataTransfer(); \
+             const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }); \
+             document.querySelector('.xterm-helper-textarea').dispatchEvent(ev); \
+             return [dt.getData('text/plain'), ev.defaultPrevented];",
+        )?;
+        assert_eq!(copied, json!(["kopya-23", true]));
+
+        // A paste is typed into the program as it is.
+        in_term(
+            d,
+            "const dt = new DataTransfer(); dt.setData('text/plain', 'echo yapis-$((40+2))'); \
+             document.querySelector('.xterm-helper-textarea').dispatchEvent( \
+               new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); \
+             return true;",
+        )?;
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        line(d, "^yapis-42$")?;
+
+        // The keys on Windows/Linux and on macOS.
+        let keys = in_term(
+            d,
+            "const k = (code, shift, ctrl, mac) => window.faustianTerm.clipKey( \
+               { type: 'keydown', code, shiftKey: shift, ctrlKey: ctrl, altKey: false, metaKey: false }, mac); \
+             return [k('KeyC', true, true, false), k('KeyV', true, true, false), \
+                     k('KeyC', false, true, false), k('KeyV', false, true, false), \
+                     k('KeyC', true, true, true)];",
+        )?;
+        assert_eq!(keys, json!(["copy", "paste", null, null, null]));
+        Ok(())
+    });
+}
