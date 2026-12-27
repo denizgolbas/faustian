@@ -114,3 +114,7 @@ again. v2 itself (`main`) is not touched.
   `toolKind`), and `shell/chat-skin.css` puts the "$" before its input only for a command
   (`execute`), a "›" before any other (the box's label, the button that opens it, keeps a size
   to be focused and pressed): v2 put the "$" before a file's path too.
+- `steps.js` and `strings.json`, the agent's tool call that starts a subagent (Claude Code's
+  "Task" or "Agent", by its name or, with no name, a `think` call titled so) has its own verb,
+  "Alt ajan başlattı" / "Started a subagent" (`vSubagentStart`), and its description, not the
+  tool's name: v2 drew it as "Düşündü Task".

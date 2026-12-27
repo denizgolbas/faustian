@@ -312,7 +312,7 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
         assert_eq!(seen["head"], json!(["none", "none", "none"]), "{seen}");
         // A step: a line across, with its dot.
         assert_eq!(seen["step"], json!(["flex", "1px", true, "\"\""]), "{seen}");
-        assert_eq!(seen["verb"], "Düşündü", "{seen}");
+        assert_eq!(seen["verb"], "Alt ajan başlattı", "{seen}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -1172,6 +1172,19 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
         assert_eq!(boxes[0]["open"], false, "{page}");
         // Its own tool call is inside it, not a card of the chat's.
         assert!(!page["reads"].to_string().contains("main.rs"), "{page}");
+        // The agent's tool call that started it ("Task", of the kind `think`) says so in its own
+        // verb, not "Düşündü Task".
+        let starts = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > .step > .head')] \
+                .filter((h) => !h.classList.contains('sub-head')).map((h) => h.textContent));"}),
+        )?;
+        let starts = starts.as_str().unwrap_or("");
+        assert!(starts.contains("Alt ajan başlattı"), "{starts}");
+        assert!(
+            !starts.contains("Düşündü") && !starts.contains("Task"),
+            "{starts}"
+        );
         let pill = page["pill"].as_str().unwrap_or("");
         assert!(
             pill.contains("1 alt ajan") && pill.contains("bitti"),
