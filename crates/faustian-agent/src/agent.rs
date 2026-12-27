@@ -933,6 +933,19 @@ impl Agent {
             .notify("session/cancel", json!({"sessionId": session.0}));
     }
 
+    /// Lets the session's running turn go: the `session/prompt`s it waits on still get their
+    /// answer when it comes, but that answer is no longer a [`AgentEvent::TurnEnded`] or
+    /// `TurnFailed` (an agent that did not answer a stop, given up by its caller: its late end
+    /// must not end the next turn).
+    pub fn let_turn_go(&self, session: &SessionId) {
+        let mut state = self.shared.state.lock().unwrap();
+        for p in state.pending.values_mut() {
+            if p.turn.as_ref() == Some(session) {
+                p.turn = None;
+            }
+        }
+    }
+
     /// Answers a permission request that is waiting ([`PermissionPolicy::Ask`]). Unknown or
     /// already answered ids are ignored.
     pub fn answer_permission(&self, id: PermissionId, answer: PermAnswer) {

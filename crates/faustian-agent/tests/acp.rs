@@ -758,6 +758,46 @@ async fn cancel_from_another_task_ends_the_turn() {
     agent.shutdown().await;
 }
 
+/// A turn let go ([`Agent::let_turn_go`], a stop its agent did not answer in time): its answer,
+/// when it comes late, still ends its `prompt` call, but it is no event: the next turn's end is
+/// the only `TurnEnded`.
+#[tokio::test]
+async fn a_turn_let_go_ends_with_no_event() {
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
+    let agent = std::sync::Arc::new(agent);
+    let turn = tokio::spawn({
+        let agent = agent.clone();
+        let s = s.clone();
+        async move { agent.prompt(&s, "wait").await }
+    });
+    loop {
+        let e = tokio::time::timeout(Duration::from_secs(10), events.recv())
+            .await
+            .expect("the agent says it is waiting")
+            .expect("events go on");
+        if matches!(&e, AgentEvent::Text { text, .. } if text == "waiting") {
+            break;
+        }
+    }
+    agent.let_turn_go(&s);
+    // Its late end: the call has it, the events do not.
+    agent.cancel(&s);
+    assert_eq!(turn.await.unwrap().unwrap(), StopReason::Cancelled);
+    assert_eq!(
+        agent.prompt(&s, "hello").await.unwrap(),
+        StopReason::EndTurn
+    );
+    let ends: Vec<StopReason> = drain(&mut events)
+        .into_iter()
+        .filter_map(|e| match e {
+            AgentEvent::TurnEnded { stop, .. } => Some(stop),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ends, [StopReason::EndTurn], "only the next turn's end");
+    agent.shutdown().await;
+}
+
 #[tokio::test]
 async fn an_agent_that_dies_fails_the_turn_and_every_later_call() {
     let (agent, mut events, s) = start(PermissionPolicy::Reject).await;

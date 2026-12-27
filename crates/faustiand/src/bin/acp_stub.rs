@@ -20,6 +20,9 @@
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
+//! One containing "hang-turn" starts a command (`toolu_hang`, in progress), says "hanging" and
+//! never ends its turn, a `session/cancel` too (v2's stub `HANG`): the next prompt is answered
+//! as ever.
 //! Started in a folder whose name contains "can-steer", it says it takes messages into a running
 //! turn (`_meta.steering.supported`): during a slow answer a `_session/steering` is taken in
 //! (outcome "injected", then a line "steered: <text>"), unless its text contains "decline"
@@ -683,6 +686,18 @@ fn main() {
                             break;
                         }
                     }
+                }
+                if cue.contains("hang-turn") {
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_hang", "title": "`sleep 1000`",
+                        "kind": "execute", "status": "in_progress", "rawInput": {"command": "sleep 1000"},
+                        "_meta": {"claudeCode": {"toolName": "Bash"}}}),
+                    );
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "hanging"}}}}),
+                    );
+                    continue;
                 }
                 if cue.contains("slow") {
                     let stop = slow(&sid, &lines, &mut held);

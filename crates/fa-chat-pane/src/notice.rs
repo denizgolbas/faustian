@@ -628,6 +628,17 @@ pub fn words_at(
             .to_string(),
         );
     }
+    // The user stopped the turn and its agent did not end it in time: the hub gave it up and
+    // the chat is free again (v2's `stopForced`, its words).
+    if code == "stop_forced" {
+        return Some(
+            match lang {
+                Lang::Tr => "Ajan durdurma isteğine cevap vermedi; sohbet yeniden serbest.",
+                Lang::En => "The agent did not answer the stop; the chat is free again.",
+            }
+            .to_string(),
+        );
+    }
     // What the agent's adapter tells the user (`agent_notice {severity, title, description}`):
     // a title it is known to say is said in Turkish, its description (the adapter's own words)
     // is the detail under it (`for_page`). Another title, and English, keep the hub's line
@@ -1163,6 +1174,23 @@ mod tests {
             )
             .as_deref(),
             Some("Chat 1 (is) sohbetinden devralındı: —")
+        );
+    }
+
+    /// A turn the hub gave up (its agent did not answer the stop) is said in v2's words, with
+    /// no args.
+    #[test]
+    fn a_stop_the_agent_did_not_answer_says_the_chat_is_free_again() {
+        let tz = TimeZone::get("Europe/Istanbul").unwrap();
+        let now = Timestamp::now();
+        let say = |lang| words_at(lang, "stop_forced", &json!({}), now, &tz);
+        assert_eq!(
+            say(Lang::Tr).as_deref(),
+            Some("Ajan durdurma isteğine cevap vermedi; sohbet yeniden serbest.")
+        );
+        assert_eq!(
+            say(Lang::En).as_deref(),
+            Some("The agent did not answer the stop; the chat is free again.")
         );
     }
 
@@ -1708,6 +1736,7 @@ mod tests {
             "team_hops",
             "started_by",
             "stopped_by",
+            "stop_forced",
         ] {
             assert!(words_in(Lang::Tr, code, &args).is_some(), "{code}");
         }
