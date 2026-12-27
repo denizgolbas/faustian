@@ -384,12 +384,13 @@ pub struct AppWindow {
     rotate: Option<(String, bool)>,
     /// The chat shown before the one shown now: the one ⌘\ puts beside it.
     before: Option<String>,
-    /// The chats side by side as the shell pane was last told (`ShellIn::Panes`), and the
-    /// shown one ([`AppWindow::tell_panes`]).
-    panes_told: (Vec<String>, Option<String>),
-    /// Where the shell page laid the two out (`PaneApp::Slots`): the shown one's place, then
-    /// the one beside it's; none until it said, or with one chat.
-    slots: Option<[Slot; 2]>,
+    /// The chats in panes as the shell pane was last told (`ShellIn::Panes`), the shown one,
+    /// and the layout ([`AppWindow::tell_panes`]).
+    panes_told: (Vec<String>, Option<String>, panes::Layout),
+    /// Where the shell page laid the panes out (`PaneApp::Slots`), in their order: none for
+    /// one it does not show (the stack's strips, focus's others); none until it said, or with
+    /// one chat.
+    slots: Option<Vec<Option<Slot>>>,
     /// The island area's width as last drawn (logical px): split, the panes reach its right
     /// edge ([`AppWindow::halves`]).
     area_w: Option<f64>,
@@ -674,7 +675,7 @@ impl AppWindow {
             layout: panes::Layout::Grid,
             rotate: None,
             before: None,
-            panes_told: (Vec::new(), None),
+            panes_told: (Vec::new(), None, panes::Layout::Grid),
             slots: None,
             area_w: None,
             pick_for_shell: false,
@@ -1281,10 +1282,10 @@ impl AppWindow {
     }
 
     /// Where each pane is drawn while the window is split: the shown chat's first, then each
-    /// beside it, `None` for one not drawn (the stack's and focus's others). Two in a grid go
-    /// where the shell page laid them, each under its head (`layout`'s `slots`); else they take
-    /// the slot and what is right of it, up to [`PANE_EDGE`] from the island area's edge
-    /// ([`panes::places`]). None with one pane, without every page, or with no room for them.
+    /// beside it, `None` for one not drawn (the stack's and focus's others). They go where the
+    /// shell page laid them out, each under its head (`layout`'s `slots`); until it said where
+    /// for these panes, they take the slot and what is right of it, up to [`PANE_EDGE`] from
+    /// the island area's edge ([`panes::places`]). None with one pane, without every page, or with no room for them.
     fn places(&self) -> Option<Vec<Option<[f64; 4]>>> {
         let r = self.slot.flatten()?;
         self.chat.as_ref()?.page.as_ref()?;
@@ -1292,8 +1293,13 @@ impl AppWindow {
             return None;
         }
         let n = self.beside.len() + 1;
-        if let (Some([a, b]), panes::Layout::Grid, 2) = (self.slots, self.layout, n) {
-            return Some(vec![Some([a.x, a.y, a.w, a.h]), Some([b.x, b.y, b.w, b.h])]);
+        if let Some(slots) = self.slots.as_ref().filter(|s| s.len() == n) {
+            return Some(
+                slots
+                    .iter()
+                    .map(|s| s.map(|r| [r.x, r.y, r.w, r.h]))
+                    .collect(),
+            );
         }
         let area = match self.layout {
             // Stack and focus: the shown one where the page shows one chat.
@@ -1424,10 +1430,7 @@ impl AppWindow {
                         .collect::<Vec<_>>()
                 });
                 report("chat_slots", json!({"ms": ms(self.started), "slots": at}));
-                self.slots = all.and_then(|s| match s[..] {
-                    [Some(a), Some(b), ..] => Some([a, b]),
-                    _ => None,
-                });
+                self.slots = all;
                 cx.notify();
             }
             // The layout bar's "Izgara", "Yığın" or "Odak": as ⌥⌘1, ⌥⌘2, ⌥⌘3; its "Böl": as ⌘\.
@@ -1439,28 +1442,41 @@ impl AppWindow {
                 self.split_wanted = true;
                 cx.notify();
             }
-            // A side by side pane's head: "Yan sohbeti kapat" (that one goes), "Odakta aç" (that
-            // one alone: the pane showed it first, so it is the shown one; the others go).
+            // A pane's head: "Yan sohbeti kapat" / "Bölmeyi kapat" (that one goes), "Odakta aç",
+            // a click in it.
             PaneApp::Pane { op, chat } => {
                 let shown = self.chat.as_ref().is_some_and(|c| c.chat == chat);
                 match op {
+                    // The shown one's: its pane goes, the next one is shown (as ⌘W).
+                    fa_shell_pane::PaneOp::Close if shown => {
+                        self.close_pane();
+                        cx.notify();
+                        return;
+                    }
                     fa_shell_pane::PaneOp::Close => {
                         self.beside
                             .retain(|p| p.chat().is_none_or(|c| c.chat != chat));
                     }
-                    fa_shell_pane::PaneOp::Expand if shown => self.beside.clear(),
-                    fa_shell_pane::PaneOp::Expand => {}
-                    // A click in a pane's head not shown: the keyboard goes to it (⌥⌘→, or ⌥⌘←
-                    // for the last one).
+                    // "Odakta aç": that one alone (focus); in focus already, the grid again.
+                    fa_shell_pane::PaneOp::Expand => {
+                        let back = shown && self.layout == panes::Layout::Focus;
+                        if !shown {
+                            let _ = self.to_shell.send(ShellIn::Show(chat.clone()));
+                        }
+                        self.set_layout(if back {
+                            panes::Layout::Grid
+                        } else {
+                            panes::Layout::Focus
+                        });
+                        cx.notify();
+                        return;
+                    }
+                    // A click in a pane's head or a stack's strip not shown: that one is shown
+                    // (it and the shown one change places) and takes the keyboard.
                     fa_shell_pane::PaneOp::Focus => {
-                        let at = self
-                            .beside
-                            .iter()
-                            .position(|p| p.chat().is_some_and(|c| c.chat == chat));
-                        match at {
-                            Some(0) => self.focus_pane(false),
-                            Some(i) if i + 1 == self.beside.len() => self.focus_pane(true),
-                            _ => {}
+                        if !shown {
+                            report("pane_focus", json!({"ms": ms(self.started), "chat": chat}));
+                            let _ = self.to_shell.send(ShellIn::Show(chat));
                         }
                         cx.notify();
                         return;
@@ -1733,12 +1749,15 @@ impl AppWindow {
     /// It lays out two in a grid (h5mf9j's page); more, or another layout, it is not told of
     /// yet: it shows the shown chat alone and the window lays the panes out ([`Self::places`]).
     fn tell_panes(&mut self) {
-        let all = self.pane_chats();
-        let chats = match (self.layout, all.len()) {
-            (panes::Layout::Grid, 2) => all,
-            _ => Vec::new(),
-        };
-        let now = (chats, self.chat.as_ref().map(|c| c.chat.clone()));
+        let mut chats = self.pane_chats();
+        if chats.len() < 2 {
+            chats.clear();
+        }
+        let now = (
+            chats,
+            self.chat.as_ref().map(|c| c.chat.clone()),
+            self.layout,
+        );
         if now == self.panes_told {
             return;
         }
@@ -1749,7 +1768,7 @@ impl AppWindow {
         let _ = self.to_shell.send(ShellIn::Panes {
             chats: now.0,
             focused: now.1,
-            layout: fa_shell_pane::Layout::Grid,
+            layout: fa_shell_pane::Layout::of(now.2.as_str()).unwrap_or_default(),
         });
     }
 

@@ -7888,36 +7888,60 @@ fn two_chats_are_shown_side_by_side() {
                 "timeout_ms": 10000}),
         )?;
 
-        // And again: its "Odakta aç" shows it alone, in the shown one's place.
+        // And again: its "Odakta aç" shows it alone (focus): the two change places, the layout
+        // is focus and the other is not drawn; ⌥⌘1 the grid again, and the other's "Yan sohbeti
+        // kapat" leaves the shown one alone.
         let after = r.seq()?;
         r.call("key", json!({"keys": chord}))?;
         assert_eq!(r.event("chat_side", after)?["chat"], first.as_str());
         let after = r.seq()?;
         head("paneExpand")?;
-        r.event("chat_side", after)?;
-        // Both in one tick: the two change places, then the one beside goes.
-        let sides: Vec<Value> = r
-            .call("events", json!({}))?
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|e| e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "chat_side")
-            .map(|e| e["data"].clone())
-            .collect();
-        assert_eq!(sides.len(), 2, "{sides:?}");
-        assert_eq!(sides[0]["swapped"], true, "{sides:?}");
-        assert!(sides[1]["chat"].is_null(), "{sides:?}");
+        let swapped = r.event("chat_side", after)?;
+        assert_eq!(swapped["swapped"], true, "{swapped}");
+        assert_eq!(r.event("pane_layout", after)?["layout"], "focus");
         drawn(&r, "echo: yandaki")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"focus\"]",
+                "timeout_ms": 10000}),
+        )?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 1",
                 "timeout_ms": 10000}),
         )?;
+        let mut at = after;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+            )?;
+            let slots = &got["event"]["data"]["slots"];
+            if !slots[0].is_null() && slots[1].is_null() {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        assert!(place("side", "f").is_err(), "focus: the other not drawn");
+        let after = r.seq()?;
+        r.call(
+            "key",
+            json!({"keys": if cfg!(target_os = "macos") { "alt-cmd-1" } else { "alt-shift-1" }}),
+        )?;
+        assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane:not(.fa-focus) .pane-head .fa-paneClose",
+                "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        head("paneClose")?;
+        assert!(r.event("chat_side", after)?["chat"].is_null());
         whole_again(after)?;
         assert_eq!(place("chat", "4")?, alone);
 
         // Split again (Sohbet 1 shown, Sohbet 2 beside it): the bar's "Yığın" is the window's,
-        // which lays the stack out; the page shows the shown one alone, until ⌥⌘1.
+        // which tells the page: it draws the shown one large, the other as a strip, until ⌥⌘1.
         let after = r.seq()?;
         r.call("key", json!({"keys": chord}))?;
         assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
@@ -7937,8 +7961,8 @@ fn two_chats_are_shown_side_by_side() {
         assert_eq!(r.event("pane_layout", after)?["layout"], "stack");
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-panes) > .ctxp",
-                "timeout_ms": 10000}),
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"stack\"] .fa-pn-strips .fa-strip",
+                "text": "Sohbet 2", "timeout_ms": 10000}),
         )?;
         let grid = if cfg!(target_os = "macos") {
             "alt-cmd-1"
@@ -8050,6 +8074,27 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             }
             Ok(side)
         };
+        // The page's places for the panes after event `after`, once they are `n` and drawn
+        // (`Some`) or not as `shown` says, in order.
+        let laid = |after: u64, shown: &[bool]| -> Result<Vec<Value>, String> {
+            let mut at = after;
+            loop {
+                let got = r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+                )?;
+                let slots = got["event"]["data"]["slots"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if slots.len() == shown.len()
+                    && slots.iter().zip(shown).all(|(s, on)| s.is_null() != *on)
+                {
+                    return Ok(slots);
+                }
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+        };
         let c1 = chat(&r, "bir")?;
         let c2 = chat(&r, "iki")?;
         let c3 = chat(&r, "üç")?;
@@ -8063,7 +8108,15 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
         )?;
         r.event("chat_ready", after)?;
         drawn(&r, "echo: bir")?;
+        let after = r.seq()?;
         assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+        // The page lays the three out, each under its head.
+        laid(after, &[true, true, true])?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"grid\"] .fa-pane:nth-child(3) .pane-head h2",
+                "text": "Sohbet 3", "timeout_ms": 20000}),
+        )?;
         let (a, b, c) = (
             place("chat", "1")?.ok_or("the shown one has no place")?,
             place("side", "1")?.ok_or("the second has no place")?,
@@ -8081,9 +8134,10 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             )
             .map_err(|e| e.to_string())?;
         }
+        // The first two rows tall: its top the second's, its bottom the third's.
         assert_eq!(
-            a[3],
-            b[3] + c[3] + 8.0,
+            (a[1], a[1] + a[3]),
+            (b[1], c[1] + c[3]),
             "the shown one as tall as the two: {a:?} {b:?} {c:?}"
         );
         assert!(a[0] + a[2] <= b[0], "side by side: {a:?} {b:?}");
@@ -8129,22 +8183,22 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
         );
         drawn(&r, "echo: bir")?;
 
-        // ⌥⌘2, ⌥⌘3: the shown one alone at the slot; ⌥⌘1: the grid again.
-        let slot = r
-            .call("events", json!({}))?
-            .as_array()
-            .and_then(|e| {
-                e.iter()
-                    .rev()
-                    .find(|e| e["name"] == "chat_slot" && !e["data"]["slot"].is_null())
-                    .cloned()
-            })
-            .ok_or("no slot said")?;
-        let at = |k: &str| slot["data"]["slot"][k].as_f64().unwrap_or(-1.0);
-        let alone = [at("x"), at("y"), at("w"), at("h")];
-        for (keys, layout, step) in [
-            (chord("alt-cmd-2", "alt-shift-2"), "stack", "3"),
-            (chord("alt-cmd-3", "alt-shift-3"), "focus", "4"),
+        // ⌥⌘2, ⌥⌘3: the page draws the stack (the shown one large, the others as strips) and
+        // focus (the shown one alone): the shown one where it laid it, the others not drawn;
+        // ⌥⌘1: the grid again.
+        for (keys, layout, step, page) in [
+            (
+                chord("alt-cmd-2", "alt-shift-2"),
+                "stack",
+                "3",
+                ".fa-pn-strips .fa-strip",
+            ),
+            (
+                chord("alt-cmd-3", "alt-shift-3"),
+                "focus",
+                "4",
+                ".fa-pn-grid > .panel.chat",
+            ),
         ] {
             let after = r.seq()?;
             r.call("key", json!({"keys": keys}))?;
@@ -8154,16 +8208,33 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 (&json!(layout), &json!([c1, c2, c3])),
                 "{said}"
             );
+            let slots = laid(after, &[true, false, false])?;
+            let at = |k: &str| slots[0][k].as_f64().unwrap_or(-1.0);
+            let page_at = [at("x"), at("y"), at("w"), at("h")];
+            let drawn_in = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": format!("return document.querySelectorAll('#root .ajan.fa-panes .fa-pn[data-layout=\"{layout}\"] {page}').length;")}),
+            )?;
+            assert_eq!(
+                drawn_in,
+                json!(if layout == "stack" { 2 } else { 1 }),
+                "{layout}: the page's own"
+            );
             assert_eq!(
                 place("chat", step)?,
-                Some(alone),
-                "{layout}: the shown one at the slot"
+                Some(page_at),
+                "{layout}: the shown one where the page laid it"
+            );
+            assert!(
+                page_at[2] > a[2],
+                "{layout}: larger than a cell: {page_at:?} {a:?}"
             );
             assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
         }
         let after = r.seq()?;
         r.call("key", json!({"keys": chord("alt-cmd-1", "alt-shift-1")}))?;
         assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
+        laid(after, &[true, true, true])?;
         assert_eq!(place("chat", "5")?, Some(a));
 
         // Up to six panes; a seventh makes it a stack, no pane is added.
@@ -8177,6 +8248,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             );
         }
         chat(&r, "yedi")?;
+        let after = r.seq()?;
         let limit = split()?;
         assert_eq!(
             (
@@ -8187,6 +8259,7 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             (&json!("limit"), &json!("stack"), Some(6)),
             "{limit}"
         );
+        laid(after, &[true, false, false, false, false, false])?;
         assert_eq!(place("side", "6")?, None, "a stack: the others not drawn");
         Ok(())
     })();
