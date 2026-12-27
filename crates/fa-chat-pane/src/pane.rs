@@ -430,17 +430,19 @@ pub fn page_item(item: &Value) -> Value {
         _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
-    // b3's reach question ([`crate::reach`]): its head, what with and its answers in the user's
-    // words; the hub's English title only when its `op` is not known here.
-    let reach = item["code"] == crate::reach::CODE;
+    // b3's reach question (g19yb1's `reach_ask`): its head and answers in the user's words
+    // (crate::notice's), a message's first words under it; the hub's English title only when
+    // its `op` is not known here.
+    let reach = item["code"] == "reach_ask";
     let lang = outcome::language();
     if reach {
-        if let Some(ask) = crate::reach::ask(lang, &item["args"]) {
+        if let Some(ask) = crate::notice::words_in(lang, "reach_ask", &item["args"]) {
             out.insert("ask".into(), json!(ask));
             out.insert("title".into(), json!(""));
         }
-        if let Some(detail) = crate::reach::detail(lang, &item["args"]) {
-            out.insert("detail".into(), json!(detail));
+        let text = item["args"]["text"].as_str().filter(|t| !t.is_empty());
+        if let (Some("message"), Some(text)) = (item["args"]["op"].as_str(), text) {
+            out.insert("detail".into(), json!(text));
         }
     }
     let mut options: Vec<Value> = item["options"].as_array().cloned().unwrap_or_default();
@@ -455,7 +457,9 @@ pub fn page_item(item: &Value) -> Value {
             o.insert("label".into(), name);
         }
         let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
-        if let Some(words) = reach.then(|| crate::reach::answer(lang, kind)).flatten() {
+        if let Some(words) =
+            crate::notice::reach_option_in(lang, item["code"].as_str().unwrap_or(""), kind)
+        {
             o.insert("label".into(), json!(words));
             o.remove("key");
             continue;
@@ -475,12 +479,18 @@ pub fn page_item(item: &Value) -> Value {
                 .unwrap_or(json!(""));
             (Some(label), chosen.and_then(|o| o.get("key").cloned()))
         }
-        Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
-        // A reach question no one answered: why it is closed, with no buttons.
-        Some("expired") if reach => {
-            let by = item["decidedBy"].as_str().unwrap_or("timeout");
-            (Some(json!(crate::reach::closed(lang, by))), None)
+        // A reach question no one answered, or one whose chat was closed: why it is closed,
+        // with no buttons.
+        Some(state @ ("expired" | "cancelled")) if reach => {
+            let why = match state {
+                "cancelled" => "cancelled",
+                _ => item["decidedBy"].as_str().unwrap_or("timeout"),
+            };
+            let words = crate::notice::reach_closed_in(lang, why)
+                .or(crate::notice::reach_closed_in(lang, "timeout"));
+            (Some(json!(words)), None)
         }
+        Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
         Some(_) => (Some(Value::Null), None),
     };
     if let Some(d) = decision {

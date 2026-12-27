@@ -616,7 +616,7 @@ fn faustiands_permission_question_becomes_v2s_card() {
 /// b3's reach question (`code: "reach_ask"`, fa_chat_pane::reach) as the card draws it: what the
 /// other agent wants as its head, a message's words under it, its answers in the user's words
 /// (an allowed reach lasts an hour), the chosen one once answered, and why it closed when no
-/// one answered or the hub started again, with no buttons.
+/// one answered, the hub started again or a chat of the two was closed, with no buttons.
 #[test]
 fn a_reach_question_is_said_in_the_users_words() {
     use fa_chat_pane::pane::page_item;
@@ -668,8 +668,25 @@ fn a_reach_question_is_said_in_the_users_words() {
     late["decidedBy"] = "restart".into();
     assert_eq!(
         page_item(&late)["decision"],
-        "Kapandı (hub yeniden başladı)"
+        "Kapandı (Faustian yeniden başladı)"
     );
+    // A chat of the two closed (g19yb1's `cancelled`): not the tool cards' "Stopped.".
+    let mut gone = ask.clone();
+    gone["state"] = "cancelled".into();
+    let card = page_item(&gone);
+    assert_eq!(card["decision"], "İptal (sohbet kapatıldı)");
+    assert!(card.get("decisionKey").is_none(), "{card}");
+
+    // The settings asked for are said in the head (crate::notice's words), none under it.
+    let mut option = ask.clone();
+    option["args"] = json!({ "from": "w:c9", "fromName": "Sohbet 1", "op": "option",
+        "settings": { "model": "opus", "mode": "plan" }, "names": { "model": "Opus", "mode": "Plan" } });
+    let card = page_item(&option);
+    assert_eq!(
+        card["ask"],
+        "Sohbet 1 bu sohbetin ayarlarını değiştirmek istiyor: model Opus, kip Önce plan."
+    );
+    assert!(card.get("detail").is_none(), "{card}");
 
     // An op not known here: the hub's title stays.
     let mut other = ask.clone();

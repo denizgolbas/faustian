@@ -199,5 +199,5 @@ again. v2 itself (`main`) is not touched.
   with every drawing.
 - `chat.js`'s permission card takes its head from `item.ask` when the pane gives one: b3's reach
   question ("Sohbet 1 bu sohbete mesaj göndermek istiyor."), its words from
-  `fa_chat_pane::reach`, as its answers ("1 saat izin ver", "Her zaman izin ver", "Reddet") and
-  why a question no one answered closed.
+  `fa_chat_pane::notice`, as its answers ("1 saat izin ver", "Her zaman izin ver", "Reddet") and
+  why a question closed with no answer.

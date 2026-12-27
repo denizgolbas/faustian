@@ -40,7 +40,6 @@ pub mod notice;
 pub mod outcome;
 pub mod page;
 pub mod pane;
-pub mod reach;
 pub mod replay;
 
 pub use pane::{Call, ChatPane, HubIn, Out};
