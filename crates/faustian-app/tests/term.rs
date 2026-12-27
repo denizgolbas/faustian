@@ -500,33 +500,30 @@ fn only_the_hub_answers_the_programs_queries() {
     });
 }
 
-/// "Giriş yap" in the new agent dialog, for an account that is not signed in: the drawer opens
-/// on a terminal of its own for the sign-in (titled "Giriş · claude"), with the keyboard; once
-/// its shell has drawn its prompt, the hub's sign-in command is typed there once (not echoed
-/// again before the prompt) and run: the shell's next `$?` is the command's 0. (`claude` is the
-/// test's stand-in file, which does nothing; the hub finds programs in the test's folders only.)
+/// "Giriş yap" in the new agent dialog, for an account that is not signed in, opens the drawer
+/// with the keyboard on the terminal the hub opens for the sign-in (`accounts.signIn`: Claude
+/// Code in the account's folder), titled with the account's name. Here `claude` is the test's
+/// own file, which says the folder it is given (`CLAUDE_CONFIG_DIR`) and ends; the drawer says
+/// it ended, and Enter gives the user's terminal back. Without `claude` the hub refuses: the
+/// drawer says the terminal did not open, and Enter gives the user's terminal too.
 /// With `FAUSTIAN_LOOK_DIR` set, the window before "Giriş yap" and after it is saved there
 /// (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`).
 #[test]
 fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
     let s = Scratch::new();
-    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let account = s.home().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    // The shell's prompt is a plain one from the start (the system's start file puts the
-    // machine's and the user's names in it): the app types before the test could change it.
-    let rc = s.dir.path().join("shrc");
-    std::fs::write(&rc, "PS1='$ '\n").unwrap();
-    let mut env: Vec<(&str, String)> = quiet_shell(&s)
-        .into_iter()
-        .filter(|(k, _)| *k != "ENV")
-        .collect();
-    env.push(("ENV", rc.display().to_string()));
     // No stand-in agent: what an agent runs on stands installed in the test's own folders, so
-    // that only the sign-in is missing.
+    // that only the sign-in is missing; `claude` says its folder.
+    let mut env = quiet_shell(&s);
     env.push(("FAUSTIAN_TEST_ACP", String::new()));
     for (k, v) in s.tools() {
         env.push((k, v.to_string_lossy().into_owned()));
     }
+    let claude = s.dir.path().join("bin").join("claude");
+    let says_its_folder = "#!/bin/sh\necho \"giriş: $CLAUDE_CONFIG_DIR\"\n";
+    std::fs::write(&claude, says_its_folder).unwrap();
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -545,42 +542,66 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
                    "until": format!("return ({find}) ? true : null;")}),
         )
         .map_err(|e| format!("the dialog has no \"Giriş yap\": {e}"))?;
+        let press = |d: &Driven| -> Result<u64, String> {
+            let t = d.last_seq()?;
+            d.shell(&format!(
+                "const b = {find}; b.focus(); b.click(); return true;"
+            ))?;
+            d.event("sign_in", t)?;
+            Ok(t)
+        };
+        let state = |d: &Driven, title: &str, state: &str| -> Result<(), String> {
+            d.call(
+                "island.wait_for",
+                json!({"island": "term", "selector": "#drawer", "timeout_ms": WAIT_MS,
+                       "until": format!(
+                           "return document.getElementById('title').textContent === {} && \
+                              document.getElementById('state').textContent === {} ? true : null;",
+                           json!(title), json!(state))}),
+            )
+            .map(drop)
+            .map_err(|e| {
+                let seen = in_term(
+                    d,
+                    "return [document.getElementById('title').textContent, \
+                       document.getElementById('state').textContent];",
+                )
+                .unwrap_or_default();
+                format!("waiting for the drawer's {title:?}, {state:?}: {e}; it says {seen}")
+            })
+        };
+
         look(d, &dir, "term-4-before-sign-in.png", false)?;
-        let t = d.last_seq()?;
-        d.shell(&format!(
-            "const b = {find}; b.focus(); b.click(); return true;"
-        ))?;
-        d.event("sign_in", t)?;
+        // Without Claude Code the hub refuses: nothing to type into, Enter gives the user's.
+        std::fs::remove_file(&claude).unwrap();
+        let t = press(d)?;
         d.event("drawer", t)?;
         d.event("term_ready", t)?;
         d.owner(t, "term")?;
         in_term(d, WATCH_JS)?;
-        d.call(
-            "island.wait_for",
-            json!({"island": "term", "selector": "#title", "text": "Giriş · claude",
-                   "timeout_ms": WAIT_MS}),
-        )
-        .map_err(|e| format!("the drawer does not show the sign-in's terminal: {e}"))?;
-        shows(d, "CLAUDE_CONFIG_DIR=")?;
-        // The command is done once the shell's prompt is back, alone on its line.
-        line(d, "^\\$\\s*$")?;
-        run(d, "echo \"ran-$?\"")?;
-        let text = line(d, "^ran-\\d+$")?;
+        shows(d, "Terminal açılamadı. Yeni terminal için Enter'a bas.")?;
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        state(d, "sh", "")?;
+        shows(d, "$")?;
+
+        // With it: its own terminal, in the account's folder; it ends, Enter gives the user's.
+        std::fs::write(&claude, says_its_folder).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // (The keyboard stays the terminal's: its owner does not change, so no event says it.)
+        press(d)?;
+        state(d, "claude", "bitti, çıkış kodu 0")?;
+        let text = shows(d, &format!("giriş: {}", account.display()))?;
         assert!(
-            text.lines().any(|l| l == "ran-0"),
-            "the command ran, with the stand-in's 0: {text}"
-        );
-        assert_eq!(
-            text.matches("CLAUDE_CONFIG_DIR=").count(),
-            1,
-            "the command is typed once, after the prompt: {text}"
-        );
-        let user = std::env::var("USER").unwrap_or_default();
-        assert!(
-            user.is_empty() || !text.contains(&user),
-            "the picture would show the machine's user name"
+            text.contains("İşlem bitti. Yeni terminal için Enter'a bas."),
+            "{text}"
         );
         look(d, &dir, "term-5-after-sign-in.png", true)?;
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        state(d, "sh", "")?;
         Ok(())
     });
 }
@@ -747,8 +768,9 @@ fn the_terminal_outlives_the_window() {
 
 /// "Claude ile giriş yap" on the first screen and "Giriş yap" on the accounts view's card of an
 /// account that is not signed in: each asks the window for the account's sign-in (`sign_in`, as
-/// the new agent dialog's "Giriş yap"), and the drawer opens with the keyboard on the sign-in's
-/// terminal (as `sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command` checks). The
+/// the new agent dialog's "Giriş yap"), and the drawer opens with the keyboard on the hub's
+/// sign-in terminal, where `claude` runs in the account's folder (as
+/// `sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command` checks). The
 /// command stays on its line, for a terminal of the owner's. Once the account signs in, the hub
 /// says so (`accounts.changed`) and the card says "Giriş yapılmış" with no button, the window
 /// never left. With `FAUSTIAN_LOOK_DIR` set, the first screen and the card
@@ -771,6 +793,10 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
     for (k, v) in s.tools() {
         env.push((k, v.to_string_lossy().into_owned()));
     }
+    // `claude` says the folder it is given and ends, as in
+    // `sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command`.
+    let says_its_folder = "#!/bin/sh\necho \"giriş: $CLAUDE_CONFIG_DIR\"\n";
+    std::fs::write(s.dir.path().join("bin").join("claude"), says_its_folder).unwrap();
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -815,6 +841,10 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
         d.event("drawer", t)?;
         d.event("term_ready", t)?;
         d.owner(t, "term")?;
+        // The hub's sign-in terminal ran it in the account's folder.
+        let account = s.home().join("accounts").join("claude");
+        shows(d, &format!("giriş: {}", account.display()))?;
+        shows(d, "İşlem bitti. Yeni terminal için Enter'a bas.")?;
 
         // The accounts view's card.
         d.call(
