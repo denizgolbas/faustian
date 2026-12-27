@@ -12736,6 +12736,108 @@ fn the_projects_view_makes_a_project_in_a_folder() {
     r.end(steps, "quit");
 }
 
+/// A planner's drafts through the real hub (dvvkc0's `plan.accept`, `plan.discard`), as files:
+/// "Hepsi" says how many drafts the project has over the list; a phase in view says its own,
+/// with v2's "Planı kabul et" (each to do) and "Taslakları sil", which asks first (v2's "…
+/// altındaki bütün taslaklar silinsin mi?"; "İptal" deletes nothing), then deletes each draft
+/// with what is under it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`projects-plan.png`).
+#[test]
+fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects/plan");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/plid01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let items = s.work().join(".faustian/project/items");
+    let draft = |id: &str| -> Option<bool> {
+        let text = std::fs::read_to_string(items.join(format!("{id}.md"))).ok()?;
+        Some(text.lines().any(|l| l.trim() == "draft: true"))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let plan = format!("{pj} .fa-pj-main > .fa-pj-plan");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{sel} with {text:?}: {e}"))
+        };
+        // A click where a user scrolls to first.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+        };
+
+        // "Hepsi": the project's drafts, under the goal.
+        wait(format!("{plan} .fa-pj-draftn"), "5 taslak iş")?;
+
+        // Phase B's: taken, each to do.
+        click(format!("{pj} [data-view=\"phase:pb0001\"]"))?;
+        wait(format!("{plan} .fa-pj-draftn"), "2 taslak iş")?;
+        click(format!("{plan} .fa-pj-accept"))?;
+        gone(plan.clone())?;
+        assert_eq!(
+            (draft("pe0001"), draft("pe0002")),
+            (Some(false), Some(false))
+        );
+
+        // Phase A's: asked first; "İptal" deletes nothing; then each with what is under it.
+        click(format!("{pj} [data-view=\"phase:pa0001\"]"))?;
+        wait(format!("{plan} .fa-pj-draftn"), "3 taslak iş")?;
+        click(format!("{plan} .fa-pj-discard"))?;
+        wait(
+            format!("{plan} .fa-pj-q"),
+            "Phase A altındaki bütün taslaklar silinsin mi?",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-plan.png")}),
+        )?;
+        click(format!("{plan} .fa-pj-no"))?;
+        gone(format!("{plan} .fa-pj-q"))?;
+        assert_eq!(draft("pd0001"), Some(true));
+        click(format!("{plan} .fa-pj-discard"))?;
+        click(format!("{plan} .fa-pj-go"))?;
+        gone(plan.clone())?;
+        for id in ["pd0001", "pd0002", "pd0004", "pk0003"] {
+            assert_eq!(draft(id), None, "{id} deleted");
+        }
+        assert_eq!(draft("pn0005"), Some(false), "not a draft: kept");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
