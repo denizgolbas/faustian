@@ -2305,3 +2305,102 @@ async fn a_move_with_no_room_numbers_the_siblings_again() {
     }
     assert_eq!(key("h7j8k9").0, "nb", "the CLI moved nothing");
 }
+
+/// A reopened item's comment goes to its agent, as v2 delivers it: `item.reopen` (trimmed) and
+/// `item.setStatus` to reopened send it to the item's last worker chat as the user's message, a
+/// closed chat opened again for it, and the answer says where. Another status sends nothing; an
+/// item with no worker chat has no one to tell (`sent: null`); a comment that cannot be sent
+/// (no account to take the session up with) says why, the status written all the same.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reopened_items_comment_goes_to_its_agent() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let status_of = |id: &str| {
+        let t = std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+        t.lines()
+            .find_map(|l| l.strip_prefix("status: "))
+            .unwrap()
+            .trim_end()
+            .to_string()
+    };
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item 3.2").await;
+    let open = c
+        .call_raw(
+            "item.reopen",
+            json!({"item": "m0n1p2", "comment": "  Show the error under the field.  "}),
+        )
+        .await
+        .unwrap();
+    answered(&snap, &mut events, "echo: Show the error under the field.").await;
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let closed = c
+        .call_raw(
+            "item.setStatus",
+            json!({"item": "m0n1p2", "status": "reopened", "comment": "Again, please."}),
+        )
+        .await
+        .unwrap();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: Again, please.").await;
+    let done = c
+        .call_raw(
+            "item.setStatus",
+            json!({"item": "m0n1p2", "status": "done"}),
+        )
+        .await
+        .unwrap();
+    let no_chat = c
+        .call_raw(
+            "item.reopen",
+            json!({"item": "a1b2c3", "comment": "Look again."}),
+        )
+        .await
+        .unwrap();
+    // A row with a session to take up but no account to take it up with.
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    r["items"]["t6v7w8"] = json!({"chats": [{"role": "worker", "sessionId": "s-gone",
+        "chat": "hub:999", "started": 1}]});
+    std::fs::write(&runtime_file, serde_json::to_string_pretty(&r).unwrap()).unwrap();
+    let unsent = c
+        .call_raw(
+            "item.reopen",
+            json!({"item": "t6v7w8", "comment": "Fix it."}),
+        )
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(
+        (&open["status"], &open["sent"]),
+        (
+            &json!("reopened"),
+            &json!({"chat": chat, "resumed": "open"})
+        )
+    );
+    assert_eq!(closed["sent"], json!({"chat": chat, "resumed": "reopened"}));
+    assert!(done.get("sent").is_none(), "done tells no one: {done}");
+    assert_eq!(
+        (&no_chat["status"], &no_chat["sent"], no_chat.get("notSent")),
+        (&json!("reopened"), &Value::Null, None)
+    );
+    assert_eq!(status_of("a1b2c3"), "reopened");
+    assert_eq!(unsent["sent"], Value::Null);
+    assert_eq!(unsent["notSent"]["detail"]["code"], "account_missing");
+    assert_eq!(status_of("t6v7w8"), "reopened", "written all the same");
+}
