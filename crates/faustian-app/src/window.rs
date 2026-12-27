@@ -252,7 +252,8 @@ struct ChatIsland {
     /// None while the island is frozen (its web view gone, the pane still following the chat).
     page: Option<Page>,
     /// What the page saved when it was frozen (`sys.stateSave`: its draft), for the next
-    /// page's `sys.init.state`.
+    /// page's `sys.init.state`. While it freezes, what it saved last before (it saves its draft
+    /// as it changes): kept when it does not answer within [`FREEZE_GRACE`].
     saved: Option<serde_json::Value>,
     /// `sys.visibility {freezing}` went out then; the web view goes once the page saved or
     /// [`FREEZE_GRACE`] passed.
@@ -325,19 +326,22 @@ fn found_files(paths: Vec<String>) -> Vec<(String, fa_chat_pane::attach::Found)>
 
 impl ChatIsland {
     /// A freezing page that saved (or ran out of [`FREEZE_GRACE`]): its web view goes, what it
-    /// saved is kept, the pane is told the page is gone.
+    /// saved is kept, the pane is told the page is gone. One that did not answer in time (a
+    /// busy machine) keeps what it saved last before, which is its draft as it was typed.
     fn freeze_step(&mut self, started: Instant) {
         let (Some(at), Some(page)) = (self.freezing, &self.page) else {
             return;
         };
-        let saved = page.bridge.state().cloned();
-        if saved.is_none() && at.elapsed() < FREEZE_GRACE {
+        let fresh = page.bridge.state().cloned();
+        if fresh.is_none() && at.elapsed() < FREEZE_GRACE {
             return;
         }
+        let answered = fresh.is_some();
+        let saved = fresh.or_else(|| self.saved.take());
         report(
             "chat_frozen",
             json!({"ms": ms(started), "chat": self.chat, "saved": saved.is_some(),
-                "wait_ms": at.elapsed().as_millis() as u64}),
+                "answered": answered, "wait_ms": at.elapsed().as_millis() as u64}),
         );
         self.saved = saved;
         self.page = None;
@@ -2046,7 +2050,9 @@ impl AppWindow {
         let Some(page) = c.page.as_mut().filter(|_| c.freezing.is_none()) else {
             return false;
         };
-        // The state the page saves now, not one from before.
+        // The state the page saves now, not one from before; that one kept in case it does not
+        // answer in time.
+        c.saved = page.bridge.state().cloned();
         page.bridge.set_state(None);
         let env = Envelope::event("sys.visibility", Some(json!({ "state": "freezing" })));
         page.island.post(&env.to_page_script());
