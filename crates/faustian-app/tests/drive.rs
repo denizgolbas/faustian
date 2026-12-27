@@ -11026,8 +11026,11 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
 /// (dvvkc0's `item.start`), in a git repository: the item gets its worktree and its branch, its
 /// file says running and its branch, and the new chat is shown in the chats' view. Back in the
 /// projects view the row says "Çalışıyor", "Ajan başlat" is gone, and "Sohbete git" shows the
-/// item's chat again. A picture of the detail before the start goes to `FAUSTIAN_LOOK_DIR` when
-/// it is set (`projects-item-start.png`).
+/// item's chat again (the hub's `item.continue`). Its chat closed and the item sent to review,
+/// "Sürdür" opens that same chat again and shows it; that chat deleted, it takes the item's
+/// session up in a new chat, which the item's row names from then on. Pictures of the detail before the start
+/// and before "Sürdür" go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-item-start.png`,
+/// `projects-item-continue.png`).
 #[test]
 fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     let s = Scratch::new();
@@ -11173,6 +11176,144 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
                 "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
         )
         .map_err(|e| format!("\"Sohbete git\" did not show the chat: {e}"))?;
+
+        // Its chat closed once its agent answered, as a row's ✕ closes it.
+        drawn(&r, "echo: You are working on item")?;
+        let item_chat = || -> String {
+            let text = std::fs::read_to_string(&runtime).unwrap_or_default();
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            v["items"]["h7j8k9"]["chats"]
+                .as_array()
+                .and_then(|l| l.last())
+                .and_then(|c| c["chat"].as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let key = item_chat();
+        assert!(!key.is_empty(), "the item's row names its chat");
+        let rows = "#root .ajan .list .it";
+        let open = shell(&format!(
+            "return document.querySelectorAll('{rows}').length;"
+        ))?
+        .as_u64()
+        .unwrap_or(0);
+        shell(&format!(
+            "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+               msg: {{op: 'close', chat: {}}}}}); return true;",
+            json!(key)
+        ))?;
+        // Still at work by the hub's word: it asks first, and is stopped and closed.
+        let closed = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("if (document.querySelector('.st-dialog')) return 'asked'; \
+                   return document.querySelectorAll('{rows}').length === {} ? 'closed' : null;",
+                   open - 1)}),
+        )?;
+        if closed["text"] == "asked" {
+            shell(
+                "const b = [...document.querySelectorAll('.st-dialog .st-d-acts button')]\
+                   .find((b) => b.textContent.trim() === 'Durdur ve kapat'); b.click(); return 1;",
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelectorAll('{rows}').length === {} \
+                       ? true : null;", open - 1)}),
+            )?;
+        }
+
+        // Sent to review: "Sürdür" opens the item's chat again, and shows it.
+        projects()?;
+        pick()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-acts button[data-to=\"toReview\"]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{row} .fa-st"), "text": "İncelemede",
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": chat, "text": "Sürdür", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-continue.png")}),
+        )?;
+        let t = r.seq()?;
+        r.call("island.click", json!({"island": "shell", "selector": chat}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
+        )
+        .map_err(|e| {
+            let note = shell(&format!(
+                "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+            ))
+            .unwrap_or_default();
+            format!("\"Sürdür\" did not show the chat: {e}; the detail said {note}")
+        })?;
+        r.event("chat_ready", t)?;
+        drawn(&r, "echo: You are working on item")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelectorAll('{rows}').length === {open} \
+                   ? true : null;")}),
+        )
+        .map_err(|e| format!("the chat is not listed again: {e}"))?;
+        assert_eq!(item_chat(), key, "the same chat, opened again");
+
+        // Deleted: "Sürdür" takes the item's session up in a new chat, which its row names.
+        shell(&format!(
+            "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+               msg: {{op: 'forget', chat: {}}}}}); return true;",
+            json!(key)
+        ))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelectorAll('{rows}').length === {} \
+                   ? true : null;", open - 1)}),
+        )
+        .map_err(|e| format!("the chat was not deleted: {e}"))?;
+        projects()?;
+        pick()?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": chat, "text": "Sürdür", "timeout_ms": 20000}),
+        )?;
+        let t = r.seq()?;
+        r.call("island.click", json!({"island": "shell", "selector": chat}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
+        )
+        .map_err(|e| {
+            let note = shell(&format!(
+                "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+            ))
+            .unwrap_or_default();
+            format!("\"Sürdür\" did not show a new chat: {e}; the detail said {note}")
+        })?;
+        r.event("chat_ready", t)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelectorAll('{rows}').length === {open} \
+                   ? true : null;")}),
+        )
+        .map_err(|e| format!("the new chat is not listed: {e}"))?;
+        let new = item_chat();
+        assert!(
+            !new.is_empty() && new != key,
+            "a new chat: {new:?}, not {key:?}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

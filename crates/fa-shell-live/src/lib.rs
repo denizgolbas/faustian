@@ -221,8 +221,9 @@ async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
 }
 
 /// Whether `op` is something the user did, to reach the hub in order. Not a read, nor the
-/// subscription; and not a start (`agent.start`, `item.start`, `chat.handover`): the hub answers
-/// one once its agent started (up to its start limit), and a stop, a mark or a message must not
+/// subscription; and not a start (`agent.start`, `item.start`, `chat.handover`, and
+/// `item.continue`, which may start a chat taking the item's session up): the hub answers one
+/// once its agent started (up to its start limit), and a stop, a mark or a message must not
 /// wait behind an agent that is slow to.
 fn in_order(op: &str) -> bool {
     !matches!(
@@ -239,6 +240,7 @@ fn in_order(op: &str) -> bool {
             | "reach.get"
             | "agent.start"
             | "item.start"
+            | "item.continue"
             | "chat.handover"
     )
 }

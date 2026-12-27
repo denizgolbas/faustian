@@ -198,6 +198,8 @@ enum Waiting {
     ItemStatus(String),
     /// `item.start` for an item of this project ("Ajan başlat").
     ItemStart(String),
+    /// `item.continue` for an item of this project ("Sürdür", "Sohbete git").
+    ItemContinue(String),
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -1608,6 +1610,26 @@ impl ShellPane {
                 out.push(self.call("item.start", args, Waiting::ItemStart(project)));
                 out
             }
+            Ask::ItemContinue { item } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| l.iter().any(|i| i["id"] == item.as_str())) {
+                    return vec![];
+                }
+                let args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.continue", args, Waiting::ItemContinue(project)));
+                out
+            }
             Ask::HistoryDays(days) => {
                 self.shell.days = days;
                 // The figures are the period's: those of another are not drawn meanwhile.
@@ -1708,7 +1730,7 @@ impl ShellPane {
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
-                        if *p == project)
+                        | Waiting::ItemContinue(p) if *p == project)
                 });
                 if !shown || waiting {
                     return vec![];
@@ -1790,6 +1812,10 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemStart(_)));
+                let continued = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemContinue(_)));
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -1807,6 +1833,11 @@ impl ShellPane {
                     .to_string()
                 } else if let Some(why) = start
                     .then(|| state::item_start_refusal(&detail, &text))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = continued
+                    .then(|| state::item_continue_refusal(&detail, &text))
                     .flatten()
                 {
                     why
@@ -2142,9 +2173,21 @@ impl ShellPane {
                         out.push(self.read_snapshot(project));
                         out
                     }
-                    // Started: its chat is shown (as the new agent dialog's), and the project is
-                    // read again (the item is running now). Refused: why, under the item.
-                    (Waiting::ItemStart(project), result) => {
+                    // Started (or continued): its chat is shown (as the new agent dialog's), and
+                    // the project is read again: the item is running now, or its row names the
+                    // new chat that took its session up (the hub writes no item file for that,
+                    // so no `projects.changed` comes; a chat opened, or opened again, changes no
+                    // file). Refused: why, under the item, and read again.
+                    (waiting @ (Waiting::ItemStart(_) | Waiting::ItemContinue(_)), result) => {
+                        let again = match (&waiting, &result) {
+                            (Waiting::ItemContinue(_), Ok(v)) => v["resumed"] == "new",
+                            _ => true,
+                        };
+                        let (Waiting::ItemStart(project) | Waiting::ItemContinue(project)) =
+                            waiting
+                        else {
+                            unreachable!("a start or a continue")
+                        };
                         let pj = &mut self.shell.projects;
                         let item = pj.writing.take();
                         let mine = pj.pick.as_deref() == Some(project.as_str());
@@ -2158,7 +2201,7 @@ impl ShellPane {
                             pj.note = Some(json!({"item": item, "text": text}));
                         }
                         let mut out = Vec::new();
-                        if mine {
+                        if mine && again {
                             out.push(self.read_snapshot(project));
                         }
                         match chat {
