@@ -248,6 +248,92 @@ async fn a_chat_wakes_as_it_slept_its_record_settings_and_automatic_approval_the
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 
+/// Stops the hub and waits for its process to end.
+async fn stop_hub(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    until("the hub ends", async || !pid_alive(pid)).await;
+}
+
+/// The stand-in's settings, as it says them now ("options?"): its next answer's echo.
+async fn told(c: &HubClient, chat: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": "options?"}))
+        .await
+        .unwrap();
+    answered(c, chat, "options?").await;
+    let p = page(c, chat).await;
+    let echo = p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|i| i["kind"] == "agent")
+        .unwrap();
+    echo["text"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_opened_again_or_taken_up_by_a_new_hub_has_its_settings_but_no_automatic_mode() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = || {
+        let mut o = opts(&root, 60_000, None);
+        o.link.role = faustian_proto::Role::Ui;
+        o
+    };
+    let c = HubClient::connect(app()).await.unwrap();
+    let work = dir.path().join("with-effort");
+    let chat = start(&c, &work, "hello").await;
+    let set = async |c: &HubClient, option: &str, value: &str| {
+        c.call_raw(
+            "chat.option",
+            json!({"chat": chat, "option": option, "value": value, "confirmed": "yes"}),
+        )
+        .await
+        .unwrap();
+    };
+    set(&c, "mode", "plan").await;
+    set(&c, "model", "opus").await;
+    set(&c, "effort", "high").await;
+
+    // Closed and opened again: its next agent is set as it was.
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    c.call_raw("chat.resume", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        told(&c, &chat).await,
+        "echo: options? [mode=plan model=opus]"
+    );
+    let chosen = |mode: &str| {
+        vec![
+            ("mode".to_string(), mode.to_string()),
+            ("model".into(), "opus".into()),
+            ("effort".into(), "high".into()),
+        ]
+    };
+    assert_eq!(settings(&page(&c, &chat).await), chosen("plan"));
+
+    // A mode that acts without asking, chosen by the user; then the hub ends and starts again.
+    set(&c, "mode", "bypassPermissions").await;
+    stop_hub(c, &root).await;
+    let c = HubClient::connect(app()).await.unwrap();
+    // Its model and effort again; not that mode: only the user, confirming, chooses one.
+    assert_eq!(
+        told(&c, &chat).await,
+        "echo: options? [mode=default model=opus]"
+    );
+    assert_eq!(settings(&page(&c, &chat).await), chosen("default"));
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_chat_with_work_left_does_not_sleep_and_0_keeps_every_chat_awake() {
     let dir = scratch();
