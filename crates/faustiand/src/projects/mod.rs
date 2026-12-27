@@ -20,6 +20,7 @@ pub mod git;
 pub mod make;
 pub mod model;
 pub mod plain;
+pub mod plan;
 pub mod prompt;
 pub mod start;
 pub mod watch;
@@ -32,7 +33,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 14] = [
+pub const OPS: [&str; 19] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -47,6 +48,11 @@ pub const OPS: [&str; 14] = [
     "items.create",
     "item.delete",
     "project.create",
+    "plan.accept",
+    "plan.discard",
+    "plan.versions",
+    "plan.saveVersion",
+    "plan.dropVersion",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -878,10 +884,17 @@ pub fn call_seen(
     seqs: &Seqs,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
-    // Items and projects are made, changed and deleted by the app only, for now:
+    // Items, projects and plans are made, changed and deleted by the app only, for now:
     // `item_edit_ui_only`, `item_move_ui_only`, `items_update_ui_only`, `items_create_ui_only`,
-    // `item_delete_ui_only`, `project_create_ui_only`.
-    if !ui && (edit::OPS.contains(&op) || create::OPS.contains(&op) || make::OPS.contains(&op)) {
+    // `item_delete_ui_only`, `project_create_ui_only`, `plan_accept_ui_only`,
+    // `plan_discard_ui_only`, `plan_versions_ui_only`, `plan_saveVersion_ui_only`,
+    // `plan_dropVersion_ui_only` (v2: "not allowed: only the user ...").
+    if !ui
+        && (edit::OPS.contains(&op)
+            || create::OPS.contains(&op)
+            || make::OPS.contains(&op)
+            || plan::OPS.contains(&op))
+    {
         let mut e = HubError::new(
             ErrorCode::Refused,
             format!("{op}: only the Faustian app changes work items for now"),
@@ -906,13 +919,24 @@ pub fn call_seen(
         r["seq"] = json!(seqs.of(&id));
         return Ok(r);
     }
-    let writes = write::OPS.contains(&op) || edit::OPS.contains(&op) || create::OPS.contains(&op);
+    let writes = write::OPS.contains(&op)
+        || edit::OPS.contains(&op)
+        || create::OPS.contains(&op)
+        || plan::OPS.contains(&op);
     if writes {
         let r = answer(&all, op, args);
         // Written: read again, so the op counts once and its own writes are not found later
         // as someone else's.
         if r.is_ok() {
+            let id = all.project_for_item(args).map(|p| p.id.clone()).ok();
+            let before = id.as_deref().map(|i| seqs.of(i));
             seqs.seen(&Projects::discover(home, &folders_of(args)));
+            // v2 saves the runtime file on a discard, so it counts even with no draft gone.
+            if let (Some(id), "plan.discard") = (&id, op)
+                && before == Some(seqs.of(id))
+            {
+                seqs.wrote(id);
+            }
         }
         return r;
     }
@@ -951,6 +975,7 @@ fn answer(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, 
         op if write::OPS.contains(&op) => write::call(all, op, args),
         op if edit::OPS.contains(&op) => edit::call(all, op, args),
         op if create::OPS.contains(&op) => create::call(all, op, args),
+        op if plan::OPS.contains(&op) => plan::call(all, op, args),
         other => Err(HubError::new(
             ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),

@@ -1,0 +1,1112 @@
+[
+  {
+    "op": "plan.accept",
+    "args": {
+      "item": "nothing here"
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "plan.versions",
+    "args": {
+      "item": "pa0001"
+    },
+    "data": {
+      "versions": []
+    }
+  },
+  {
+    "op": "plan.saveVersion",
+    "args": {
+      "item": "pa0001",
+      "items": "x"
+    },
+    "error": "items must be a list"
+  },
+  {
+    "op": "plan.saveVersion",
+    "args": {
+      "item": "pa0001",
+      "items": [
+        5
+      ]
+    },
+    "error": "every item must be an object"
+  },
+  {
+    "op": "plan.dropVersion",
+    "args": {
+      "item": "pa0001"
+    },
+    "data": {
+      "versions": []
+    }
+  },
+  {
+    "op": "plan.saveVersion",
+    "args": {
+      "item": "pa0001",
+      "items": [
+        {
+          "key": "a",
+          "title": "  First  ",
+          "description": "d",
+          "size": "m",
+          "criteria": [
+            " c ",
+            "",
+            3
+          ],
+          "after": [
+            " a1 "
+          ],
+          "children": [
+            {
+              "title": "Under"
+            }
+          ]
+        }
+      ]
+    },
+    "data": {
+      "versions": [
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "a",
+              "title": "First",
+              "description": "d",
+              "size": "M",
+              "criteria": [
+                "c"
+              ],
+              "after": [
+                "a1"
+              ],
+              "children": [
+                {
+                  "key": "",
+                  "title": "Under",
+                  "description": "",
+                  "size": "",
+                  "criteria": [],
+                  "after": [],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "paths": [
+      "home/.faustian/projects/plid01/plans/pa0001.json"
+    ],
+    "saved": [
+      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"a\",\"title\":\"First\",\"description\":\"d\",\"size\":\"M\",\"criteria\":[\"c\"],\"after\":[\"a1\"],\"children\":[{\"key\":\"\",\"title\":\"Under\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]}]"
+    ]
+  },
+  {
+    "op": "plan.saveVersion",
+    "args": {
+      "item": "pa0001",
+      "items": [
+        {
+          "key": "a",
+          "title": "  First  ",
+          "description": "d",
+          "size": "m",
+          "criteria": [
+            " c ",
+            "",
+            3
+          ],
+          "after": [
+            " a1 "
+          ],
+          "children": [
+            {
+              "title": "Under"
+            }
+          ]
+        }
+      ]
+    },
+    "data": {
+      "versions": [
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "a",
+              "title": "First",
+              "description": "d",
+              "size": "M",
+              "criteria": [
+                "c"
+              ],
+              "after": [
+                "a1"
+              ],
+              "children": [
+                {
+                  "key": "",
+                  "title": "Under",
+                  "description": "",
+                  "size": "",
+                  "criteria": [],
+                  "after": [],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "op": "plan.saveVersion",
+    "args": {
+      "item": "pa0001",
+      "items": [
+        {
+          "key": "a",
+          "title": "First"
+        },
+        {
+          "key": "b",
+          "title": "Second",
+          "children": "no"
+        }
+      ]
+    },
+    "data": {
+      "versions": [
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "a",
+              "title": "First",
+              "description": "d",
+              "size": "M",
+              "criteria": [
+                "c"
+              ],
+              "after": [
+                "a1"
+              ],
+              "children": [
+                {
+                  "key": "",
+                  "title": "Under",
+                  "description": "",
+                  "size": "",
+                  "criteria": [],
+                  "after": [],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "a",
+              "title": "First",
+              "description": "",
+              "size": "",
+              "criteria": [],
+              "after": [],
+              "children": []
+            },
+            {
+              "key": "b",
+              "title": "Second",
+              "description": "",
+              "size": "",
+              "criteria": [],
+              "after": [],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    "paths": [
+      "home/.faustian/projects/plid01/plans/pa0001.json"
+    ],
+    "saved": [
+      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"a\",\"title\":\"First\",\"description\":\"d\",\"size\":\"M\",\"criteria\":[\"c\"],\"after\":[\"a1\"],\"children\":[{\"key\":\"\",\"title\":\"Under\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]},{\"at\":\"@NOW@\",\"items\":[{\"key\":\"a\",\"title\":\"First\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]},{\"key\":\"b\",\"title\":\"Second\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]"
+    ]
+  },
+  {
+    "op": "plan.dropVersion",
+    "args": {
+      "item": "pa0001"
+    },
+    "data": {
+      "versions": [
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "a",
+              "title": "First",
+              "description": "d",
+              "size": "M",
+              "criteria": [
+                "c"
+              ],
+              "after": [
+                "a1"
+              ],
+              "children": [
+                {
+                  "key": "",
+                  "title": "Under",
+                  "description": "",
+                  "size": "",
+                  "criteria": [],
+                  "after": [],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "paths": [
+      "home/.faustian/projects/plid01/plans/pa0001.json"
+    ],
+    "saved": [
+      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"a\",\"title\":\"First\",\"description\":\"d\",\"size\":\"M\",\"criteria\":[\"c\"],\"after\":[\"a1\"],\"children\":[{\"key\":\"\",\"title\":\"Under\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]}]"
+    ]
+  },
+  {
+    "op": "plan.versions",
+    "args": {
+      "item": "pa0001"
+    },
+    "data": {
+      "versions": [
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "a",
+              "title": "First",
+              "description": "d",
+              "size": "M",
+              "criteria": [
+                "c"
+              ],
+              "after": [
+                "a1"
+              ],
+              "children": [
+                {
+                  "key": "",
+                  "title": "Under",
+                  "description": "",
+                  "size": "",
+                  "criteria": [],
+                  "after": [],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "op": "plan.accept",
+    "args": {
+      "item": "pb0001"
+    },
+    "data": {
+      "items": 2
+    },
+    "file": [
+      "pe0001",
+      "pe0002"
+    ],
+    "text": [
+      "---\nid: pe0001\nparent: pb0001\norder: \"n\"\ntitle: Draft in B\nstatus: todo\nflags: []\ncreatedBy: planner\ncreated: 2026-12-20T10:00:00Z\nupdated: @NOW@\nrev: 2\n---\n",
+      "---\nid: pe0002\nparent: pb0001\norder: v\ntitle: \"Draft in B, too\"\nstatus: todo\nflags: []\ncreatedBy: planner\ncreated: 2026-12-20T10:00:00Z\nupdated: @NOW@\nrev: 2\n---\n"
+    ],
+    "paths": [
+      "repo/.faustian/project/items/pb0001.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan accepted\",\"items\":2}\n"
+    ]
+  },
+  {
+    "op": "plan.accept",
+    "args": {
+      "item": "pb0001"
+    },
+    "data": {
+      "items": 0
+    }
+  },
+  {
+    "op": "project.snapshot",
+    "args": {
+      "project": "plid01"
+    },
+    "data": {
+      "id": "plid01",
+      "title": "Plans",
+      "folder": "@ROOT@/repo",
+      "personal": false,
+      "dir": "@ROOT@/repo/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "plid01",
+        "title": "Plans",
+        "root": "pl0000",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "pl0000",
+      "seq": 2,
+      "items": [
+        {
+          "id": "pa0001",
+          "parent": "pl0000",
+          "order": "n",
+          "title": "Phase A",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 1,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pb0001",
+          "parent": "pl0000",
+          "order": "v",
+          "title": "Phase B",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 2,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 2
+            },
+            "leaves": 2,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pd0001",
+          "parent": "pa0001",
+          "order": "n",
+          "title": "Draft one",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": true,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "First draft.",
+          "criteria": [
+            {
+              "text": "it works",
+              "done": false
+            }
+          ],
+          "result": "",
+          "number": "1.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pd0002",
+          "parent": "pd0001",
+          "order": "n",
+          "title": "Draft one, part",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": true,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.1.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pd0004",
+          "parent": "pa0001",
+          "order": "v",
+          "title": "Draft two",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": true,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 3,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": {
+            "account": "",
+            "worktree": "",
+            "base": "",
+            "question": null,
+            "chats": []
+          }
+        },
+        {
+          "id": "pe0001",
+          "parent": "pb0001",
+          "order": "n",
+          "title": "Draft in B",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "@NOW@",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pe0002",
+          "parent": "pb0001",
+          "order": "v",
+          "title": "Draft in B, too",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "@NOW@",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pk0003",
+          "parent": "pd0001",
+          "order": "v",
+          "title": "Kept under a draft",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.1.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pl0000",
+          "parent": null,
+          "order": "n",
+          "title": "Plans the user keeps",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "The goal.",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 2,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 3
+            },
+            "leaves": 3,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pn0005",
+          "parent": "pa0001",
+          "order": "x",
+          "title": "Not a draft",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": {
+            "account": "",
+            "worktree": "",
+            "base": "",
+            "question": null,
+            "chats": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "op": "plan.discard",
+    "args": {
+      "item": "pa0001"
+    },
+    "data": {
+      "items": 3
+    },
+    "paths": [
+      "home/.faustian/projects/plid01/runtime.json",
+      "repo/.faustian/project/items/pa0001.log.jsonl"
+    ],
+    "saved": [
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"pn0005\": {\n      \"machine\": \"local\",\n      \"account\": \"\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}",
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n"
+    ]
+  },
+  {
+    "op": "plan.discard",
+    "args": {
+      "item": "pa0001"
+    },
+    "data": {
+      "items": 0
+    }
+  },
+  {
+    "op": "project.snapshot",
+    "args": {
+      "project": "plid01"
+    },
+    "data": {
+      "id": "plid01",
+      "title": "Plans",
+      "folder": "@ROOT@/repo",
+      "personal": false,
+      "dir": "@ROOT@/repo/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "plid01",
+        "title": "Plans",
+        "root": "pl0000",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "pl0000",
+      "seq": 4,
+      "items": [
+        {
+          "id": "pa0001",
+          "parent": "pl0000",
+          "order": "n",
+          "title": "Phase A",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 1,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pb0001",
+          "parent": "pl0000",
+          "order": "v",
+          "title": "Phase B",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 2,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 2
+            },
+            "leaves": 2,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pe0001",
+          "parent": "pb0001",
+          "order": "n",
+          "title": "Draft in B",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "@NOW@",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pe0002",
+          "parent": "pb0001",
+          "order": "v",
+          "title": "Draft in B, too",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "planner",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "@NOW@",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pl0000",
+          "parent": null,
+          "order": "n",
+          "title": "Plans the user keeps",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "The goal.",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 2,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 3
+            },
+            "leaves": 3,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "pn0005",
+          "parent": "pa0001",
+          "order": "x",
+          "title": "Not a draft",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": {
+            "account": "",
+            "worktree": "",
+            "base": "",
+            "question": null,
+            "chats": []
+          }
+        }
+      ]
+    }
+  }
+]

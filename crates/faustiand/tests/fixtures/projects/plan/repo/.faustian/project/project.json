@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "plid01",
+  "title": "Plans",
+  "root": "pl0000",
+  "baseBranch": "main",
+  "review": "always",
+  "depsNeed": "accepted",
+  "branching": "nested",
+  "defaults": {
+    "tool": "claude",
+    "mode": "default"
+  }
+}
