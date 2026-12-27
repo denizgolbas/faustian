@@ -28,7 +28,8 @@ pub fn run(args: Args) -> i32 {
     }
     // "Faustian" in the Dock and the menu bar, not the binary's name (`identity`).
     identity::name();
-    let app = gpui_platform::application();
+    // The top bar's icons (`window::icons`).
+    let app = gpui_platform::application().with_assets(crate::window::icons::Icons);
     // Hidden: the Accessory policy before launch finishes and a window never shown or
     // focused (S1.1's hidden mode), so nothing comes to the front.
     let app = if args.hidden {

@@ -458,14 +458,7 @@ impl AppWindow {
             // The box is in the shell page's list column: the page puts focus in it, and the
             // keyboard goes to that column, where focus was last (the box, by then).
             // The shell pane is asked for the settings page; the keyboard goes to the shell.
-            Some(AppAction::Settings) => {
-                report("settings_asked", json!({}));
-                let _ = self
-                    .to_shell
-                    .send(fa_shell_live::ShellIn::App(focus::settings_msg()));
-                let effects = self.focus_state.focus.focus_shell();
-                self.focus_state.pending.extend(effects);
-            }
+            Some(AppAction::Settings) => self.focus_settings(),
             Some(AppAction::Search) => {
                 if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
                     shell.island.post(&focus::search_msg().to_page_script());
@@ -486,6 +479,24 @@ impl AppWindow {
         self.focus_state.pending.extend(effects);
     }
 
+    /// The shell pane's settings page (⌘,, Faustian > "Ayarlar…", the top bar's gear): asked
+    /// for by its route; the keyboard goes to the shell pane with the next tick.
+    fn focus_settings(&mut self) {
+        report("settings_asked", json!({}));
+        let _ = self
+            .to_shell
+            .send(fa_shell_live::ShellIn::App(focus::settings_msg()));
+        let effects = self.focus_state.focus.focus_shell();
+        self.focus_state.pending.extend(effects);
+    }
+
+    /// The gear clicked: the settings page, carried out at once.
+    pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_settings();
+        let effects = std::mem::take(&mut self.focus_state.pending);
+        self.focus_apply(effects, window, cx);
+    }
+
     /// Stops the open chat's turn if one is running (as v2's Escape in the composer does:
     /// `chat.cancel` to the pane, the hub's `chat.stop`). True if it asked.
     fn focus_stop_turn(&mut self) -> bool {
@@ -504,7 +515,7 @@ impl AppWindow {
     }
 
     /// A key GPUI dispatched in the window: Tab, Shift+Tab, the key table's chords, Enter or
-    /// Space on an account button or on "Yeniden dene", and Escape at a native stop (it stops a running turn, as
+    /// Space on an account button, on the gear or on "Yeniden dene", and Escape at a native stop (it stops a running turn, as
     /// it does in the chat's composer).
     pub(super) fn focus_key(
         &mut self,
@@ -521,6 +532,12 @@ impl AppWindow {
         {
             cx.stop_propagation();
             return self.retry_page(window, cx);
+        }
+        if matches!(self.focus_state.focus.owner(), Owner::Native(stop) if stop == focus::GEAR)
+            && matches!(chord.to_string().as_str(), "enter" | "space")
+        {
+            cx.stop_propagation();
+            return self.open_settings(window, cx);
         }
         if matches!(self.focus_state.focus.owner(), Owner::Native(_))
             && chord.to_string() == "escape"

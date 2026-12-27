@@ -38,6 +38,7 @@ use crate::drive;
 use fa_island_host::{FileDrops, Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
+pub(crate) mod icons;
 pub(crate) mod menus;
 mod sleep;
 
@@ -2457,6 +2458,7 @@ impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.area_w = Some(f64::from(window.viewport_size().width));
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
+        let gear = self.focus_state.handle(faustian_app::focus::GEAR, cx);
         // The ring on a stop of the top bar once the keyboard moved focus, not before (the
         // window starts on the title) and not after a click.
         let keyed = self.focus_state.keyed;
@@ -2788,7 +2790,8 @@ impl Render for AppWindow {
                                 (!self.status.is_empty()).then(|| {
                                     div().text_color(tok(T.tx_2)).child(self.status.clone())
                                 }),
-                            ),
+                            )
+                            .child(gear_button(&gear, ring, cx)),
                     ),
             )
             .children(failure)
@@ -2806,6 +2809,46 @@ impl Render for AppWindow {
             .children(drawer)
             .children(drive::frame_end())
     }
+}
+
+/// The top bar's gear at its right end (the design's `ib('gear', 'Ayarlar', {kbd: '⌘,'})`,
+/// `.ibtn`: 28 px, `--tx-2`, `--bg-3` under the pointer): the settings page, as ⌘, and
+/// Faustian > "Ayarlar…". A stop of the keyboard's ring (`focus::GEAR`): Enter or Space on it
+/// opens the page too (`focus_glue`'s key handler). Its press is its own, so it does not move
+/// the window as the rest of the bar does.
+fn gear_button(
+    gear: &gpui::FocusHandle,
+    ring: impl Fn(gpui::Rgba) -> gpui::Rgba + 'static,
+    cx: &mut Context<AppWindow>,
+) -> impl IntoElement {
+    let name = lang::say("Ayarlar", "Settings");
+    drive::tag(div(), "app.button.settings".into(), name)
+        .track_focus(gear)
+        .size(px(28.0))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(faustian_tokens::radius::SM))
+        .border_1()
+        .border_color(tok(T.bg_0))
+        .focus(move |style| style.border_color(ring(tok(T.bg_0))))
+        .text_color(tok(T.tx_2))
+        .hover(|style| style.bg(tok(T.bg_3)).text_color(tok(T.tx_1)))
+        .cursor_pointer()
+        .child(
+            gpui::svg()
+                .path(icons::GEAR)
+                .size(px(16.0))
+                .text_color(tok(T.tx_2)),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.open_settings(window, cx);
+            }),
+        )
 }
 
 #[cfg(test)]
