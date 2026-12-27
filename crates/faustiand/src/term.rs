@@ -19,6 +19,10 @@
 //! - A terminal's input and output are never written to the hub's log.
 //! - `accounts.signIn` opens an account's sign-in terminal ([`Terms::open_sign_in`]): Claude
 //!   Code with the account's folder, purpose `signin`, its account in `term.list`.
+//! - A `term.list` row says whether another program is in the terminal's foreground than its
+//!   own (`busy`: a shell running `vim` is, one at its prompt is not) and that program's name
+//!   (`program`), read when it is asked ([`Terminal::foreground`]); without `busy` where the
+//!   system does not say it (Windows) and once the program has ended.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -30,7 +34,9 @@ use std::time::Duration;
 use base64::Engine;
 use faustian_hub_wire::{Conn, HubError, Lane};
 use faustian_proto::{ErrorCode, Event, Framing, Msg, Role};
-use faustian_term::{Closer, Exit, Output, Size, Snapshot, Spawn, Start, Terminal, Viewer};
+use faustian_term::{
+    Closer, Exit, Foreground, Output, Size, Snapshot, Spawn, Start, Terminal, Viewer,
+};
 use serde_json::{Map, Value, json};
 
 /// A watcher's connection with more than this queued is not sent more output until it drains
@@ -345,6 +351,16 @@ impl Terms {
                 }
                 if let Some(account) = &e.account {
                     row["account"] = json!(account);
+                }
+                match t.foreground() {
+                    Some(Foreground::Own) => row["busy"] = json!(false),
+                    Some(Foreground::Other { name, .. }) => {
+                        row["busy"] = json!(true);
+                        if let Some(name) = name {
+                            row["program"] = json!(name);
+                        }
+                    }
+                    None => {}
                 }
                 if let Some(exit) = t.exit() {
                     row["exit"] = exit_json(&exit);

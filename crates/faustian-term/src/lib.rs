@@ -330,6 +330,43 @@ impl Shared {
     }
 }
 
+/// Who is in a terminal's foreground ([`Terminal::foreground`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Foreground {
+    /// Its own program (a shell at its prompt, or the program it was opened with).
+    Own,
+    /// Another process group: a program the shell runs (`vim`, a build). `pid` is the group's
+    /// leader; `name` its name as the system gives it (at most 64 characters), when it does.
+    Other { pid: u32, name: Option<String> },
+}
+
+/// A process's name (macOS: `proc_name`; Linux: `/proc/<pid>/comm`).
+#[cfg(unix)]
+fn process_name(pid: libc::pid_t) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = {
+        let mut buf = [0u8; 256];
+        // SAFETY: proc_name writes at most the given size into the buffer and returns how much.
+        let n = unsafe { libc::proc_name(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        let n = usize::try_from(n).ok().filter(|n| *n > 0)?;
+        String::from_utf8_lossy(&buf[..n.min(buf.len())]).into_owned()
+    };
+    #[cfg(target_os = "linux")]
+    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let name: String = {
+        let _ = pid;
+        return None;
+    };
+    let name: String = name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
 /// One program on a PTY. Dropping it closes the terminal.
 pub struct Terminal {
     shared: Arc<Shared>,
@@ -427,6 +464,32 @@ impl Terminal {
     /// The number of bytes printed so far.
     pub fn offset(&self) -> u64 {
         self.shared.state().ring.end()
+    }
+
+    /// Who is in the terminal's foreground now, when the system says it ([`Foreground`]). Unix
+    /// only (the PTY's foreground process group); `None` on Windows, where a pseudo console has
+    /// no such group, and once the program has ended.
+    pub fn foreground(&self) -> Option<Foreground> {
+        #[cfg(unix)]
+        {
+            if self.exit().is_some() {
+                return None;
+            }
+            let own = libc::pid_t::try_from(self.shared.pid?).ok()?;
+            let group = lock(&self.shared.master)
+                .as_ref()?
+                .process_group_leader()
+                .filter(|g| *g > 0)?;
+            if group == own {
+                return Some(Foreground::Own);
+            }
+            Some(Foreground::Other {
+                pid: group as u32,
+                name: process_name(group),
+            })
+        }
+        #[cfg(not(unix))]
+        None
     }
 
     /// What the screen shows now.
