@@ -5785,3 +5785,107 @@ fn the_projects_view_adds_and_deletes_items() {
         Some("Projenin hedefi silinemez.")
     );
 }
+
+/// The detail moves an item ("Şunun altına taşı…", "Yukarı", "Aşağı": `itemMove`) with the
+/// hub's `item.move`: under another item, before or after one beside it; never the goal, nor
+/// to an item the project has not. Then the project is read again. Refused: why, by the item,
+/// in Turkish where the pane has words for it.
+#[test]
+fn the_projects_view_moves_an_item() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "itemMove", "item": "k1", "parent": " r "})),
+        Ask::ItemMove {
+            item: "k1".into(),
+            parent: Some("r".into()),
+            before: None,
+            after: None
+        }
+    );
+    // Before wins over after, as the hub reads them.
+    assert_eq!(
+        a(json!({"op": "itemMove", "item": "k1", "before": "k2", "after": "k3"})),
+        Ask::ItemMove {
+            item: "k1".into(),
+            parent: None,
+            before: Some("k2".into()),
+            after: None
+        }
+    );
+    assert_eq!(a(json!({"op": "itemMove", "parent": "r"})), Ask::Nothing);
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1},
+            {"id": "k1", "parent": "r", "status": "todo", "title": "w", "rev": 4},
+            {"id": "k2", "parent": "r", "status": "todo", "title": "v", "rev": 1},
+            {"id": "bad", "error": "x"}]})),
+    });
+    for m in [
+        json!({"op": "itemMove", "item": "r", "parent": "k1"}),
+        json!({"op": "itemMove", "item": "k1", "parent": "nope"}),
+        json!({"op": "itemMove", "item": "k1", "parent": "bad"}),
+        json!({"op": "itemMove", "item": "k1", "after": "nope"}),
+        json!({"op": "itemMove", "item": "bad", "parent": "r"}),
+    ] {
+        assert!(p.on_page(&area(m.clone())).is_empty(), "{m}");
+    }
+    let out = p.on_page(&area(
+        json!({"op": "itemMove", "item": "k1", "after": "k2"}),
+    ));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "item.move",
+            &json!({"project": "p2", "item": "k1", "after": "k2", "folders": ["/w"]})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"project": "p2", "id": "k1", "rev": 5})),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["writing"], &pj["note"]), (&Value::Null, &Value::Null));
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+
+    let out = p.on_page(&area(
+        json!({"op": "itemMove", "item": "k1", "parent": "k2"}),
+    ));
+    let c = calls(&out)[0];
+    assert_eq!(c.args["parent"], "k2");
+    let out = p.on_hub(HubIn::Refused {
+        tag: c.tag.unwrap(),
+        text: "an item cannot move under itself".into(),
+        detail: json!({"code": "item_under_itself", "args": {}}),
+    });
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "an item cannot move under itself"
+    } else {
+        "Bir iş kendi altına ya da altındakilerden birinin altına taşınamaz."
+    };
+    assert_eq!(
+        state_of(&out)["areaData"]["projects"]["note"],
+        json!({"item": "k1", "text": text})
+    );
+    let tr = |detail: Value| {
+        fa_shell_pane::state::item_move_refusal_in(fa_shell_pane::state::Lang::Tr, &detail)
+    };
+    assert_eq!(
+        tr(json!({"code": "item_not_sibling", "args": {"side": "after"}})).as_deref(),
+        Some("Ardına konacağı iş, taşındığı yerde değil.")
+    );
+    assert_eq!(
+        tr(json!({"code": "item_goal_kept", "args": {}})).as_deref(),
+        Some("Projenin hedefi taşınamaz.")
+    );
+    assert_eq!(tr(json!({"code": "item_not_sibling", "args": {}})), None);
+}

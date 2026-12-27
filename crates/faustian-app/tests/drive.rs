@@ -11870,6 +11870,138 @@ fn the_projects_view_adds_and_deletes_items_as_files() {
     r.end(steps, "quit");
 }
 
+/// The projects view's detail moves an item through the real hub (`item.move`), into its file:
+/// v2's "Şunun altına taşı…" opens the goal and the project's other items, its own place
+/// ticked; "Aşağı" puts it after the item beside it at once and stays open; "Taşı" puts it
+/// under the item ticked. Esc moves nothing. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
+/// set (`projects-item-move.png`).
+#[test]
+fn the_projects_detail_moves_an_item_in_its_file() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let field = |key: &str| -> Option<String> {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .replace("\r\n", "\n")
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let det = format!("{pj} .fa-pj-det");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        // A click where a user scrolls to first.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+        };
+        // The rows' items in the list's order.
+        let rows = || {
+            shell(&format!(
+                "return [...document.querySelectorAll('{pj} tbody tr[data-item]')].map(t => t.dataset.item);"
+            ))
+        };
+        wait(format!("{pj} tbody tr[data-item=\"h7j8k9\"]"), "")?;
+        click(format!("{pj} tbody tr[data-item=\"h7j8k9\"] .nm"))?;
+        wait(format!("{det} h2"), "Read only")?;
+        click(format!("{det} .fa-pj-move"))?;
+        wait(
+            format!("{det} .fa-pj-moving legend"),
+            "Read only: list, overview, item şunun altına taşınsın…",
+        )?;
+        let places = shell(&format!(
+            "return [...document.querySelectorAll('{det} .fa-pj-moving .fa-pj-wait')].filter(l => ['g0al00', 'd4e5f6', 'r9s8t7', 'h7j8k9'].includes(l.querySelector('input').value)).map(l => [l.querySelector('input').value, l.querySelector('input').checked, l.lastChild.textContent]);"
+        ))?;
+        assert_eq!(
+            places,
+            json!([
+                ["g0al00", false, "Projenin hedefi"],
+                ["d4e5f6", true, "Şu anki yeri"],
+                ["r9s8t7", false, ""]
+            ])
+        );
+        let off = shell(&format!(
+            "return ['.fa-pj-up', '.fa-pj-down', '.fa-pj-go'].map(c => document.querySelector('{det} .fa-pj-moving ' + c).disabled);"
+        ))?;
+        assert_eq!(
+            off,
+            json!([true, false, true]),
+            "first of three; already there"
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-move.png")}),
+        )?;
+
+        // "Aşağı": after m0n1p2, and the question stays.
+        let before = rows()?;
+        let at =
+            |list: &Value, id: &str| list.as_array().and_then(|l| l.iter().position(|x| x == id));
+        assert!(at(&before, "h7j8k9") < at(&before, "m0n1p2"), "{before}");
+        click(format!("{det} .fa-pj-moving .fa-pj-down"))?;
+        wait(
+            format!("{det} .fa-pj-moving .fa-pj-order"),
+            "Yanındakiler arasında 2. sırada (3 iş)",
+        )?;
+        let after = rows()?;
+        assert!(at(&after, "m0n1p2") < at(&after, "h7j8k9"), "{after}");
+        assert!(at(&after, "h7j8k9") < at(&after, "t6v7w8"), "{after}");
+        assert_eq!(field("parent").as_deref(), Some("d4e5f6"));
+
+        // Esc moves nothing; "Taşı" under r9s8t7.
+        shell(&format!(
+            "document.querySelector('{det} .fa-pj-moving').dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true}})); return true;"
+        ))?;
+        gone(format!("{det} .fa-pj-moving"))?;
+        click(format!("{det} .fa-pj-move"))?;
+        click(format!("{det} .fa-pj-moving input[value=\"r9s8t7\"]"))?;
+        click(format!("{det} .fa-pj-moving .fa-pj-go"))?;
+        gone(format!("{det} .fa-pj-moving"))?;
+        wait(format!("{pj} .fa-pj-tree"), "Accepted leaf")?;
+        assert_eq!(field("parent").as_deref(), Some("r9s8t7"));
+        wait(format!("{det} h2"), "Read only")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
