@@ -1307,6 +1307,13 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     // "Giriş yap": a terminal of the hub, given with its size; only the app's.
     let sign_in = op("accounts.signIn").unwrap();
     assert!(sign_in.description.contains("sign_in_no_claude {command}"));
+    // Another tool's account: its own sign-in, and a notice naming the tool when it is missing.
+    assert!(
+        sign_in
+            .description
+            .contains("sign_in_no_program {tool, name, program}")
+    );
+    assert!(sign_in.description.contains("agy acp --login alone"));
     assert_eq!(
         check_args(
             "accounts.signIn",
