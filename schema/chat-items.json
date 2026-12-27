@@ -858,6 +858,11 @@
             "size": {
               "type": "integer",
               "minimum": 0
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The model that answered the session's last turn, as its id (Claude's adapter's _claude/model, such as claude-opus-5-5), which may not be the model chosen (the service fell back to another one); kept until another one answers; absent until the agent says."
             }
           },
           "required": [

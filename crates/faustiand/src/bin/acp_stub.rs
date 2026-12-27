@@ -71,7 +71,7 @@
 //! Claude's adapter says it.
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
-//! `usage_update` (52 000 of 200 000 tokens). One containing "commands?" sends an
+//! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
 //! `available_commands_update`: review and compact, with login and logout among them.
 //!
 //! Subagents: a prompt containing "run-subagent" runs one, as Claude's adapter reports it when
@@ -466,7 +466,8 @@ fn main() {
                 if cue.contains("usage?") {
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
-                        "update": {"sessionUpdate": "usage_update", "used": 52000, "size": 200000}}}),
+                        "update": {"sessionUpdate": "usage_update", "used": 52000, "size": 200000,
+                            "_meta": {"_claude/model": "claude-opus-5-5"}}}}),
                     );
                 }
                 if cue.contains("commands?") {
