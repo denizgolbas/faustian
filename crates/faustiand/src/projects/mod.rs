@@ -17,6 +17,7 @@ pub mod create;
 pub mod edit;
 pub mod frontmatter;
 pub mod git;
+pub mod make;
 pub mod model;
 pub mod plain;
 pub mod prompt;
@@ -31,7 +32,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 13] = [
+pub const OPS: [&str; 14] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -45,6 +46,7 @@ pub const OPS: [&str; 13] = [
     "items.update",
     "items.create",
     "item.delete",
+    "project.create",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -841,6 +843,14 @@ impl Seqs {
         }
     }
 
+    /// Project `id` written by an op that did not change its items as last seen.
+    fn wrote(&self, id: &str) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, seq)) = m.get_mut(id) {
+            *seq += 1;
+        }
+    }
+
     fn of(&self, id: &str) -> u64 {
         let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         m.get(id).map_or(1, |(_, seq)| *seq)
@@ -868,9 +878,10 @@ pub fn call_seen(
     seqs: &Seqs,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
-    // Items are made, changed and deleted by the app only, for now: `item_edit_ui_only`,
-    // `item_move_ui_only`, `items_update_ui_only`, `items_create_ui_only`, `item_delete_ui_only`.
-    if !ui && (edit::OPS.contains(&op) || create::OPS.contains(&op)) {
+    // Items and projects are made, changed and deleted by the app only, for now:
+    // `item_edit_ui_only`, `item_move_ui_only`, `items_update_ui_only`, `items_create_ui_only`,
+    // `item_delete_ui_only`, `project_create_ui_only`.
+    if !ui && (edit::OPS.contains(&op) || create::OPS.contains(&op) || make::OPS.contains(&op)) {
         let mut e = HubError::new(
             ErrorCode::Refused,
             format!("{op}: only the Faustian app changes work items for now"),
@@ -883,6 +894,18 @@ pub fn call_seen(
     let all = Projects::discover(home, &folders_of(args));
     seqs.seen(&all);
     let s = |k: &str| args.get(k).and_then(Value::as_str);
+    if make::OPS.contains(&op) {
+        // Made: first read, and once more for its own write, as v2 counts it (`seq` 2); brought
+        // back: read again only (1).
+        let mut r = make::call(home, args)?;
+        seqs.seen(&Projects::discover(home, &folders_of(args)));
+        let id = r["id"].as_str().unwrap_or_default().to_string();
+        if r.get("restored").is_none() {
+            seqs.wrote(&id);
+        }
+        r["seq"] = json!(seqs.of(&id));
+        return Ok(r);
+    }
     let writes = write::OPS.contains(&op) || edit::OPS.contains(&op) || create::OPS.contains(&op);
     if writes {
         let r = answer(&all, op, args);

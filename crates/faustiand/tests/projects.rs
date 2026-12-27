@@ -115,10 +115,13 @@ fn normal(v: &Value, root: &str, sorted: bool, since: &str) -> Value {
             Value::Array(l) => l.iter_mut().for_each(|x| walk(x, sorted, since)),
             Value::Object(m) => {
                 m.values_mut().for_each(|x| walk(x, sorted, since));
-                if let Some(Value::String(u)) = m.get_mut("updated")
-                    && u.as_str() >= since
-                {
-                    *u = "@NOW@".into();
+                // An item written or made in this run: when is another moment each time.
+                for k in ["updated", "created"] {
+                    if let Some(Value::String(u)) = m.get_mut(k)
+                        && u.as_str() >= since
+                    {
+                        *u = "@NOW@".into();
+                    }
                 }
                 if sorted
                     && let Some(Value::Array(items)) = m.get_mut("items")
@@ -162,6 +165,13 @@ fn golden_text(file: &Path, keys: &[&str], fresh: &[(String, String)]) -> String
     hide_ids(text.join("\n"), fresh)
 }
 
+/// A path the golden file names, each fresh id's name back as the id it stands for.
+fn hide_ids_back(path: &str, fresh: &[(String, String)]) -> String {
+    fresh.iter().fold(path.to_string(), |t, (id, name)| {
+        t.replace(name.as_str(), id)
+    })
+}
+
 fn hide_ids(text: String, fresh: &[(String, String)]) -> String {
     fresh
         .iter()
@@ -171,6 +181,33 @@ fn hide_ids(text: String, fresh: &[(String, String)]) -> String {
 /// What v3 adds to v2's snapshot, on purpose: an unreadable item's `path`, `line`, `code` and
 /// `args` (a page says why in the user's language); each must be there, then is left out.
 const V3_ADDS: [&str; 4] = ["path", "line", "code", "args"];
+
+/// v2 shows a project it has just made from the goal item it holds, not from its file: that copy
+/// has no `size`, and the goal as given, its trailing spaces too. Read from the file, as v3
+/// always reads it, the item has `size: ""` and the goal as written; each is taken as v2's.
+fn held_copy_off(snapshot: &mut Value, v2: &Value) {
+    let Some(items) = snapshot["items"].as_array_mut() else {
+        return;
+    };
+    for it in items {
+        let Some(theirs) = v2["items"]
+            .as_array()
+            .and_then(|l| l.iter().find(|x| x["id"] == it["id"]))
+        else {
+            continue;
+        };
+        if theirs.get("size").is_none() && it["size"] == "" {
+            it.as_object_mut().unwrap().remove("size");
+        }
+        if let (Some(held), Some(read)) =
+            (theirs["description"].as_str(), it["description"].as_str())
+            && held != read
+            && held.trim_end() == read
+        {
+            it["description"] = json!(held);
+        }
+    }
+}
 
 fn v3_adds_off(snapshot: &mut Value) {
     for it in snapshot["items"].as_array_mut().unwrap() {
@@ -257,6 +294,14 @@ async fn answers_as_v2(set: &Path, cases: usize) {
         if let (Ok(v), "items.create") = (&got, op) {
             made_ids(&v["items"], &mut made);
         }
+        // A project made: its id, then its goal's.
+        if let (Ok(v), "project.create") = (&got, op)
+            && v.get("restored").is_none()
+        {
+            for k in ["id", "rootId"] {
+                made.push(v[k].as_str().unwrap_or_default().to_string());
+            }
+        }
         for id in &made {
             if !fresh.iter().any(|(f, _)| f == id) {
                 let name = format!("@ID{}@", fresh.len() + 1);
@@ -270,6 +315,9 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                 let mut v: Value = serde_json::from_str(&hide_ids(v.to_string(), &fresh)).unwrap();
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
+                }
+                if ["project.create", "project.snapshot"].contains(&op) {
+                    held_copy_off(&mut v, want);
                 }
                 // v3 starts the agent itself: its chat and nickname come with v2's answer, and
                 // whether its branch was there already.
@@ -330,6 +378,52 @@ async fn answers_as_v2(set: &Path, cases: usize) {
             if text != *want {
                 wrong.push(format!("{said}: {id}'s file is\n{text}\nv2 wrote\n{want}"));
             }
+        }
+        // The files a case names by their path under the scratch folder, after the call.
+        if let (Some(Value::Array(paths)), Some(Value::Array(want))) =
+            (case.get("paths"), case.get("saved"))
+        {
+            let at_now = |text: &str| -> String {
+                let lines = text.split('\n').map(|l| {
+                    match ["updated", "created"]
+                        .iter()
+                        .find(|k| l.starts_with(&format!("{k}: ")))
+                    {
+                        Some(k) => format!("{k}: @NOW@"),
+                        None => l.to_string(),
+                    }
+                });
+                let mut text = lines.collect::<Vec<_>>().join("\n");
+                let key = r#""at":""#;
+                let mut from = 0;
+                while let Some(i) = text[from..].find(key).map(|i| from + i + key.len()) {
+                    let end = text[i..].find('"').map_or(text.len(), |e| i + e);
+                    text.replace_range(i..end, "@NOW@");
+                    from = i;
+                }
+                text
+            };
+            for (p, want) in paths.iter().zip(want) {
+                let at = hide_ids_back(p.as_str().unwrap(), &fresh);
+                let text = std::fs::read_to_string(base.join(&at)).unwrap_or_default();
+                let root_json = in_json(&base);
+                let text = at_now(&text)
+                    .replace(&root_json, "@ROOT@")
+                    .replace(&*base.to_string_lossy(), "@ROOT@");
+                // A runtime file's folder in JSON, its separators as v2's on a Mac.
+                let text = if cfg!(windows) {
+                    text.replace("\\\\", "/")
+                } else {
+                    text
+                };
+                let text = hide_ids(text, &fresh);
+                if text != want.as_str().unwrap() {
+                    wrong.push(format!("{said}: {at} is\n{text}\nv2 wrote\n{want}"));
+                }
+            }
+        }
+        if case.get("paths").is_some() != case.get("saved").is_some() {
+            wrong.push(format!("{said}: paths and saved go together"));
         }
         // The files a batch made, as v2 writes new items.
         if let Some(Value::Array(want)) = case.get("texts") {
@@ -2800,4 +2894,39 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
     // change by hand found, none for a read or a refused write, and for the last, the hand edit
     // found before the op and the op's own write.
     assert_eq!(seqs, [json!(2), json!(2), json!(3), json!(4), json!(6)]);
+}
+
+/// The app makes a project in a folder as v2 makes one: the same refusals and words, the same
+/// files (project.json, .gitattributes, the goal's item and its log, the runtime file), a
+/// personal project under the home folder, and a project taken off the list brought back.
+#[tokio::test(flavor = "multi_thread")]
+async fn projects_are_made_as_v2_makes_them() {
+    answers_as_v2(&fixture().join("create"), 9).await;
+    // Only the app makes a project, for now: the CLI is refused, and nothing is made.
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out_set(&fixture().join("create"), &base);
+    let root = Root::from_flag(base.join("data"));
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let folder = base.join("repo").to_string_lossy().into_owned();
+    match cli
+        .call_raw(
+            "project.create",
+            json!({"folder": folder, "title": "From the CLI"}),
+        )
+        .await
+    {
+        Err(LinkError::Hub { code, detail, .. }) => {
+            assert_eq!(code, Some(faustian_proto::ErrorCode::Refused));
+            assert_eq!(detail.unwrap()["code"], "project_create_ui_only");
+        }
+        other => panic!("the CLI made a project: {other:?}"),
+    }
+    stop(cli, &root).await;
+    assert!(
+        !base.join("repo/.faustian").exists(),
+        "the CLI made nothing"
+    );
 }

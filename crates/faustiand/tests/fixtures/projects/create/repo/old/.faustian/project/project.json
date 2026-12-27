@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "hid002",
+  "title": "Taken off the list",
+  "root": "old000",
+  "baseBranch": "main",
+  "review": "always",
+  "depsNeed": "accepted",
+  "branching": "nested",
+  "defaults": {
+    "tool": "claude",
+    "mode": "default"
+  }
+}
