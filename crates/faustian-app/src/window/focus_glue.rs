@@ -150,6 +150,12 @@ impl FocusState {
         reserved
     }
 
+    /// The terminal's page is ready: the envelope to post to it (`key.reserved`, the
+    /// terminal's: `Focus::term_reserved`).
+    pub(super) fn term_ready(&self) -> Envelope {
+        self.focus.term_ready()
+    }
+
     /// The keyboard to the chat page, where it was last (`Focus::focus_chat`): for a card the
     /// page then focuses itself (a file row of the shell's right panel). Carried out with this
     /// tick, before the page hears of the card.

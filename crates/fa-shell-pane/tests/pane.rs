@@ -3830,3 +3830,163 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     assert_eq!(pj["error"], "unknown op project.list");
     assert!(pj["list"].is_null() && calls(&out).is_empty());
 }
+
+/// The projects view's detail writes the picked item's status: "İncelemeye gönder" is
+/// `item.setStatus {status: toReview}`, "Kabul et" `item.accept`, "Yeniden aç" `item.reopen`
+/// with what must change (never without), "Bırak" `item.drop`, each with the revision the page
+/// showed (`expectRev`) and the project's folders. One at a time; the project is read again after
+/// each, written or not. One the hub refused because the item changed meanwhile (a CONFLICT) is
+/// said so, by the item; any other refusal in the hub's words.
+#[test]
+fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "itemStatus", "item": "k1", "to": "accepted", "rev": 4})),
+        Ask::ItemStatus {
+            item: "k1".into(),
+            to: "accepted".into(),
+            comment: String::new(),
+            rev: Some(4)
+        }
+    );
+    for bad in [
+        json!({"op": "itemStatus", "item": "k1", "to": "reopened", "comment": "  "}),
+        json!({"op": "itemStatus", "item": "k1", "to": "running"}),
+        json!({"op": "itemStatus", "to": "accepted"}),
+    ] {
+        assert_eq!(a(bad.clone()), Ask::Nothing, "{bad}");
+    }
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].tag.unwrap();
+    // Before its items came: nothing is written.
+    assert!(
+        p.on_page(&area(
+            json!({"op": "itemStatus", "item": "k1", "to": "toReview"})
+        ))
+        .is_empty()
+    );
+    let items = json!({"id": "p2", "rootId": "r", "items": [
+        {"id": "r", "status": "running", "rev": 1},
+        {"id": "k1", "parent": "r", "status": "running", "rev": 4},
+        {"id": "bad", "error": "x"}]});
+    p.on_hub(HubIn::Reply {
+        tag: snap,
+        result: Ok(items.clone()),
+    });
+    // Not one of its items, or one that could not be read: nothing.
+    for item in ["nope", "bad"] {
+        assert!(
+            p.on_page(&area(
+                json!({"op": "itemStatus", "item": item, "to": "toReview"})
+            ))
+            .is_empty()
+        );
+    }
+
+    let out = p.on_page(&area(
+        json!({"op": "itemStatus", "item": "k1", "to": "toReview", "rev": 4}),
+    ));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let set = calls(&out)[0];
+    assert_eq!(
+        (set.op, &set.args),
+        (
+            "item.setStatus",
+            &json!({"project": "p2", "item": "k1", "status": "toReview", "expectRev": 4,
+                "folders": ["/w"]})
+        )
+    );
+    // While it is written, another waits.
+    assert!(
+        p.on_page(&area(
+            json!({"op": "itemStatus", "item": "k1", "to": "accepted"})
+        ))
+        .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: set.tag.unwrap(),
+        result: Ok(json!({"id": "k1", "status": "toReview", "rev": 5})),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["writing"], &pj["note"]), (&Value::Null, &Value::Null));
+    let again = calls(&out)[0];
+    assert_eq!(
+        (again.op, &again.args["project"]),
+        ("project.snapshot", &json!("p2"))
+    );
+    p.on_hub(HubIn::Reply {
+        tag: again.tag.unwrap(),
+        result: Ok(items),
+    });
+
+    // Each op, with what was said.
+    for (to, comment, op) in [
+        ("accepted", "", "item.accept"),
+        ("reopened", "testler eksik", "item.reopen"),
+        ("dropped", "", "item.drop"),
+        ("todo", "", "item.setStatus"),
+    ] {
+        let out = p.on_page(&area(
+            json!({"op": "itemStatus", "item": "k1", "to": to, "comment": comment, "rev": 5}),
+        ));
+        let c = calls(&out)[0];
+        assert_eq!(c.op, op, "{to}");
+        assert_eq!(c.args["expectRev"], 5, "{to}");
+        assert_eq!(
+            c.args.get("comment").and_then(Value::as_str),
+            (!comment.is_empty()).then_some(comment),
+            "{to}"
+        );
+        let out = p.on_hub(HubIn::Reply {
+            tag: c.tag.unwrap(),
+            result: Ok(json!({})),
+        });
+        assert_eq!(calls(&out)[0].op, "project.snapshot");
+    }
+
+    // The item changed meanwhile: said so, by the item, and read again.
+    let out = p.on_page(&area(
+        json!({"op": "itemStatus", "item": "k1", "to": "accepted", "rev": 5}),
+    ));
+    let c = calls(&out)[0];
+    let out = p.on_hub(HubIn::Refused {
+        tag: c.tag.unwrap(),
+        text: "changed meanwhile (revision 6, not 5)".into(),
+        detail: json!({"code": "conflict", "current": {"id": "k1", "rev": 6}}),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!(
+        (&pj["writing"], &pj["note"]["item"]),
+        (&Value::Null, &json!("k1"))
+    );
+    let said = pj["note"]["text"].as_str().unwrap_or_default();
+    assert!(
+        said.starts_with("Madde bu arada değişti") || said.starts_with("The item changed"),
+        "{pj}"
+    );
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+    // Another refusal: the hub's words; the next one written clears it.
+    let out = p.on_page(&area(
+        json!({"op": "itemStatus", "item": "k1", "to": "dropped"}),
+    ));
+    let c = calls(&out)[0];
+    assert!(c.args.get("expectRev").is_none());
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Err("the project's goal cannot be dropped".into()),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["projects"]["note"]["text"],
+        "the project's goal cannot be dropped"
+    );
+    let out = p.on_page(&area(
+        json!({"op": "itemStatus", "item": "k1", "to": "toReview"}),
+    ));
+    assert!(state_of(&out)["areaData"]["projects"]["note"].is_null());
+}

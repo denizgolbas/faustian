@@ -1028,7 +1028,7 @@ impl AppWindow {
                 Inbound::Ready(_) => {
                     report("term_ready", json!({"ms": ms(self.started)}));
                     let _ = t.to_pane.send(term::PageIn::Ready);
-                    let reserved = self.focus_state.page_ready(false);
+                    let reserved = self.focus_state.term_ready();
                     t.page.island.post(&reserved.to_page_script());
                     // Opened with ⌃`: the keyboard is the terminal's once its page can take it.
                     if t.open {

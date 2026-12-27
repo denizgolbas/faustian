@@ -407,6 +407,11 @@ pub struct Projects {
     pub snapshot: Option<Value>,
     /// The hub's words when it could not give them (a hub without the projects service).
     pub error: Option<String>,
+    /// The item whose status is being written (the detail's buttons wait).
+    pub writing: Option<String>,
+    /// Why the last status written was refused: `{item, text}` (the item changed meanwhile, or
+    /// the hub's words), until another is written or another project is shown.
+    pub note: Option<Value>,
 }
 
 impl Projects {
@@ -418,6 +423,8 @@ impl Projects {
             "pick": self.pick,
             "snap": self.snapshot,
             "error": self.error,
+            "writing": self.writing,
+            "note": self.note,
         })
     }
 
@@ -1516,6 +1523,16 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// The projects view's detail: the item's status to `to` (`itemStatus {item, to, comment,
+    /// rev}`): "İncelemeye gönder" (toReview), "Kabul et" (accepted), "Yeniden aç" (reopened,
+    /// with what must change), "Bırak" (dropped), "Geri al" (todo). `rev`: the revision the
+    /// page showed; another one is refused by the hub.
+    ItemStatus {
+        item: String,
+        to: String,
+        comment: String,
+        rev: Option<u64>,
+    },
     /// A pane's head: its "Bölmeyi kapat", "Odakta aç" or a click that takes the keyboard
     /// (`paneClose`, `paneExpand` or `paneFocus {chat}`).
     Pane { op: PaneOp, chat: String },
@@ -1658,6 +1675,29 @@ pub fn ask(m: &Value) -> Ask {
                     }),
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
+                Some("itemStatus") => {
+                    let to = a["to"].as_str().filter(|t| {
+                        ["toReview", "accepted", "reopened", "dropped", "todo"].contains(t)
+                    });
+                    let comment: String = a["comment"]
+                        .as_str()
+                        .map(str::trim)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(4000)
+                        .collect();
+                    match (text(&a["item"]), to) {
+                        // Reopening says what must change.
+                        (Some(_), Some("reopened")) if comment.is_empty() => Ask::Nothing,
+                        (Some(item), Some(to)) => Ask::ItemStatus {
+                            item,
+                            to: to.to_string(),
+                            comment,
+                            rev: a["rev"].as_u64(),
+                        },
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some(op @ ("paneClose" | "paneExpand" | "paneFocus")) => match text(&a["chat"]) {
                     Some(chat) => Ask::Pane {
                         op: match op {
