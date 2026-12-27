@@ -75,9 +75,10 @@ pub struct Account {
     /// `resetsAt` (ms) when its agent said when it opens.
     pub limit: bool,
     pub resets_at: Option<i64>,
-    /// `rateLimit {status, type?, utilization?, resetsAt?, seenAt}`: what its agents last said
-    /// of its rate limit (none read from the service; `allowed` again, without `utilization`,
-    /// once its reset has passed).
+    /// `rateLimit {status, type?, utilization?, resetsAt?, seenAt, windows?}`: what its agents
+    /// last said of its rate limit (none read from the service; `allowed` again, without
+    /// `utilization`, once its reset has passed). `windows {<type>: {utilization?, resetsAt?,
+    /// status?}}`: each window its agents said, emptied on its own once its reset has passed.
     pub rate_limit: Option<Value>,
 }
 
@@ -185,26 +186,43 @@ impl Account {
     }
 
     /// The use its agents last said, as v2's bars read it: `{h5, week, windows, usageSeen}`,
-    /// the percent used of the 5-hour window, of the week (`seven_day…`) or of another
-    /// (`windows: [{type, percent}]`), and when it was said (ms). All null (and no window)
-    /// without a `utilization`: then nothing is known of the use.
+    /// the percent used of the 5-hour window, of the week (`seven_day`, else another
+    /// `seven_day…`) or of another (`windows: [{type, percent}]`), and when it was said (ms).
+    /// Each window of `rateLimit.windows` with a `utilization`, and the top one for its `type`
+    /// where `windows` does not say it. A window not said is null: its bar says "—". All null
+    /// (and no window) without any `utilization`: then nothing is known of the use.
     pub fn usage(&self) -> Value {
         let mut out = json!({ "h5": null, "week": null, "windows": [], "usageSeen": null });
         let Some(r) = &self.rate_limit else {
             return out;
         };
-        let Some(u) = r["utilization"].as_f64().filter(|u| u.is_finite()) else {
-            return out;
-        };
-        let percent = (u * 100.0).round().clamp(0.0, 999.0) as u64;
-        let kind = r["type"].as_str().unwrap_or("");
-        if kind == "five_hour" {
-            out["h5"] = json!(percent);
-        } else if kind.starts_with("seven_day") {
-            out["week"] = json!(percent);
-        } else {
-            out["windows"] = json!([{ "type": kind, "percent": percent }]);
+        let used = |w: &Value| w["utilization"].as_f64().filter(|u| u.is_finite());
+        let mut said: Vec<(&str, f64)> = r["windows"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(kind, w)| Some((kind.as_str(), used(w)?)))
+            .collect();
+        let top = r["type"].as_str().unwrap_or("");
+        if let Some(u) = used(r).filter(|_| !said.iter().any(|(k, _)| *k == top)) {
+            said.push((top, u));
         }
+        if said.is_empty() {
+            return out;
+        }
+        let mut others = Vec::new();
+        for (kind, u) in said {
+            let percent = json!((u * 100.0).round().clamp(0.0, 999.0) as u64);
+            if kind == "five_hour" {
+                out["h5"] = percent;
+            } else if kind == "seven_day" || kind.starts_with("seven_day") && out["week"].is_null()
+            {
+                out["week"] = percent;
+            } else if !kind.starts_with("seven_day") {
+                others.push(json!({ "type": kind, "percent": percent }));
+            }
+        }
+        out["windows"] = json!(others);
         out["usageSeen"] = r["seenAt"].clone();
         out
     }
