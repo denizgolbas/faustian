@@ -1071,30 +1071,36 @@ struct RateTold {
 /// the highest share of `accounts.quotaWarn` told in it.
 type QuotaTold = HashMap<String, HashMap<String, (i64, i64)>>;
 
-/// A quota warning's words: "Work has used 82% of its 5-hour limit (the warning is at 80%); it
-/// resets at 2027-12-31 10:00 UTC."
-fn quota_words(label: &str, w: &Value) -> String {
+/// A quota warning's words, as Uşak 93 wrote the page's: "The "Work" account, usage is high: 82%
+/// of the 5-hour limit is used (the warning is at 80%). Resets 2027-12-31 10:00 UTC." At the
+/// higher of `shares` (accounts.quotaWarn's), "near the limit".
+fn quota_words(label: &str, w: &Value, shares: &[i64]) -> String {
     let window = match (w["name"].as_str(), w["group"].as_str()) {
         (Some("win5h"), None) => "5-hour".to_string(),
         (Some("win5h"), Some(g)) => format!("5-hour ({g})"),
         (_, Some(g)) => format!("weekly ({g})"),
         _ => "weekly".to_string(),
     };
+    // The higher of the shares is near the limit; the lower (or the only one) is high use.
+    let at = w["at"].as_i64().unwrap_or(0);
+    let near = shares.len() > 1 && shares.iter().max() == Some(&at);
+    let level = if near {
+        "near the limit"
+    } else {
+        "usage is high"
+    };
     let mut words = format!(
-        "{label}: {}% of its {window} limit is used (warning at {}%)",
-        w["percent"], w["at"]
+        "The \"{label}\" account, {level}: {}% of the {window} limit is used (the warning is at \
+         {at}%).",
+        w["percent"]
     );
     if let Some(at) = w["resetsAt"]
         .as_i64()
         .filter(|ms| *ms > 0)
         .and_then(|ms| Timestamp::from_millisecond(ms).ok())
     {
-        words.push_str(&format!(
-            "; it resets at {} UTC",
-            at.strftime("%Y-%m-%d %H:%M")
-        ));
+        words.push_str(&format!(" Resets {} UTC.", at.strftime("%Y-%m-%d %H:%M")));
     }
-    words.push('.');
     words
 }
 
@@ -1717,7 +1723,7 @@ impl Hub {
             );
             let mut args = w.clone();
             args["account"] = json!(account);
-            let notice = Notice::new("quota_warn", args, quota_words(&label, &w));
+            let notice = Notice::new("quota_warn", args, quota_words(&label, &w, &shares));
             // Every open chat of the account: the user looks at a chat, not at its account.
             let mut chats = self.chats.lock().unwrap();
             for e in chats

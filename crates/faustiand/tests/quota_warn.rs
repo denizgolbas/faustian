@@ -145,7 +145,7 @@ async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
     assert_eq!(w[0]["args"], args);
     assert_eq!(
         w[0]["text"],
-        "Work: 82% of its 5-hour limit is used (warning at 80%); it resets at 2028-01-01 00:00 UTC."
+        "The \"Work\" account, usage is high: 82% of the 5-hour limit is used (the warning is at 80%). Resets 2028-01-01 00:00 UTC."
     );
     // The account's other open chat has it too, once; a closed one does not.
     let other = warnings(&c, &open).await;
@@ -169,7 +169,7 @@ async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
     assert_eq!(w[1]["args"]["at"], 95);
     assert_eq!(
         w[1]["text"],
-        "Work: 96% of its 5-hour limit is used (warning at 95%); it resets at 2028-01-01 00:00 UTC."
+        "The \"Work\" account, near the limit: 96% of the 5-hour limit is used (the warning is at 95%). Resets 2028-01-01 00:00 UTC."
     );
     assert_eq!(warnings(&c, &open).await.len(), 2, "the other chat too");
 
@@ -200,6 +200,15 @@ async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
     assert_eq!(
         (&w[3]["args"]["name"], &w[3]["args"]["at"]),
         (&json!("winWeek"), &json!(50))
+    );
+    // One share alone is the lower one: high use, not near the limit.
+    assert!(
+        w[3]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("The \"Work\" account, usage is high: 60% of the weekly limit is used (the warning is at 50%)."),
+        "{}",
+        w[3]
     );
     assert!(
         c.call_raw(
