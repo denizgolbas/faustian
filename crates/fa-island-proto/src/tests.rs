@@ -313,6 +313,15 @@ fn the_catalogue_checks_what_the_session_lets_through() {
         now,
     );
     assert!(matches!(r.inbound, Inbound::App(_)));
+    // A handed-over chat's "Sohbeti aç": from the page only, with nothing in it (the pane
+    // reads the chat from its meta).
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.openHandedFrom","b":{}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_OPEN_HANDED_FROM));
+    assert!(message(t::CHAT_OPEN_HANDED_FROM).is_some_and(|m| m.dir.page_sends() && !m.req));
     // A reply to the host's own request is checked against its reply body.
     let req = b
         .session_mut()
