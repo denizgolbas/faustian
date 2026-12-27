@@ -603,6 +603,9 @@ pub struct Projects {
     /// Why the last new project was not made, in the user's language where the pane has
     /// words for it.
     pub create_note: Option<String>,
+    /// The project already in the folder the last new one was asked for (`project_exists`'s
+    /// `id`): the page offers to open it when it is on the list.
+    pub create_exists: Option<String>,
     /// The project made last: `{id, title, restored}` (v2's "… projesi hazır.", or its
     /// "olduğu gibi geri geldi" for one taken off the list before).
     pub created: Option<Value>,
@@ -652,6 +655,7 @@ impl Projects {
             "creating": self.creating,
             "createAnswers": self.create_answers,
             "createNote": self.create_note,
+            "createExists": self.create_exists,
             "created": self.created,
             "startAnswers": self.start_answers,
             "plans": self.plans_data(),

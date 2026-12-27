@@ -1128,7 +1128,8 @@
   /** "Yeni proje": v2's questions in one place ("Proje hangi klasörde?", "Projenin başlığı",
    * "Hedef, bir iki cümleyle (kök iş olur)", "İşlerin başlayacağı dal", "Projenin dosyaları
    * nerede tutulsun?"). "Oluştur" sends them (`projectCreate`); "İptal" or Esc makes nothing.
-   * Refused, it stays open with why. */
+   * Refused, it stays open with why; a folder that has a project already offers to open that
+   * one ("Projeyi aç") when it is on the list. */
   function maker(pj, post) {
     // The hub's answer to what was sent: made (closed), or why not (open again).
     if (making.sent && (pj.createAnswers || 0) > making.answers) {
@@ -1213,6 +1214,12 @@
     box.append(h, where, field('fa-pj-mk-title', 'Projenin başlığı', title), field('fa-pj-mk-goal', 'Hedef, bir iki cümleyle (kök iş olur)', goal), field('fa-pj-mk-base', 'İşlerin başlayacağı dal', base), keep);
     if (pj.createNote && !making.sent) { const n = el('p', 'fa-pj-note', pj.createNote); n.setAttribute('role', 'alert'); box.append(n); }
     const acts = el('div', 'row fa-pj-askacts');
+    const there = !busy && pj.createNote && pj.createExists && (pj.list || []).find((p) => p.id === pj.createExists);
+    if (there) {
+      const open = button('fa-pj-btn fa-pj-open', 'Projeyi aç', () => { making = null; post({ op: 'projectPick', project: there.id }); FS.redraw(); });
+      open.title = there.title || '';
+      acts.append(open);
+    }
     acts.append(no, go);
     box.append(acts);
     if (busy) { box.setAttribute('aria-busy', 'true'); }

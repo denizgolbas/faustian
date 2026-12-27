@@ -6114,11 +6114,12 @@ fn the_projects_view_makes_a_project() {
         );
         c.tag.unwrap()
     };
+    // As the hub refuses it (dvvkc0's code, with the project already there).
     let tag = made(&mut p);
     let out = p.on_hub(HubIn::Refused {
         tag,
         text: "this folder already has a project".into(),
-        detail: json!({}),
+        detail: json!({"code": "project_exists", "args": {"folder": "/w/new", "id": "p2"}}),
     });
     let pj = state_of(&out)["areaData"]["projects"].clone();
     let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
@@ -6130,6 +6131,7 @@ fn the_projects_view_makes_a_project() {
     assert_eq!(pj["creating"], false);
     assert_eq!(pj["newFolder"], "/w/new", "the questions stay as they were");
     assert_eq!(pj["pick"], "p2");
+    assert_eq!(pj["createExists"], "p2", "the page may offer to open it");
     // The hub's error with no code (its English words): said the same.
     let tag = made(&mut p);
     let out = p.on_hub(HubIn::Reply {
@@ -6144,6 +6146,11 @@ fn the_projects_view_makes_a_project() {
     };
     assert_eq!(pj["createNote"], text);
     assert_eq!(pj["createAnswers"], 2);
+    assert_eq!(
+        pj["createExists"],
+        Value::Null,
+        "only for the answer that named one"
+    );
 
     // Made: picked and shown (its snapshot is the answer), said once; the list read again.
     let tag = made(&mut p);
@@ -6195,6 +6202,23 @@ fn the_projects_view_makes_a_project() {
     assert_eq!(
         tr(json!({"code": "project_create_ui_only"}), "").as_deref(),
         Some("Proje yalnız Faustian uygulamasından açılabilir.")
+    );
+    // The code first: the words follow it, whatever the text.
+    assert_eq!(
+        tr(
+            json!({"code": "project_folder_missing", "args": {"folder": "/x"}}),
+            ""
+        )
+        .as_deref(),
+        Some("Bu klasör yok. Başka bir klasör seç.")
+    );
+    assert_eq!(
+        tr(
+            json!({"code": "project_title_needed", "args": {}}),
+            "the disk is full"
+        )
+        .as_deref(),
+        Some("Bir başlık gerekli.")
     );
     assert_eq!(tr(json!({}), "the disk is full"), None);
 }

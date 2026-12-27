@@ -12663,9 +12663,11 @@ fn the_projects_detail_moves_an_item_in_its_file() {
 /// "Yeni proje" through the real hub (`project.create`), as files: with no project yet the
 /// empty view offers it; v2's questions ("Proje hangi klasörde?" with the window's picker,
 /// "Projenin başlığı", the goal, the branch, where its files are kept) make the project in
-/// the folder picked, shown at once with v2's "… projesi hazır.". The same folder again is
-/// refused, said under the questions still open. A picture goes to `FAUSTIAN_LOOK_DIR` when it
-/// is set (`projects-new.png`).
+/// the folder picked, shown at once with v2's "… projesi hazır.". Refused, it says why under the
+/// questions still open, by the hub's code (dvvkc0's `project_folder_missing`, `project_exists`):
+/// a folder gone since it was picked; the same folder again, which offers to open the project
+/// there ("Projeyi aç"). Pictures go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-new.png`,
+/// `projects-new-exists.png`).
 #[test]
 fn the_projects_view_makes_a_project_in_a_folder() {
     let s = Scratch::new();
@@ -12701,14 +12703,15 @@ fn the_projects_view_makes_a_project_in_a_folder() {
             ))?;
             r.call("island.click", json!({"island": "shell", "selector": sel}))
         };
-        let pick = || -> Result<(), String> {
+        let pick_at = |path: &str| -> Result<(), String> {
             let after = r.seq()?;
             click(format!("{mk} .fa-pj-mkpick"))?;
             r.event("pick_folder", after)?;
             r.call("folder.pick", json!({"path": path}))?;
-            wait(format!("{mk} .fa-pj-path"), &path)?;
+            wait(format!("{mk} .fa-pj-path"), path)?;
             Ok(())
         };
+        let pick = || pick_at(&path);
         let go_off = || {
             shell(&format!(
                 "return document.querySelector('{mk} .fa-pj-go').disabled;"
@@ -12768,27 +12771,63 @@ fn the_projects_view_makes_a_project_in_a_folder() {
             goal[0]
         );
 
-        // The same folder again: refused, why under the questions still open; "İptal" closes.
+        let closed = || {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(mk))}),
+            )
+        };
+        let open_offered = || {
+            shell(&format!(
+                "const b = document.querySelector('{mk} .fa-pj-open'); return b ? b.textContent : null;"
+            ))
+        };
+
+        // A folder gone since it was picked: refused by its code, why under the questions still
+        // open; nothing to open. "İptal" closes.
+        let gone = folder.with_file_name("gitti");
+        std::fs::create_dir_all(&gone).unwrap();
+        click(format!("{pj} .fa-pj-bar .fa-pj-newp"))?;
+        wait(format!("{mk} h2"), "Yeni proje")?;
+        pick_at(&gone.to_string_lossy())?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "İkinci"}),
+        )?;
+        std::fs::remove_dir(&gone).unwrap();
+        click(format!("{mk} .fa-pj-go"))?;
+        wait(
+            format!("{mk} .fa-pj-note"),
+            "Bu klasör yok. Başka bir klasör seç.",
+        )?;
+        assert_eq!(open_offered()?, Value::Null);
+        let kept = shell("return document.querySelector('#fa-pj-mk-title').value;")?;
+        assert_eq!(kept, "İkinci");
+        click(format!("{mk} .fa-pj-no"))?;
+        closed()?;
+
+        // The same folder again: refused (`project_exists`), and the project there is offered:
+        // "Projeyi aç" shows it and closes the questions.
         click(format!("{pj} .fa-pj-bar .fa-pj-newp"))?;
         wait(format!("{mk} h2"), "Yeni proje")?;
         pick()?;
         r.call(
             "island.type",
-            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "İkinci"}),
+            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "Üçüncü"}),
         )?;
         click(format!("{mk} .fa-pj-go"))?;
         wait(
             format!("{mk} .fa-pj-note"),
             "Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç.",
         )?;
-        let kept = shell("return document.querySelector('#fa-pj-mk-title').value;")?;
-        assert_eq!(kept, "İkinci");
-        click(format!("{mk} .fa-pj-no"))?;
+        wait(format!("{mk} .fa-pj-open"), "Projeyi aç")?;
         r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
-                "until": format!("return document.querySelector({}) ? null : true;", json!(mk))}),
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-new-exists.png")}),
         )?;
+        click(format!("{mk} .fa-pj-open"))?;
+        closed()?;
         wait(format!("{pj} .fa-pj-bar .meta"), "Deneme")?;
         Ok(())
     })();
