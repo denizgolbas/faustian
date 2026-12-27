@@ -1,6 +1,8 @@
 // The settings (design/app/screens/ayarlar.js) beside the rail, opened with the window's ⌘, and
-// its "Ayarlar…" (the page's `route: "settings"`). This first slice has one section in the nav,
-// "Ajanlar ve hesaplar", and in it one setting, "Ajanlar arası erişim": the hub's reach setting
+// its "Ayarlar…" (the page's `route: "settings"`). The nav has one section, "Ajanlar ve
+// hesaplar". In it, "Hesap başına varsayılan model": the model each account's new chats start on
+// (`accountModel {id, model}`, the card's `defaultModel` through `accounts.update`). And
+// "Ajanlar arası erişim": the hub's reach setting
 // (ask, linked, all; `reach.set`) and the pairs of chats the owner chose "Her zaman izin ver" for
 // on a card, each with "Kaldır" (`reach.unlink`). The data is the pane's `areaData.settings`
 // ({reach: reach.get's {reach, always, chats}, error, busy, note}); a pair's names come from its
@@ -27,6 +29,12 @@
         closed: '(kapalı)', unknown: 'Bilinmeyen sohbet', remove: 'Kaldır',
         removed: 'Kaldırıldı; bu iki sohbet arasında bir daha sorulur.',
         notRemoved: (why) => `Kaldırılamadı: ${why}`, reading: 'Okunuyor…',
+        models: 'Hesap başına varsayılan model',
+        modelsHelp: 'Model seçilmeden açılan yeni sohbetler bu modelle başlar; her sohbet kendi seçimini değiştirebilir.',
+        account: 'Hesap', model: 'Varsayılan model', toolOwn: 'Aracın varsayılanı',
+        noModels: 'Bu hesapla bir sohbet açılınca modelleri burada görünür.',
+        modelSaved: (a, m) => m ? `Kaydedildi; ${a} hesabının yeni sohbetleri ${m} ile başlar.` : `Kaydedildi; ${a} hesabının yeni sohbetleri aracın varsayılanıyla başlar.`,
+        notSaved: (why) => `Kaydedilemedi: ${why}`,
       }
     : {
         title: 'Settings', sections: 'Settings sections', content: 'Settings content', agents: 'Agents and accounts',
@@ -42,6 +50,12 @@
         closed: '(closed)', unknown: 'Unknown chat', remove: 'Remove',
         removed: 'Removed; you will be asked again between these two chats.',
         notRemoved: (why) => `Could not remove: ${why}`, reading: 'Reading…',
+        models: 'Default model per account',
+        modelsHelp: 'New chats opened without a model start on this one; every chat can change its own choice.',
+        account: 'Account', model: 'Default model', toolOwn: "The tool's default",
+        noModels: 'Its models show here once a chat is opened with this account.',
+        modelSaved: (a, m) => m ? `Saved; new chats of ${a} start on ${m}.` : `Saved; new chats of ${a} start on the tool's default.`,
+        notSaved: (why) => `Could not save: ${why}`,
       };
 
   const ICONS = {
@@ -122,10 +136,70 @@
     return box;
   }
 
-  /** What the last change said: the pair removed, or why it was not done. */
-  function said(note) {
+  /** The model a choice names: its name among the account's models, else its value. */
+  function modelName(a, value) {
+    const m = (a.models || []).find((x) => x.value === value);
+    return m ? m.name : value;
+  }
+
+  /** "Hesap başına varsayılan model": each account with the model its new chats start on, picked
+   * among the models its agents offered ("" for the tool's own); one written at a time. */
+  function models(accounts, busy, post) {
+    const set = el('div', 'fa-sx-set fa-sx-models');
+    set.setAttribute('role', 'group');
+    set.setAttribute('aria-label', W.models);
+    set.append(el('span', 'nm', W.models), el('span', 'hl', W.modelsHelp));
+    const table = el('table', 'fa-sx-tbl');
+    table.setAttribute('aria-label', W.models);
+    const head = el('tr');
+    head.append(el('th', null, W.account), el('th', null, W.model));
+    const thead = el('thead');
+    thead.append(head);
+    const body = el('tbody');
+    for (const a of accounts) {
+      const tr = el('tr');
+      tr.dataset.account = a.id;
+      const pick = el('select');
+      pick.dataset.k = `model:${a.id}`;
+      pick.setAttribute('aria-label', `${W.model} · ${a.label}`);
+      const now = busy && busy.model === a.id ? busy.to : (a.defaultModel || '');
+      const offer = [['', W.toolOwn], ...(a.models || []).filter((m) => m.value !== 'default').map((m) => [m.value, m.name])];
+      if (now && !offer.some(([v]) => v === now)) { offer.push([now, now]); }
+      for (const [value, name] of offer) {
+        const o = el('option', null, name);
+        o.value = value;
+        o.selected = value === now;
+        pick.append(o);
+      }
+      pick.disabled = !!busy;
+      pick.addEventListener('change', () => {
+        sent = 'model';
+        post({ op: 'accountModel', id: a.id, model: pick.value });
+      });
+      const cell = el('td', 'fa-sx-pick');
+      cell.append(pick);
+      if (!(a.models || []).some((m) => m.value !== 'default')) { cell.append(el('span', 'quiet', W.noModels)); }
+      tr.append(el('td', 'ell', a.label), cell);
+      body.append(tr);
+    }
+    table.append(thead, body);
+    set.append(table);
+    return set;
+  }
+
+  /** What the last change said: the pair removed, the model written, or why it was not done. */
+  function said(note, accounts) {
     if (!note) { return null; }
     if (note.removed) { return el('p', 'fa-sx-said', W.removed); }
+    if (note.model && !note.error) {
+      const a = accounts.find((x) => x.id === note.model) || { id: note.model, label: note.model };
+      return el('p', 'fa-sx-said', W.modelSaved(a.label, a.defaultModel ? modelName(a, a.defaultModel) : ''));
+    }
+    if (note.error && note.model) {
+      const p = el('p', 'fa-sx-err', W.notSaved(note.error));
+      p.setAttribute('role', 'alert');
+      return p;
+    }
     if (note.error) {
       const p = el('p', 'fa-sx-err', sent === 'unlink' ? W.notRemoved(note.error) : note.error);
       p.setAttribute('role', 'alert');
@@ -155,7 +229,7 @@
     const inner = el('div', 'fa-sx-in');
     const head = el('div', 'fa-sx-h');
     head.append(el('h2', null, W.agents));
-    const set = el('div', 'fa-sx-set');
+    const set = el('div', 'fa-sx-set fa-sx-reach');
     set.setAttribute('role', 'group');
     set.setAttribute('aria-label', W.reach);
     set.append(el('span', 'nm', W.reach), el('span', 'hl', W.reachHelp));
@@ -167,10 +241,20 @@
       set.append(el('p', 'quiet', W.reading));
     }
     set.append(choices(reach, v.busy, post));
-    inner.append(head, set);
+    // design/'s order: the default model per account first, then whom agents may reach; what the
+    // last change said goes under the setting it was made in.
+    const accounts = Array.isArray(v.accounts) ? v.accounts : [];
+    const note = said(v.note, accounts);
+    const ofModels = !!(v.note && v.note.model);
+    inner.append(head);
+    if (accounts.length) {
+      const m = models(accounts, v.busy, post);
+      if (note && ofModels) { m.append(note); }
+      inner.append(m);
+    }
+    inner.append(set);
     if (reach) { inner.append(pairs(reach, v.busy, post)); }
-    const note = said(v.note);
-    if (note) { inner.append(note); }
+    if (note && !ofModels) { inner.append(note); }
     main.append(inner);
     body.append(nav, main);
     root.append(bar, body);

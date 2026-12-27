@@ -365,3 +365,85 @@ async fn a_new_chat_starts_on_the_model_effort_and_mode_asked_for() {
     );
     stop(c, &root).await;
 }
+
+/// Ayarlar' "Hesap başına varsayılan model": a new chat that asks for no model starts on its
+/// account card's `defaultModel` (and `defaultEffort`), as written with `accounts.update`; one
+/// that asks for its own starts on that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_chat_starts_on_its_accounts_default_model_unless_it_asks_for_one() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("with-effort");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let start = |more: Value| {
+        let mut a =
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "options?"});
+        a.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        c.call_raw("agent.start", a)
+    };
+    let c = &c;
+    let answered = |chat: Value| async move {
+        let chat = chat["chat"].as_str().unwrap().to_string();
+        page_until(c, &chat, |p| !texts(p, "agent").is_empty()).await
+    };
+
+    // No card yet: the tool's own.
+    let page = answered(start(json!({})).await.unwrap()).await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=default model=default]"]
+    );
+
+    // The card says haiku: a chat that asks for none starts on it, with its effort.
+    c.call_raw(
+        "accounts.update",
+        json!({"id": "claude", "defaultModel": "haiku"}),
+    )
+    .await
+    .unwrap();
+    let card = root.path().join("accounts.json");
+    let mut entries: Value = serde_json::from_slice(&std::fs::read(&card).unwrap()).unwrap();
+    entries[0]["defaultEffort"] = json!("low");
+    std::fs::write(&card, serde_json::to_vec(&entries).unwrap()).unwrap();
+    let page = answered(start(json!({})).await.unwrap()).await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=default model=haiku]"]
+    );
+    assert_eq!(current(&page["meta"]["options"], "effort"), "low");
+    assert!(
+        texts(&page, "notice").is_empty(),
+        "{:?}",
+        texts(&page, "notice")
+    );
+
+    // One that asks for its own model and effort starts on them.
+    let page = answered(
+        start(json!({"model": "opus", "effort": "high"}))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=default model=opus]"]
+    );
+    assert_eq!(current(&page["meta"]["options"], "effort"), "high");
+
+    // Taken away (empty): the tool's own again.
+    c.call_raw(
+        "accounts.update",
+        json!({"id": "claude", "defaultModel": ""}),
+    )
+    .await
+    .unwrap();
+    let page = answered(start(json!({})).await.unwrap()).await;
+    assert_eq!(
+        texts(&page, "agent"),
+        ["echo: options? [mode=default model=default]"]
+    );
+    stop(c.clone(), &root).await;
+}

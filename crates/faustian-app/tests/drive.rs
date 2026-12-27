@@ -6377,7 +6377,7 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             "const f = document.querySelector('#root .fa-sx'); \
              return {title: f.querySelector('.fa-sx-bar h1').textContent, \
                nav: [...f.querySelectorAll('.fa-sx-nav button')].map(b => [b.textContent, b.getAttribute('aria-current')]), \
-               set: f.querySelector('.fa-sx-set .nm').textContent, \
+               sets: [...f.querySelectorAll('.fa-sx-set > .nm')].map(n => n.textContent), \
                options: [...f.querySelectorAll('.fa-sx-opt')].map(o => [o.querySelector('input').value, o.querySelector('.nm').textContent, o.querySelector('input').checked]), \
                pairs: [...f.querySelectorAll('.fa-sx-pair')].map(p => [p.dataset.pair, p.querySelector('.ell').textContent, p.querySelector('button').textContent])};",
         )?;
@@ -6387,7 +6387,11 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             json!([["Ajanlar ve hesaplar", "page"]]),
             "{seen}"
         );
-        assert_eq!(seen["set"], "Ajanlar arası erişim", "{seen}");
+        assert_eq!(
+            seen["sets"],
+            json!(["Hesap başına varsayılan model", "Ajanlar arası erişim"]),
+            "{seen}"
+        );
         let options = seen["options"].as_array().cloned().unwrap_or_default();
         let names: Vec<_> = options
             .iter()
@@ -6475,6 +6479,133 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             (&json!(to), &json!([])),
             "{after}"
         );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The settings' "Hesap başına varsayılan model" with a real hub (g19yb1): the account whose agent
+/// ran offers the models it said; a pick is written to the account's card (`accounts.update`),
+/// the page says so, and a new chat of that account that asks for no model starts on it. "Aracın
+/// varsayılanı" takes it away. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        // A chat of the account: its agent says which models it offers.
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: Option<&str>| {
+            let mut w = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
+            if let Some(t) = text {
+                w["text"] = json!(t);
+            }
+            r.call("island.wait_for", w).map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector} {text:?}: {e}; the view: {page}")
+            })
+        };
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        let row = format!("#root .fa-sx .fa-sx-models tr[data-account=\"{account}\"]");
+        wait(&format!("{row} select option[value=haiku]"), None)?;
+        let offered = shell(&format!(
+            "const s = document.querySelector('{} select'); \
+             return [...s.options].map(o => [o.value, o.textContent, o.selected]);",
+            row.replace('"', "\\\"")
+        ))?;
+        assert_eq!(
+            offered[0],
+            json!(["", "Aracın varsayılanı", true]),
+            "{offered}"
+        );
+        assert!(
+            offered
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o[0] == "haiku" && o[2] == false),
+            "{offered}"
+        );
+
+        // A pick: written to the card, said on the page.
+        let pick = |value: &str| {
+            shell(&format!(
+                "const s = document.querySelector('{} select'); s.value = '{value}'; \
+                 s.dispatchEvent(new Event('change')); return true;",
+                row.replace('"', "\\\"")
+            ))
+        };
+        pick("haiku")?;
+        wait(
+            "#root .fa-sx .fa-sx-models .fa-sx-said",
+            Some("ile başlar."),
+        )?;
+        let card = || -> Result<Value, String> {
+            let list = rt
+                .block_on(hub.call_raw("accounts.list", json!({})))
+                .map_err(|e| format!("accounts.list: {e}"))?;
+            list["accounts"]
+                .as_array()
+                .and_then(|a| a.iter().find(|x| x["id"] == account.as_str()))
+                .cloned()
+                .ok_or(format!("no {account}: {list}"))
+        };
+        assert_eq!(card()?["defaultModel"], "haiku");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-models.png")}),
+            )?;
+        }
+
+        // A new chat of the account that asks for no model starts on it.
+        let folder = s.dir.path().join("models");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": account, "folder": folder.display().to_string(),
+                    "prompt": "options?"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        let chat = started["chat"].as_str().unwrap_or_default().to_string();
+        let page = hub_page_until(&rt, &hub, &chat, |p| {
+            hub_items(p).iter().any(|i| i["kind"] == "agent")
+        })?;
+        let said: Vec<_> = hub_items(&page)
+            .iter()
+            .filter(|i| i["kind"] == "agent")
+            .map(|i| i["text"].clone())
+            .collect();
+        assert_eq!(
+            said,
+            [json!("echo: options? [mode=default model=haiku]")],
+            "{page}"
+        );
+
+        // "Aracın varsayılanı": taken away.
+        pick("")?;
+        wait(
+            "#root .fa-sx .fa-sx-models .fa-sx-said",
+            Some("aracın varsayılanıyla başlar."),
+        )?;
+        assert_eq!(card()?.get("defaultModel"), None);
         rt.block_on(hub.close());
         Ok(())
     })();

@@ -855,6 +855,15 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "team is true or false"
     );
+    // No model or effort asked: none is sent, so the hub starts on the account card's
+    // defaultModel and defaultEffort.
+    let bare: AgentStartArgs =
+        serde_json::from_value(serde_json::json!({"account": "claude", "folder": "/w"})).unwrap();
+    let sent = serde_json::to_value(&bare).unwrap();
+    assert!(
+        sent.get("model").is_none() && sent.get("effort").is_none(),
+        "{sent}"
+    );
 
     // A chat's meta: what waits, and how full the agent's context is.
     let meta = serde_json::json!({"nickname": "Notes", "state": "running",

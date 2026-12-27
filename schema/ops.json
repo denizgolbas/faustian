@@ -1011,12 +1011,12 @@
           },
           "model": {
             "type": "string",
-            "description": "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).",
+            "description": "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). None: the account's defaultModel (accounts.update) when its card has one, else the tool's own.",
             "maxLength": 200
           },
           "effort": {
             "type": "string",
-            "description": "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option.",
+            "description": "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option. None: the account card's defaultEffort when it has one, else the tool's own.",
             "maxLength": 100
           },
           "mode": {

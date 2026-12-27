@@ -1798,6 +1798,16 @@ impl Hub {
         {
             return Err(nickname_taken(n));
         }
+        // What the account's card says its new chats start on (Ayarlar' "Hesap başına
+        // varsayılan model"), where the start asked for none.
+        let mut start_with = start_with;
+        for (k, v) in
+            crate::accounts::start_defaults(&crate::accounts::entries(&self.root), account)
+        {
+            if !start_with.iter().any(|(had, _)| *had == k) {
+                start_with.push((k, v));
+            }
+        }
         let n = self.next_chat.fetch_add(1, Ordering::Relaxed) + 1;
         // Last of the checks, as it is the one that makes something: git's work can take a
         // while, so off the runtime's turn.
