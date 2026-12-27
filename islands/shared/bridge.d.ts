@@ -331,6 +331,9 @@ export interface TermTab {
   /** Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise. */
   failed?: boolean;
 }
+export interface TermText {
+  text: string;
+}
 export interface TermPick {
   term: string;
 }
@@ -420,6 +423,7 @@ export interface PageToHost {
   "term.input": TermInput;
   "term.resize": TermSize;
   "term.restart": Empty;
+  "term.toChat": TermText;
   "term.rerun": Empty;
   "term.pick": TermPick;
   "term.close": TermClose;

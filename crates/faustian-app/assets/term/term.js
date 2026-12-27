@@ -36,6 +36,9 @@
       exitedWith: (c) => `Süreç ${c} koduyla çıktı.`,
       stoppedBy: (g) => `Süreç ${g} sinyaliyle durdu.`,
       rerun: "Yeniden çalıştır",
+      toAgent: "Hatayı ajana ver",
+      lastLines: (t) => `${t} terminalinin son satırları:`,
+      fromTerm: (t) => `${t} terminalinden:`,
       closeTab: (t) => `${t} terminalini kapat`,
       ask: (t) => `${t} terminalinde program çalışıyor. Kapatılsın mı?`,
       askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
@@ -61,6 +64,9 @@
       exitedWith: (c) => `The process exited with code ${c}.`,
       stoppedBy: (g) => `The process was stopped by ${g}.`,
       rerun: "Run again",
+      toAgent: "Give the error to an agent",
+      lastLines: (t) => `Last lines of the ${t} terminal:`,
+      fromTerm: (t) => `From the ${t} terminal:`,
       closeTab: (t) => `Close the ${t} terminal`,
       ask: (t) => `A program is running in the ${t} terminal. Close it?`,
       askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
@@ -302,6 +308,7 @@
   });
   B.on("term.reset", (env) => {
     term.reset();
+    noteAt = -1;
     // The redraw is for an emulator of the hub's size; after it the page fits its own and
     // tells the hub, whose program draws again.
     term.resize(env.b.cols, env.b.rows);
@@ -315,6 +322,33 @@
   $("rerun").addEventListener("click", () => {
     err.hidden = true;
     B.send("term.rerun", {});
+  });
+  // Give the error to an agent: the selected lines, or the last 100 (as v2's "Send To Chat"), in
+  // a fenced block under a heading. The window puts it in the message box of the chat in front;
+  // nothing is sent by itself: the user reads it and sends it.
+  // Where the page's own line after an ended program begins: not the program's, not given.
+  let noteAt = -1;
+  $("toagent").textContent = W.toAgent;
+  $("toagent").addEventListener("click", () => {
+    const name = (tabs.find((t) => t.term === shown) || {}).title || W.terminal;
+    let text = term.hasSelection() ? term.getSelection() : "";
+    let heading = W.fromTerm(name);
+    if (!text.trim()) {
+      const b = term.buffer.active;
+      const lines = [];
+      const end = noteAt >= 0 ? Math.min(noteAt, b.length) : b.length;
+      for (let i = 0; i < end; i++) lines.push(b.getLine(i).translateToString(true));
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      text = lines.slice(-100).join("\n");
+      heading = W.lastLines(name);
+    }
+    // The bridge's limit, from the end (where the error is).
+    text = text.replace(/\s+$/, "").slice(-120000);
+    // A fence longer than any run of backticks in the lines.
+    const runs = text.match(/`+/g) || [];
+    const fence = "`".repeat(Math.max(3, ...runs.map((r) => r.length + 1)));
+    const block = `${heading}\n${fence}\n${text}\n${fence}\n`;
+    B.send("term.toChat", { text: block });
   });
   function band(b) {
     const signal = typeof b.signal === "string" ? b.signal.replace(/[^\w-]/g, "") : "";
@@ -351,11 +385,17 @@
       st.textContent = typeof b.code === "number" ? W.exitedCode(b.code) : W.exited;
       if (!ended) {
         ended = true;
+        // Once what came before it is parsed: where the note begins.
+        term.write("", () => {
+          const b = term.buffer.active;
+          noteAt = b.baseY + b.cursorY + 1;
+        });
         term.write(`\r\n\x1b[2m${W.again}\x1b[0m\r\n`);
       }
     } else {
       st.textContent = "";
       ended = false;
+      noteAt = -1;
     }
   });
 
