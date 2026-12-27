@@ -10627,6 +10627,148 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
     r.end(steps, "quit");
 }
 
+/// A shown chat whose agent went to sleep and woke again keeps its log, each item once
+/// (F-CHAT-4). It sleeps the way a chat does today: the hub the test started ends under the open
+/// app (by its pid) and the next one reads the chat back from the disk with no agent behind it.
+/// The page then has the same items as before, in their order, none twice, one to one with the
+/// hub's `chat.page`, and its half-written message back; the next message wakes it (its agent
+/// takes up the session, `session/load`), and what that replays is not drawn again.
+#[test]
+fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        // The page's items as [id, text], in their order.
+        let items = || -> Result<Vec<(String, String)>, String> {
+            let got = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > [data-id]')]\
+                    .map((n) => [n.dataset.id, n.textContent]));"}),
+            )?;
+            serde_json::from_str(got.as_str().unwrap_or("[]")).map_err(|e| e.to_string())
+        };
+        let once = |list: &[(String, String)]| {
+            let mut ids: Vec<&String> = list.iter().map(|(id, _)| id).collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), list.len(), "an item twice: {list:?}");
+        };
+        // The hub's items of the chat, by their ids, in their order.
+        let hub_ids = |chat: &str| -> Result<Vec<String>, String> {
+            let hub = s.client(&rt);
+            let page = rt.block_on(hub.call_raw("chat.page", json!({"chat": chat})));
+            rt.block_on(hub.close());
+            let page = page.map_err(|e| e.to_string())?;
+            Ok(page["items"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|i| i["id"].as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default())
+        };
+        let page_ids = |list: &[(String, String)]| -> Vec<String> {
+            list.iter().map(|(id, _)| id.clone()).collect()
+        };
+        let turn_over = || {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+            )
+        };
+        // A log of several kinds: messages, a thought, two tool cards, the answers.
+        let chat_key = chat(&r, "önce")?;
+        send(&r, "think run-tools sonra")?;
+        drawn(&r, "echo: think run-tools sonra")?;
+        turn_over()?;
+        let before = items()?;
+        once(&before);
+        assert!(before.len() >= 6, "{before:?}");
+        assert_eq!(
+            page_ids(&before),
+            hub_ids(&chat_key)?,
+            "the page is the hub's"
+        );
+        // A half-written message.
+        let draft = "yarım kalan mesaj";
+        r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        if !draft_kept_within(&s.home(), draft, Duration::from_secs(10)) {
+            return Err("the draft was not kept on disk".into());
+        }
+        assert!(
+            holds_within(
+                &s.home().join("chats").join("1.json"),
+                "echo: think run-tools sonra",
+                Duration::from_secs(10)
+            ),
+            "the hub wrote the chat"
+        );
+        // Asleep: its hub ends (as a crash would) and the next one has it from the disk.
+        let old = s.hub_pid().ok_or("no hub runs")?;
+        let after = r.seq()?;
+        assert!(Scratch::kill(old), "the hub {old} was not ended");
+        r.event("hub_lost", after)?;
+        r.event("hub_back", after)?;
+        let hub = s.client(&rt);
+        let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+        rt.block_on(hub.close());
+        let listed = listed.map_err(|e| e.to_string())?;
+        assert_eq!(listed[0]["sleeping"], json!(true), "{listed}");
+        // The page has the items it had, once each, in their order.
+        let want = serde_json::to_string(&before).map_err(|e| e.to_string())?;
+        let until = format!(
+            "return JSON.stringify([...document.querySelectorAll('#log > [data-id]')]\
+               .map((n) => [n.dataset.id, n.textContent])) === {want:?} || null;"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "until": until, "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            format!(
+                "the log after its sleep is not as it was: {e} {:?}",
+                items()
+            )
+        })?;
+        assert_eq!(
+            page_ids(&before),
+            hub_ids(&chat_key)?,
+            "the new hub's are the same"
+        );
+        let until = format!("return document.getElementById('input').value === {draft:?} || null;");
+        r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the draft is not back: {e}"))?;
+        // Woken by the next message: the items before, then the new ones, none twice, and
+        // nothing the agent replayed.
+        send(&r, "uyan")?;
+        drawn(&r, "echo: uyan")?;
+        turn_over()?;
+        let woke = items()?;
+        once(&woke);
+        assert_eq!(&woke[..before.len()], &before[..], "{woke:?}");
+        assert_eq!(
+            page_ids(&woke),
+            hub_ids(&chat_key)?,
+            "the page is the hub's"
+        );
+        assert!(
+            woke.iter().all(|(_, text)| !text.contains("replayed")),
+            "the replayed history is drawn again: {woke:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The new agent dialog's error for a start that failed (a folder gone by "Başlat") goes once
 /// another folder is picked: it was about the other try (the app's `dialog.js`; v2 kept it
 /// until "Başlat"). Picking the failed folder again shows it again; the next start goes on.
