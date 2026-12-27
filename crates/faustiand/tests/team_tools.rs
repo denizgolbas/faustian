@@ -745,3 +745,38 @@ async fn the_team_sees_every_open_chat_and_whom_it_may_reach_but_nothing_written
     c.call_raw("chat.stop", json!({"chat": far})).await.unwrap();
     stop(c, &root).await;
 }
+
+/// The same folder reached through a link is one work: the folders are compared as the system
+/// has them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_reached_through_a_link_is_the_same_work() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir_all(real.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    let a = start(&c, &dir.path().join("link"), "hello a", true).await;
+    let near = start(&c, &real.join("sub"), "hello near", false).await;
+    let far = start(&c, &dir.path().join("far"), "hello far", false).await;
+    let echo = said(&c, &a, &call("list_chats", json!({}))).await;
+    let listed = result(&echo, "list_chats");
+    let row = |key: &str| {
+        listed["chats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["chat"] == json!(key))
+            .cloned()
+            .unwrap_or_else(|| panic!("no {key}: {listed}"))
+    };
+    let rn = row(&near);
+    assert_eq!(
+        (&rn["canMessage"], &rn["sameWork"]),
+        (&json!(true), &json!("folder")),
+        "{listed}"
+    );
+    assert_eq!(row(&far)["canMessage"], "ask", "{listed}");
+    stop(c, &root).await;
+}
