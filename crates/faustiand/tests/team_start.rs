@@ -628,6 +628,27 @@ async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
             .as_array()
             .map_or(0, Vec::len)
     };
+    // An agent cannot turn it on again for itself: no connection but the app's may, an agent's
+    // own MCP connection neither, and it stays off.
+    for role in [
+        faustian_proto::Role::Mcp,
+        faustian_proto::Role::Client,
+        faustian_proto::Role::Cli,
+    ] {
+        let mut o = opts(&root);
+        o.link.role = role;
+        let agent = HubClient::connect(o).await.unwrap();
+        let r = agent.call_raw("reach.set", json!({"mayStart": true})).await;
+        match r {
+            Err(faustian_link::LinkError::Hub {
+                detail: Some(d), ..
+            }) => assert_eq!(d["code"], "reach_ui_only", "{role:?}"),
+            other => panic!("{role:?} turned it on: {other:?}"),
+        }
+        let now = agent.call_raw("reach.get", json!({})).await.unwrap();
+        assert_eq!(now["mayStart"], false, "{role:?}");
+        agent.close().await;
+    }
     let before = open().await;
     let r = said(&c, &a, &start_agent(json!({"prompt": "hello child"}))).await;
     assert!(refused(&r, "team_start_off"), "{r}");
