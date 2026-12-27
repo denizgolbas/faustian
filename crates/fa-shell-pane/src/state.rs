@@ -57,6 +57,8 @@ pub struct Account {
     pub signed_in: Option<bool>,
     /// `tool` (`claude`, …).
     pub tool: Option<String>,
+    /// `toolName`: its tool as the user reads it ("Codex"), as the hub names it.
+    pub tool_name: Option<String>,
     /// `signIn {command, then}` for one signed out: the command to paste into a terminal, and
     /// what to type in the tool once it opens (`/login`; none when it opens its sign-in by itself).
     pub sign_in: Option<Value>,
@@ -137,6 +139,7 @@ impl Account {
             label,
             signed_in: row["signedIn"].as_bool(),
             tool: s("tool").filter(|t| !t.is_empty()),
+            tool_name: s("toolName").filter(|t| !t.trim().is_empty()),
             sign_in: row.get("signIn").filter(|v| v.is_object()).cloned(),
             plan: s("plan")
                 .filter(|p| !p.trim().is_empty())
@@ -980,9 +983,11 @@ impl Shell {
                     .and_then(|w| fa_chat_pane::notice::quota_line(language(), w, None))
                     .map_or(Value::Null, Value::String);
                 let near = warn.is_some_and(|w| w["at"].as_i64().unwrap_or(0) >= 90);
+                // Its tool as the user reads it ("Codex"): the card's, under its name.
+                let tool_name = account.and_then(|a| a.tool_name.clone());
                 json!({
                     "signIn": sign_in_of(&self.accounts, &id),
-                    "id": id, "tool": tool, "label": label, "plan": "", "used": 0,
+                    "id": id, "tool": tool, "toolName": tool_name, "label": label, "plan": "", "used": 0,
                     "color": CLAUDE_COLOR, "h5": usage["h5"], "week": usage["week"],
                     "windows": usage["windows"], "quotaWarn": quota, "quotaNear": near,
                     "opens": [], "signedIn": signed.unwrap_or(true), "read": signed.is_some(),

@@ -1289,6 +1289,195 @@ fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
     });
 }
 
+/// The accounts view's card of each tool, as the hub lists it (`tool`, `toolName`; no `signedIn`
+/// where its folder does not say it): v2's mark and the tool's own name; Codex with no sign-in
+/// file "Oturum kapalı"; OpenCode, DeepSeek and Antigravity "Giriş bilinmiyor" (not signed out),
+/// each with "Giriş yap" and the tool's own command; Antigravity, one sign-in for the computer
+/// with no folder, with no "Kaldır". DeepSeek's "Giriş yap" runs its sign-in, OpenCode's
+/// (`opencode auth login --provider deepseek`), in the drawer: without the program the drawer
+/// says it is not installed; with it (the test's own file, which fails on any other folder) it
+/// runs in the account's folder. Then the same cards in English (`LC_ALL`, words.js). Pictures
+/// go to `FAUSTIAN_LOOK_DIR` when it is set (`accounts-tools.png`, `accounts-tools-en.png`).
+#[test]
+fn each_tools_card_says_its_name_and_signs_in_with_its_own_command() {
+    for english in [false, true] {
+        each_tools_card(english);
+    }
+}
+
+fn each_tools_card(english: bool) {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    for id in ["codex-work", "oc-free", "ds-key"] {
+        std::fs::create_dir_all(s.home().join("accounts").join(id)).unwrap();
+    }
+    std::fs::write(
+        s.home().join("accounts.json"),
+        json!([
+            {"id": "codex-work", "tool": "codex", "label": "İş · Codex"},
+            {"id": "oc-free", "tool": "opencode", "label": "Ücretsiz"},
+            {"id": "ds-key", "tool": "deepseek", "label": "Anahtar"},
+            {"id": "agy", "tool": "antigravity", "label": "Google"},
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let account = s.home().join("accounts").join("ds-key");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut env = quiet_shell(&s);
+    for (k, v) in s.tools() {
+        env.push((k, v.to_string_lossy().into_owned()));
+    }
+    let opencode = s.dir.path().join("bin").join("opencode");
+    let shell_quote = |t: &str| format!("'{}'", t.replace('\'', r"'\''"));
+    let stand_in = format!(
+        "#!/bin/sh\n\
+         case \"$XDG_DATA_HOME\" in {}) ;; *) echo \"not its folder: $XDG_DATA_HOME\"; exit 3 ;; esac\n\
+         echo \"giriş: $XDG_DATA_HOME $*\"\n",
+        shell_quote(&account.display().to_string())
+    );
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let language = english.then_some("en_US.UTF-8");
+    driven_on_machine(&[], &s, &drv, language, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        let say = |tr: &'static str, en: &'static str| if english { en } else { tr };
+        d.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
+        )?;
+        let agy = "#root .fa-ac .fa-ac-card[data-account=\"agy\"]";
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{agy} .fa-tag"),
+                   "text": say("Giriş bilinmiyor", "Sign-in unknown"), "timeout_ms": WAIT_MS}),
+        )?;
+        // Each card: [mark, tool, tag, "Kaldır", "Giriş yap", what it says].
+        let cards = d.shell(
+            "const o = {}; for (const c of document.querySelectorAll('#root .fa-ac .fa-ac-card')) { \
+               const t = (q) => { const e = c.querySelector(q); return e ? e.textContent : null; }; \
+               o[c.dataset.account] = [t('.mk'), t('.tool'), t('.fa-tag'), t('.fa-ac-rm'), t('button.fa-ac-sign'), \
+                 [...c.querySelectorAll('.how, .quiet')].map((p) => p.textContent).join(' | ')]; } \
+             return [o, document.querySelector('#root .fa-ac .fa-ac-bar .meta').textContent];",
+        )?;
+        let card = |id: &str| cards[0][id].clone();
+        let remove = Some(say("Kaldır", "Remove"));
+        let sign = Some(say("Giriş yap", "Sign in"));
+        let unknown = say("Giriş bilinmiyor", "Sign-in unknown");
+        for (id, mark, tool, tag, rm) in [
+            (
+                "claude",
+                "CC",
+                "Claude Code",
+                say("Giriş yapılmış", "Signed in"),
+                remove,
+            ),
+            (
+                "codex-work",
+                "CX",
+                "Codex",
+                say("Oturum kapalı", "Signed out"),
+                remove,
+            ),
+            ("oc-free", "OC", "OpenCode", unknown, remove),
+            ("ds-key", "DS", "DeepSeek", unknown, remove),
+            ("agy", "AG", "Antigravity", unknown, None),
+        ] {
+            let c = card(id);
+            assert_eq!(
+                (c[0].as_str(), c[1].as_str(), c[2].as_str(), c[3].as_str()),
+                (Some(mark), Some(tool), Some(tag), rm),
+                "{id}: {c}"
+            );
+            assert_eq!(
+                c[4].as_str(),
+                (id != "claude").then_some(sign).flatten(),
+                "{id}: {c}"
+            );
+        }
+        let says = |id: &str| card(id)[5].as_str().unwrap_or_default().to_string();
+        assert!(
+            says("codex-work").starts_with(say(
+                "\"Giriş yap\" altta bir terminal açar ve Codex giriş komutunu orada çalıştırır.",
+                "\"Sign in\" opens a terminal below and runs the Codex sign-in command there."
+            )),
+            "{}",
+            says("codex-work")
+        );
+        assert!(
+            says("ds-key").starts_with(say(
+                "Girişi DeepSeek kendi tutar; Faustian göremez. Giriş yapmadıysan: | \"Giriş yap\" altta bir terminal açar ve DeepSeek giriş komutunu orada çalıştırır.",
+                "DeepSeek keeps its sign-in itself; Faustian cannot see it. If you have not signed in: | \"Sign in\" opens a terminal below and runs the DeepSeek sign-in command there."
+            )),
+            "{}",
+            says("ds-key")
+        );
+        assert!(!says("ds-key").contains("Claude"), "{}", says("ds-key"));
+        assert_eq!(
+            cards[1].as_str(),
+            Some(say(
+                "5 hesap · 1 oturumu kapalı",
+                "5 accounts · 1 signed out"
+            )),
+            "{cards}"
+        );
+        let shown = d.shell(&format!(
+            "return document.querySelector('{agy} .cmd code').textContent;"
+        ))?;
+        assert_eq!(
+            shown.as_str(),
+            Some("agy acp --login"),
+            "Antigravity's own: {shown}"
+        );
+        look(
+            d,
+            &dir,
+            if english {
+                "accounts-tools-en.png"
+            } else {
+                "accounts-tools.png"
+            },
+            false,
+        )?;
+        if english {
+            return Ok(());
+        }
+        // DeepSeek's: OpenCode's sign-in. With no OpenCode the drawer says so.
+        let ds = "#root .fa-ac .fa-ac-card[data-account=\"ds-key\"] button.fa-ac-sign";
+        let t = d.last_seq()?;
+        d.call("island.click", json!({"island": "shell", "selector": ds}))?;
+        d.event("drawer", t)?;
+        d.event("term_ready", t)?;
+        d.owner(t, "term")?;
+        in_term(d, WATCH_JS)?;
+        let text = shows(d, "kurulu değil")?;
+        assert!(text.contains("DeepSeek"), "{text}");
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        shows(d, "$")?;
+        // With it: its own sign-in, in the account's folder.
+        std::fs::write(&opencode, &stand_in).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&opencode, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        d.call("island.click", json!({"island": "shell", "selector": ds}))?;
+        let text = shows(
+            d,
+            &format!(
+                "giriş: {} auth login --provider deepseek",
+                account.display()
+            ),
+        )?;
+        assert!(!text.contains("not its folder"), "{text}");
+        Ok(())
+    });
+}
+
 /// "Claude ile giriş yap" on the first screen and "Giriş yap" on the accounts view's card of an
 /// account that is not signed in: each asks the window for the account's sign-in (`sign_in`, as
 /// the new agent dialog's "Giriş yap"), and the drawer opens with the keyboard on the hub's
