@@ -128,3 +128,7 @@ again. v2 itself (`main`) is not touched.
   reject; hidden from its name), its kind as `data-kind`; a command's "always" is "Bu komuta
   hep". `chat-pane.css` draws it (icon, borders, buttons) and hides the skin's row of key hints;
   ↵/⌘↵/esc still answer. v2's head was the hub's title. No risk badge: the hub says no risk.
+- `steps.js` and `strings.json`, the agent's tool call that starts a subagent (Claude Code's
+  "Task" or "Agent", by its name or, with no name, a `think` call titled so) has its own verb,
+  "Alt ajan başlattı" / "Started a subagent" (`vSubagentStart`), and its description, not the
+  tool's name: v2 drew it as "Düşündü Task".
