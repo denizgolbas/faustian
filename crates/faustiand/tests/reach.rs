@@ -249,6 +249,13 @@ async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() 
     let a = start(&app, &dir.path().join("a"), "hello a", true).await;
     let mate = start(&app, &dir.path().join("m"), "hello m", true).await;
     let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    // A name only finds a chat: by its whole nickname or its last word the rules are the same.
+    app.call_raw(
+        "chat.rename",
+        json!({"chat": far, "nickname": "Uzak Recep"}),
+    )
+    .await
+    .unwrap();
     let tools = {
         app.call_raw("chat.send", json!({"chat": a, "text": "team-tools"}))
             .await
@@ -268,14 +275,23 @@ async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() 
         assert_eq!(can_message(&app, &a, &far).await, far_says, "{setting}");
         assert_eq!(can_message(&app, &a, &mate).await, true, "{setting}");
         // And the ops do as the list says.
-        let read = tool(&app, &a, "read_chat", json!({"chat": far})).await;
-        match setting {
-            "ask" => assert!(read.contains("refused: reach_no_answer: "), "{read}"),
-            "linked" => assert!(read.contains("refused: reach_refused: "), "{read}"),
-            _ => assert!(read.contains("\"text\":\"hello o\""), "{read}"),
-        }
-        if setting != "all" {
-            assert!(!read.contains("hello o"), "{read}");
+        for name in [far.as_str(), "uzak recep", "Recep"] {
+            let read = tool(&app, &a, "read_chat", json!({"chat": name})).await;
+            match setting {
+                // Asked once, unanswered: the same chat is not asked about again for a while.
+                "ask" => assert!(
+                    read.contains("refused: reach_no_answer: ")
+                        || read.contains(&format!(
+                            "refused: reach_denied: The user did not let you reach {far} "
+                        )),
+                    "{name}: {read}"
+                ),
+                "linked" => assert!(read.contains("refused: reach_refused: "), "{name}: {read}"),
+                _ => assert!(read.contains("\"text\":\"hello o\""), "{name}: {read}"),
+            }
+            if setting != "all" {
+                assert!(!read.contains("hello o"), "{name}: {read}");
+            }
         }
     }
 
