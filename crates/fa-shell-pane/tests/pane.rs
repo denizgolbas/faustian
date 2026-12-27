@@ -4868,6 +4868,71 @@ fn the_projects_view_writes_an_items_title_description_and_criteria() {
     assert_eq!(rev, 9);
 }
 
+/// The detail writes an item's flags and what it waits for too (v2's "Etiketler" and "Neyi
+/// Bekliyor…"): the flags with a letter or a digit, at most as many as the hub keeps (it writes
+/// them its way); the ids it waits for trimmed, each once; none of them: both emptied.
+#[test]
+fn the_projects_view_writes_an_items_flags_and_what_it_waits_for() {
+    let a = |m: Value| ask(&area_msg(m));
+    let edit = |fields: Value| match a(json!({"op": "itemEdit", "item": "k1", "rev": 2,
+        "fields": fields}))
+    {
+        Ask::ItemEdit { item, fields, rev } => {
+            assert_eq!((item.as_str(), rev), ("k1", Some(2)));
+            Value::Object(fields)
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        edit(
+            json!({"flags": [" risky ", "", "--", 3, "Needs Design", "ön-yüz"],
+            "blockedBy": [" a1 ", "b2", "a1", "", 7]})
+        ),
+        json!({"flags": ["risky", "Needs Design", "ön-yüz"], "blockedBy": ["a1", "b2"]})
+    );
+    assert_eq!(
+        edit(json!({"flags": [], "blockedBy": []})),
+        json!({"flags": [], "blockedBy": []})
+    );
+    let many: Vec<String> = (0..30).map(|i| format!("f{i}")).collect();
+    assert_eq!(
+        edit(json!({"flags": many}))["flags"]
+            .as_array()
+            .map(Vec::len),
+        Some(fa_shell_pane::state::ITEM_FLAGS_MAX)
+    );
+    // Not lists: nothing the page may write.
+    assert_eq!(
+        a(json!({"op": "itemEdit", "item": "k1", "fields": {"flags": "risky", "blockedBy": "a1"}})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1},
+            {"id": "a1", "parent": "r", "status": "todo", "title": "a", "rev": 1},
+            {"id": "k1", "parent": "r", "status": "todo", "title": "w", "rev": 2}]})),
+    });
+    let out = p.on_page(&area(json!({"op": "itemEdit", "item": "k1", "rev": 2,
+        "fields": {"flags": ["risky"], "blockedBy": ["a1"]}})));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "item.edit",
+            &json!({"project": "p2", "item": "k1", "flags": ["risky"], "blockedBy": ["a1"],
+                "expectRev": 2, "folders": ["/w"]})
+        )
+    );
+}
+
 /// The projects view's "Sürdür" and "Sohbete git" (`itemContinue`): `item.continue` with the
 /// project's folders, one at a time with the item's buttons waiting. The chat in the answer is
 /// shown (open, opened again or new); the project is read again only for a new one (its row

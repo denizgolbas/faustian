@@ -766,6 +766,10 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let me = caller(&self.chats.lock().unwrap(), token).ok_or_else(team_off)?;
+        // The arguments as the op's tool and the op table have them, as v2's hub checked them.
+        if let Some(why) = crate::mcp::bad_args(op, args) {
+            return Err(Notice::new("team_bad_args", json!({"op": op}), why));
+        }
         let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
         (self.say)("team.call", json!({"op": op, "from": me, "to": to}));
         let called = match op {

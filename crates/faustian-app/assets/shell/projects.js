@@ -70,7 +70,8 @@
   let asking = null;
   let reason = '';
   /** The item's part being written in the detail (`item.edit`): {item, field: 'title' |
-   * 'description' | 'criteria', value, sent: '' | 'posted' | 'writing'}. It stays open with its
+   * 'description' | 'criteria' | 'flags' | 'blockedBy', value (the ids ticked, for
+   * 'blockedBy'), sent: '' | 'posted' | 'writing'}. It stays open with its
    * text until the hub wrote it; refused, it is open again with the hub's words. */
   let editing = null;
   /** The account "Ajan başlat" starts with, per item ('' : the one the item used last). */
@@ -240,12 +241,24 @@
     title: { label: 'Başlık', edit: 'Başlığı düzenle', max: 200 },
     description: { label: 'Açıklama', edit: 'Açıklamayı düzenle', max: 50000, none: 'Henüz açıklama yok. Yazmak için tıkla.' },
     criteria: { label: 'Kabul ölçütleri', edit: 'Kabul ölçütlerini düzenle', max: 50 * 1001, none: 'Henüz ölçüt yok. Eklemek için tıkla, her satıra bir tane.' },
+    // v2's words: "Etiketler" and its prompt; "Neyi Bekliyor…" and its question.
+    flags: { label: 'Etiketler', edit: 'Etiketleri düzenle', max: 2000, none: 'Etiket ekle', help: 'Virgülle ayrılmış etiketler (örneğin risky, needs-design)' },
+    blockedBy: { label: 'Neyi Bekliyor…', edit: 'Neyi Bekliyor…', none: 'Neyi Bekliyor…' },
   };
-  /** What the editor starts with: the title, the description, the criteria one per line. */
-  const textOf = (it, field) => field === 'criteria' ? (Array.isArray(it.criteria) ? it.criteria : []).map((x) => x.text || '').join('\n') : (it[field] || '');
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  /** What the editor starts with: the title, the description, the criteria one per line, the
+   * flags with commas; for what it waits for, the ids it names. */
+  const textOf = (it, field) => {
+    if (field === 'criteria') { return arr(it.criteria).map((x) => x.text || '').join('\n'); }
+    if (field === 'flags') { return arr(it.flags).join(', '); }
+    if (field === 'blockedBy') { return arr(it.blockedBy).slice(); }
+    return it[field] || '';
+  };
   /** The editor's text as `item.edit` takes it: the criteria one per line, a criterion kept done
-   * when its text is one that was done. */
+   * when its text is one that was done; the flags split at commas and spaces, as v2 does. */
   const fieldsOf = (it, field, value) => {
+    if (field === 'flags') { return { flags: value.split(/[,\s]+/).filter(Boolean) }; }
+    if (field === 'blockedBy') { return { blockedBy: value.slice() }; }
     if (field !== 'criteria') { return { [field]: field === 'title' ? value.trim() : value }; }
     const was = (Array.isArray(it.criteria) ? it.criteria : []).slice();
     const list = value.split('\n').map((x) => x.trim()).filter(Boolean).map((text) => {
@@ -265,23 +278,76 @@
       if (pj.note && pj.note.item === it.id) { editing.sent = ''; } else { editing = null; }
     }
   };
+  /** The items `it` may wait for, to tick (v2's "Neyi Bekliyor…"): the project's others but its
+   * goal, in the list's order. One that waits for `it` already, itself or through others, cannot
+   * be ticked (the hub would refuse the cycle). An id it names that the project has no longer is
+   * said, not ticked: the hub would refuse it, so it is left out when saved. */
+  function picks(it, sh, changed) {
+    const set = el('fieldset', 'fa-pj-waits');
+    set.append(el('legend', null, `${it.title || it.id} öncesinde hangi işler bitmeli?`));
+    const after = new Set([it.id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const x of sh.byId.values()) { if (!after.has(x.id) && arr(x.blockedBy).some((i) => after.has(i))) { after.add(x.id); grew = true; } }
+    }
+    const listed = [...sh.phases.flatMap((ph) => [ph.item, ...ph.rows]), ...sh.loose];
+    const seen = new Set(listed.map((x) => x.id));
+    const all = [...listed, ...[...sh.byId.values()].filter((x) => !seen.has(x.id))].filter((x) => !x.error && x.id !== it.id && x.id !== sh.rootId);
+    const gone = [...new Set(arr(it.blockedBy).filter((i) => !sh.byId.has(i)))].map((i) => ({ id: i, gone: true }));
+    const box = el('div', 'fa-pj-waitlist');
+    for (const x of [...all, ...gone]) {
+      const row = el('label', 'fa-pj-wait');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.value = x.id;
+      cb.checked = editing.value.includes(x.id);
+      const loops = after.has(x.id);
+      cb.disabled = !!editing.sent || (loops && !cb.checked) || !!x.gone;
+      if (cb.disabled) { row.classList.add('off'); }
+      cb.addEventListener('change', () => {
+        editing.value = editing.value.filter((i) => i !== x.id).concat(cb.checked ? [x.id] : []);
+        changed();
+      });
+      row.append(cb, el('span', 'mono meta', x.id), el('span', 'ell grow', x.gone ? '' : x.title || x.id));
+      row.append(x.gone ? el('span', 'meta', 'Projede yok') : loops ? el('span', 'meta', 'Bunu bekliyor') : pill(statusOf(x)));
+      if (loops) { row.title = 'Bu iş zaten bunu bekliyor; ikisi birbirini bekleyemez.'; }
+      if (x.gone) { row.title = 'Bu iş projede yok; kaydedince bekledikleri arasından çıkar.'; }
+      box.append(row);
+    }
+    if (!all.length && !gone.length) { box.append(el('span', 'meta', 'Projede bekleyebileceği başka bir iş yok.')); }
+    set.append(box);
+    return set;
+  }
   /** A part of the item that can be written: shown with a pencil ("Başlığı düzenle"…) and opened
    * by a click on it too; or, while it is written, its editor (v2's "Kaydet" and "İptal"). */
-  function editable(it, field, shown, pj, post) {
+  function editable(it, field, shown, pj, post, sh) {
     const f = FIELDS[field];
     const busy = !!pj.writing;
     if (editing && editing.item === it.id && editing.field === field) {
       const box = el('div', 'fa-pj-ask fa-pj-editor');
       box.setAttribute('role', 'group');
       box.setAttribute('aria-label', f.edit);
+      // One line (the title, the flags) or the ticks: Enter saves; the texts take ⌘/Ctrl+Enter.
+      const line = field === 'title' || field === 'flags';
       const id = `fa-pj-edit-${field}`;
-      const label = el('label', null, f.label);
-      label.htmlFor = id;
-      const input = el(field === 'title' ? 'input' : 'textarea');
-      input.id = id;
-      if (field !== 'title') { input.rows = field === 'criteria' ? 4 : 5; }
-      input.maxLength = f.max;
-      input.value = editing.value;
+      let input;
+      if (field === 'blockedBy') {
+        const set = picks(it, sh, () => { save.disabled = !ok(); });
+        box.append(set);
+        input = set.querySelector('input:not(:disabled)');
+      } else {
+        const label = el('label', null, f.label);
+        label.htmlFor = id;
+        input = el(line ? 'input' : 'textarea');
+        input.id = id;
+        if (!line) { input.rows = field === 'criteria' ? 4 : 5; }
+        input.maxLength = f.max;
+        input.value = editing.value;
+        box.append(label);
+        if (f.help) { const h = el('span', 'meta', f.help); h.id = `${id}-help`; input.setAttribute('aria-describedby', h.id); box.append(h); }
+        box.append(input);
+        input.addEventListener('input', () => { editing.value = input.value; save.disabled = !ok(); });
+      }
       const note = pj.note && pj.note.item === it.id && !editing.sent ? pj.note.text : '';
       const save = button('fa-pj-btn primary fa-pj-save', editing.sent ? 'Kaydediliyor…' : 'Kaydet', () => {
         if (pj.writing || !editing) { return; }
@@ -290,26 +356,27 @@
         FS.redraw();
       });
       const cancel = button('fa-pj-btn fa-pj-no', 'İptal', () => { editing = null; FS.redraw(); });
-      const ok = () => !busy && !editing.sent && (field !== 'title' || !!editing.value.trim());
+      function ok() { return !busy && !editing.sent && (field !== 'title' || !!editing.value.trim()); }
       save.disabled = !ok();
       cancel.disabled = !!editing.sent;
-      input.addEventListener('input', () => { editing.value = input.value; save.disabled = !ok(); });
       box.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && !editing.sent) { e.preventDefault(); e.stopPropagation(); editing = null; FS.redraw(); }
-        else if (e.key === 'Enter' && (field === 'title' || e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); if (ok()) { save.click(); } }
+        else if (e.key === 'Enter' && !e.target.closest('button') && (field === 'title' || field === 'flags' || field === 'blockedBy' || e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); if (ok()) { save.click(); } }
       });
       const acts = el('div', 'row fa-pj-askacts');
       acts.append(cancel, save);
-      box.append(label, input);
       if (note) { const n = el('p', 'fa-pj-note', note); n.setAttribute('role', 'alert'); box.append(n); }
       box.append(acts);
       if (editing.sent) { box.setAttribute('aria-busy', 'true'); }
-      setTimeout(() => { if (editing && editing.item === it.id && editing.field === field && !editing.sent && !box.contains(document.activeElement)) { input.focus(); } }, 0);
+      // Opened: the whole editor brought into view (its buttons too), its first field in focus.
+      setTimeout(() => { if (editing && editing.item === it.id && editing.field === field && !editing.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); if (input) { input.focus({ preventScroll: true }); } } }, 0);
       return box;
     }
     const open = () => {
       if (pj.writing) { return; }
-      editing = { item: it.id, field, value: textOf(it, field), sent: '' };
+      // What it waits for starts as the ids the project has (see `picks`).
+      const value = field === 'blockedBy' ? textOf(it, field).filter((i) => sh.byId.has(i)) : textOf(it, field);
+      editing = { item: it.id, field, value, sent: '' };
       asking = null;
       FS.redraw();
     };
@@ -346,6 +413,10 @@
       a.append(inner);
       return a;
     }
+    // Its flags as v2 shows them ("#risky"), written as v2 asks for them: with commas.
+    let tags = null;
+    if (arr(it.flags).length) { tags = el('div', 'row wrap fa-pj-flags'); for (const f of it.flags) { tags.append(el('span', 'fa-pj-flag', `#${f}`)); } }
+    inner.append(editable(it, 'flags', tags, pj, post));
     inner.append(editable(it, 'description', it.description ? el('p', 'desc', it.description) : null, pj, post));
     const c = Array.isArray(it.criteria) ? it.criteria : [];
     let crits = null;
@@ -393,13 +464,17 @@
     }
     if (it.branch) { const r = el('div', 'row meta'); r.append(icon('branch', 12), el('span', 'mono ell', it.branch)); inner.append(r); }
     const named = (ids, lead) => {
-      if (!ids.length) { return; }
+      if (!ids.length) { return null; }
       const r = el('div', 'row meta fa-pj-deps');
       r.append(icon('link', 12), el('span', null, `${lead}: ${ids.map((id) => { const d = sh.byId.get(id); return d ? `${id} ${d.title || ''}`.trim() : id; }).join(', ')}`));
-      inner.append(r);
+      return r;
     };
-    named(waitsFor(it, sh), 'Bunu bekliyor');
-    named(it.blocked || [], 'Bunu bekleyen');
+    // What it waits for and is not done yet; when all of it is, what it waited for (v2's
+    // "Bekledikleri"). Written with v2's "Neyi Bekliyor…".
+    const waits = waitsFor(it, sh);
+    inner.append(editable(it, 'blockedBy', waits.length ? named(waits, 'Bunu bekliyor') : named(arr(it.blockedBy), 'Bekledikleri'), pj, post, sh));
+    const waited = named(it.blocked || [], 'Bunu bekleyen');
+    if (waited) { inner.append(waited); }
     inner.append(actions(it, sh, pj, post));
     a.append(inner);
     return a;

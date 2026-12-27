@@ -311,6 +311,8 @@ export interface TermState {
   title?: string;
   /** exited: the program's exit code (absent when a signal ended it). */
   code?: number;
+  /** exited: the signal that ended the program, when one did. */
+  signal?: string;
   /** failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with). */
   why?: "sign_in_no_claude" | (string & {});
   /** failed, sign_in_no_claude: the command that installs Claude Code, for the user to run. */
@@ -418,6 +420,7 @@ export interface PageToHost {
   "term.input": TermInput;
   "term.resize": TermSize;
   "term.restart": Empty;
+  "term.rerun": Empty;
   "term.pick": TermPick;
   "term.close": TermClose;
   "term.new": Empty;

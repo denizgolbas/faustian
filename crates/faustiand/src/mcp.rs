@@ -242,6 +242,50 @@ fn agents_words(op: &str) -> Option<&'static str> {
 }
 
 /// The hub op behind a tool.
+/// What is wrong with `args` of the team op `op`, as v2's hub said it (`link/ops.js` check()):
+/// an argument the op's tool does not list (`chat.read: unknown argument x`), or one the op
+/// table refuses (`chat.read: limit must be at most 100`); None when nothing is (link-hub 18,
+/// 19). The hub checks it, not this server: an agent may call the team socket itself.
+pub fn bad_args(op: &str, args: &serde_json::Map<String, Value>) -> Option<String> {
+    static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let tools = TOOLS.get_or_init(tools);
+    let tool = tools
+        .as_array()?
+        .iter()
+        .find(|t| t["name"].as_str().and_then(op_of) == Some(op))?;
+    let name = tool["name"].as_str()?;
+    let table = faustian_proto::OPS
+        .iter()
+        .find(|o| o.tool == Some(name))?
+        .name;
+    let listed = tool["inputSchema"]["properties"].as_object();
+    if let Some(k) = args
+        .keys()
+        .find(|k| listed.is_none_or(|p| !p.contains_key(*k)))
+    {
+        return Some(format!("{table}: unknown argument {k}"));
+    }
+    // What the table requires and the tool does not (agent.start's account and folder: a team
+    // start takes them from its caller) is filled for this check only, so that only what was
+    // given is checked.
+    let required = tool["inputSchema"]["required"].as_array();
+    let mut given = args.clone();
+    let op_info = faustian_proto::OPS.iter().find(|o| o.name == table)?;
+    for a in op_info.args.iter().filter(|a| a.required) {
+        let tool_requires = required.is_some_and(|r| r.iter().any(|x| x == a.name));
+        if tool_requires || given.contains_key(a.name) {
+            continue;
+        }
+        match a.kind {
+            "string" => given.insert(a.name.into(), json!("")),
+            "boolean" => given.insert(a.name.into(), json!(false)),
+            _ => None,
+        };
+    }
+    let why = faustian_proto::check_args(table, Some(&Value::Object(given)));
+    (!why.is_empty()).then_some(why)
+}
+
 fn op_of(tool: &str) -> Option<&'static str> {
     match tool {
         "list_chats" => Some("team.list"),
@@ -386,6 +430,61 @@ async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A team op's arguments are checked as v2's hub checked them: against the tool's own list
+    /// (a terminal's argument the tool leaves out is unknown too) and the op table's limits.
+    #[test]
+    fn a_team_ops_arguments_are_checked_against_its_tool_and_the_table() {
+        let args = |v: Value| v.as_object().unwrap().clone();
+        assert_eq!(
+            bad_args("team.read", &args(json!({"chat": "a", "limit": 100}))),
+            None
+        );
+        assert_eq!(
+            bad_args("team.read", &args(json!({"chat": "a", "limit": 1000}))),
+            Some("chat.read: limit must be at most 100".into())
+        );
+        assert_eq!(
+            bad_args("team.read", &args(json!({"chat": "a", "nope": 1}))),
+            Some("chat.read: unknown argument nope".into())
+        );
+        assert_eq!(
+            bad_args(
+                "team.send",
+                &args(json!({"chat": "a", "text": "hi", "queue": true}))
+            ),
+            Some("chat.send: unknown argument queue".into())
+        );
+        assert_eq!(
+            bad_args(
+                "team.send",
+                &args(json!({"chat": "a", "text": "hi", "wait": true, "timeoutSeconds": 30}))
+            ),
+            None
+        );
+        assert!(
+            bad_args(
+                "team.start",
+                &args(json!({"prompt": "go", "worktree": true}))
+            )
+            .is_some_and(|w| w == "agent.start: unknown argument worktree")
+        );
+        // What the tool does not require is not asked for: a team start needs its prompt only.
+        assert_eq!(bad_args("team.start", &args(json!({"prompt": "go"}))), None);
+        assert_eq!(
+            bad_args(
+                "team.start",
+                &args(json!({"prompt": "go", "nickname": "x".repeat(201)}))
+            ),
+            Some("agent.start: nickname is too long".into())
+        );
+        assert!(
+            bad_args("team.list", &args(json!({"state": 3})))
+                .is_some_and(|w| w.starts_with("chats.list:")),
+        );
+        // An op no tool has is the op's own business.
+        assert_eq!(bad_args("team.stop", &args(json!({"anything": 1}))), None);
+    }
 
     /// Once the tools are listed, what the server keeps of the op table is the ops its tools are
     /// made of, each once, and no other op: a chat's server does not hold the whole table.

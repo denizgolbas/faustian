@@ -1,6 +1,7 @@
 // The answers v2's own projects service gives on this fixture and on tree/ (v2's roll-up test's
-// tree, as files), which faustiand must give too (crates/faustiand/tests/projects.rs). Run it
-// with a v2 checkout's extension folder:
+// tree, as files), and the context a worker starts with for prompts-cases.json (prompts.json),
+// which faustiand must give too (crates/faustiand/tests/projects.rs). Run it with a v2
+// checkout's extension folder:
 //
 //   FAUSTIAN_V2=<v2>/extension node crates/faustiand/tests/fixtures/projects/v2-golden.js [--check]
 //
@@ -100,7 +101,26 @@ async function answer(dir) {
   }
 }
 
+/**
+ * The context a worker starts with (v2's workerPrompt) for each input of prompts-cases.json, in
+ * prompts.json beside it: the first is v2's own context test's.
+ */
+function prompts() {
+  const { workerPrompt } = require(path.join(path.resolve(v2), 'workitems', 'prompts.js'));
+  const inputs = require('./prompts-cases.json');
+  const text = JSON.stringify(inputs.map((input) => ({ input, text: workerPrompt(input) })), null, 2) + '\n';
+  const file = path.join(here, 'prompts.json');
+  if (process.argv.includes('--check')) {
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) { console.error('prompts.json differs from what v2 says'); process.exitCode = 1; return; }
+    console.log('prompts.json is what v2 says');
+  } else {
+    fs.writeFileSync(file, text);
+    console.log(`prompts.json: wrote ${inputs.length} contexts`);
+  }
+}
+
 (async () => {
   // The fixture, and the tree of v2's roll-up test (tree/).
   for (const dir of [here, path.join(here, 'tree')]) { await answer(dir); }
+  prompts();
 })();

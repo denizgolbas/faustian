@@ -33,6 +33,9 @@
       newTerm: "Yeni terminal",
       tabEnded: "bitti",
       tabFailed: "hata ile çıktı",
+      exitedWith: (c) => `Süreç ${c} koduyla çıktı.`,
+      stoppedBy: (g) => `Süreç ${g} sinyaliyle durdu.`,
+      rerun: "Yeniden çalıştır",
       closeTab: (t) => `${t} terminalini kapat`,
       ask: (t) => `${t} terminalinde program çalışıyor. Kapatılsın mı?`,
       askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
@@ -55,6 +58,9 @@
       newTerm: "New terminal",
       tabEnded: "ended",
       tabFailed: "exited with an error",
+      exitedWith: (c) => `The process exited with code ${c}.`,
+      stoppedBy: (g) => `The process was stopped by ${g}.`,
+      rerun: "Run again",
       closeTab: (t) => `Close the ${t} terminal`,
       ask: (t) => `A program is running in the ${t} terminal. Close it?`,
       askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
@@ -302,8 +308,24 @@
     sized = { cols: env.b.cols, rows: env.b.rows };
     term.write(bytes(env.b.data), refit);
   });
+  // A program that ended with an error: a band over the terminal says how, with Run again (the
+  // same program, folder and tab; the hub's term.rerun).
+  const err = $("err");
+  $("rerun").textContent = W.rerun;
+  $("rerun").addEventListener("click", () => {
+    err.hidden = true;
+    B.send("term.rerun", {});
+  });
+  function band(b) {
+    const signal = typeof b.signal === "string" ? b.signal.replace(/[^\w-]/g, "") : "";
+    const code = typeof b.code === "number" ? b.code : 0;
+    err.hidden = !(signal || code !== 0);
+    if (!err.hidden) $("err-text").textContent = signal ? W.stoppedBy(signal) : W.exitedWith(code);
+  }
   B.on("term.state", (env) => {
     const b = env.b;
+    if (b.state === "exited") band(b);
+    else err.hidden = true;
     // Until the window says the tabs, the one tab is named for the terminal being opened.
     if (b.title && tabs.every((t) => t.term === null)) {
       tabs = [{ term: null, title: b.title, ended: false }];

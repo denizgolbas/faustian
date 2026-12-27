@@ -132,15 +132,12 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         18,
         "arguments are checked against the table",
-        Waits(
-            "g19yb1",
-            "faustiand does not check arguments against the table yet (faustian_proto::check_args, tested in crates/faustian-proto/tests/golden.rs); read_chat clamps limit to 100",
-        ),
+        Here("a_team_tools_arguments_are_checked_against_the_table"),
     ),
     (
         19,
         "unknown arguments are refused",
-        Waits("g19yb1", "as 18: unknown arguments are passed over"),
+        Here("a_team_tools_arguments_are_checked_against_the_table"),
     ),
     (
         20,
@@ -565,5 +562,31 @@ async fn a_chat_is_found_by_its_nicknames_last_word_and_a_shared_word_names_both
     assert_eq!(got["chat"], b.as_str(), "{got}");
     let none = refusal(&c, &a, "read_chat", json!({"chat": "Nobody"})).await;
     assert!(none.starts_with("team_unknown_chat: "), "{none}");
+    stop(c, &root).await;
+}
+
+/// 18, 19: the hub checks a team tool's arguments as v2's did, with v2's words: over the table's
+/// limit (`chat.read: limit must be at most 100`) and one the tool does not list are refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_tools_arguments_are_checked_against_the_table() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let work = dir.path().join("w");
+    let a = start(&c, &work, "hello a").await;
+    let b = start(&c, &work, "hello b").await;
+    let over = refusal(&c, &a, "read_chat", json!({"chat": b, "limit": 1000})).await;
+    assert!(
+        over.starts_with("team_bad_args: chat.read: limit must be at most 100"),
+        "{over}"
+    );
+    let extra = refusal(&c, &a, "read_chat", json!({"chat": b, "nope": 1})).await;
+    assert!(
+        extra.starts_with("team_bad_args: chat.read: unknown argument nope"),
+        "{extra}"
+    );
+    // Within the table, the same call reads.
+    let page = tool(&c, &a, "read_chat", json!({"chat": b, "limit": 100})).await;
+    assert_eq!(page["chat"], b.as_str(), "{page}");
     stop(c, &root).await;
 }
