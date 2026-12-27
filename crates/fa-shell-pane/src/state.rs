@@ -380,12 +380,18 @@ pub enum Route {
 }
 
 /// The accounts view's own (`areaData.accountsView`): an account being added (`accounts.add`
-/// is out), the one added last (its id), or why it was not.
+/// is out), the one added last (its id), or why it was not; an account being removed
+/// (`accounts.remove` is out, its id), the one removed last and where its folder went in the
+/// data root (`trash`, none when it had no folder), or why it was not.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccountsView {
     pub adding: bool,
     pub added: Option<String>,
     pub error: Option<String>,
+    pub removing: Option<String>,
+    pub removed: Option<String>,
+    pub trash: Option<String>,
+    pub remove_error: Option<String>,
 }
 
 /// The projects view's data: the hub's projects (`project.list`), the one picked and its work
@@ -800,6 +806,10 @@ impl Shell {
                         "adding": self.accounts_view.adding,
                         "added": self.accounts_view.added,
                         "error": self.accounts_view.error,
+                        "removing": self.accounts_view.removing,
+                        "removed": self.accounts_view.removed,
+                        "trash": self.accounts_view.trash,
+                        "removeError": self.accounts_view.remove_error,
                     }),
                     _ => Value::Null,
                 },
@@ -1465,6 +1475,9 @@ pub enum Ask {
     /// The accounts view's "Hesap ekle" with this name (`accountAdd {label}`, trimmed, not
     /// empty): `accounts.add`.
     AccountAdd(String),
+    /// The accounts view's "Kaldır" on this account, once the user said yes there
+    /// (`accountRemove {id}`): `accounts.remove`.
+    AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
     /// A side by side pane's head: its "Yan sohbeti kapat" or "Odakta aç" (`paneClose` or
@@ -1603,6 +1616,7 @@ pub fn ask(m: &Value) -> Ask {
                     .map_or(Ask::Nothing, |l| {
                         Ask::AccountAdd(l.chars().take(80).collect())
                     }),
+                Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
                 Some(op @ ("paneClose" | "paneExpand")) => match text(&a["chat"]) {
                     Some(chat) => Ask::Pane {
@@ -1777,6 +1791,11 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
              yedeğinden geri al.",
             args["file"].as_str()?
         ),
+        // "Kaldır" (`accounts.remove`): chats of the account are not closed.
+        "account_busy" => match args["chats"].as_u64()? {
+            1 => "Bu hesabın kapanmamış bir sohbeti var. Önce onu kapat, sonra kaldır.".to_string(),
+            n => format!("Bu hesabın kapanmamış {n} sohbeti var. Önce onları kapat, sonra kaldır."),
+        },
         "worktree_no_repo" => format!(
             "\"{}\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü seç ya \
              da bir depodaki klasörü seç.",
@@ -2065,6 +2084,16 @@ mod tests {
                  düzelt ya da yedeğinden geri al."
             )
         );
+        // "Kaldır".
+        assert_eq!(
+            say("account_busy", json!({"id": "claude", "chats": 2})).as_deref(),
+            Some("Bu hesabın kapanmamış 2 sohbeti var. Önce onları kapat, sonra kaldır.")
+        );
+        assert_eq!(
+            say("account_busy", json!({"id": "claude", "chats": 1})).as_deref(),
+            Some("Bu hesabın kapanmamış bir sohbeti var. Önce onu kapat, sonra kaldır.")
+        );
+        assert_eq!(say("account_busy", json!({"id": "claude"})), None);
         // An arg that is missing, a code that is not known, an English page: the hub's words.
         assert_eq!(say("folder_missing", json!({})), None);
         assert_eq!(say("a_new_code", json!({"folder": "/w/x"})), None);

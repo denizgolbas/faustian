@@ -2,8 +2,10 @@
 // use at its foot: a card for each account (its name and tool, signed in or not, the command to
 // sign it in, its use as its agents last said it) and "Hesap ekle", which asks a name and adds a
 // Claude account of its own (the hub's `accounts.add`; the card then says how to sign it in).
-// The data is the page's `accounts` (the shell pane's, from `accounts.list`) and the pane's
-// `areaData.accountsView` ({adding, added, error}). Everything is built with el()/textContent.
+// A card's "Kaldır" asks first, then removes it (`accounts.remove`: its folder goes to the data
+// root's trash, from where it can be put back). The data is the page's `accounts` (the shell
+// pane's, from `accounts.list`) and the pane's `areaData.accountsView` ({adding, added, error,
+// removing, removed, trash, removeError}). Everything is built with el()/textContent.
 (function () {
   'use strict';
   const FS = window.FaustianShell;
@@ -27,10 +29,16 @@
     return b;
   };
 
-  /** The page's own: "Hesap ekle" is open, and what was typed in it (kept across redraws). */
+  /** The page's own: "Hesap ekle" is open, and what was typed in it (kept across redraws); the
+   * account whose "Kaldır" asks (its id) and the name it had, said once it is gone; the one
+   * whose removal was asked of the pane last (the pane's `removeError` is its). */
   let open = false;
   let draft = '';
   let lastAdded = null;
+  let asking = null;
+  let askedName = null;
+  let sent = null;
+  let lastRemoved = null;
 
   /** One use window: its name, its percent and a meter, or "—" when its agents did not say. */
   function meter(label, v) {
@@ -46,7 +54,43 @@
     return row;
   }
 
-  function card(a, added) {
+  /** A card's foot: "Kaldır", or the question it asks before the account goes. */
+  function removeFoot(a, name, view, post) {
+    const busy = !!view.adding || !!view.removing;
+    if (asking !== a.id) {
+      const foot = el('div', 'fa-ac-f');
+      const rm = button('fa-ac-rm', 'Kaldır', () => { asking = a.id; askedName = name; sent = null; FS.redraw(); });
+      rm.setAttribute('aria-label', `${name} hesabını kaldır`);
+      rm.disabled = busy;
+      foot.append(rm);
+      return foot;
+    }
+    const going = view.removing === a.id;
+    const box = el('div', 'fa-ac-f fa-ac-ask');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', `${name} hesabını kaldır`);
+    box.append(el('p', null, `${name} kaldırılsın mı? Klasörü (girişi ve bu hesabın sohbet dökümleri) Faustian'ın veri klasöründeki çöp kutusuna taşınır; oradan geri alınabilir.`));
+    if (view.removeError && sent === a.id) {
+      const err = el('p', 'err', view.removeError);
+      err.setAttribute('role', 'alert');
+      box.append(err);
+    }
+    const no = button('fa-ac-no', 'Vazgeç', () => { asking = null; FS.redraw(); });
+    const yes = button('fa-ac-yes', going ? 'Kaldırılıyor…' : 'Kaldır', () => { if (!view.adding && !view.removing) { sent = a.id; post({ op: 'accountRemove', id: a.id }); } });
+    yes.disabled = busy;
+    no.disabled = going;
+    const acts = el('div', 'acts');
+    acts.append(no, yes);
+    box.append(acts);
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !going) { e.preventDefault(); e.stopPropagation(); asking = null; FS.redraw(); }
+    });
+    // The question takes the keyboard on its "Vazgeç" (not on the button that removes).
+    setTimeout(() => { if (asking === a.id && !box.contains(document.activeElement) && !no.disabled) { no.focus(); } }, 0);
+    return box;
+  }
+
+  function card(a, added, view, post) {
     const name = a.label || a.id;
     const c = el('section', `fa-ac-card${added ? ' fa-new' : ''}`);
     c.dataset.account = a.id;
@@ -78,7 +122,7 @@
       body.append(meter('5 saatlik', a.h5), meter('Haftalık', a.week));
       if (a.h5 == null && a.week == null) { body.append(el('p', 'quiet', 'Kullanımı henüz söylenmedi: bu hesapla bir tur bitince görünür.')); }
     }
-    c.append(body);
+    c.append(body, removeFoot(a, name, view, post));
     return c;
   }
 
@@ -135,14 +179,25 @@
     const all = (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.id);
     // Added: the box closes, and the new card says so.
     if (view.added && view.added !== lastAdded) { lastAdded = view.added; open = false; draft = ''; }
+    // Removed: the question closes, and the view says where its folder went.
+    if (view.removed && view.removed !== lastRemoved) { lastRemoved = view.removed; asking = null; }
+    if (asking && !all.some((a) => a.id === asking)) { asking = null; }
     const col = el('section', 'panel fa-ac');
     col.setAttribute('aria-label', 'Hesaplar');
     const bar = el('div', 'fa-ac-bar');
     const off = all.filter((a) => a.read && a.signedIn === false).length;
     bar.append(el('h1', null, 'Hesaplar'), el('span', 'meta ell', [`${all.length} hesap`, off ? `${off} oturumu kapalı` : null].filter(Boolean).join(' · ')));
     col.append(bar);
+    if (view.removed) {
+      const gone = view.removed === lastRemoved && askedName ? askedName : view.removed;
+      const note = el('p', 'fa-ac-note', view.trash
+        ? `${gone} kaldırıldı. Klasörü Faustian'ın veri klasöründe ${view.trash} altında; oradan geri alabilirsin.`
+        : `${gone} kaldırıldı.`);
+      note.setAttribute('role', 'status');
+      col.append(note);
+    }
     const grid = el('div', 'fa-ac-grid');
-    for (const a of all) { grid.append(card(a, a.id === view.added)); }
+    for (const a of all) { grid.append(card(a, a.id === view.added, view, post)); }
     grid.append(addTile(view, post));
     const scroll = el('div', 'fa-ac-scroll');
     scroll.append(grid);
@@ -151,7 +206,7 @@
   }
 
   /** What the view draws from besides the pane's data: it is drawn again when this changes. */
-  const key = () => JSON.stringify([open]);
+  const key = () => JSON.stringify([open, asking]);
 
   window.FaustianAccounts = { screen, key };
 })();
