@@ -41,8 +41,10 @@
   function markdown(src) {
     const out = [];
     let para = [], list = null, code = null, codeLang = '', table = [];
-    // A line break inside a paragraph stays one (an agent writes "1\n2\n3" to mean three lines).
-    const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join('\n')).replace(/\n/g, '<br>')}</p>`); para = []; } };
+    // A line break inside a paragraph stays one (an agent writes "1\n2\n3" to mean three lines);
+    // Markdown's own hard breaks say the same: two spaces at the line's end (gone with its trim)
+    // and a backslash, which is dropped (one at the paragraph's end stays, as in CommonMark).
+    const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.map((l, i) => (i < para.length - 1 ? l.replace(/\\$/, '') : l)).join('\n')).replace(/\n/g, '<br>')}</p>`); para = []; } };
     const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
     const flushTable = () => {
       if (!table.length) { return; }

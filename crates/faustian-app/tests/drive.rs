@@ -322,7 +322,8 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
 }
 
 /// The agent's words keep their lines: an answer whose lines are "1", "2", "3" is drawn on three
-/// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space).
+/// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space); a line ended by
+/// Markdown's hard break (two spaces, a backslash) is drawn the same, the backslash not shown.
 #[test]
 fn an_answers_lines_are_drawn_as_lines() {
     let s = Scratch::new();
@@ -330,16 +331,16 @@ fn an_answers_lines_are_drawn_as_lines() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        send(&r, "1\n2\n3")?;
+        send(&r, "1\n2\n3  \n4\\\n5")?;
         // The answer's paragraph once its last line came.
         let until = "const ps = [...document.querySelectorAll('#log .md p')]; \
             const p = ps[ps.length - 1]; \
-            return p && p.textContent.includes('3') ? p.innerHTML : null;";
+            return p && p.textContent.includes('5') ? p.innerHTML : null;";
         let p = r.call(
             "island.wait_for",
             json!({"until": until, "timeout_ms": 20000}),
         )?;
-        assert_eq!(p["text"], "echo: 1<br>2<br>3", "{p}");
+        assert_eq!(p["text"], "echo: 1<br>2<br>3<br>4<br>5", "{p}");
         Ok(())
     })();
     r.end(steps, "quit");
