@@ -201,7 +201,8 @@ async fn an_account_whose_last_turn_hit_its_limit_says_so_until_a_turn_ends_well
 /// where the folder cannot say (OpenCode, DeepSeek), and its sign-in command is its tool's own.
 /// Antigravity's card, one sign-in for the computer, is a row with no folder; another tool's
 /// card with no folder (a default one, in the tool's own home) is left out, and an unknown tool's
-/// folder is Claude Code's. Only Claude Code is signed in from the hub so far.
+/// folder is Claude Code's. Signing one in with no program of its tool says which tool is
+/// missing; a chat does not start with another tool's account.
 #[tokio::test]
 async fn v2s_account_cards_name_and_colour_the_accounts() {
     let dir = scratch();
@@ -247,7 +248,20 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
         .unwrap(),
     )
     .unwrap();
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    // No program of any tool: nothing real is found or run.
+    let programs = dir.path().join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let with = |role: faustian_proto::Role| {
+        let mut o = opts(&root);
+        o.link.role = role;
+        if let Some(p) = o.starter.program.take() {
+            o.starter.program = Some(p.env("FAUSTIAN_TEST_PROGRAM_DIRS", &programs));
+        }
+        o
+    };
+    let c = HubClient::connect(with(faustian_proto::Role::Cli))
+        .await
+        .unwrap();
     let w = account(&c, "claude-work").await;
     assert_eq!(
         (&w["label"], &w["color"], &w["group"], &w["defaultModel"]),
@@ -341,17 +355,29 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
         "the Codex card has no folder: {r}"
     );
     assert_eq!(ids.len(), 9, "{r}");
-    let mut ui = opts(&root);
-    ui.link.role = faustian_proto::Role::Ui;
-    let app = HubClient::connect(ui).await.unwrap();
-    let e = app
+    let app = HubClient::connect(with(faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    // Its sign-in is its tool's, whose program is not here: the notice names the tool.
+    match app
         .call_raw(
             "accounts.signIn",
             json!({"id": "codex-work", "cols": 80, "rows": 24}),
         )
         .await
-        .expect_err("not Claude Code's");
-    assert!(e.to_string().contains("Codex"), "{e}");
+    {
+        Err(faustian_link::LinkError::Hub {
+            detail: Some(d), ..
+        }) => assert_eq!(
+            (&d["code"], &d["args"]),
+            (
+                &json!("sign_in_no_program"),
+                &json!({"tool": "codex", "name": "Codex", "program": "codex"})
+            ),
+            "{d:?}"
+        ),
+        other => panic!("refused, not {other:?}"),
+    }
     // Nor does a chat start with it, though a .claude.json were there.
     std::fs::write(
         root.path().join("accounts/codex-work/.claude.json"),
@@ -367,6 +393,184 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
         .expect_err("not Claude Code's");
     assert!(e.to_string().contains("only Claude Code runs chats"), "{e}");
     app.close().await;
+    stop(c, &root).await;
+}
+
+/// "Giriş yap" of each tool's account (`accounts.signIn`): the tool's own documented sign-in
+/// command, in a terminal of the hub, with its variable set to the account's own folder (none
+/// for Antigravity, one sign-in for the computer: its command alone); once the tool's sign-in
+/// file is there (looked for, never opened), `accounts.changed` says it is signed in, and where
+/// the folder cannot say (OpenCode, DeepSeek) nothing is said. With its program missing, the
+/// notice names the tool. Each program is the sign-in stand-in in a temporary folder, which
+/// fails on a folder outside the test's root; no variable names a real home's folder of a tool.
+#[tokio::test]
+async fn each_agents_sign_in_runs_its_own_command_in_its_own_folder() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let programs = dir.path().join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let stub = |name: &str| {
+        let file = if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
+        };
+        std::fs::copy(
+            env!("CARGO_BIN_EXE_faustian-signin-stub"),
+            programs.join(file),
+        )
+        .unwrap();
+    };
+    for name in ["codex", "gemini", "grok", "opencode"] {
+        stub(name);
+    }
+    // The stand-in fails on a folder outside the test's root, and writes nothing there.
+    let outside = tempfile::tempdir().unwrap();
+    let codex = programs.join(if cfg!(windows) { "codex.exe" } else { "codex" });
+    let run = std::process::Command::new(&codex)
+        .env("CODEX_HOME", outside.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(3), "{run:?}");
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    let accounts = [
+        ("codex-work", "codex", &["login", "--device-auth"][..]),
+        ("gemini-home", "gemini", &[][..]),
+        ("grok-x", "grok", &["login"][..]),
+        ("opencode-free", "opencode", &["auth", "login"][..]),
+        (
+            "deepseek-api",
+            "deepseek",
+            &["auth", "login", "--provider", "deepseek"][..],
+        ),
+    ];
+    let mut cards: Vec<Value> = accounts
+        .iter()
+        .map(|(id, tool, _)| {
+            std::fs::create_dir_all(root.path().join("accounts").join(id)).unwrap();
+            json!({"id": id, "tool": tool, "label": id})
+        })
+        .collect();
+    cards.push(json!({"id": "antigravity-default", "tool": "antigravity",
+        "label": "Antigravity", "isDefault": true}));
+    std::fs::write(
+        root.path().join("accounts.json"),
+        serde_json::to_vec_pretty(&cards).unwrap(),
+    )
+    .unwrap();
+    let mut o = opts(&root);
+    o.link.role = faustian_proto::Role::Ui;
+    if let Some(p) = o.starter.program.take() {
+        o.starter.program = Some(p.env("FAUSTIAN_TEST_PROGRAM_DIRS", &programs));
+    }
+    let c = HubClient::connect(o).await.unwrap();
+    let (_, mut events) = c
+        .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
+        .await
+        .unwrap();
+    let size = |id: &str| json!({"id": id, "cols": 80, "rows": 24});
+    // What a stand-in saw, once it has written it.
+    let seen = |at: std::path::PathBuf| async move {
+        let mut check = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check.tick().await;
+                if let Ok(t) = std::fs::read_to_string(&at)
+                    && t.contains("\nvar: ")
+                {
+                    return t;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{} in time", at.display()))
+    };
+    // A tool's own folder in the home: no sign-in is pointed at one.
+    let real: Vec<std::path::PathBuf> =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .map(std::path::PathBuf::from)
+            .into_iter()
+            .flat_map(|h| {
+                [
+                    ".claude",
+                    ".codex",
+                    ".gemini",
+                    ".grok",
+                    ".local/share",
+                    ".local/share/opencode",
+                ]
+                .map(|d| h.join(d))
+            })
+            .collect();
+    for (id, tool, args) in accounts {
+        let r = c.call_raw("accounts.signIn", size(id)).await.unwrap();
+        assert!(r["term"].is_string(), "{id}: its terminal: {r}");
+        assert!(
+            r.get("then").is_none(),
+            "{id}: Claude Code's /login alone: {r}"
+        );
+        let folder = root.path().join("accounts").join(id);
+        let said = seen(folder.join("stub-seen.txt")).await;
+        let (got, var) = said.split_once("\nvar: ").unwrap();
+        let got: Vec<&str> = got.lines().skip(1).collect();
+        assert_eq!(got, args, "{id}: its tool's own sign-in");
+        let var = std::path::PathBuf::from(var.trim_end());
+        assert_eq!(var, folder, "{id}: its own folder");
+        assert!(
+            !real.contains(&var),
+            "{id}: a real home's folder: {}",
+            var.display()
+        );
+        let row = account(&c, id).await;
+        assert_eq!(row["tool"], tool, "{row}");
+    }
+    // Signed in as its tool's file says: Codex, Gemini, Grok; OpenCode and DeepSeek cannot say.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let faustian_link::StreamItem::Event(ev) =
+                events.next().await.expect("the stream goes on")
+                && ev.event == "accounts.changed"
+            {
+                let rows = ev.data["accounts"].as_array().unwrap();
+                let yes = |id: &str| rows.iter().any(|a| a["id"] == id && a["signedIn"] == true);
+                if yes("codex-work") && yes("gemini-home") && yes("grok-x") {
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .expect("accounts.changed with the three signed in, in time");
+    for id in ["opencode-free", "deepseek-api"] {
+        let row = account(&c, id).await;
+        assert!(row.get("signedIn").is_none(), "{row}");
+    }
+    // No Antigravity: the notice names it; with it, its command alone, in no folder.
+    match c
+        .call_raw("accounts.signIn", size("antigravity-default"))
+        .await
+    {
+        Err(faustian_link::LinkError::Hub {
+            detail: Some(d), ..
+        }) => assert_eq!(
+            (&d["code"], &d["args"]["name"]),
+            (&json!("sign_in_no_program"), &json!("Antigravity")),
+            "{d:?}"
+        ),
+        other => panic!("refused, not {other:?}"),
+    }
+    stub("agy");
+    c.call_raw("accounts.signIn", size("antigravity-default"))
+        .await
+        .unwrap();
+    let said = seen(dir.path().join("stub-seen.txt")).await;
+    assert_eq!(said, "args:\nacp\n--login\nvar: \n", "{said}");
+    assert!(
+        !root.path().join("accounts/antigravity-default").exists(),
+        "no folder"
+    );
+    // The terminals end with the hub (their programs wait for their input).
     stop(c, &root).await;
 }
 

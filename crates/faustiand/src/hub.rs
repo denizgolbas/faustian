@@ -479,6 +479,33 @@ fn claude_json_stamp(dir: &Path) -> Option<std::time::SystemTime> {
 /// Why a chat with `account` cannot start: Claude Code was never signed in with its folder (the
 /// agent would fail later with a less clear error), as `signed_in` says ([`Hub::may_start_as`]).
 /// The stand-in agent (tests) needs no sign-in.
+/// The environment a sign-in terminal of `tool` gets for the account folder `dir`: its variable
+/// set to the folder (none for a tool with one sign-in for the computer). OpenCode's data folder
+/// (XDG_DATA_HOME) is read by other programs too: mise keeps its installed programs there, so,
+/// as v2 does, it is pointed back at its own (`MISE_DATA_DIR`) when it is there and not set
+/// already. `var` reads the hub's environment; `home` is the user's home folder.
+fn sign_in_env(
+    tool: &agent::Tool,
+    dir: &Path,
+    var: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    home: Option<PathBuf>,
+) -> Vec<(String, String)> {
+    let Some(name) = tool.env else {
+        return Vec::new();
+    };
+    let mut env = vec![(name.to_string(), dir.to_string_lossy().into_owned())];
+    if name == "XDG_DATA_HOME" && var("MISE_DATA_DIR").is_none() {
+        let data = var("XDG_DATA_HOME")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home.map(|h| h.join(".local").join("share")));
+        if let Some(mise) = data.map(|d| d.join("mise")).filter(|m| m.is_dir()) {
+            env.push(("MISE_DATA_DIR".into(), mise.to_string_lossy().into_owned()));
+        }
+    }
+    env
+}
+
 fn sign_in_needed(root: &Path, account: &str, signed_in: bool) -> Option<Notice> {
     if std::env::var_os(agent::TEST_ACP_ENV).is_some_and(|v| !v.is_empty())
         && std::env::var_os(TEST_SIGN_IN_ENV).is_none_or(|v| v != "1")
@@ -4742,24 +4769,37 @@ impl Hub {
             )));
         }
         let size = crate::term::size_arg(args)?;
-        let tool = crate::accounts::tool_of(&crate::accounts::entries(&self.root), id);
-        if tool.id != agent::CLAUDE.id {
-            return Err(HubError::new(
-                ErrorCode::Refused,
-                format!(
-                    "accounts.signIn: {}'s sign-in is not in the hub yet",
-                    tool.name
-                ),
-            ));
-        }
+        let entries = crate::accounts::entries(&self.root);
+        let tool = crate::accounts::tool_of(&entries, id);
         let dir = agent::account_dir(&self.root, id);
-        if !dir.is_dir() {
+        // A tool with one sign-in for the computer has its card and no folder.
+        let known = if tool.single() {
+            entries
+                .iter()
+                .any(|e| e["id"].as_str() == Some(id) && e["tool"].as_str() == Some(tool.id))
+        } else {
+            dir.is_dir()
+        };
+        if !known {
             return Err(HubError::new(
                 ErrorCode::NotFound,
                 format!("no account {id:?}"),
             ));
         }
-        let Some(claude) = agent::which("claude") else {
+        let Some(found) = agent::which(tool.program) else {
+            if tool.id != agent::CLAUDE.id {
+                return Err(refused(
+                    ErrorCode::Refused,
+                    Notice::new(
+                        "sign_in_no_program",
+                        json!({"tool": tool.id, "name": tool.name, "program": tool.program}),
+                        format!(
+                            "{} is not installed: no {} program",
+                            tool.name, tool.program
+                        ),
+                    ),
+                ));
+            }
             let command = agent::claude_install_command();
             return Err(refused(
                 ErrorCode::Refused,
@@ -4770,17 +4810,16 @@ impl Hub {
                 ),
             ));
         };
-        let claude = claude.to_string_lossy().into_owned();
+        let found = found.to_string_lossy().into_owned();
+        let login = tool.login.iter().map(|a| a.to_string());
         // A .cmd (npm's) runs through cmd.exe; a program on its own.
-        let (program, list) = if cfg!(windows) && claude.to_ascii_lowercase().ends_with(".cmd") {
-            ("cmd.exe".to_string(), vec!["/c".to_string(), claude])
+        let (program, list) = if cfg!(windows) && found.to_ascii_lowercase().ends_with(".cmd") {
+            let list = ["/c".to_string(), found].into_iter().chain(login).collect();
+            ("cmd.exe".to_string(), list)
         } else {
-            (claude, Vec::new())
+            (found, login.collect())
         };
-        let env = vec![(
-            "CLAUDE_CONFIG_DIR".to_string(),
-            dir.to_string_lossy().into_owned(),
-        )];
+        let env = sign_in_env(tool, &dir, &|k| std::env::var_os(k), crate::places::home());
         let label = self
             .accounts()
             .into_iter()
@@ -4790,7 +4829,7 @@ impl Hub {
         let mut answer = self
             .terms
             .open_sign_in(id, program, list, env, size, label)?;
-        if let Some(then) = agent::sign_in_then(&dir) {
+        if let Some(then) = agent::sign_in_then(&dir).filter(|_| tool.id == agent::CLAUDE.id) {
             answer["then"] = json!(then);
         }
         Ok(answer)
@@ -5411,6 +5450,50 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sign-in terminal gets its tool's variable with the account's folder and nothing of the
+    /// home's; OpenCode's also gets mise's own data folder back, when it is there and not set;
+    /// Antigravity's gets none (one sign-in for the computer).
+    #[test]
+    fn a_sign_in_terminal_gets_its_tools_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join("root/accounts/x");
+        let none = |_: &str| None;
+        let env = |id: &str, var: &dyn Fn(&str) -> Option<std::ffi::OsString>| {
+            sign_in_env(
+                agent::tool(id).unwrap(),
+                &dir,
+                var,
+                Some(home.path().to_path_buf()),
+            )
+        };
+        let d = dir.to_string_lossy().into_owned();
+        assert_eq!(env("codex", &none), [("CODEX_HOME".to_string(), d.clone())]);
+        assert_eq!(
+            env("claude", &none),
+            [("CLAUDE_CONFIG_DIR".to_string(), d.clone())]
+        );
+        assert!(env("antigravity", &none).is_empty());
+        assert_eq!(
+            env("opencode", &none),
+            [("XDG_DATA_HOME".to_string(), d.clone())],
+            "no mise here"
+        );
+        let mise = home.path().join(".local/share/mise");
+        std::fs::create_dir_all(&mise).unwrap();
+        assert_eq!(
+            env("deepseek", &none),
+            [
+                ("XDG_DATA_HOME".to_string(), d.clone()),
+                (
+                    "MISE_DATA_DIR".to_string(),
+                    mise.to_string_lossy().into_owned()
+                )
+            ]
+        );
+        let set = |k: &str| (k == "MISE_DATA_DIR").then(|| "/elsewhere".into());
+        assert_eq!(env("opencode", &set).len(), 1, "set already: as it is");
+    }
 
     /// An account's rate limit that stopped it says when it opens again: at that time (and not
     /// before) one `accounts.changed` gives its row `allowed` again, with no one asking; the
