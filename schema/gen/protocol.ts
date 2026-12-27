@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = 'a471d8593d0edbf5d7d3de37a884cb2151ca056cbe49def5cb7a706b635909f9';
+export const SCHEMA_HASH = '39052bb54bbcc5fa7d9f9d1073ee8f62765608269ba09c74502e15ac4d1ad898';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};
@@ -1552,7 +1552,7 @@ export type ProjectSnapshotData = {
   config?: Record<string, unknown>;
   /** The goal's id. */
   rootId: string;
-  /** Grows when the project changes; 1 until the hub watches the files. */
+  /** How many times the project changed as the hub saw it, counted as v2 counts: 1 when first read, one more each time its items are found changed by someone else (by hand, another program) and for each op that wrote them. Kept while the hub runs. */
   seq: number;
   items: {
     /** Its id: its file's name. */

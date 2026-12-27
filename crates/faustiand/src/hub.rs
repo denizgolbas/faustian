@@ -435,6 +435,8 @@ pub struct Hub {
     /// The watch of the projects' files ([`crate::projects::watch`]; none: the system gave
     /// none), and the folders the app last gave to look in; locked alone.
     projects_watch: Mutex<ProjectsWatch>,
+    /// How many times each project changed as the hub saw it (`project.snapshot`'s `seq`).
+    projects_seq: crate::projects::Seqs,
 }
 
 /// [`Hub::projects_watch`].
@@ -1371,6 +1373,7 @@ impl Hub {
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
             projects_watch: Mutex::new(ProjectsWatch::default()),
+            projects_seq: crate::projects::Seqs::default(),
         })
     }
 
@@ -2091,7 +2094,13 @@ impl Hub {
     ) -> Result<Value, HubError> {
         tokio::task::block_in_place(|| {
             let ui = conn.role() == Role::Ui;
-            let r = crate::projects::call(op, args, places::home().as_deref(), ui);
+            let r = crate::projects::call_seen(
+                op,
+                args,
+                places::home().as_deref(),
+                ui,
+                &self.projects_seq,
+            );
             // The projects the page shows are the ones watched: the app's folders, and the
             // home's again each time it lists them (one added there meanwhile).
             if ui && r.is_ok() {

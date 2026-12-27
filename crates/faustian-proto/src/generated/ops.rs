@@ -1387,7 +1387,7 @@ pub struct ProjectSnapshotData {
     /// The goal's id.
     #[serde(rename = "rootId")]
     pub root_id: String,
-    /// Grows when the project changes; 1 until the hub watches the files.
+    /// How many times the project changed as the hub saw it, counted as v2 counts: 1 when first read, one more each time its items are found changed by someone else (by hand, another program) and for each op that wrote them. Kept while the hub runs.
     pub seq: u64,
     pub items: Vec<ProjectSnapshotDataItems>,
 }

@@ -102,19 +102,24 @@ async fn stop(c: HubClient, root: &Root) {
 }
 
 /// As the golden file has it: the scratch folder as @ROOT@, a path under it with `/` between its
-/// parts (Windows says `\`), item lists in id order (`sorted`; not a batch just made, whose ids
-/// are random).
-fn normal(v: &Value, root: &str, sorted: bool) -> Value {
+/// parts (Windows says `\`), an `updated` from this run (`since` or later) as @NOW@, item lists
+/// in id order (`sorted`; not a batch just made, whose ids are random).
+fn normal(v: &Value, root: &str, sorted: bool, since: &str) -> Value {
     let text = serde_json::to_string(v).unwrap();
     let quoted = serde_json::to_string(root).unwrap();
     let text = text.replace(&quoted[1..quoted.len() - 1], "@ROOT@");
     let mut out: Value = serde_json::from_str(&text).unwrap();
-    fn walk(v: &mut Value, sorted: bool) {
+    fn walk(v: &mut Value, sorted: bool, since: &str) {
         match v {
             Value::String(s) if s.starts_with("@ROOT@") => *s = s.replace('\\', "/"),
-            Value::Array(l) => l.iter_mut().for_each(|x| walk(x, sorted)),
+            Value::Array(l) => l.iter_mut().for_each(|x| walk(x, sorted, since)),
             Value::Object(m) => {
-                m.values_mut().for_each(|x| walk(x, sorted));
+                m.values_mut().for_each(|x| walk(x, sorted, since));
+                if let Some(Value::String(u)) = m.get_mut("updated")
+                    && u.as_str() >= since
+                {
+                    *u = "@NOW@".into();
+                }
                 if sorted
                     && let Some(Value::Array(items)) = m.get_mut("items")
                     && items.iter().all(|i| i["id"].is_string())
@@ -125,7 +130,7 @@ fn normal(v: &Value, root: &str, sorted: bool) -> Value {
             _ => {}
         }
     }
-    walk(&mut out, sorted);
+    walk(&mut out, sorted, since);
     out
 }
 
@@ -215,15 +220,17 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
 /// v2's roll-up test's tree as files (tree/): progress and its bar ("3/5"), what needs the user
 /// and what waits for review bubbling up, drafts left out, a parent with work of its own, outline
 /// numbers, what an item waits for, and items found by number and by title, before and after the
-/// last children are accepted: as v2 answers on the same files.
+/// last children are accepted, and the snapshot's `seq` after seven writes: as v2 answers on the
+/// same files.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tree_rolls_up_as_v2_rolls_it_up() {
-    answers_as_v2(&fixture().join("tree"), 21).await;
+    answers_as_v2(&fixture().join("tree"), 22).await;
 }
 
 /// Each case of a set's v2-golden.json (at least `cases`) asked of the hub on the set's files:
 /// the same answer, the same error, the same files after it.
 async fn answers_as_v2(set: &Path, cases: usize) {
+    let since = faustiand::projects::write::now_iso();
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     lay_out_set(set, &base);
@@ -259,7 +266,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
         match (got, case.get("data"), case.get("error")) {
             (Ok(v), Some(want), None) => {
                 let made_or_changed = ["items.create", "items.update"].contains(&op);
-                let v = normal(&v, &base.to_string_lossy(), !made_or_changed);
+                let v = normal(&v, &base.to_string_lossy(), !made_or_changed, &since);
                 let mut v: Value = serde_json::from_str(&hide_ids(v.to_string(), &fresh)).unwrap();
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
@@ -2687,7 +2694,8 @@ fn a_workers_context_is_what_v2_gives_it() {
 /// v2's watcher checks, through the hub: a title edited by hand is told and read without a
 /// reload; a file broken by hand is told and read as an error, and a write to it is refused with
 /// the file left as it is; a file deleted by hand is told and leaves the tree; an op applies to
-/// what is on disk now, a hand edit made just before it kept.
+/// what is on disk now, a hand edit made just before it kept. The snapshot's `seq` grows with
+/// each change as v2 counts them.
 #[tokio::test(flavor = "multi_thread")]
 async fn files_changed_by_hand_are_read_as_v2_reads_them() {
     let dir = scratch();
@@ -2728,13 +2736,17 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
     )
     .unwrap();
     let edited = told(&mut events, wait).await;
-    let edited_now = in_snapshot(&snapshot().await, "r9s8t7").unwrap();
+    let first = snapshot().await;
+    let edited_now = in_snapshot(&first, "r9s8t7").unwrap();
+    let mut seqs = vec![first["seq"].clone(), snapshot().await["seq"].clone()];
 
     // A broken file.
     let broken = "---\ntitle: [broken\n---\n";
     std::fs::write(file("h7j8k9"), broken).unwrap();
     let broke = told(&mut events, wait).await;
-    let broken_now = in_snapshot(&snapshot().await, "h7j8k9").unwrap();
+    let now = snapshot().await;
+    seqs.push(now["seq"].clone());
+    let broken_now = in_snapshot(&now, "h7j8k9").unwrap();
     let write = c
         .call_raw(
             "item.setStatus",
@@ -2745,7 +2757,9 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
     // A deleted file.
     std::fs::remove_file(file("q3r4s5")).unwrap();
     let deleted = told(&mut events, wait).await;
-    let deleted_now = in_snapshot(&snapshot().await, "q3r4s5");
+    let now = snapshot().await;
+    seqs.push(now["seq"].clone());
+    let deleted_now = in_snapshot(&now, "q3r4s5");
 
     // An op right after a hand edit.
     std::fs::write(
@@ -2757,6 +2771,7 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
         .await
         .unwrap();
     let after_op = read("m0n1p2");
+    seqs.push(snapshot().await["seq"].clone());
     stop(c, &root).await;
 
     assert_eq!(
@@ -2781,4 +2796,8 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
             && after_op.contains("\nflags: [risky]\n"),
         "{after_op}"
     );
+    // The snapshot's seq, as v2 counts: 1 when first read (project.list), one more for each
+    // change by hand found, none for a read or a refused write, and for the last, the hand edit
+    // found before the op and the op's own write.
+    assert_eq!(seqs, [json!(2), json!(2), json!(3), json!(4), json!(6)]);
 }
