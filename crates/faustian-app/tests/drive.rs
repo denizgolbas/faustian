@@ -7906,7 +7906,8 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
 
 /// An answer that grows is drawn again only from its first block that changed (a streaming
 /// answer changes its last): the blocks before it keep their elements, a code block among them
-/// its one copy button; a change in an earlier block draws again from there.
+/// its one copy button; one that only grew at its end ("iki" → "iki üç") keeps its element too,
+/// what it got added to it; a change in an earlier block draws again from there.
 #[test]
 fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
     let s = Scratch::new();
@@ -7947,8 +7948,8 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
             .map_err(|e| format!("{e}: {seen}"))?;
         assert_eq!(
             seen["grown"]["marked"],
-            json!([true, true, false, false]),
-            "only the changed block and the new one are drawn again: {seen}"
+            json!([true, true, true, false]),
+            "only the new block is drawn; the one that grew keeps its element: {seen}"
         );
         assert_eq!(seen["grown"]["copies"], 1, "{seen}");
         assert_eq!(
@@ -7960,6 +7961,56 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
             seen["first"],
             json!([false, false, false, false]),
             "a change in the first block draws again from there: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A streaming answer's lines (the stand-in's "slow": a numbered line every 50 ms, one paragraph)
+/// are added to the page as they come: what the page builds over a turn grows with its lines, not
+/// with its lines times its updates. v2 built the whole paragraph again at each update (every
+/// line, every break), and the web view's memory grew by megabytes a turn.
+#[test]
+fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // Every node the log gets from now on, with all it holds.
+        r.call(
+            "island.eval",
+            json!({"js": "window.faBuilt = 0; \
+                const count = (n) => { let k = 1; const w = document.createTreeWalker(n); while (w.nextNode()) k++; return k; }; \
+                new MutationObserver((rs) => { for (const r of rs) for (const n of r.addedNodes) window.faBuilt += count(n); }) \
+                  .observe(document.getElementById('log'), { childList: true, subtree: true }); return true;"}),
+        )?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 200")?;
+        let built = r.call("island.eval", json!({"js": "return window.faBuilt;"}))?;
+        let built = built.as_u64().ok_or(format!("not a count: {built}"))?;
+        let lines = r.call(
+            "island.eval",
+            json!({"js": "return (document.querySelector('#log .md').innerText.match(/slow line/g) || []).length;"}),
+        )?;
+        let lines = lines.as_u64().ok_or(format!("not a count: {lines}"))?;
+        // What was added piece by piece is what the whole answer drawn at once is.
+        let same = r.call(
+            "island.eval",
+            json!({"js": "const md = document.querySelector('#log .md'); \
+                const c = md.cloneNode(true); c.querySelectorAll('button.copy').forEach((b) => b.remove()); \
+                const text = (c.innerText || '').trim().split('\\n'); \
+                const fresh = document.createElement('div'); fresh.innerHTML = window.FaustianMarkdown.markdown(text.join('\\n')); \
+                return c.innerHTML === fresh.innerHTML || ('drawn ' + c.innerHTML.slice(-120) + ' / fresh ' + fresh.innerHTML.slice(-120));"}),
+        )?;
+        assert_eq!(same, json!(true), "{same}");
+        r.call("island.click", json!({"selector": "#go[data-act=cancel]"}))?;
+        // A line is its text and its break; the user's message, the answer's frame, the bar and
+        // the tail a few hundred more.
+        assert!(
+            built < 4 * lines + 400,
+            "{built} nodes built for {lines} lines"
         );
         Ok(())
     })();
