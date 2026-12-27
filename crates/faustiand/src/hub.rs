@@ -1071,30 +1071,38 @@ struct RateTold {
 /// the highest share of `accounts.quotaWarn` told in it.
 type QuotaTold = HashMap<String, HashMap<String, (i64, i64)>>;
 
-/// A quota warning's words: "Work has used 82% of its 5-hour limit (the warning is at 80%); it
-/// resets at 2027-12-31 10:00 UTC."
-fn quota_words(label: &str, w: &Value) -> String {
+/// Whether a warning at share `at` is at the last of `shares` (accounts.quotaWarn's): the highest
+/// of two or more, near the limit; the lower, or the only one, is high use.
+fn quota_last(at: i64, shares: &[i64]) -> bool {
+    shares.len() > 1 && shares.iter().max() == Some(&at)
+}
+
+/// A quota warning's words, the same as the chat pane's (Uşak 93's): "The "Work" account, usage
+/// is high: 82% of the 5-hour limit is used. Resets 2027-12-31 10:00 UTC." At the last share
+/// ([`quota_last`]), "near the limit".
+fn quota_words(label: &str, w: &Value, shares: &[i64]) -> String {
     let window = match (w["name"].as_str(), w["group"].as_str()) {
         (Some("win5h"), None) => "5-hour".to_string(),
         (Some("win5h"), Some(g)) => format!("5-hour ({g})"),
         (_, Some(g)) => format!("weekly ({g})"),
         _ => "weekly".to_string(),
     };
+    let level = if quota_last(w["at"].as_i64().unwrap_or(0), shares) {
+        "near the limit"
+    } else {
+        "usage is high"
+    };
     let mut words = format!(
-        "{label}: {}% of its {window} limit is used (warning at {}%)",
-        w["percent"], w["at"]
+        "The \"{label}\" account, {level}: {}% of the {window} limit is used.",
+        w["percent"]
     );
     if let Some(at) = w["resetsAt"]
         .as_i64()
         .filter(|ms| *ms > 0)
         .and_then(|ms| Timestamp::from_millisecond(ms).ok())
     {
-        words.push_str(&format!(
-            "; it resets at {} UTC",
-            at.strftime("%Y-%m-%d %H:%M")
-        ));
+        words.push_str(&format!(" Resets {} UTC.", at.strftime("%Y-%m-%d %H:%M")));
     }
-    words.push('.');
     words
 }
 
@@ -1703,13 +1711,15 @@ impl Hub {
         if new.is_empty() {
             return;
         }
-        let label = crate::accounts::entries(&self.root)
+        // Its card's name, when it has one (the pane says it, else the account's id).
+        let card = crate::accounts::entries(&self.root)
             .iter()
             .find(|c| c["id"] == account.as_str())
             .and_then(|c| c["label"].as_str())
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .map_or_else(|| account.clone(), str::to_string);
+            .map(str::to_string);
+        let label = card.clone().unwrap_or_else(|| account.clone());
         for w in new {
             (self.say)(
                 "accounts.quota_warn",
@@ -1717,7 +1727,11 @@ impl Hub {
             );
             let mut args = w.clone();
             args["account"] = json!(account);
-            let notice = Notice::new("quota_warn", args, quota_words(&label, &w));
+            if let Some(name) = &card {
+                args["label"] = json!(name);
+            }
+            args["last"] = json!(quota_last(w["at"].as_i64().unwrap_or(0), &shares));
+            let notice = Notice::new("quota_warn", args, quota_words(&label, &w, &shares));
             // Every open chat of the account: the user looks at a chat, not at its account.
             let mut chats = self.chats.lock().unwrap();
             for e in chats

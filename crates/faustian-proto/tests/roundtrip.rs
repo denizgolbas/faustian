@@ -787,6 +787,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(limit.code.as_deref(), Some("usage_limit"));
     assert!(limit.args.unwrap()["resetsAt"].is_null());
+    // A quota warning: its account's id and card name, and whether it is at the last share.
+    let quota: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-q",
+            "text": "The \"Work\" account, near the limit: 96% of the 5-hour limit is used.",
+            "code": "quota_warn", "args": {"account": "claude", "label": "Work", "at": 95,
+            "last": true, "name": "win5h", "percent": 96, "resetsAt": null}}))
+        .unwrap();
+    let args = quota.args.unwrap();
+    assert_eq!(
+        (&args["label"], &args["last"]),
+        (&serde_json::json!("Work"), &serde_json::json!(true))
+    );
     // What the computer lacks for the agent, one step at a time: its command, or none.
     let lacks: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-3",
