@@ -8313,8 +8313,10 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
 /// each account and "Hesap ekle". A name typed there adds a Claude account of its own through
 /// the hub (`accounts.add`): its card is new, not signed in, with the command to sign it in.
 /// The same name again is refused, in the page's words, and nothing is added; "Vazgeç" closes
-/// the box, and Escape goes back to the chats. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
-/// set.
+/// the box. A card's "Kaldır" asks first: the account of the open chat is refused (its chats are
+/// not closed), in the page's words; the one added goes, and the view says where its folder
+/// went (the data root's trash, where it is). Escape goes back to the chats. Pictures go to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
     let s = Scratch::new();
@@ -8418,6 +8420,99 @@ fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
             json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-form .fa-ac-no"}),
         )?;
         wait("#root .fa-ac button.fa-ac-add", None)?;
+
+        // "Kaldır" asks first; the open chat's account is not removed.
+        let ids = shell(
+            "return [...document.querySelectorAll('#root .fa-ac .fa-ac-card')].map(c => [c.dataset.account, c.querySelector('h2').textContent]);",
+        )?;
+        let id_of = |name: &str| {
+            ids.as_array()
+                .and_then(|a| a.iter().find(|c| c[1] == name))
+                .and_then(|c| c[0].as_str())
+                .map(str::to_string)
+                .ok_or(format!("no card {name}: {ids}"))
+        };
+        let work = id_of("İş")?;
+        let busy = ids[0][0].as_str().unwrap_or_default().to_string();
+        let card = |id: &str, part: &str| {
+            format!("#root .fa-ac .fa-ac-card[data-account=\"{id}\"] {part}")
+        };
+        let click = |selector: String| {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": selector}),
+            )
+        };
+        click(card(&busy, ".fa-ac-rm"))?;
+        wait(&card(&busy, ".fa-ac-ask p"), None)?;
+        assert_eq!(
+            shell("return document.activeElement && document.activeElement.textContent;")?,
+            "Vazgeç",
+            "the question takes the keyboard on its Vazgeç"
+        );
+        click(card(&busy, ".fa-ac-ask .fa-ac-yes"))?;
+        wait(
+            &card(&busy, ".fa-ac-ask .err"),
+            Some("Bu hesabın kapanmamış bir sohbeti var. Önce onu kapat, sonra kaldır."),
+        )?;
+        assert_eq!(
+            cards()?.as_array().map_or(0, Vec::len),
+            first + 1,
+            "nothing removed"
+        );
+        click(card(&busy, ".fa-ac-ask .fa-ac-no"))?;
+        wait(&card(&busy, ".fa-ac-rm"), None)?;
+
+        // The one added goes; its folder is in the data root's trash.
+        click(card(&work, ".fa-ac-rm"))?;
+        let asked = wait(&card(&work, ".fa-ac-ask p"), None)?;
+        assert!(
+            asked["text"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("İş kaldırılsın mı?"),
+            "{asked}"
+        );
+        assert_eq!(
+            shell("return document.querySelectorAll('#root .fa-ac .fa-ac-ask .err').length;")?,
+            0,
+            "the other card's refusal is not this one's"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": std::path::Path::new(&dir).join("accounts-remove-asks.png")}),
+            )?;
+        }
+        click(card(&work, ".fa-ac-ask .fa-ac-yes"))?;
+        let note = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-note",
+                "until": "const n = document.querySelector('#root .fa-ac .fa-ac-note'); \
+                    const there = [...document.querySelectorAll('#root .fa-ac .fa-ac-card h2')].some(h => h.textContent === 'İş'); \
+                    return n && !there ? n.textContent : null;",
+                "timeout_ms": 20000}),
+        )?;
+        let said = note["text"].as_str().unwrap_or_default();
+        let trash = said
+            .strip_prefix("İş kaldırıldı. Klasörü Faustian'ın veri klasöründe ")
+            .and_then(|t| t.strip_suffix(" altında; oradan geri alabilirsin."))
+            .ok_or(format!("{note}"))?;
+        assert!(
+            trash.starts_with(&format!("trash/accounts/{work}-")),
+            "{note}"
+        );
+        assert!(
+            s.home().join(trash).is_dir(),
+            "its folder is where the view says, in the hub's data root: {note}"
+        );
+        assert_eq!(cards()?.as_array().map_or(0, Vec::len), first, "{note}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": std::path::Path::new(&dir).join("accounts-removed.png")}),
+            )?;
+        }
 
         // Escape: back to the chats.
         shell(
