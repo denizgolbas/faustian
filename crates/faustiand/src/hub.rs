@@ -1076,14 +1076,13 @@ type QuotaTold = HashMap<String, HashMap<String, (i64, i64)>>;
 fn quota_words(label: &str, w: &Value) -> String {
     let window = match (w["name"].as_str(), w["group"].as_str()) {
         (Some("win5h"), None) => "5-hour".to_string(),
-        (Some("win5h"), Some(g)) => format!("5-hour {g}"),
-        (_, Some(g)) => format!("weekly {g}"),
+        (Some("win5h"), Some(g)) => format!("5-hour ({g})"),
+        (_, Some(g)) => format!("weekly ({g})"),
         _ => "weekly".to_string(),
     };
-    let percent = w["percent"].as_f64().unwrap_or(0.0).floor();
     let mut words = format!(
-        "{label} has used {percent}% of its {window} limit (the warning is at {}%)",
-        w["at"]
+        "{label}: {}% of its {window} limit is used (warning at {}%)",
+        w["percent"], w["at"]
     );
     if let Some(at) = w["resetsAt"]
         .as_i64()
@@ -1652,8 +1651,8 @@ impl Hub {
 
     /// `key`'s agent said something new of its account's rate limit: each of the account's usage
     /// windows that passed a share of `accounts.quotaWarn` it was not yet warned of in this
-    /// period (its reset) is said once, in that chat (notice `quota_warn`), and in the hub's
-    /// log. A higher share in the same period is said again; a new period starts over.
+    /// period (its reset) is said once, in each open chat of the account (notice `quota_warn`),
+    /// and in the hub's log. A higher share in the same period is said again; a new period starts over.
     fn quota_heard(&self, key: &str) {
         let shares = self.quota_shares();
         let now = self.now_ms();
@@ -1714,9 +1713,16 @@ impl Hub {
             let mut args = w.clone();
             args["account"] = json!(account);
             let notice = Notice::new("quota_warn", args, quota_words(&label, &w));
-            self.with_chat(key, |e| {
+            // Every open chat of the account: the user looks at a chat, not at its account.
+            let mut chats = self.chats.lock().unwrap();
+            for e in chats
+                .values_mut()
+                .filter(|e| e.chat.account == account && !e.chat.closed)
+            {
                 e.chat.notice(&notice);
-            });
+            }
+            drop(chats);
+            self.poke();
         }
     }
 

@@ -1205,8 +1205,9 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     );
     assert!(
         list.description
-            .contains("quotaWarn {at, name, group?, percent, resetsAt}")
-            && list.description.contains("80 and 95 by default"),
+            .contains("quotaWarn {at, name, group?, percent (a whole percent")
+            && list.description.contains("80 and 95 by default")
+            && list.description.contains("each open chat of the account"),
         "a quota warning: {}",
         list.description
     );
