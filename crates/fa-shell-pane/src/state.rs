@@ -274,6 +274,8 @@ pub struct Shell {
     pub accounts_view: AccountsView,
     /// The projects view's ([`Route::Projects`]).
     pub projects: Projects,
+    /// The settings' ([`Route::Settings`]).
+    pub settings: SettingsView,
     /// Chats in panes (the window's ⌘\\, two to [`MAX_PANES`]): in their order, the one at work
     /// and how they are laid out (`areaData.panes`); none with one chat.
     pub panes: Option<Panes>,
@@ -313,6 +315,7 @@ impl Default for Shell {
             places: Vec::new(),
             accounts_view: AccountsView::default(),
             projects: Projects::default(),
+            settings: SettingsView::default(),
             panes: None,
             git_picked: Vec::new(),
             real_paths: Vec::new(),
@@ -377,6 +380,39 @@ pub enum Route {
     /// The accounts (design/'s `hesaplar`), beside the rail: each one's state and use, and
     /// "Hesap ekle".
     Accounts,
+    /// The settings (design/'s `ayarlar`), beside the rail, opened from the rail's gear or ⌘,:
+    /// so far "Ajanlar arası erişim", whom agents may reach and the chats allowed for good.
+    Settings,
+}
+
+/// The settings' own (`areaData.settings`): the hub's reach setting as `reach.get` gives it
+/// (`{reach, always, chats}`), why it could not be read, the change on its way and what the
+/// last one said.
+#[derive(Debug, Clone, Default)]
+pub struct SettingsView {
+    /// `reach.get`'s answer once it came.
+    pub reach: Option<Value>,
+    /// The hub's words when it could not give it.
+    pub error: Option<String>,
+    /// The change on its way: `{reach}` (`reach.set`) or `{unlink: [a, b]}` (`reach.unlink`);
+    /// the page waits for it.
+    pub busy: Option<Value>,
+    /// What the last change said: `{removed: [a, b]}`, or `{error}` when it was refused, until
+    /// another is made or the settings open again.
+    pub note: Option<Value>,
+}
+
+impl SettingsView {
+    /// The settings as the page reads them (`areaData.settings`): `reach` null until the hub
+    /// answered.
+    pub fn data(&self) -> Value {
+        json!({
+            "reach": self.reach,
+            "error": self.error,
+            "busy": self.busy,
+            "note": self.note,
+        })
+    }
 }
 
 /// The accounts view's own (`areaData.accountsView`): an account being added (`accounts.add`
@@ -800,6 +836,7 @@ impl Shell {
                     Route::History => "history",
                     Route::Projects => "projects",
                     Route::Accounts => "accounts",
+                    Route::Settings => "settings",
                 },
                 "chat": self.shown,
                 "held": [],
@@ -822,6 +859,10 @@ impl Shell {
                 },
                 "projects": match self.route {
                     Route::Projects => self.projects.data(),
+                    _ => Value::Null,
+                },
+                "settings": match self.route {
+                    Route::Settings => self.settings.data(),
                     _ => Value::Null,
                 },
                 // The page lays the chats in panes out, each under its own head.
@@ -1523,6 +1564,11 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// The settings' "Ajanlar arası erişim": whom agents may reach (`reachSet {reach}`: ask,
+    /// linked or all).
+    ReachSet(String),
+    /// The settings' "Kaldır" on a pair allowed for good (`reachUnlink {chats: [a, b]}`).
+    ReachUnlink(String, String),
     /// The projects view's detail: the item's status to `to` (`itemStatus {item, to, comment,
     /// rev}`): "İncelemeye gönder" (toReview), "Kabul et" (accepted), "Yeniden aç" (reopened,
     /// with what must change), "Bırak" (dropped), "Geri al" (todo). `rev`: the revision the
@@ -1664,6 +1710,7 @@ pub fn ask(m: &Value) -> Ask {
                     Some("history") => Ask::Route(Route::History),
                     Some("projects") => Ask::Route(Route::Projects),
                     Some("accounts") => Ask::Route(Route::Accounts),
+                    Some("settings") => Ask::Route(Route::Settings),
                     _ => Ask::Nothing,
                 },
                 Some("accountAdd") => a["label"]
@@ -1675,6 +1722,17 @@ pub fn ask(m: &Value) -> Ask {
                     }),
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
+                Some("reachSet") => match a["reach"].as_str() {
+                    Some(r @ ("ask" | "linked" | "all")) => Ask::ReachSet(r.to_string()),
+                    _ => Ask::Nothing,
+                },
+                Some("reachUnlink") => match a["chats"].as_array().map(Vec::as_slice) {
+                    Some([x, y]) => match (text(x), text(y)) {
+                        (Some(x), Some(y)) if x != y => Ask::ReachUnlink(x, y),
+                        _ => Ask::Nothing,
+                    },
+                    _ => Ask::Nothing,
+                },
                 Some("itemStatus") => {
                     let to = a["to"].as_str().filter(|t| {
                         ["toReview", "accepted", "reopened", "dropped", "todo"].contains(t)
@@ -1910,6 +1968,12 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             "\"{}\" başka bir sohbetin adı. Başka bir ad seç.",
             args["nickname"].as_str()?
         ),
+        // The settings' reach file (`reach.set`, `reach.unlink`): Uşak 93's words.
+        "reach_file_unreadable" => format!(
+            "Erişim ayarı dosyası okunamıyor ({}); üstüne yazılmadı. Dosyayı düzelt ya da sil.",
+            why()?
+        ),
+        "reach_save_failed" => format!("Ayar kaydedilemedi: {}.", why()?),
         // `chat.handover` with a summary, while the chat's turn runs.
         "handover_busy" => "Sohbet iş başında: turu bitince özetle devret, ya da şimdi dökümüyle \
                             devret."

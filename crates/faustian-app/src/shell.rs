@@ -87,6 +87,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The accounts beside the rail, and "Hesap ekle".
         "/shell/accounts.js" => (JS, include_bytes!("../assets/shell/accounts.js")),
         "/shell/accounts.css" => (CSS, include_bytes!("../assets/shell/accounts.css")),
+        // The settings beside the rail (⌘,): whom agents may reach.
+        "/shell/settings.js" => (JS, include_bytes!("../assets/shell/settings.js")),
+        "/shell/settings.css" => (CSS, include_bytes!("../assets/shell/settings.css")),
         "/shell/team.css" => (CSS, include_bytes!("../assets/shell/team.css")),
         // A chat's ✕ the hub wants confirmed asks as v2 does ("Durdur ve kapat").
         "/shell/close.js" => (JS, include_bytes!("../assets/shell/close.js")),

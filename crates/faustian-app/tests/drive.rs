@@ -6303,6 +6303,184 @@ fn an_agent_reaching_a_chat_outside_its_work_is_let_or_refused_on_that_chats_car
     r.end(steps, "quit");
 }
 
+/// The settings with a real hub (g19yb1): opened with Faustian > "Ayarlar…" (⌘,), beside the
+/// rail, with one section, "Ajanlar ve hesaplar", and in it
+/// "Ajanlar arası erişim". A pair a card let "Her zaman" is in their list by the chats' names; a
+/// choice changes the hub's setting; "Kaldır" takes the pair away, and the page says it will be
+/// asked again. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        // A would send B a message; B's card lets it "Her zaman".
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        let always = "#log .perm .btns button[data-option=allow_always]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": always, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no card in B: {e}"))?;
+        r.call("island.click", json!({ "selector": always }))?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_b)?;
+        assert!(!answer.contains("refused"), "{answer}");
+        let reach = || {
+            rt.block_on(hub.call_raw("reach.get", json!({})))
+                .map_err(|e| format!("reach.get: {e}"))
+        };
+        let had = reach()?;
+        assert_eq!(had["always"].as_array().map_or(0, Vec::len), 1, "{had}");
+        let name = |chat: &str| {
+            had["chats"]
+                .as_array()
+                .and_then(|c| c.iter().find(|x| x["chat"] == chat))
+                .and_then(|x| x["nickname"].as_str())
+                .map(str::to_string)
+                .ok_or(format!("no name for {chat}: {had}"))
+        };
+        let (name_a, name_b) = (name(&a)?, name(&b)?);
+
+        // Faustian > "Ayarlar…" (⌘,): the settings beside the rail.
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: Option<&str>| {
+            let mut w = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
+            if let Some(t) = text {
+                w["text"] = json!(t);
+            }
+            r.call("island.wait_for", w).map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector} {text:?}: {e}; the view: {page}")
+            })
+        };
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait("#root .ajan.fa-sxpage .fa-sx .fa-sx-pair", None)?;
+        let seen = shell(
+            "const f = document.querySelector('#root .fa-sx'); \
+             return {title: f.querySelector('.fa-sx-bar h1').textContent, \
+               nav: [...f.querySelectorAll('.fa-sx-nav button')].map(b => [b.textContent, b.getAttribute('aria-current')]), \
+               set: f.querySelector('.fa-sx-set .nm').textContent, \
+               options: [...f.querySelectorAll('.fa-sx-opt')].map(o => [o.querySelector('input').value, o.querySelector('.nm').textContent, o.querySelector('input').checked]), \
+               pairs: [...f.querySelectorAll('.fa-sx-pair')].map(p => [p.dataset.pair, p.querySelector('.ell').textContent, p.querySelector('button').textContent])};",
+        )?;
+        assert_eq!(seen["title"], "Ayarlar", "{seen}");
+        assert_eq!(
+            seen["nav"],
+            json!([["Ajanlar ve hesaplar", "page"]]),
+            "{seen}"
+        );
+        assert_eq!(seen["set"], "Ajanlar arası erişim", "{seen}");
+        let options = seen["options"].as_array().cloned().unwrap_or_default();
+        let names: Vec<_> = options
+            .iter()
+            .map(|o| [o[0].clone(), o[1].clone()])
+            .collect();
+        assert_eq!(
+            json!(names),
+            json!([
+                ["ask", "Her seferinde sor"],
+                ["linked", "Yalnız aynı işteki ajanlar"],
+                ["all", "Tüm ajanlar"]
+            ]),
+            "{seen}"
+        );
+        let now: Vec<_> = options
+            .iter()
+            .filter(|o| o[2] == true)
+            .map(|o| o[0].clone())
+            .collect();
+        assert_eq!(
+            json!(now),
+            json!([had["reach"]]),
+            "the hub's setting is chosen: {seen}"
+        );
+        let pair = had["always"][0].clone();
+        let shown = |c: &Value| {
+            if c == &json!(a) {
+                name_a.clone()
+            } else {
+                name_b.clone()
+            }
+        };
+        assert_eq!(
+            seen["pairs"],
+            json!([[
+                format!(
+                    "{} {}",
+                    pair[0].as_str().unwrap_or(""),
+                    pair[1].as_str().unwrap_or("")
+                ),
+                format!("{} ↔ {}", shown(&pair[0]), shown(&pair[1])),
+                "Kaldır"
+            ]]),
+            "{seen}"
+        );
+
+        // A choice changes the hub's setting.
+        let to = if had["reach"] == "all" { "ask" } else { "all" };
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("#root .fa-sx input[value={to}]")}),
+        )?;
+        wait(
+            &format!("#root .fa-sx .fa-sx-opt.on input[value={to}]:not(:disabled)"),
+            None,
+        )?;
+        assert_eq!(reach()?["reach"], to);
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-reach.png")}),
+            )?;
+        }
+
+        // "Kaldır": the pair goes, in the hub and on the page, which says it is asked again.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .fa-sx .fa-sx-pair button"}),
+        )?;
+        wait(
+            "#root .fa-sx .fa-sx-said",
+            Some("Kaldırıldı; bu iki sohbet arasında bir daha sorulur."),
+        )?;
+        wait(
+            "#root .fa-sx .fa-sx-none",
+            Some(
+                "Henüz yok. Bir kartta \"Her zaman izin ver\" dersen o iki sohbet burada görünür.",
+            ),
+        )?;
+        let after = reach()?;
+        assert_eq!(
+            (&after["reach"], &after["always"]),
+            (&json!(to), &json!([])),
+            "{after}"
+        );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A real hub's reach card left unanswered closes on the chat's page with no buttons, saying
 /// why; the agent is told no.
 #[test]
@@ -10357,9 +10535,9 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
 
 /// Faustian > "Ayarlar…" and ⌘, (`settings.open`, pressed with the keyboard in a chat) ask the
 /// shell pane for its settings page, with the message the page sends for a place of its rail
-/// (`route: "settings"`), and the keyboard goes to the shell. While the page has no settings
-/// place, the ask comes to nothing: the page stays where it was and answers the next ask (the
-/// projects place, then the chats again). Once it has one, the settings page is shown.
+/// (`route: "settings"`), and the keyboard goes to the shell: the settings page is shown beside
+/// the rail (g19yb1's `shell/settings.js`), with no place of the rail marked, and the rail's
+/// "Ajanlar" goes back to the chats.
 #[test]
 fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
     let s = Scratch::new();
@@ -10378,10 +10556,6 @@ fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
             .map_err(|e| format!("not on {route}: {e}"))
         };
         current("chat")?;
-        let known = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": format!("return !!document.querySelector('{}');", place("settings").replace('"', "\\\""))}),
-        )? == true;
         let keys = if cfg!(target_os = "macos") {
             "cmd-,"
         } else {
@@ -10405,35 +10579,25 @@ fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
                 at = got["event"]["seq"].as_u64().ok_or("no seq")?;
             }
             r.event("settings_asked", after)?;
-            if known {
-                current("settings")?;
-                r.call(
-                    "island.click",
-                    json!({"island": "shell", "selector": place("chat")}),
-                )?;
-                current("chat")?;
-                continue;
-            }
-            // Nothing yet. The pane reads the page's asks in order after it: the projects
-            // place is shown, then the chats again.
             r.call(
-                "island.click",
-                json!({"island": "shell", "selector": place("projects")}),
-            )?;
-            current("projects")?;
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan.fa-sxpage .fa-sx .fa-sx-nav [aria-current=\"page\"]",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{how}: no settings page: {e}"))?;
+            assert_eq!(
+                r.call(
+                    "island.eval",
+                    json!({"island": "shell", "js": "return [document.querySelectorAll('#root .ajan .fa-place[aria-current]').length, document.querySelectorAll('[role=\"alert\"]:not(:empty)').length];"}),
+                )?,
+                json!([0, 0]),
+                "{how}: no place marked, nothing said"
+            );
             r.call(
                 "island.click",
                 json!({"island": "shell", "selector": place("chat")}),
             )?;
             current("chat")?;
-            assert_eq!(
-                r.call(
-                    "island.eval",
-                    json!({"island": "shell", "js": "return document.querySelectorAll('[role=\"alert\"]:not(:empty)').length;"}),
-                )?,
-                json!(0),
-                "{how}: nothing said"
-            );
         }
         Ok(())
     })();

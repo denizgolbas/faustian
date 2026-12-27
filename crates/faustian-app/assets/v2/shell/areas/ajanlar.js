@@ -464,7 +464,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -893,6 +893,14 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     return columns('accounts', 'ajan fa-acpage', [() => inbox(s), () => (A ? A.screen(s.accounts, data.accountsView, post) : el('section', 'panel'))], keys);
   }
 
+  /** The settings beside the rail (the app's shell/settings.js draws them), opened with ⌘, and
+   * the window's "Ayarlar…". */
+  function settingsPage(s) {
+    const S = window.FaustianSettings;
+    const keys = [railKey(s), JSON.stringify([data.settings, S ? S.key() : null])];
+    return columns('settings', 'ajan fa-sxpage', [() => inbox(s), () => (S ? S.screen(data.settings, post) : el('section', 'panel'))], keys);
+  }
+
   /** The projects and their work items beside the rail (the app's shell/projects.js draws them). */
   function projectsPage(s) {
     const P = window.FaustianProjects;
@@ -1107,7 +1115,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   document.addEventListener('keydown', (e) => {
     if (!state || state.area !== 'ajanlar' || document.body.classList.contains('na-open')) { return; }
     // Esc leaves the review and the history, back to the chat (not from a box being written in, nor under a panel).
-    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects' || data.route === 'accounts') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
+    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history' || data.route === 'projects' || data.route === 'accounts' || data.route === 'settings') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
       e.preventDefault();
       post({ op: 'route', route: 'chat' });
       return;
@@ -1901,6 +1909,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     else if (data.route === 'history') { page = historyPage(); }
     else if (data.route === 'projects') { page = projectsPage(s); }
     else if (data.route === 'accounts') { page = accountsPage(s); }
+    else if (data.route === 'settings') { page = settingsPage(s); }
     else { page = chatPage(s); }
     setTimeout(placeChat, 0);
     return page;

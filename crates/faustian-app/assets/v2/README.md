@@ -201,3 +201,8 @@ again. v2 itself (`main`) is not touched.
   question ("Sohbet 1 bu sohbete mesaj göndermek istiyor."), given by `fa_chat_pane::reach` with
   `fa_chat_pane::notice`'s words, as its answers ("1 saat izin ver", "Her zaman izin ver",
   "Reddet") and why a question closed with no answer.
+- `areas/ajanlar.js`, the settings beside the rail (`route settings`, the window's ⌘, and
+  "Ayarlar…"; `settingsPage`, the page `fa-sxpage`): the app's own `assets/shell/settings.js`
+  draws them from the shell pane's `areaData.settings` (the reach setting, `reachSet {reach}`,
+  and the pairs always allowed, `reachUnlink {chats}`); Escape goes back to the chats, and the
+  rail's "Ajanlar" is not marked while they show. v2 had no settings page in the agents area.

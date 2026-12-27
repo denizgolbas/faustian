@@ -437,7 +437,12 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
     assert_eq!(c[0].op, "events.subscribe");
     assert_eq!(
         c[0].args["kinds"],
-        json!(["chat.list", "chat.gone", "projects.changed"])
+        json!([
+            "chat.list",
+            "chat.gone",
+            "projects.changed",
+            "reach.changed"
+        ])
     );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
     assert_eq!(c[1].op, "accounts.list");
@@ -602,6 +607,124 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
     // Another view: the accounts view's own data goes.
     let s = state_of(&pane.on_page(&area(json!({"op": "route", "route": "chat"}))));
     assert_eq!(s["areaData"]["accountsView"], Value::Null);
+}
+
+/// The settings (the rail's gear, ⌘,): they read the reach setting when they open and again
+/// on `reach.changed` while they show; a choice goes to `reach.set` and a pair's "Kaldır" to
+/// `reach.unlink`, one at a time, the page waiting (`busy`); what the last one said stays
+/// (`note`) until another goes or the settings open again.
+#[test]
+fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    // Not shown: a change elsewhere reads nothing.
+    assert!(pane.on_hub(HubIn::ReachChanged).is_empty());
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let s = state_of(&out);
+    assert_eq!(s["areaData"]["route"], "settings");
+    assert_eq!(
+        s["areaData"]["settings"],
+        json!({"reach": null, "error": null, "busy": null, "note": null})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "reach.get"), "{out:?}");
+    let read = c[0].tag.unwrap();
+    // One read at a time: a change meanwhile waits for its answer.
+    assert!(pane.on_hub(HubIn::ReachChanged).is_empty());
+    let seen = json!({"reach": "ask", "always": [["hub:1", "hub:2"]],
+        "chats": [{"chat": "hub:1", "nickname": "Chat 1", "closed": false},
+            {"chat": "hub:2", "nickname": "Docs", "closed": true}]});
+    let out = pane.on_hub(HubIn::Reply {
+        tag: read,
+        result: Ok(seen.clone()),
+    });
+    assert_eq!(state_of(&out)["areaData"]["settings"]["reach"], seen);
+
+    // A choice: reach.set, the page waits; none other meanwhile.
+    assert!(
+        pane.on_page(&area(json!({"op": "reachSet", "reach": "everything"})))
+            .is_empty()
+    );
+    let out = pane.on_page(&area(json!({"op": "reachSet", "reach": "linked"})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"reach": "linked"})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "reach.set"));
+    assert_eq!(c[0].args, json!({"reach": "linked"}));
+    let set = c[0].tag.unwrap();
+    assert!(
+        pane.on_page(&area(
+            json!({"op": "reachUnlink", "chats": ["hub:1", "hub:2"]})
+        ))
+        .is_empty()
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: set,
+        result: Ok(json!({"reach": "linked", "always": [["hub:1", "hub:2"]]})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!((&v["busy"], &v["note"]), (&Value::Null, &Value::Null));
+    assert_eq!(v["reach"]["reach"], "linked");
+    assert_eq!(v["reach"]["chats"], seen["chats"], "the names stay");
+
+    // "Kaldır": reach.unlink of the pair; then which pair went.
+    for bad in [json!(["hub:1"]), json!(["hub:1", "hub:1"]), json!("hub:1")] {
+        assert!(
+            pane.on_page(&area(json!({"op": "reachUnlink", "chats": bad})))
+                .is_empty()
+        );
+    }
+    let out = pane.on_page(&area(
+        json!({"op": "reachUnlink", "chats": ["hub:2", "hub:1"]}),
+    ));
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "reach.unlink"));
+    assert_eq!(c[0].args, json!({"chats": ["hub:2", "hub:1"]}));
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"reach": "linked", "always": []})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["note"], json!({"removed": ["hub:2", "hub:1"]}));
+    assert_eq!(v["reach"]["always"], json!([]));
+    // The hub's reach.changed reads it again, for the names.
+    let out = pane.on_hub(HubIn::ReachChanged);
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "reach.get"));
+    pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"reach": "linked", "always": [], "chats": []})),
+    });
+
+    // Refused: why, in the page's words when the pane knows the code.
+    let out = pane.on_page(&area(json!({"op": "reachSet", "reach": "all"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "The setting's file (reach.json) cannot be read".into(),
+        detail: json!({"code": "reach_file_unreadable", "args": {"error": "bad json"}}),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    let said = v["note"]["error"].as_str().unwrap_or_default();
+    assert!(
+        said == "Erişim ayarı dosyası okunamıyor (bad json); üstüne yazılmadı. Dosyayı düzelt ya da sil."
+            || said == "The setting's file (reach.json) cannot be read",
+        "{v}"
+    );
+    assert_eq!(v["busy"], Value::Null);
+    // Opened again: without what the last one said; read again.
+    pane.on_page(&area(json!({"op": "route", "route": "chat"})));
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    assert_eq!(state_of(&out)["areaData"]["settings"]["note"], Value::Null);
+    assert_eq!(calls(&out)[0].op, "reach.get");
+    // Not shown: a hub that could not read it says why when it shows.
+    let out = pane.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Err("no hub".into()),
+    });
+    assert_eq!(state_of(&out)["areaData"]["settings"]["error"], "no hub");
 }
 
 #[test]

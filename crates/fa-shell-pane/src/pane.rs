@@ -131,6 +131,9 @@ pub enum HubIn {
     /// A project's files changed (`projects.changed {project, items}`: in v2, by hand, by git
     /// or by the hub's own status write): its id.
     ProjectChanged(String),
+    /// The user's reach setting or its pairs allowed for good changed (`reach.changed`: from
+    /// the settings, a card's "Her zaman izin ver", a chat deleted).
+    ReachChanged,
     /// A tagged call's answer, or why it failed.
     Reply {
         tag: u32,
@@ -193,6 +196,12 @@ enum Waiting {
     /// A status written for an item of this project (`item.setStatus`, `item.accept`,
     /// `item.reopen`, `item.drop`).
     ItemStatus(String),
+    /// `reach.get` for the settings.
+    Reach,
+    /// `reach.set` from the settings.
+    ReachSet,
+    /// `reach.unlink` of this pair from the settings.
+    ReachUnlink([String; 2]),
     /// `usage.history` for the history's figures, for this period.
     Usage(u32),
     /// `chats.search` for the history's search box, for this text.
@@ -432,7 +441,7 @@ impl ShellPane {
         vec![
             Out::Hub(Call {
                 op: "events.subscribe",
-                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed"] }),
+                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed"] }),
                 tag: None,
             }),
             accounts,
@@ -837,6 +846,14 @@ impl ShellPane {
             out = self.state().into_iter().collect();
             out.extend(self.read_accounts_again());
         }
+        // The settings open without what their last change said, and read the setting again.
+        if route == Route::Settings {
+            if self.shell.settings.busy.is_none() {
+                self.shell.settings.note = None;
+            }
+            out = self.state().into_iter().collect();
+            out.extend(self.read_reach());
+        }
         // The projects are read again each time the view opens (the hub says no change yet).
         if route == Route::Projects {
             let folders = self.project_folders();
@@ -847,6 +864,18 @@ impl ShellPane {
             ));
         }
         out
+    }
+
+    /// `reach.get` for the settings, unless one is already out (its answer is the newest).
+    fn read_reach(&mut self) -> Option<Out> {
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::Reach))
+        {
+            return None;
+        }
+        Some(self.call("reach.get", json!({}), Waiting::Reach))
     }
 
     /// Where the hub looks for projects besides the ones this computer has worked on (its
@@ -1147,6 +1176,31 @@ impl ShellPane {
                 ));
                 out
             }
+            // The settings: one change at a time; the page waits for it (`busy`).
+            Ask::ReachSet(reach) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "reach": reach }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("reach.set", json!({ "reach": reach }), Waiting::ReachSet));
+                out
+            }
+            Ask::ReachUnlink(a, b) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "unlink": [a, b] }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "reach.unlink",
+                    json!({ "chats": [a, b] }),
+                    Waiting::ReachUnlink([a, b]),
+                ));
+                out
+            }
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
@@ -1325,6 +1379,14 @@ impl ShellPane {
                     return vec![];
                 }
                 vec![self.read_snapshot(project)]
+            }
+            // Read again while the settings show it (a card's "Her zaman izin ver", a chat
+            // deleted, another window); the view reads it when it opens.
+            HubIn::ReachChanged => {
+                if self.shell.route != Route::Settings {
+                    return vec![];
+                }
+                self.read_reach().into_iter().collect()
             }
             HubIn::NeedsConfirm { tag, text } => {
                 let close = self
@@ -1515,6 +1577,36 @@ impl ShellPane {
                             remove_error: Some(e),
                             ..Default::default()
                         };
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Reach, Ok(v)) => {
+                        self.shell.settings.reach = Some(v);
+                        self.shell.settings.error = None;
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Reach, Err(e)) => {
+                        self.shell.settings.error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    // Set or taken away: the answer is the setting now (`{reach, always}`; the
+                    // names stay, and `reach.changed` reads them again).
+                    (w @ (Waiting::ReachSet | Waiting::ReachUnlink(_)), Ok(v)) => {
+                        let removed = match w {
+                            Waiting::ReachUnlink(pair) => Some(json!({ "removed": pair })),
+                            _ => None,
+                        };
+                        let settings = &mut self.shell.settings;
+                        settings.busy = None;
+                        settings.note = removed;
+                        if let Some(now) = settings.reach.as_mut() {
+                            now["reach"] = v["reach"].clone();
+                            now["always"] = v["always"].clone();
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::ReachSet | Waiting::ReachUnlink(_), Err(e)) => {
+                        self.shell.settings.busy = None;
+                        self.shell.settings.note = Some(json!({ "error": e }));
                         self.state().into_iter().collect()
                     }
                     (Waiting::Projects, Ok(v)) => {

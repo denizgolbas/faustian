@@ -15,7 +15,7 @@
 //!
 //! | hub op | when | comes back as |
 //! |---|---|---|
-//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again |
+//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed", "reach.changed"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again; [`HubIn::ReachChanged`]: the settings, when shown, read `reach.get` again |
 //! | `accounts.list` | [`ShellPane::start`] | [`HubIn::Reply`] |
 //! | `agent.start {account, folder, prompt?, nickname?, attachments?, team?}` | the new agent dialog (`attachments`: the images pasted or dropped there, `newStart {files}`; `team`: its "Ekip" on, `newStart {team}`), [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
 //! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | when it was shown, the open chat that did something last is shown ([`App::Show`]), or [`App::Hide`] when none is left; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |
@@ -33,6 +33,9 @@
 //! | `accounts.list` | `act: "handover"` ("Devret", "Başka hesapla" on a limit), `resumeOther` (history's "Başka hesapla devam et") | `shell.pageMsg {page: "handover"}`: the page's account menu (`assets/shell/handover.js`), every other account, one signed out or at its limit not to be picked |
 //! | `chat.handover {chat, account, way?}` (a closed chat `chat.resume`d first) | `handoverTo {chat, account, way?}` (the account picked in that menu, then "summary" or "transcript") | [`App::Called`], then the new chat shown |
 //! | `chat.resume {chat}`, then `chat.send {chat, text, attachments?}` | `newStart {resume, task?, files?}` (an earlier chat picked in the dialog) | the dialog closes (`newDone`), the chat shown, its task sent; or the dialog says why |
+//! | `reach.get` | `route: "settings"` (the rail's gear, ⌘,), [`HubIn::ReachChanged`] while they show | the settings' data (`areaData.settings.reach`: `{reach, always, chats}`), or `error` |
+//! | `reach.set {reach}` | the settings' choice (`reachSet {reach}`) | `areaData.settings`: the setting now, or `note.error`; `busy` while it is out |
+//! | `reach.unlink {chats: [a, b]}` | a pair's "Kaldır" (`reachUnlink {chats}`) | `areaData.settings`: `note.removed` (the pair), or `note.error`; `busy` while it is out |
 //! | `chat.page {chat, limit: 200, before?}`, page by page to the chat's start | [`ShellPane::background`], which the host calls after each step: a chat just shown, and again once its turn is over and it changed | the right panel's changed files (`areaData.detail.changes`, [`state::changes`]) |
 
 pub mod pane;
