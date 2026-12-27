@@ -403,6 +403,7 @@ async fn the_user_turns_a_team_off_and_stops_a_team_down_its_chain() {
             json!({"chat": child, "flag": "starred", "on": true}),
         ),
         ("list_accounts", json!({})),
+        ("list_projects", json!({})),
         ("set_chat_option", json!({"chat": child, "model": "opus"})),
     ] {
         let r = said(&c, &a, &format!("team-call {tool} {args}")).await;
