@@ -6324,6 +6324,31 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
         let command = mark(Some("execute"))?;
         assert!(command.contains('$'), "{command}");
         mark(Some("edit"))?;
+        // design/'s card: its head says what the agent wants in words, the tool's own title
+        // under it; each answer's key letter is in its button (allow once Y, reject N).
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns .keys", "timeout_ms": 20000}),
+        )?;
+        let card = r.call(
+            "island.eval",
+            json!({"js": "const card = document.querySelector('#log .perm'); \
+                return JSON.stringify([card.querySelector('.head .sum').textContent, \
+                  (card.querySelector('.why') || {}).textContent || '', \
+                  [...card.querySelectorAll('button[data-act=\"decide\"]')].map((b) => \
+                    [b.dataset.kind, (b.querySelector('kbd.fa-key') || {}).textContent || '']), \
+                  getComputedStyle(card.querySelector('.btns .keys')).display]);"}),
+        )?;
+        let card: Value = serde_json::from_str(card.as_str().unwrap_or("")).unwrap_or_default();
+        assert_eq!(card[0], "Dosya düzenlemek istiyor", "{card}");
+        assert_eq!(card[1], "touch a file", "{card}");
+        assert_eq!(
+            card[2],
+            json!([["allow_once", "Y"], ["reject_once", "N"]]),
+            "{card}"
+        );
+        // ↵/esc stay, but no separate row of key hints: the letters are in the buttons.
+        assert_eq!(card[3], "none", "{card}");
         // No answer before the decision.
         let before = drawn(&r, "permission please")?;
         assert!(

@@ -405,7 +405,8 @@
       const btns = perm && perm.querySelector(".btns");
       if (!btns || asked.has(step.dataset.id)) continue;
       asked.add(step.dataset.id);
-      const options = Array.from(btns.querySelectorAll("button")).map((b) => clean(b.textContent));
+      // A button's key letter (`.fa-key`) is its shortcut, not part of its name.
+      const options = Array.from(btns.querySelectorAll("button")).map((b) => clean(Array.from(b.childNodes, (n) => (n.nodeType === 1 && n.classList.contains("fa-key") ? "" : n.textContent)).join("")));
       polite.textContent = `${permName(perm)}. ${options.join(", ")}`;
     }
     const now = !!log.querySelector(":scope > .tail.working");

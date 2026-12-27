@@ -78,11 +78,35 @@
     return { cls: `${cls}${item.id === shownSub ? ' shown' : ''}`, html };
   }
 
-  /** A permission request: what is asked, then its buttons, or the decision once it is made. */
+  /** What a permission request wants, by its tool's kind, as design/'s card heads it ("Komut çalıştırmak istiyor"). */
+  const inTr = () => STR.lang === 'tr';
+  function permAsk(item) {
+    const k = item.toolKind || '';
+    const writes = k === 'edit' && /^Write\b/.test(item.title || '');
+    const [tr, en] = k === 'execute' ? ['Komut çalıştırmak istiyor', 'Wants to run a command']
+      : writes ? ['Dosya yazmak istiyor', 'Wants to write a file']
+      : k === 'edit' ? ['Dosya düzenlemek istiyor', 'Wants to edit a file']
+      : k === 'read' ? ['Dosya okumak istiyor', 'Wants to read a file']
+      : k === 'delete' ? ['Dosya silmek istiyor', 'Wants to delete a file']
+      : k === 'move' ? ['Dosya taşımak istiyor', 'Wants to move a file']
+      : k === 'search' ? ['Arama yapmak istiyor', 'Wants to search']
+      : k === 'fetch' ? ['İnternetten bir şey almak istiyor', 'Wants to fetch from the web']
+      : ['İzin istiyor', 'Asks for permission'];
+    return inTr() ? tr : en;
+  }
+  /** A permission option's words and its letter (design/: "Bir kez izin ver Y · Bu komuta hep A · Reddet N"). */
+  function permOption(item, o) {
+    const words = o.kind === 'allow_always' && item.toolKind === 'execute' ? (inTr() ? 'Bu komuta hep' : 'Always for this command') : said(o.key, o.label);
+    const letter = { allow_once: 'Y', allow_always: 'A', reject_once: 'N' }[o.kind] || '';
+    return `${esc(words)}${letter ? `<kbd class="fa-key" aria-hidden="true">${letter}</kbd>` : ''}`;
+  }
+
+  /** A permission request: what it wants (the hub's title under it when it says more than what is asked), what is asked, then its buttons, or the decision once it is made. */
   function permissionHtml(item) {
-    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
+    const why = item.title && !(item.detail && item.title.includes(item.detail)) ? `<div class="why">${esc(item.title)}</div>` : '';
+    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum" title="${esc(item.title || '')}">${esc(permAsk(item))}</span></div>${why}${ioBox(item.id, [['IN', item.detail]])}${item.decision
       ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
-      : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(said(o.key, o.label))}</button>`).join('')}</div>`}</div>`;
+      : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}" data-kind="${esc(o.kind || '')}">${permOption(item, o)}</button>`).join('')}</div>`}</div>`;
   }
 
   /** Paints an item into its DOM node. */

@@ -198,7 +198,9 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
         )?;
         d.call("island.click", json!({"selector": "#go"}))?;
         d.there("chat", "button[data-act=\"decide\"]")?;
-        let line = said(d, "chat", "touch a file")?;
+        // The card is named by what it wants (design/'s head: the stand-in asks to edit a file).
+        let wants = word("Dosya düzenlemek istiyor", "Wants to edit a file");
+        let line = said(d, "chat", wants)?;
         let tree = d.chat(AX_JS)?;
         sound(&tree, "a chat that asks for permission");
         let answers = names(&tree, "button");
@@ -207,23 +209,36 @@ fn the_chat_page_says_what_a_screen_reader_needs() {
             .find(|n| {
                 n["name"]
                     .as_str()
-                    .is_some_and(|x| x.ends_with(": touch a file"))
+                    .is_some_and(|x| x.ends_with(&format!(": {wants}")))
             })
             .unwrap_or_else(|| panic!("the card is no named group: {:?}", names(&tree, "group")));
         assert!(
             line.starts_with(card["name"].as_str().unwrap()),
             "the request was not said as it is named: {line:?}"
         );
-        for option in d
-            .chat("return [...document.querySelectorAll('button[data-act=\"decide\"]')].map((b) => b.textContent);")?
+        // Each answer's words (its key letter, `.fa-key`, is a shortcut, not a word to say).
+        let options: Vec<String> = d
+            .chat(
+                "return [...document.querySelectorAll('button[data-act=\"decide\"]')].map((b) => \
+                 [...b.childNodes].filter((n) => !(n.classList && n.classList.contains('fa-key'))) \
+                   .map((n) => n.textContent).join(''));",
+            )?
             .as_array()
             .cloned()
             .unwrap_or_default()
-        {
-            let option = option.as_str().unwrap_or_default();
-            assert!(answers.iter().any(|a| a == option), "{option} is no named button");
-            assert!(line.contains(option), "{option:?} was not said: {line:?}");
+            .iter()
+            .map(|o| o.as_str().unwrap_or_default().to_string())
+            .collect();
+        for option in &options {
+            assert!(
+                answers.iter().any(|a| a == option),
+                "{option} is no named button"
+            );
         }
+        assert!(
+            line.ends_with(&format!(". {}", options.join(", "))),
+            "the answers were not said as they are named: {line:?}"
+        );
         // The user's message is an article named by who wrote it.
         node(&tree, "article", word("Sen", "You"));
         // The card's box of what is asked opens from the keyboard: its label is a button.
