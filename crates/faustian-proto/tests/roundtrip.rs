@@ -182,6 +182,46 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
     same::<HubMetricsData>(&sample, "hub.metrics");
 }
 
+/// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
+/// type and passes the check (the answer kept in faustiand's golden file, made by v2).
+#[test]
+fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
+    let m = op("project.snapshot").unwrap();
+    assert_eq!((m.grant, m.since), ("read", "v3"));
+    assert!(m.has_data);
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../faustiand/tests/fixtures/projects/v2-golden.json"
+    ))
+    .expect("v2-golden.json");
+    let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+    let snap = cases
+        .iter()
+        .find(|c| c["op"] == "project.snapshot")
+        .expect("a snapshot case")["data"]
+        .clone();
+    assert_eq!(check_data("project.snapshot", Some(&snap)), "");
+    let typed: ProjectSnapshotData = serde_json::from_value(snap.clone()).unwrap();
+    assert_eq!(typed.items.len(), snap["items"].as_array().unwrap().len());
+    let unreadable = typed.items.iter().find(|i| i.error.is_some()).unwrap();
+    assert!(
+        unreadable.status.is_none(),
+        "an unreadable item has only its id, error and file"
+    );
+    let mut bad = snap.clone();
+    bad["items"][0]["progress"]["done"] = serde_json::json!("two");
+    assert_ne!(
+        check_data("project.snapshot", Some(&bad)),
+        "",
+        "done is a count"
+    );
+    assert_ne!(
+        check_args("project.snapshot", Some(&serde_json::json!({"item": "x"}))),
+        "",
+        "a whole project, not an item"
+    );
+}
+
 #[test]
 fn usage_history_is_typed_and_checked() {
     let h = op("usage.history").unwrap();

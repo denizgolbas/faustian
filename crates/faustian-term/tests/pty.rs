@@ -459,6 +459,21 @@ fn close_kills_a_program_that_ignores_the_hang_up() {
 
 #[cfg(unix)]
 #[test]
+fn kill_ends_at_once_a_program_that_ignores_the_hang_up() {
+    let home = tempfile::tempdir().unwrap();
+    let t = Terminal::open(probe_spawn("stubborn", home.path())).unwrap();
+    let (start, v) = t.attach(Some(0));
+    read_until(&v, start, |s| s.contains("ready"));
+    // The default grace (3 s) would kill it only later: kill() does now.
+    t.close();
+    assert!(t.wait_timeout(Duration::from_millis(300)).is_none());
+    t.kill();
+    let (_, exit) = read_exit(&v);
+    assert!(exit.closed && exit.signal.is_some(), "{exit:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn the_terminal_answers_a_cursor_position_query() {
     let home = tempfile::tempdir().unwrap();
     let t = Terminal::open(probe_spawn("query", home.path())).unwrap();

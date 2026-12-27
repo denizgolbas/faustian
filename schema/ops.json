@@ -2593,6 +2593,363 @@
     },
     {
       "area": "projects",
+      "name": "project.snapshot",
+      "grant": "read",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the Projeler page's data; agents and the CLI read project.overview and item.get"
+      },
+      "description": "A whole project for a window, as v2 sent it to its windows: every item with its fields, outline number, progress, blockers and what this computer keeps of it (its chats, account, worktree). Read from the files v2 keeps; nothing is written.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project: its id, folder or title (the only one when left out).",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The project's id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title (its id when it has none)."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Its folder, a full path."
+          },
+          "personal": {
+            "type": "boolean",
+            "description": "Kept under the home (~/.faustian/projects), not in the folder."
+          },
+          "dir": {
+            "type": "string",
+            "description": "The folder its files are in."
+          },
+          "config": {
+            "type": "object",
+            "description": "Its project.json."
+          },
+          "rootId": {
+            "type": "string",
+            "description": "The goal's id."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Grows when the project changes; 1 until the hub watches the files."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An item as its file has it (v2's fields), with what the tree says of it. An item whose file cannot be read has only id, error and file.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Its id: its file's name."
+                },
+                "error": {
+                  "type": "string",
+                  "description": "Why its file cannot be read (only on such an item)."
+                },
+                "file": {
+                  "type": "string",
+                  "description": "Its file, a full path (only on an item that cannot be read)."
+                },
+                "parent": {
+                  "type": "string",
+                  "description": "Its parent's id; null for the goal."
+                },
+                "order": {
+                  "type": "string",
+                  "description": "Its order key among its siblings."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Its title."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "todo",
+                    "running",
+                    "done",
+                    "toReview",
+                    "accepted",
+                    "reopened",
+                    "dropped"
+                  ],
+                  "description": "Its status."
+                },
+                "flags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Its flags."
+                },
+                "owner": {
+                  "type": "string",
+                  "description": "Who works on it; empty when nobody."
+                },
+                "folder": {
+                  "type": "string",
+                  "description": "Its folder, when not the project's."
+                },
+                "branch": {
+                  "type": "string",
+                  "description": "Its branch; empty when none."
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The ids it waits for."
+                },
+                "pr": {
+                  "type": "string",
+                  "description": "Its pull request's address; empty when none."
+                },
+                "size": {
+                  "type": "string",
+                  "description": "S, M or L as its planner guessed; empty when not given."
+                },
+                "createdBy": {
+                  "type": "string",
+                  "description": "Who made it."
+                },
+                "draft": {
+                  "type": "boolean",
+                  "description": "A draft: nobody starts it."
+                },
+                "created": {
+                  "type": "string",
+                  "description": "When it was made (ISO 8601)."
+                },
+                "updated": {
+                  "type": "string",
+                  "description": "When it last changed (ISO 8601)."
+                },
+                "rev": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Its file's revision."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Its description."
+                },
+                "criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "description": "The criterion."
+                      },
+                      "done": {
+                        "type": "boolean",
+                        "description": "Ticked."
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "done"
+                    ]
+                  },
+                  "description": "Its acceptance criteria."
+                },
+                "result": {
+                  "type": "string",
+                  "description": "Its result."
+                },
+                "number": {
+                  "type": "string",
+                  "description": "Its outline number (1.2.3); empty outside the tree."
+                },
+                "progress": {
+                  "type": "object",
+                  "description": "Its progress, worked out from the tree (never stored): done of total direct children (drafts and dropped ones left out), the leaves under it by state, and how many under it wait for the user or for review.",
+                  "properties": {
+                    "complete": {
+                      "type": "boolean",
+                      "description": "Every non-dropped child is complete (and the item accepted when it had work of its own); a leaf when accepted."
+                    },
+                    "done": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Complete direct children."
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Direct children counted."
+                    },
+                    "bar": {
+                      "type": "object",
+                      "description": "The leaves under it by state.",
+                      "properties": {
+                        "accepted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Accepted."
+                        },
+                        "review": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Done or to review."
+                        },
+                        "running": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Running or reopened."
+                        },
+                        "todo": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "To do."
+                        }
+                      },
+                      "required": [
+                        "accepted",
+                        "review",
+                        "running",
+                        "todo"
+                      ]
+                    },
+                    "leaves": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Leaves under it (1 for a leaf)."
+                    },
+                    "needYou": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Items under it that wait for the user."
+                    },
+                    "toReview": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Items under it done or to review."
+                    }
+                  },
+                  "required": [
+                    "complete",
+                    "done",
+                    "total",
+                    "bar",
+                    "leaves",
+                    "needYou",
+                    "toReview"
+                  ]
+                },
+                "blocked": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The ids in blockedBy not met yet."
+                },
+                "needsYou": {
+                  "type": "boolean",
+                  "description": "It waits for the user (a question it asked)."
+                },
+                "runtime": {
+                  "type": "object",
+                  "description": "What this computer keeps of it (runtime.json): null when nothing.",
+                  "properties": {
+                    "account": {
+                      "type": "string",
+                      "description": "The account its work runs on."
+                    },
+                    "worktree": {
+                      "type": "string",
+                      "description": "Its worktree."
+                    },
+                    "base": {
+                      "type": "string",
+                      "description": "The branch its worktree started from."
+                    },
+                    "chats": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sessionId": {
+                            "type": "string",
+                            "description": "The chat that worked on it, as the runtime file names it (a v2 session id)."
+                          },
+                          "account": {
+                            "type": "string",
+                            "description": "Its account."
+                          },
+                          "nickname": {
+                            "type": "string",
+                            "description": "Its nickname."
+                          },
+                          "role": {
+                            "type": "string",
+                            "description": "worker, planner or reviewer."
+                          },
+                          "started": {
+                            "type": "string",
+                            "description": "When it started (ISO 8601)."
+                          },
+                          "ended": {
+                            "type": "string",
+                            "description": "When its work ended; null while it goes on."
+                          },
+                          "closed": {
+                            "type": "string",
+                            "description": "When it was closed; null when not."
+                          },
+                          "mayAccept": {
+                            "type": "boolean",
+                            "description": "A reviewer that may accept or reopen."
+                          },
+                          "live": {
+                            "type": "string",
+                            "description": "What the chat does now; null until the hub's chats are tied to items."
+                          }
+                        }
+                      },
+                      "description": "The chats that worked on it."
+                    }
+                  }
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "folder",
+          "personal",
+          "rootId",
+          "seq",
+          "items"
+        ]
+      }
+    },
+    {
+      "area": "projects",
       "name": "item.get",
       "grant": "read",
       "agents": true,

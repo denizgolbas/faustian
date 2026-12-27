@@ -1,0 +1,498 @@
+//! The work item model, as v2's `extension/workitems/model.js` has it: the tree with its outline
+//! numbers, dependencies, and the progress roll-up (never stored in the files).
+
+use super::frontmatter::{self, Scalar};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub const STATUSES: [&str; 7] = [
+    "todo", "running", "done", "toReview", "accepted", "reopened", "dropped",
+];
+
+/// The fields of a work item file v2 knows; any other is kept as it is, and not shown.
+pub const PUBLIC_FIELDS: [&str; 17] = [
+    "id",
+    "parent",
+    "order",
+    "title",
+    "status",
+    "flags",
+    "owner",
+    "folder",
+    "branch",
+    "blockedBy",
+    "pr",
+    "size",
+    "createdBy",
+    "draft",
+    "created",
+    "updated",
+    "rev",
+];
+
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: String,
+    pub parent: Option<String>,
+    pub order: String,
+    pub title: String,
+    pub status: String,
+    pub flags: Vec<String>,
+    pub owner: String,
+    pub folder: String,
+    pub branch: String,
+    pub blocked_by: Vec<String>,
+    pub pr: String,
+    pub size: String,
+    pub created_by: String,
+    pub draft: bool,
+    pub created: String,
+    pub updated: String,
+    pub rev: i64,
+    pub body: frontmatter::Body,
+}
+
+/// An item file: read, or the reason it cannot be.
+#[derive(Clone, Debug)]
+pub enum Entry {
+    Item(Box<Item>),
+    Error { error: String, file: String },
+}
+
+impl Entry {
+    pub fn item(&self) -> Option<&Item> {
+        match self {
+            Entry::Item(i) => Some(i),
+            Entry::Error { .. } => None,
+        }
+    }
+}
+
+pub type Items = BTreeMap<String, Entry>;
+
+fn list(v: Option<&Scalar>) -> Vec<String> {
+    match v {
+        None | Some(Scalar::Null) => Vec::new(),
+        Some(Scalar::List(l)) => l.clone(),
+        Some(s) => vec![s.js_string()],
+    }
+}
+
+/// An item from its file's text (v2's `readItem`).
+pub fn read_item(text: &str, id: &str, file: &str) -> Entry {
+    match read_item_inner(text, id) {
+        Ok(item) => Entry::Item(Box::new(item)),
+        Err(error) => Entry::Error {
+            error,
+            file: file.to_string(),
+        },
+    }
+}
+
+fn read_item_inner(text: &str, id: &str) -> Result<Item, String> {
+    let (data, body) = frontmatter::parse(text).map_err(|e| e.0)?;
+    let get = |k: &str| data.iter().find(|(x, _)| x == k).map(|(_, v)| v);
+    if let Some(v) = get("id")
+        && v.js_string() != id
+    {
+        return Err(format!("its id {} is not its file name", v.js_string()));
+    }
+    if let Some(v) = get("status")
+        && !matches!(v, Scalar::Str(s) if STATUSES.contains(&s.as_str()))
+    {
+        return Err(format!("unknown status {}", v.js_string()));
+    }
+    let text_or = |k: &str, default: &str| match get(k) {
+        None | Some(Scalar::Null) => default.to_string(),
+        Some(v) => v.js_string(),
+    };
+    let truthy_or_empty = |k: &str| match get(k) {
+        Some(v) if v.truthy() => v.js_string(),
+        _ => String::new(),
+    };
+    let size = match get("size") {
+        Some(v) if v.truthy() => {
+            let s = frontmatter::js_trim(&v.js_string()).to_uppercase();
+            if ["S", "M", "L"].contains(&s.as_str()) {
+                s
+            } else {
+                String::new()
+            }
+        }
+        _ => String::new(),
+    };
+    let created_by = truthy_or_empty("createdBy");
+    Ok(Item {
+        id: id.to_string(),
+        parent: match get("parent") {
+            None | Some(Scalar::Null) => None,
+            Some(v) => Some(v.js_string()),
+        },
+        order: text_or("order", "n"),
+        title: text_or("title", id),
+        status: match get("status") {
+            Some(Scalar::Str(s)) => s.clone(),
+            _ => "todo".into(),
+        },
+        flags: list(get("flags")),
+        owner: text_or("owner", ""),
+        folder: truthy_or_empty("folder"),
+        branch: truthy_or_empty("branch"),
+        blocked_by: list(get("blockedBy")),
+        pr: truthy_or_empty("pr"),
+        size,
+        created_by: if created_by.is_empty() {
+            "user".into()
+        } else {
+            created_by
+        },
+        draft: get("draft") == Some(&Scalar::Bool(true)),
+        created: truthy_or_empty("created"),
+        updated: truthy_or_empty("updated"),
+        rev: match get("rev") {
+            Some(Scalar::Int(n)) => *n,
+            _ => 0,
+        },
+        body: frontmatter::parse_body(&body),
+    })
+}
+
+impl Item {
+    /// The fields v2 shows, in v2's order: the front matter's, then the body's.
+    pub fn public(&self) -> Map<String, Value> {
+        let mut m = Map::new();
+        m.insert("id".into(), json!(self.id));
+        m.insert("parent".into(), json!(self.parent));
+        m.insert("order".into(), json!(self.order));
+        m.insert("title".into(), json!(self.title));
+        m.insert("status".into(), json!(self.status));
+        m.insert("flags".into(), json!(self.flags));
+        m.insert("owner".into(), json!(self.owner));
+        m.insert("folder".into(), json!(self.folder));
+        m.insert("branch".into(), json!(self.branch));
+        m.insert("blockedBy".into(), json!(self.blocked_by));
+        m.insert("pr".into(), json!(self.pr));
+        m.insert("size".into(), json!(self.size));
+        m.insert("createdBy".into(), json!(self.created_by));
+        m.insert("draft".into(), json!(self.draft));
+        m.insert("created".into(), json!(self.created));
+        m.insert("updated".into(), json!(self.updated));
+        m.insert("rev".into(), json!(self.rev));
+        m.insert("description".into(), json!(self.body.description));
+        let criteria: Vec<Value> = self
+            .body
+            .criteria
+            .iter()
+            .map(|(text, done)| json!({"text": text, "done": done}))
+            .collect();
+        m.insert("criteria".into(), Value::Array(criteria));
+        m.insert("result".into(), json!(self.body.result));
+        m
+    }
+}
+
+/// The tree: children by parent (an unknown or unreadable parent is the root), sorted by order then
+/// id; outline numbers.
+pub struct Index {
+    pub children: HashMap<String, Vec<String>>,
+    pub numbers: HashMap<String, String>,
+}
+
+impl Index {
+    pub fn children_of(&self, id: &str) -> &[String] {
+        self.children.get(id).map_or(&[], Vec::as_slice)
+    }
+}
+
+fn parent_in<'a>(items: &Items, item: &'a Item, root: &'a str) -> &'a str {
+    match &item.parent {
+        Some(p) if items.get(p).is_some_and(|e| e.item().is_some()) => p,
+        _ => root,
+    }
+}
+
+pub fn index(items: &Items, root: &str) -> Index {
+    let mut children: HashMap<String, Vec<&Item>> = HashMap::new();
+    for item in items.values().filter_map(Entry::item) {
+        if item.id == root {
+            continue;
+        }
+        children
+            .entry(parent_in(items, item, root).to_string())
+            .or_default()
+            .push(item);
+    }
+    let children: HashMap<String, Vec<String>> = children
+        .into_iter()
+        .map(|(k, mut v)| {
+            v.sort_by(|x, y| x.order.cmp(&y.order).then_with(|| x.id.cmp(&y.id)));
+            (k, v.into_iter().map(|i| i.id.clone()).collect())
+        })
+        .collect();
+    let mut numbers = HashMap::new();
+    let mut seen: HashSet<String> = HashSet::from([root.to_string()]);
+    fn walk(
+        id: &str,
+        prefix: &str,
+        children: &HashMap<String, Vec<String>>,
+        seen: &mut HashSet<String>,
+        numbers: &mut HashMap<String, String>,
+    ) {
+        for (i, child) in children.get(id).into_iter().flatten().enumerate() {
+            if !seen.insert(child.clone()) {
+                continue;
+            }
+            let n = if prefix.is_empty() {
+                (i + 1).to_string()
+            } else {
+                format!("{prefix}.{}", i + 1)
+            };
+            numbers.insert(child.clone(), n.clone());
+            walk(child, &n, children, seen, numbers);
+        }
+    }
+    walk(root, "", &children, &mut seen, &mut numbers);
+    Index { children, numbers }
+}
+
+/// The ancestors of `id`, nearest first, up to the root (included).
+pub fn ancestors(items: &Items, id: &str, root: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<String> = HashSet::from([id.to_string()]);
+    let mut at = items.get(id).and_then(Entry::item);
+    while let Some(item) = at {
+        if item.id == root {
+            break;
+        }
+        let next = parent_in(items, item, root).to_string();
+        if !seen.insert(next.clone()) {
+            break;
+        }
+        out.push(next.clone());
+        at = items.get(&next).and_then(Entry::item);
+    }
+    out
+}
+
+/// Whether a dependency counts as met under the project's `depsNeed`.
+fn satisfied(entry: Option<&Entry>, deps_need: &str) -> bool {
+    let Some(item) = entry.and_then(Entry::item) else {
+        return false;
+    };
+    match item.status.as_str() {
+        "accepted" | "dropped" => true,
+        "done" | "toReview" => deps_need == "done",
+        _ => false,
+    }
+}
+
+/// The ids in `blockedBy` not met yet (an id of no item is not counted).
+pub fn blockers(items: &Items, item: &Item, deps_need: &str) -> Vec<String> {
+    item.blocked_by
+        .iter()
+        .filter(|id| {
+            items.contains_key(id.as_str()) && !satisfied(items.get(id.as_str()), deps_need)
+        })
+        .cloned()
+        .collect()
+}
+
+/// An item's progress (v2's roll-up).
+#[derive(Clone, Debug, Default)]
+pub struct Progress {
+    pub complete: bool,
+    pub done: u64,
+    pub total: u64,
+    /// accepted, review (done or to review), running (or reopened), todo.
+    pub bar: [u64; 4],
+    pub leaves: u64,
+    pub need_you: u64,
+    pub to_review: u64,
+}
+
+impl Progress {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "complete": self.complete,
+            "done": self.done,
+            "total": self.total,
+            "bar": {"accepted": self.bar[0], "review": self.bar[1], "running": self.bar[2], "todo": self.bar[3]},
+            "leaves": self.leaves,
+            "needYou": self.need_you,
+            "toReview": self.to_review,
+        })
+    }
+
+    /// "3/5 ▰▰▰▱▱"; empty with no children.
+    pub fn text(&self) -> String {
+        if self.total == 0 {
+            return String::new();
+        }
+        let width = 5usize;
+        let filled = ((self.done as f64 / self.total as f64) * width as f64).round() as usize;
+        format!(
+            "{}/{} {}{}",
+            self.done,
+            self.total,
+            "▰".repeat(filled),
+            "▱".repeat(width - filled)
+        )
+    }
+}
+
+/// The progress of every item, from the tree:
+/// - complete: every non-dropped child is complete, and the item itself is accepted when it has
+///   work of its own (`own_work`); a leaf when accepted;
+/// - done / total: complete direct children of the non-dropped, non-draft ones;
+/// - bar: the leaves under it by state; need_you, to_review: how many under it.
+pub fn rollup(
+    items: &Items,
+    root: &str,
+    own_work: &dyn Fn(&str) -> bool,
+    needs_you: &dyn Fn(&str) -> bool,
+) -> HashMap<String, Progress> {
+    struct Cx<'a> {
+        items: &'a Items,
+        idx: &'a Index,
+        root: &'a str,
+        own_work: &'a dyn Fn(&str) -> bool,
+        needs_you: &'a dyn Fn(&str) -> bool,
+    }
+    let idx = index(items, root);
+    let mut out: HashMap<String, Progress> = HashMap::new();
+    fn visit(
+        id: &str,
+        seen: &HashSet<String>,
+        cx: &Cx<'_>,
+        out: &mut HashMap<String, Progress>,
+    ) -> Progress {
+        let Cx {
+            items,
+            idx,
+            root,
+            own_work,
+            needs_you,
+        } = *cx;
+        let item = items.get(id).and_then(Entry::item);
+        let live: Vec<&Item> = idx
+            .children_of(id)
+            .iter()
+            .filter_map(|c| items.get(c).and_then(Entry::item))
+            .filter(|c| !c.draft && !seen.contains(&c.id) && c.status != "dropped")
+            .collect();
+        let mut r = Progress {
+            total: live.len() as u64,
+            ..Progress::default()
+        };
+        let mut all_complete = true;
+        for child in &live {
+            let mut s = seen.clone();
+            s.insert(child.id.clone());
+            let cr = visit(&child.id, &s, cx, out);
+            if cr.complete {
+                r.done += 1;
+            } else {
+                all_complete = false;
+            }
+            for k in 0..4 {
+                r.bar[k] += cr.bar[k];
+            }
+            r.leaves += cr.leaves;
+            r.need_you += cr.need_you + u64::from(needs_you(&child.id));
+            r.to_review +=
+                cr.to_review + u64::from(child.status == "done" || child.status == "toReview");
+        }
+        let status = item.map_or("todo", |i| i.status.as_str());
+        if live.is_empty() {
+            r.complete = status == "accepted";
+            if item.is_some() && id != root && status != "dropped" {
+                r.leaves = 1;
+                let k = match status {
+                    "accepted" => 0,
+                    "done" | "toReview" => 1,
+                    "running" | "reopened" => 2,
+                    _ => 3,
+                };
+                r.bar[k] = 1;
+            }
+            if id == root && status != "accepted" {
+                r.complete = false;
+            }
+        } else {
+            r.complete = all_complete && (!own_work(id) || status == "accepted");
+        }
+        out.insert(id.to_string(), r.clone());
+        r
+    }
+    let cx = Cx {
+        items,
+        idx: &idx,
+        root,
+        own_work,
+        needs_you,
+    };
+    visit(root, &HashSet::from([root.to_string()]), &cx, &mut out);
+    for id in items.keys() {
+        out.entry(id.clone()).or_default();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, parent: Option<&str>, order: &str, status: &str) -> (String, Entry) {
+        let mut text = format!("---\nid: {id}\norder: {order}\nstatus: {status}\n");
+        if let Some(p) = parent {
+            text.push_str(&format!("parent: {p}\n"));
+        }
+        text.push_str("---\n");
+        (id.to_string(), read_item(&text, id, ""))
+    }
+
+    #[test]
+    fn numbers_follow_the_order_keys_and_progress_rolls_up() {
+        let items: Items = [
+            item("root00", None, "n", "todo"),
+            item("bbbbbb", Some("root00"), "t", "accepted"),
+            item("aaaaaa", Some("root00"), "n", "todo"),
+            item("cccccc", Some("aaaaaa"), "n", "done"),
+            item("dddddd", Some("aaaaaa"), "t", "dropped"),
+            item("eeeeee", Some("gone00"), "z", "running"),
+        ]
+        .into_iter()
+        .collect();
+        let idx = index(&items, "root00");
+        assert_eq!(idx.numbers["aaaaaa"], "1");
+        assert_eq!(idx.numbers["cccccc"], "1.1");
+        assert_eq!(idx.numbers["dddddd"], "1.2");
+        assert_eq!(idx.numbers["bbbbbb"], "2");
+        // An unknown parent is the root.
+        assert_eq!(idx.numbers["eeeeee"], "3");
+        let roll = rollup(&items, "root00", &|_| false, &|_| false);
+        let root = &roll["root00"];
+        assert_eq!((root.done, root.total), (1, 3));
+        assert_eq!(root.text(), "1/3 ▰▰▱▱▱");
+        assert_eq!(root.bar, [1, 1, 1, 0]);
+        assert_eq!(root.to_review, 1);
+        assert_eq!(roll["aaaaaa"].text(), "0/1 ▱▱▱▱▱");
+        assert_eq!(
+            ancestors(&items, "cccccc", "root00"),
+            vec!["aaaaaa", "root00"]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_item_says_why() {
+        let Entry::Error { error, .. } = read_item("---\nid: other\n---\n", "mine00", "f") else {
+            panic!("read")
+        };
+        assert_eq!(error, "its id other is not its file name");
+        let Entry::Error { error, .. } = read_item("---\nstatus: later\n---\n", "mine00", "f")
+        else {
+            panic!("read")
+        };
+        assert_eq!(error, "unknown status later");
+    }
+}

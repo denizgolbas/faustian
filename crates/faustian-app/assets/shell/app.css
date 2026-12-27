@@ -90,16 +90,19 @@
    together. */
 .ajanlar.hs .first { white-space: pre-wrap; overflow: auto; }
 
-/* The agents area's right panel. Two of its four tabs have something behind them, filled by the
-   shell pane (`areaData.detail`): "Değişiklikler", the shown chat's changed files, and "Alt
-   ajanlar", its subagents. "Önizleme" (an editor preview, `.pvslot`) and "Terminal" have
-   nothing yet, so they are hidden, and the panel opens on "Değişiklikler" (`compat.js`). A file
+/* The agents area's right panel, design/'s sections (ajanlar.js), filled by the shell pane
+   (`areaData.detail`): "Alt ajanlar · N" when the shown chat started any, then "Değişen
+   dosyalar · N", its changed files, or a quiet line when none yet. A file
    row (`openFile`; the app has no editor) shows the card of the file's last change in the chat
    (fa-shell-pane, chat-compat.js). With no chat shown (`compat.js` sets `fa-nochat`), the panel has nothing, so it is
    hidden and the middle column takes its room, at each of v2's widths. */
-.ajanlar.ajan .ctxp > .aj-tabs > a:nth-child(1),
-.ajanlar.ajan .ctxp > .aj-tabs > a:nth-child(4),
-.ajanlar.ajan .ctxp > .pvslot { display: none !important; }
+.ajanlar.ajan .ctxp .fa-secs + .fa-secs { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.ajanlar.ajan .ctxp .fa-sec { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 8px; }
+.ajanlar.ajan .ctxp .fa-sec h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--tx); }
+.ajanlar.ajan .ctxp .fa-sec .n { font-size: 12px; color: var(--tx2); }
+.ajanlar.ajan .ctxp .fa-acts { margin-top: 8px; }
+/* No changed file yet: a quiet line, not v2's dashed box. */
+.ajanlar.ajan .ctxp .pane .empty { border: 0; padding: 0; background: none; text-align: left; font-size: 12.5px; color: var(--tx3); }
 .fa-nochat .ajanlar.ajan .ctxp { display: none !important; }
 .fa-nochat .ajanlar.ajan { grid-template-columns: 296px minmax(0, 1fr); }
 @media (max-width: 1360px) {

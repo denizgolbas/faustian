@@ -1,0 +1,28 @@
+{
+  "folder": "@REPO@",
+  "items": {
+    "d4e5f6": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "@REPO@/.worktrees/d4e5f6",
+      "base": "v3",
+      "chats": [
+        {"sessionId": "s-0001", "account": "example-account", "nickname": "Worker", "role": "worker", "started": "2026-12-24T11:00:00Z"},
+        {"sessionId": "s-0002", "account": "example-account", "nickname": "Reviewer", "role": "reviewer", "started": "2026-12-25T11:00:00Z", "ended": "2026-12-25T12:00:00Z", "mayAccept": true}
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
+    },
+    "m0n1p2": {
+      "machine": "local",
+      "account": "",
+      "worktree": "",
+      "base": "",
+      "chats": [],
+      "question": {"text": "Which branch?", "at": "2026-12-25T09:00:00Z"},
+      "queued": false,
+      "auto": false
+    }
+  }
+}

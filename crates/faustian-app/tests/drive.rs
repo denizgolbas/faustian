@@ -2408,8 +2408,7 @@ fn the_right_panel_lists_the_files_the_chats_edits_changed() {
                 "timeout_ms": 20000}),
         )?;
         assert_eq!(devret["text"], "none", "{devret}");
-        // The panel opens on "Değişiklikler" (the app's `compat.js`; v2's "Önizleme" has
-        // nothing behind it and is hidden).
+        // The panel says that no file changed yet, under design/'s "Değişen dosyalar".
         let none = r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ctxp .pane .empty", "timeout_ms": 20000}),
@@ -2743,18 +2742,17 @@ fn the_right_panel_lists_the_chats_subagents() {
     let steps = (|| {
         chat(&r, "merhaba")?;
         send(&r, "run-subagent")?;
-        let tab = r
+        let head = r
             .call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": "#root .ctxp .aj-tabs a:nth-child(3)",
-                "text": "Alt ajanlar1", "timeout_ms": 20000}),
+                json!({"island": "shell", "selector": "#root .ctxp .fa-subs .fa-sec",
+                "text": "Alt ajanlar· 1", "timeout_ms": 20000}),
             )
             .map_err(|e| format!("the subagent is not counted: {e}"))?;
-        assert_eq!(tab["text"], "Alt ajanlar1", "{tab}");
+        assert_eq!(head["text"], "Alt ajanlar· 1", "{head}");
         let rows = r.call(
             "island.eval",
-            json!({"island": "shell", "js": "document.querySelector('#root .ctxp .aj-tabs a:nth-child(3)').click(); \
-                return [...document.querySelectorAll('#root .ctxp .pane .file')].map(f => f.textContent);"}),
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('#root .ctxp .fa-subs .file')].map(f => f.textContent);"}),
         )?;
         assert_eq!(
             rows,
@@ -2808,21 +2806,21 @@ fn the_right_panel_follows_the_shown_chat() {
             )
             .map_err(|e| format!("{selector} {text:?}: {e}"))
         };
-        const FILES: &str = "#root .ctxp .aj-tabs a:nth-child(2)";
-        const SUBS: &str = "#root .ctxp .aj-tabs a:nth-child(3)";
+        const FILES: &str = "#root .ctxp .fa-files";
+        const SUBS: &str = "#root .ctxp .fa-subs";
+        // A section's rows (or its line when it has none); none when the section is not drawn.
         let tab = |sel: &str| -> Result<Value, String> {
             shell(&format!(
-                "document.querySelector({}).click(); \
-                 return [...document.querySelectorAll('#root .ctxp .pane .file, #root .ctxp .pane .empty')] \
+                "return [...document.querySelectorAll({0} + ' .file, ' + {0} + ' .empty')] \
                    .map(f => f.textContent);",
                 json!(sel)
             ))
         };
         let first = chat(&r, "merhaba")?;
         send(&r, "run-tools")?;
-        shell_wait("#root .ctxp .pane .file", "notes.md")?;
+        shell_wait("#root .ctxp .fa-files .file", "notes.md")?;
         send(&r, "run-subagent")?;
-        shell_wait(SUBS, "Alt ajanlar1")?;
+        shell_wait(SUBS, "Alt ajanlar· 1")?;
         let rows = list_until(&r, "showed the chat", "rows.length === 1")?;
         let first_name = rows[0].0.clone();
 
@@ -2838,8 +2836,9 @@ fn the_right_panel_follows_the_shown_chat() {
             "the second chat's panel"
         );
         let subs = tab(SUBS)?;
-        assert!(
-            !subs.to_string().contains("Find the start"),
+        assert_eq!(
+            subs,
+            json!([]),
             "the first chat's subagent on the second's panel: {subs}"
         );
 
@@ -2853,14 +2852,14 @@ fn the_right_panel_follows_the_shown_chat() {
         assert_eq!(clicked, "clicked");
         let back = r.event("chat_ready", after)?;
         assert_eq!(back["chat"], json!(first), "{back}");
-        shell_wait(SUBS, "Alt ajanlar1")?;
+        shell_wait(SUBS, "Alt ajanlar· 1")?;
         let subs = tab(SUBS)?;
         assert_eq!(
             subs,
             json!(["AAlt ajan · Find the startExplore1 araçBİTTİ"])
         );
         tab(FILES)?;
-        let file = shell_wait("#root .ctxp .pane .file", "notes.md")?;
+        let file = shell_wait("#root .ctxp .fa-files .file", "notes.md")?;
         assert_eq!(file["text"], "/work/notes.md+1−1", "{file}");
         Ok(())
     })();
@@ -4712,7 +4711,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         r.event("chat_ready", after)?;
         drawn(
             &r,
-            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts]",
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,set_chat_option]",
         )
         .map_err(|e| format!("the agent started without its team: {e}"))?;
         Ok(())
@@ -6509,6 +6508,57 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
     r.end(steps, "quit");
 }
 
+/// A permission question is answered with the letter its button shows (design/'s card: Y allow
+/// once, N reject), pressed on the page; a "y" in the message box is a letter of the message,
+/// not an answer. Each answer says its letter as its shortcut.
+#[test]
+fn a_permission_question_is_answered_with_its_buttons_letter() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "permission please")?;
+        let keys = r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns",
+                "until": "const k = [...document.querySelectorAll('#log .perm button[data-act=\"decide\"]')] \
+                    .map((b) => b.getAttribute('aria-keyshortcuts')); \
+                  return k.length && k.every(Boolean) ? JSON.stringify(k) : null;",
+                "timeout_ms": 20000}),
+        )?;
+        assert_eq!(keys["text"], "[\"Y\",\"N\"]", "{keys}");
+        let open = |js: &str| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": format!("{js} return !!document.querySelector('#log .perm .btns');")}),
+            )
+        };
+        let key = |k: &str| {
+            format!(
+                "new KeyboardEvent('keydown', {{ key: '{k}', bubbles: true, cancelable: true }})"
+            )
+        };
+        // Typed in the message box: still asked.
+        let typed = open(&format!(
+            "const i = document.getElementById('input'); i.focus(); i.dispatchEvent({});",
+            key("y")
+        ))?;
+        assert_eq!(
+            typed, true,
+            "a \"y\" in the message box answered the question"
+        );
+        // On the page: "n" rejects, and the agent says so.
+        open(&format!(
+            "document.activeElement.blur(); document.body.dispatchEvent({});",
+            key("n")
+        ))?;
+        drawn(&r, "echo: permission please (rejected)")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Stopping a long answer from the page: while the agent writes, the composer's button is the
 /// stop button; pressing it ends the turn (`chat.stop`, ACP `session/cancel`), the answer stops
 /// growing, the button is send again, and the next message gets its answer.
@@ -7955,6 +8005,139 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
             json!({"island": "shell", "selector": "#root > .ajan:not(.fa-pjpage) .fa-place[data-route=\"chat\"][aria-current=\"page\"]",
                 "timeout_ms": 10000}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The rail's "Projeler" against the real hub (dvvkc0): a project in the app's folder, kept as
+/// v2 keeps one (`.faustian/project` there, and its runtime file under the home's
+/// `.faustian/projects`), the files faustiand's own tests read
+/// (`crates/faustiand/tests/fixtures/projects`). The page reads it through the hub's
+/// `project.list` and `project.snapshot`: the phases, the items under them with their status,
+/// the ones that could not be read, and the picked one's details; never "Projeler okunamadı".
+/// A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let (a, b) = (e.path(), to.join(e.file_name()));
+            if e.file_type().unwrap().is_dir() {
+                copy(&a, &b);
+            } else {
+                std::fs::copy(&a, &b).unwrap();
+            }
+        }
+    }
+    copy(&fixture.join("repo"), &s.work());
+    copy(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj",
+                "until": "const e = document.querySelector('#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3'); \
+                    if (e && !/okunuyor/.test(e.textContent)) return 'empty: ' + e.textContent; \
+                    return document.querySelector('#root .ajan.fa-pjpage .fa-pj tbody tr[data-item]') ? 'items' : null;",
+                "timeout_ms": 20000}),
+        )?;
+        let seen = shell(
+            "const el = document.querySelector('#root .ajan.fa-pjpage .fa-pj'); \
+             const q = (s) => [...el.querySelectorAll(s)]; \
+             const det = el.querySelector('.fa-pj-det'); \
+             return { empty: (el.querySelector('.fa-pj-empty h3') || {}).textContent || null, \
+               meta: (el.querySelector('.fa-pj-bar .meta') || {}).textContent || null, \
+               pick: q('.fa-pj-pick option').map(o => [o.value, o.selected]), \
+               tree: q('.fa-pj-row').map(b => [b.dataset.view, b.querySelector('.ell').textContent, b.querySelector('.end').textContent]), \
+               groups: q('.fa-pj-grp td').map(t => t.textContent), \
+               rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
+               banner: (el.querySelector('.fa-pj-banner') || {}).textContent || null, \
+               det: det ? [det.querySelector('h2').textContent, det.querySelectorAll('.crit').length, (det.querySelector('.fa-pj-who .nm') || {}).textContent || null] : null };",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-from-hub.png")}),
+        )?;
+        assert_eq!(
+            seen["empty"],
+            Value::Null,
+            "no \"Projeler okunamadı\": {seen}"
+        );
+        assert_eq!(
+            seen["meta"], "Örnek proje: v2 ile aynı okuma · 8 madde · 1 incelemede · 2 okunamadı",
+            "{seen}"
+        );
+        // The goal's children: the one with items is a phase; the others are items of their own.
+        assert_eq!(
+            seen["tree"][1],
+            json!(["phase:d4e5f6", "Hub: projects service", "3"]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["groups"],
+            json!(["Hub: projects service", "Okunamayanlar"]),
+            "{seen}"
+        );
+        // Each item with the status its file says, its criteria as the hub read them, its PR.
+        let rows: Vec<Value> = seen["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| json!([r[0], r[2], r[3], r[4]]))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                json!(["a1b2c3", "Kabul edildi", "2/2", "#165"]),
+                json!(["r9s8t7", "Kabul edildi", "—", "—"]),
+                json!(["q3r4s5", "Bırakıldı", "—", "—"]),
+                json!(["h7j8k9", "Yapılacak", "—", "—"]),
+                json!(["m0n1p2", "Bitti", "—", "—"]),
+                json!(["t6v7w8", "İncelemede", "0/1", "—"]),
+                json!(["bad001", "Okunamadı", "—", "—"]),
+                json!(["bad002", "Okunamadı", "—", "—"]),
+            ],
+            "{seen}"
+        );
+        assert!(
+            seen["banner"]
+                .as_str()
+                .is_some_and(|b| b.starts_with("2 madde okunamadı.")),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["det"],
+            json!([
+                "Tasarım sistemi: belirteçler (tokens) ve bileşenler",
+                2,
+                "agent Sonnet (a1b2c3)"
+            ]),
+            "{seen}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

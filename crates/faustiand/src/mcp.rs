@@ -88,6 +88,7 @@ pub fn tools() -> Value {
         from_ops("chat.stop"),
         from_ops("chat.flag"),
         from_ops("accounts.list"),
+        from_ops("chat.setOption"),
     ])
 }
 
@@ -120,7 +121,27 @@ fn from_ops(name: &str) -> Value {
     if let Some(required) = schema["required"].as_array_mut() {
         required.retain(|r| r.as_str().is_none_or(|r| !cli.iter().any(|c| c == r)));
     }
-    json!({"name": op["tool"], "description": op["description"], "inputSchema": schema})
+    let description = agents_words(name).map_or_else(|| op["description"].clone(), |d| json!(d));
+    json!({"name": op["tool"], "description": description, "inputSchema": schema})
+}
+
+/// A tool's words where an agent gets less than the op's caller: `list_accounts` gives no
+/// sign-in command, `auth` or `setup` ([`crate::hub`]'s team tools), so its words do not name
+/// them.
+fn agents_words(op: &str) -> Option<&'static str> {
+    (op == "accounts.list").then_some(
+        "The agent accounts set up in Faustian, with each one's group, plan and usage limits \
+         (percent used, when the limit resets) where its tool reports them. Its label is its \
+         name; color (#rrggbb), group, defaultModel and defaultEffort are its card's, when it \
+         says them. An account with a zero balance (balanceEmpty, balanceNote) is still usable: \
+         it runs free models; prefer one with credit for paid models. An account's rateLimit \
+         {status: allowed, allowed_warning or rejected; type: five_hour, seven_day…; \
+         utilization: its type's window's; resetsAt (ms); windows: each window by its type, \
+         {utilization?, resetsAt? (ms), status?}; seenAt (ms)} is what its agents last said of \
+         its rate limit, allowed again without utilization once its resetsAt has passed; limit \
+         and resetsAt say an account whose last turn stopped at its limit. One not signed in \
+         has signedIn false and signInNote: the user signs it in.",
+    )
 }
 
 /// The hub op behind a tool.
@@ -134,6 +155,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "stop" => Some("team.stopTurn"),
         "set_chat_flag" => Some("team.flag"),
         "list_accounts" => Some("team.accounts"),
+        "set_chat_option" => Some("team.option"),
         _ => None,
     }
 }
@@ -280,11 +302,17 @@ mod tests {
                 .iter()
                 .find(|o| o.tool == Some(name))
                 .unwrap_or_else(|| panic!("{name} is no tool of the op table"));
-            if ["wait_reply", "stop", "set_chat_flag", "list_accounts"].contains(&name) {
+            if [
+                "wait_reply",
+                "stop",
+                "set_chat_flag",
+                "list_accounts",
+                "set_chat_option",
+            ]
+            .contains(&name)
+            {
                 let schema = &t["inputSchema"];
-                let mut args: Vec<&str> =
-                    op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
-                args.sort_unstable();
+                let args: Vec<&str> = op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
                 let props = schema["properties"].as_object().unwrap();
                 assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), args);
                 let required: Vec<&str> = op
@@ -295,7 +323,8 @@ mod tests {
                     .collect();
                 assert_eq!(schema["required"], json!(required), "{name}");
                 assert_eq!(schema["additionalProperties"], false, "{name}");
-                assert_eq!(t["description"], op.description, "{name}");
+                let words = agents_words(op.name).unwrap_or(op.description);
+                assert_eq!(t["description"], words, "{name}");
             }
             assert!(!names.contains(&name), "{name} twice");
             names.push(name);
@@ -310,7 +339,8 @@ mod tests {
                 "wait_reply",
                 "stop",
                 "set_chat_flag",
-                "list_accounts"
+                "list_accounts",
+                "set_chat_option"
             ]
         );
         // The table's limits come along: the team waits as long as they say at most.
@@ -318,6 +348,16 @@ mod tests {
         assert_eq!(wait["maximum"], json!(team::limits::WAIT_MAX));
         let flag = &tools[6]["inputSchema"]["properties"]["flag"];
         assert_eq!(flag["enum"], json!(["starred", "important"]));
+    }
+
+    /// What an agent never gets is not named in its tool's words either.
+    #[test]
+    fn list_accounts_names_nothing_its_agent_does_not_get() {
+        let words = from_ops("accounts.list")["description"].to_string();
+        for field in ["signIn ", "signIn {", "setup", "auth", "keychain", "folder"] {
+            assert!(!words.contains(field), "{field:?}: {words}");
+        }
+        assert!(words.contains("rateLimit") && words.contains("signInNote"));
     }
 
     /// An argument for the user's terminal only is not the agent's.

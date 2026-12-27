@@ -136,6 +136,11 @@
       set(el, "role", "group");
       set(el, "aria-label", permName(el));
     }
+    // An answer's letter (`.fa-key`, hidden from a reader) is its key: said as its shortcut.
+    for (const b of log.querySelectorAll(".perm .btns button[data-act='decide']")) {
+      const key = b.querySelector(":scope > .fa-key");
+      if (key) set(b, "aria-keyshortcuts", clean(key.textContent));
+    }
     for (const el of document.querySelectorAll(TOGGLE)) {
       set(el, "role", "button");
       set(el, "tabindex", "0");

@@ -65,7 +65,8 @@ struct Inner {
     next_sub: u64,
 }
 
-/// The hub's terminals.
+/// The hub's terminals (a clone shares them).
+#[derive(Clone)]
 pub struct Terms {
     inner: Arc<Mutex<Inner>>,
     /// `PATH` for the programs terminals run; `None`: the hub's own.
@@ -126,6 +127,32 @@ impl Terms {
             )),
         };
         conn.reply(id, r);
+    }
+
+    /// The hub is stopping: every terminal is hung up, gets at most `grace` to end, then what is
+    /// left of each process group is killed, so no shell outlives the hub.
+    pub fn close_all(&self, grace: Duration) {
+        let terms: Vec<Arc<Terminal>> = std::mem::take(&mut self.lock().terms)
+            .into_values()
+            .map(|e| e.terminal)
+            .collect();
+        for t in &terms {
+            t.close();
+        }
+        let deadline = std::time::Instant::now() + grace;
+        for t in &terms {
+            t.wait_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+        }
+        for t in &terms {
+            t.kill();
+        }
+    }
+
+    /// [`Terms::close_all`] on a blocking thread: the async task that awaits it, and what is
+    /// joined with it (the agents ending as the hub stops), go on meanwhile.
+    pub async fn close_all_async(&self, grace: Duration) {
+        let terms = self.clone();
+        let _ = tokio::task::spawn_blocking(move || terms.close_all(grace)).await;
     }
 
     /// A connection ended: its watchers stop; the terminals go on.
@@ -532,5 +559,78 @@ mod tests {
             exit_json(&e),
             json!({"code": 1, "closed": true, "signal": "Hangup"})
         );
+    }
+
+    /// The hub stops: closing its terminals waits on a blocking thread, so the agents' ending
+    /// joined with it goes on meanwhile and the two grace times do not add up. (On a
+    /// one-thread runtime: a wait on the async thread would hold the other branch for the grace
+    /// time.)
+    #[cfg(unix)]
+    #[test]
+    fn closing_every_terminal_lets_the_rest_of_the_stop_go_on() {
+        use faustian_term::Output;
+        use std::time::Instant;
+        let home = tempfile::tempdir().unwrap();
+        let terms = Terms::new(None, None, Arc::new(|| {}));
+        // A program that ignores the hang-up: closing it takes the whole grace time.
+        let opened = terms
+            .open(
+                json!({
+                    "cmd": "/bin/sh",
+                    "args": ["-c", "trap '' HUP; echo ready; exec sleep 30"],
+                    "cwd": home.path(),
+                    "env": {"HOME": home.path(), "ENV": ""},
+                    "cols": 80,
+                    "rows": 24,
+                })
+                .as_object()
+                .unwrap(),
+            )
+            .unwrap();
+        let term = opened["term"].as_str().unwrap().to_string();
+        let terminal = terms.lock().terms[&term].terminal.clone();
+        let (start, viewer) = terminal.attach(Some(0));
+        let mut seen = match start {
+            faustian_term::Start::Replay { data, .. } => data,
+            faustian_term::Start::Snapshot(s) => s.ansi,
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while !String::from_utf8_lossy(&seen).contains("ready") {
+            let left = until.saturating_duration_since(Instant::now());
+            match viewer.recv_timeout(left) {
+                Ok(Output::Bytes { data, .. }) => seen.extend(data),
+                other => panic!("no \"ready\" within 10 s: {other:?}"),
+            }
+        }
+        drop(viewer);
+        drop(terminal);
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let began = Instant::now();
+        let (closed, other) = rt.block_on(async {
+            tokio::join!(
+                async {
+                    terms.close_all_async(Duration::from_secs(1)).await;
+                    Instant::now()
+                },
+                async {
+                    tokio::task::yield_now().await;
+                    Instant::now()
+                },
+            )
+        });
+        assert!(
+            closed - began >= Duration::from_millis(900),
+            "the hang-up is ignored, so the grace time is waited"
+        );
+        assert!(
+            other - began < Duration::from_millis(500),
+            "the other branch waited {:?} for the terminals",
+            other - began
+        );
+        assert_eq!(terms.running(), 0);
     }
 }

@@ -1408,6 +1408,12 @@ impl Hub {
         while ending.join_next().await.is_some() {}
     }
 
+    /// Ends every terminal (the hub is stopping): a hang-up, at most a second, then a kill of
+    /// what is left of their process groups ([`crate::term::Terms::close_all`]).
+    pub async fn close_terminals(&self) {
+        self.terms.close_all_async(Duration::from_secs(1)).await;
+    }
+
     fn find<'a>(chats: &'a mut BTreeMap<String, Entry>, name: &str) -> Option<&'a mut Entry> {
         if chats.contains_key(name) {
             return chats.get_mut(name);
@@ -3316,6 +3322,9 @@ impl Handler for Hub {
             "chats.history" => Ok(self.history(&args)),
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
+            op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
+                crate::projects::call(op, &args, places::home().as_deref())
+            }),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
             "chat.unqueue" => self.unqueue(&args),
