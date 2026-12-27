@@ -5,10 +5,11 @@
 //! not saved (`persistSession: false`) and no chat is made, so no empty chat is left anywhere.
 //!
 //! The hub never reads, writes or carries the key: whether it was renewed is what the agent
-//! says. A session that opens is a renewal; one refused as not signed in (ACP `authRequired`,
-//! or the agent saying it is signed out), or one that could not open at all, is a failed one,
-//! and the account is then marked as needing its sign-in ("Giriş yap": `signedIn` false, with
-//! `signIn`), never left as it was.
+//! says. A session that opens is a renewal. One refused as not signed in (ACP `authRequired`,
+//! or the agent saying it is signed out) marks the account as needing its sign-in ("Giriş
+//! yap": `signedIn` false, with `signIn`). One that could not start or open in time says
+//! nothing of the sign-in (an offline computer, say): it is only logged and tried again after
+//! [`RETRY`].
 //!
 //! Which accounts ([`due`]): signed in as far as the hub knows ([`Hub::may_start_as`]), none of
 //! its chats at work, and none used for [`IDLE`] (nor renewed in that time). Each account is
@@ -108,33 +109,36 @@ impl Hub {
         }
     }
 
-    /// One try at renewing `account`'s key; a failed one marks it as needing its sign-in.
+    /// One try at renewing `account`'s key. Refused as signed out, it marks the account as
+    /// needing its sign-in; one that could not start or open in time is only logged, and tried
+    /// again after [`RETRY`] (an offline computer would otherwise show every account signed out).
     async fn renew(self: Arc<Self>, account: String) {
         let started = Instant::now();
-        let ok = self.renew_once(&account).await;
+        let outcome = self.renew_once(&account).await;
         {
             let mut all = self.renewals.lock().unwrap();
             let r = all.entry(account.clone()).or_default();
             r.busy = false;
-            if ok {
+            if outcome == Outcome::Renewed {
                 r.renewed = Some(crate::chats::now_ms());
             }
         }
         (self.say)(
             "accounts.renew",
-            json!({"account": account, "renewed": ok, "ms": started.elapsed().as_millis() as u64}),
+            json!({"account": account, "outcome": outcome.word(),
+                "ms": started.elapsed().as_millis() as u64}),
         );
-        if !ok {
+        if outcome == Outcome::SignedOut {
             self.auth_refused(&account);
         }
     }
 
     /// Opens a session of `account`'s agent (no message, not saved), lets it run [`SETTLE`] and
-    /// ends it: whether it opened, and its agent did not say it is signed out.
-    async fn renew_once(self: &Arc<Self>, account: &str) -> bool {
+    /// ends it.
+    async fn renew_once(self: &Arc<Self>, account: &str) -> Outcome {
         let dir = self.root.join("renew");
         if faustian_hub_life::paths::ensure_private_dir(&dir).is_err() {
-            return false;
+            return Outcome::Failed;
         }
         let opts = ClaudeOpts {
             data_root: self.root.clone(),
@@ -143,22 +147,27 @@ impl Hub {
             ..ClaudeOpts::default()
         };
         let Ok(spec) = agent::claude_spec(&opts) else {
-            return false;
+            return Outcome::Failed;
         };
-        let Ok(Ok((agent, mut events))) =
-            tokio::time::timeout(LIMIT, Agent::start(spec, PermissionPolicy::Reject)).await
-        else {
-            return false;
+        let limit = super::start_limit().min(LIMIT);
+        let started =
+            tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Reject)).await;
+        let (agent, mut events) = match started {
+            Ok(Ok(started)) => started,
+            Ok(Err(e)) if e.is_auth_required() => return Outcome::SignedOut,
+            _ => return Outcome::Failed,
         };
         let session = SessionOpts {
             persist: false,
             ..SessionOpts::default()
         };
-        let mut ok = matches!(
-            tokio::time::timeout(LIMIT, agent.new_session(&dir, &session)).await,
-            Ok(Ok(_))
-        );
-        if ok {
+        let mut outcome = match tokio::time::timeout(limit, agent.new_session(&dir, &session)).await
+        {
+            Ok(Ok(_)) => Outcome::Renewed,
+            Ok(Err(e)) if e.is_auth_required() => Outcome::SignedOut,
+            _ => Outcome::Failed,
+        };
+        if outcome == Outcome::Renewed {
             let settle = tokio::time::sleep(SETTLE);
             tokio::pin!(settle);
             loop {
@@ -166,11 +175,13 @@ impl Hub {
                     () = &mut settle => break,
                     ev = events.recv() => match ev {
                         Some(AgentEvent::Auth { kind, label }) => {
-                            ok &= kind != "none";
+                            if kind == "none" {
+                                outcome = Outcome::SignedOut;
+                            }
                             self.auth_said_now(account.to_string(), kind, label);
                         }
                         Some(AgentEvent::Exited { .. }) | None => {
-                            ok = false;
+                            outcome = Outcome::Failed;
                             break;
                         }
                         Some(_) => {}
@@ -179,7 +190,28 @@ impl Hub {
             }
         }
         agent.shutdown_with(Duration::from_secs(1)).await;
-        ok
+        outcome
+    }
+}
+
+/// How a renewal ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// Its session opened (and its agent did not say it is signed out).
+    Renewed,
+    /// Refused as signed out: ACP `authRequired`, or its agent said so.
+    SignedOut,
+    /// It could not start or open in time, or ended meanwhile: nothing is known of its sign-in.
+    Failed,
+}
+
+impl Outcome {
+    fn word(self) -> &'static str {
+        match self {
+            Outcome::Renewed => "renewed",
+            Outcome::SignedOut => "signed_out",
+            Outcome::Failed => "failed",
+        }
     }
 }
 

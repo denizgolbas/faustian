@@ -2,7 +2,8 @@
 //! when the app looks at the accounts, each signed-in account none of whose chats was used for
 //! hours gets a session of its agent opened, with no message, and ended; no chat is left, and
 //! it is tried at most once in half an hour. A renewal its agent refuses as signed out marks
-//! the account as needing its sign-in. Only the stand-in agent: no real `claude`, no key read.
+//! the account as needing its sign-in; one that does not open in time leaves it as it was. Only
+//! the stand-in agent: no real `claude`, no key read.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -31,9 +32,27 @@ fn opts(root: &Root, client: &str, role: Option<Role>) -> HubOpts {
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .own_home()
             .env("FAUSTIAN_TEST_OPS", "1")
+            // An agent's start may take this long (here: a renewal that does not open).
+            .env("FAUSTIAN_AGENT_START_MS", "2000")
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     o
+}
+
+/// Each account's renewals once none runs.
+async fn renewals_done(c: &HubClient) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            check.tick().await;
+            let r = renewals(c).await;
+            if r.as_object().unwrap().values().all(|a| a["busy"] == false) {
+                return r;
+            }
+        }
+    })
+    .await
+    .expect("the tries end")
 }
 
 /// An account folder whose `.claude.json` is `claude` (none: an empty folder).
@@ -109,18 +128,7 @@ async fn an_unused_accounts_key_is_renewed_in_the_background_once_in_half_an_hou
         (&json!(1), &json!(1), None, None),
         "{tried}"
     );
-    let mut check = tokio::time::interval(Duration::from_millis(100));
-    let done = tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
-            check.tick().await;
-            let r = renewals(&app).await;
-            if r["claude"]["busy"] == false && r["claude-out"]["busy"] == false {
-                return r;
-            }
-        }
-    })
-    .await
-    .expect("both tries end");
+    let done = renewals_done(&app).await;
     assert_eq!(
         (&done["claude"]["renewed"], &done["claude-out"]["renewed"]),
         (&json!(true), &json!(false)),
@@ -163,5 +171,36 @@ async fn an_unused_accounts_key_is_renewed_in_the_background_once_in_half_an_hou
         let alive = unsafe { libc::kill(pid, 0) == 0 };
         assert!(!alive, "the renewal's agent {pid} still runs");
     }
+    app.call_raw("hub.stop", json!({})).await.unwrap();
+}
+
+/// A renewal that does not open in time says nothing of the sign-in (an offline computer, say):
+/// the account stays as it was, not marked signed out, and is tried again only after half an
+/// hour.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renewal_that_does_not_open_in_time_leaves_the_account_as_it_was() {
+    let dir = scratch();
+    // The stand-in never answers a session opened under a folder named so: the renewal's is.
+    let root = Root::from_flag(dir.path().join("no-answer"));
+    account(
+        root.path(),
+        "claude",
+        Some(json!({"oauthAccount": {"accountUuid": "uuid-test"}})),
+    );
+    let app = HubClient::connect(opts(&root, "faustian-app", Some(Role::Ui)))
+        .await
+        .unwrap();
+    app.call_raw("accounts.list", json!({})).await.unwrap();
+    assert_eq!(renewals(&app).await["claude"]["tries"], 1);
+    let done = renewals_done(&app).await;
+    assert_eq!(done["claude"]["renewed"], false, "{done}");
+    let row = row(&app, "claude").await;
+    assert_eq!(row["signedIn"], true, "not marked signed out: {row}");
+    assert!(row.get("signIn").is_none(), "{row}");
+    assert_eq!(
+        renewals(&app).await["claude"]["tries"],
+        1,
+        "not tried again within half an hour"
+    );
     app.call_raw("hub.stop", json!({})).await.unwrap();
 }
