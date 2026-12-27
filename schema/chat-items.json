@@ -105,7 +105,7 @@
         },
         "attachments": {
           "type": "array",
-          "description": "What came with the message (chat.send, agent.start): files by their path, and pasted images kept under the hub's data root.",
+          "description": "What came with the message (chat.send, agent.start): files by their path, and pasted ones; what came from outside the chat's folder copied into its .faustian/attachments (which ignores itself in git).",
           "items": {
             "$ref": "#/$defs/Attachment"
           }
@@ -126,7 +126,7 @@
             "file",
             "image"
           ],
-          "description": "file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take, kept by the hub; image: a pasted image, its bytes kept by the hub."
+          "description": "file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take; image: a pasted image."
         },
         "name": {
           "type": "string",
@@ -134,7 +134,15 @@
         },
         "path": {
           "type": "string",
-          "description": "Its full path: the file's own, or where the hub keeps the pasted bytes."
+          "description": "Its full path: the file's own, or where the hub keeps its copy."
+        },
+        "rel": {
+          "type": "string",
+          "description": "Its path from the chat's folder (/ between parts), when it is in it: what the message line shows after an @, and the name the agent's link has (.faustian/attachments/<name> for a copy)."
+        },
+        "kept": {
+          "type": "boolean",
+          "description": "true: the hub made this copy (pasted bytes, or a file from outside the chat's folder) in the folder's .faustian/attachments; it goes with the chat (chat.forget) unless another chat still names it. Absent for the user's own file."
         },
         "mimeType": {
           "type": "string",
@@ -143,7 +151,7 @@
         "size": {
           "type": "integer",
           "minimum": 0,
-          "description": "The pasted bytes' count."
+          "description": "The copy's bytes' count."
         }
       },
       "required": [

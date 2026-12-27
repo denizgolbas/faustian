@@ -6,6 +6,7 @@
 //! | `accounts.quotaWarn` | 80, 95 | 50–99, one to four of them | percent | K |
 //! | `accounts.usageInterval` | 5 | 1–60 | min | N |
 //! | `chats.sleepAfterMinutes` | 15 | 0 (off)–1440 | min | N |
+//! | `chat.dropMax` | 50 | 1–500 | MB | N |
 //!
 //! `accounts.quotaWarn`: the shares of a usage window (what an agent said of it) at which the
 //! account is warned, once each in a window's period (`Hub::quota_heard`).
@@ -75,7 +76,17 @@ pub const SLEEP_AFTER: Spec = Spec {
     unit: "min",
 };
 
-const ALL: [Spec; 3] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL, SLEEP_AFTER];
+/// The most a file dropped or pasted into a message may be (v2's `MAX_DROP`), in MB of
+/// 1024 × 1024 bytes: one past it is refused, naming this row ([`crate::attach`]).
+pub const DROP_MAX: Spec = Spec {
+    key: "chat.dropMax",
+    default: Some(50),
+    min: 1,
+    max: 500,
+    unit: "MB",
+};
+
+const ALL: [Spec; 4] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL, SLEEP_AFTER, DROP_MAX];
 /// The rows whose value is a list.
 const LISTS: [Spec; 1] = [QUOTA_WARN];
 
@@ -153,6 +164,11 @@ pub fn parallel_per_account(src: &dyn LimitSource) -> Result<Option<usize>, Limi
 /// `chats.sleepAfterMinutes`: how long an idle chat stays awake; 0: it never sleeps.
 pub fn sleep_after(src: &dyn LimitSource) -> Result<u64, LimitError> {
     Ok(read(src, SLEEP_AFTER)?.unwrap_or(0) as u64)
+}
+
+/// `chat.dropMax`: the most bytes a file dropped or pasted into a message may be.
+pub fn drop_max(src: &dyn LimitSource) -> Result<u64, LimitError> {
+    Ok(read(src, DROP_MAX)?.unwrap_or(50) as u64 * 1024 * 1024)
 }
 
 /// `accounts.quotaWarn`: the shares (percent) at which an account is warned, lowest first, each
@@ -308,6 +324,27 @@ mod tests {
         l.set_unchecked(SLEEP_AFTER.key, 5000);
         assert!(
             sleep_after(&l).is_err(),
+            "a stored value out of range is not run on"
+        );
+    }
+
+    #[test]
+    fn a_dropped_file_may_be_50_mb_until_another_most_is_set() {
+        let mut l = MemLimits::default();
+        assert_eq!(drop_max(&l), Ok(50 * 1024 * 1024), "v2's MAX_DROP");
+        l.set(DROP_MAX.key, 1).unwrap();
+        assert_eq!(drop_max(&l), Ok(1024 * 1024));
+        l.set(DROP_MAX.key, 500).unwrap();
+        for out in [0, 501] {
+            assert!(
+                l.set(DROP_MAX.key, out).is_err(),
+                "{out}: refused, not clipped"
+            );
+        }
+        assert_eq!(drop_max(&l), Ok(500 * 1024 * 1024));
+        l.set_unchecked(DROP_MAX.key, 9000);
+        assert!(
+            drop_max(&l).is_err(),
             "a stored value out of range is not run on"
         );
     }

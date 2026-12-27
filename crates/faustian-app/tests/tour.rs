@@ -2107,7 +2107,8 @@ fn an_image_with_a_message(w: &Words) {
         hear(d)?;
 
         // A file that is no image: a named chip with a file's mark, and a reader is told.
-        // Sent, the agent gets a link to the hub's copy, and the message lists it as a file.
+        // Sent, the agent gets a link to the hub's copy in the chat's folder, and the message
+        // lists it as a file, by its path from the folder.
         let off = |name: &str| format!("{}: {name}", w.remove);
         paste(d, "notes.pdf", "application/pdf")?;
         d.there("chat", "#composer .fa-attach .fa-chip.ready")?;
@@ -2124,14 +2125,14 @@ fn an_image_with_a_message(w: &Words) {
             "▤"
         );
         heard(d, &format!("{}: notes.pdf", w.attached))?;
-        say(d, "dosya", "[link notes.pdf file://")?;
+        say(d, "dosya", "[link .faustian/attachments/notes.pdf file://")?;
         assert_eq!(
             d.chat(
                 "const u = [...document.querySelectorAll('#log .user')].pop(); \
                  return [...u.querySelectorAll('.fa-sent .fa-chip')].map((c) => \
                    c.getAttribute('aria-label'));"
             )?,
-            json!([format!("{}: notes.pdf", w.file)])
+            json!([format!("{}: @.faustian/attachments/notes.pdf", w.file)])
         );
 
         // An image: a named chip, and a reader is told.
@@ -2206,17 +2207,23 @@ fn an_image_with_a_message(w: &Words) {
                 "list",
                 w.sent,
                 [
-                    ["listitem", format!("{}: shot.png", w.image)],
-                    ["listitem", format!("{}: dropped.png", w.image)]
+                    [
+                        "listitem",
+                        format!("{}: @.faustian/attachments/shot.png", w.image)
+                    ],
+                    [
+                        "listitem",
+                        format!("{}: @.faustian/attachments/dropped.png", w.image)
+                    ]
                 ],
                 0
             ])
         );
         no_turkish_left(d, w, "with an image sent")?;
 
-        // An image the hub cannot keep (its folder for them is gone, a file stands in its
-        // place): the message comes back into the box, and the box says why, as a status.
-        let kept = s.home().join("attachments");
+        // An image the hub cannot keep (the chat's folder for copies is gone, a file stands in
+        // its place): the message comes back into the box, and the box says why, as a status.
+        let kept = s.user().join(".faustian").join("attachments");
         std::fs::remove_dir_all(&kept).map_err(|e| e.to_string())?;
         std::fs::write(&kept, "").map_err(|e| e.to_string())?;
         paste(d, "again.png", "image/png")?;

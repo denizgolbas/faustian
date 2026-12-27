@@ -388,7 +388,7 @@ pub struct UserItem {
     #[serde(rename = "textBytes")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_bytes: Option<u64>,
-    /// What came with the message (chat.send, agent.start): files by their path, and pasted images kept under the hub's data root.
+    /// What came with the message (chat.send, agent.start): files by their path, and pasted ones; what came from outside the chat's folder copied into its .faustian/attachments (which ignores itself in git).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<Attachment>>,
 }
@@ -396,17 +396,23 @@ pub struct UserItem {
 /// An attachment of a user message, as the hub keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Attachment {
-    /// file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take, kept by the hub; image: a pasted image, its bytes kept by the hub.
+    /// file: a file the user attached by its path, or pasted bytes of a type that is no image the agents take; image: a pasted image.
     pub kind: AttachmentKind,
     /// Its name (the file's, or the pasted one's).
     pub name: String,
-    /// Its full path: the file's own, or where the hub keeps the pasted bytes.
+    /// Its full path: the file's own, or where the hub keeps its copy.
     pub path: String,
+    /// Its path from the chat's folder (/ between parts), when it is in it: what the message line shows after an @, and the name the agent's link has (.faustian/attachments/<name> for a copy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rel: Option<String>,
+    /// true: the hub made this copy (pasted bytes, or a file from outside the chat's folder) in the folder's .faustian/attachments; it goes with the chat (chat.forget) unless another chat still names it. Absent for the user's own file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<bool>,
     /// The type of what was pasted (an image's is image/png, image/jpeg, image/gif or image/webp).
     #[serde(rename = "mimeType")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
-    /// The pasted bytes' count.
+    /// The copy's bytes' count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
 }
