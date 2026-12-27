@@ -106,7 +106,7 @@
   /** A permission request: what it wants (the hub's title under it when it says more than what is asked), what is asked, then its buttons, or the decision once it is made. */
   function permissionHtml(item) {
     const why = item.title && !(item.detail && item.title.includes(item.detail)) ? `<div class="why">${esc(item.title)}</div>` : '';
-    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum" title="${esc(item.title || '')}">${esc(permAsk(item))}</span>${item.openFrom ? ` <button class="btn" data-act="openFrom" data-item="${esc(item.id)}">${esc(T('handedFromOpen'))}</button>` : ''}</div>${why}${ioBox(item.id, [['IN', item.detail]])}${item.decision
+    return `<div class="perm" data-kind="${esc(item.toolKind || '')}"><div class="head"><b>${esc(T('permission'))}</b><span class="sum" title="${esc(item.title || '')}">${esc(permAsk(item))}</span>${item.openFrom ? ` <button class="btn" data-act="openFrom" data-item="${esc(item.id)}"${item.args && item.args.fromName ? ` aria-label="${esc(T('handedFromOpen') + ': ' + item.args.fromName)}"` : ''}>${esc(T('handedFromOpen'))}</button>` : ''}</div>${why}${ioBox(item.id, [['IN', item.detail]])}${item.decision
       ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
       : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}" data-kind="${esc(o.kind || '')}">${permOption(item, o)}</button>`).join('')}</div>`}</div>`;
   }

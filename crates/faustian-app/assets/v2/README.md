@@ -248,3 +248,4 @@ again. v2 itself (`main`) is not touched.
 - `chat.js`, a permission card: when it has `openFrom` (fa-chat-pane sets it on a reach card, b3:
   another chat asks to reach this one), a "Sohbeti aç" (`T('handedFromOpen')`) after its line,
   `data-act="openFrom"`, which posts `{type: "openFrom", item}`: the chat that asks is shown.
+  Its `aria-label` names that chat ("Sohbeti aç: Sohbet 2", from `args.fromName`).
