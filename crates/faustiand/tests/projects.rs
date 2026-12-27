@@ -2601,3 +2601,85 @@ async fn an_accepted_item_says_so_in_its_agents_chat() {
         (&json!("accepted"), &json!("accepted"), &json!("accepted"))
     );
 }
+
+/// The context a worker starts with is v2's, word for word, on the inputs of
+/// prompts-cases.json (v2-golden.js writes what v2 says in prompts.json): v2's own context test's
+/// (12,000 at most; the item, its numbered criteria, the branch and the protocol always there;
+/// ancestors and results cut from the middle), one with no branch, criteria or description and
+/// Turkish words, one whose limit leaves the middle little room, and one whose limit cuts the end.
+#[test]
+fn a_workers_context_is_what_v2_gives_it() {
+    use faustiand::projects::prompt::{Named, Worker, worker};
+    fn as_named(n: &[String; 5]) -> Named<'_> {
+        Named {
+            number: &n[0],
+            title: &n[1],
+            status: &n[2],
+            description: &n[3],
+            result: &n[4],
+        }
+    }
+    let cases: Vec<Value> =
+        serde_json::from_slice(&std::fs::read(fixture().join("prompts.json")).unwrap()).unwrap();
+    assert_eq!(cases.len(), 4, "the contexts are there");
+    let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let mut texts = Vec::new();
+    for case in &cases {
+        let c = &case["input"];
+        // Owned strings first: Worker borrows them.
+        let named =
+            |v: &Value| ["number", "title", "status", "description", "result"].map(|k| s(v, k));
+        let list =
+            |k: &str| -> Vec<[String; 5]> { c[k].as_array().unwrap().iter().map(named).collect() };
+        let (item, ancestors, deps, siblings) = (
+            named(&c["item"]),
+            list("ancestors"),
+            list("deps"),
+            list("siblings"),
+        );
+        let criteria: Vec<String> = c["item"]["criteria"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| s(x, "text"))
+            .collect();
+        let number = s(c, "number");
+        let w = Worker {
+            project_title: c["project"]["title"].as_str().unwrap(),
+            item: Named {
+                number: &number,
+                ..as_named(&item)
+            },
+            criteria: criteria.iter().map(String::as_str).collect(),
+            ancestors: ancestors.iter().map(as_named).collect(),
+            deps: deps.iter().map(as_named).collect(),
+            siblings: siblings.iter().map(as_named).collect(),
+            branch: c["branch"].as_str().unwrap(),
+            worktree: c["worktree"].as_str().unwrap(),
+            limit: c["limit"].as_u64().unwrap() as usize,
+        };
+        let got = worker(&w);
+        let want = case["text"].as_str().unwrap();
+        assert!(
+            got == want,
+            "limit {}: v3 says\n{got}\n\nv2 says\n{want}",
+            w.limit
+        );
+        texts.push(got);
+    }
+    // v2's own checks on its context test's input.
+    let p = &texts[0];
+    assert!(p.encode_utf16().count() <= 12000);
+    for part in [
+        "1. one",
+        "2. two",
+        "faustian/login-x",
+        "ITEM: done:",
+        ".faustian/project/",
+    ] {
+        assert!(p.contains(part), "{part} always fits");
+    }
+    for part in ["[…]", "Web", "Header"] {
+        assert!(p.contains(part), "cut from the middle: {part}");
+    }
+}
