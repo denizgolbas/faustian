@@ -3403,7 +3403,11 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     assert_eq!(state_of(&out)["areaData"]["route"], "projects");
     assert!(state_of(&out)["areaData"]["projects"]["list"].is_null());
     let list = calls(&out)[0];
-    assert_eq!((list.op, &list.args), ("project.list", &json!({})));
+    // The hub looks in the app's folder and the open chats' as well.
+    assert_eq!(
+        (list.op, &list.args),
+        ("project.list", &json!({"folders": ["/w"]}))
+    );
     let projects = json!([
         {"id": "p1", "title": "other", "folder": "/elsewhere", "items": 3, "progress": "1/3"},
         {"id": "p2", "title": "w", "folder": "/w", "items": 9, "progress": "2/5"},
@@ -3418,7 +3422,10 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     let snap = calls(&out)[0];
     assert_eq!(
         (snap.op, &snap.args),
-        ("project.snapshot", &json!({"project": "p2"}))
+        (
+            "project.snapshot",
+            &json!({"project": "p2", "folders": ["/w"]})
+        )
     );
     let items = json!({"id": "p2", "title": "w", "folder": "/w", "rootId": "r",
         "items": [{"id": "r", "parent": null, "title": "goal", "status": "running"}]});
@@ -3433,7 +3440,7 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
     let pj = state_of(&out)["areaData"]["projects"].clone();
     assert_eq!((&pj["pick"], &pj["snap"]), (&json!("p1"), &Value::Null));
     let again = calls(&out)[0];
-    assert_eq!(again.args, json!({"project": "p1"}));
+    assert_eq!(again.args["project"], "p1");
     assert!(
         p.on_hub(HubIn::Reply {
             tag: snap.tag.unwrap(),
@@ -3452,7 +3459,7 @@ fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
         tag: calls(&out)[0].tag.unwrap(),
         result: Ok(projects),
     });
-    assert_eq!(calls(&out)[0].args, json!({"project": "p1"}));
+    assert_eq!(calls(&out)[0].args["project"], "p1");
 
     // A hub without the service: its words, no list.
     let mut p = showing();

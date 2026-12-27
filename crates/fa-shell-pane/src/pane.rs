@@ -764,16 +764,36 @@ impl ShellPane {
         }
         // The projects are read again each time the view opens (the hub says no change yet).
         if route == Route::Projects {
-            out.push(self.call("project.list", json!({}), Waiting::Projects));
+            let folders = self.project_folders();
+            out.push(self.call(
+                "project.list",
+                json!({ "folders": folders }),
+                Waiting::Projects,
+            ));
+        }
+        out
+    }
+
+    /// Where the hub looks for projects besides the ones this computer has worked on (its
+    /// `~/.faustian/projects`): the app's folder, and the open chats' projects and folders.
+    fn project_folders(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let chats = self.shell.chats.iter();
+        let theirs = chats.flat_map(|c| [&c["projectPath"], &c["folder"]]);
+        for f in std::iter::once(self.folder.as_str()).chain(theirs.filter_map(Value::as_str)) {
+            if !f.is_empty() && !out.iter().any(|o| o == f) && out.len() < 50 {
+                out.push(f.to_string());
+            }
         }
         out
     }
 
     /// The work items of this project, for the projects view.
     fn read_snapshot(&mut self, project: String) -> Out {
+        let folders = self.project_folders();
         self.call(
             "project.snapshot",
-            json!({ "project": project }),
+            json!({ "project": project, "folders": folders }),
             Waiting::Snapshot(project),
         )
     }
