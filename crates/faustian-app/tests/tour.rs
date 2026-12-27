@@ -1982,19 +1982,20 @@ fn team_tour(w: &Words) {
 
 /// How the new agent dialog says to sign in while its account is signed out: its "Giriş yap"
 /// pressed (a click is the browser's Enter on a focused button), its foot's line read, in the
-/// user's language; Escape leaves the dialog.
+/// user's language; Escape leaves the dialog. (It is the foot's main button for a fresh folder;
+/// for one Claude Code has run with it is beside "Başlat", which tries a key the folder does
+/// not show.)
 fn dialog_sign_in(d: &Driven, lang: &str) -> Result<String, String> {
     open_dialog(d)?;
-    text_in(
-        d,
-        "shell",
-        ".na-modal .foot button.primary",
-        sh(lang, "Giriş yap"),
-    )?;
-    d.shell(
-        "const b = document.querySelector('.na-modal .foot button.primary'); \
-         b.focus(); b.click(); return true;",
-    )?;
+    let find = format!(
+        "[...document.querySelectorAll('.na-modal .foot button')]\
+           .find((b) => b.textContent.trim() === {})",
+        json!(sh(lang, "Giriş yap"))
+    );
+    until_in(d, "shell", &find)?;
+    d.shell(&format!(
+        "const b = {find}; b.focus(); b.click(); return true;"
+    ))?;
     let line = text_in(d, "shell", ".na-modal .foot .err", "CLAUDE_CONFIG_DIR=")?;
     assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
     d.there("shell", "body:not(:has(.na-modal:not([hidden])))")?;

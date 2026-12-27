@@ -2103,6 +2103,23 @@ fn the_dialog_offers_the_models_and_levels_its_agents_had_and_starts_on_the_pick
     assert_eq!(d["model"], "Varsayılan model");
     assert_eq!(d["level"], "low");
     assert_eq!(d["models"][1], json!({"value": "opus", "name": "Opus"}));
+    // Signed out: a folder Claude Code has run with (its sign-in is `/login`) may hold a key
+    // in the keychain, so the dialog may try to start it; a fresh one (no `then`) may not.
+    let out = |then: &str| {
+        let list = json!([{"id": "work", "signedIn": false,
+            "signIn": {"command": "claude", "then": then}}]);
+        Shell {
+            accounts: Account::list(&list),
+            ..Shell::default()
+        }
+        .dialog_accounts()[0]["tryStart"]
+            .clone()
+    };
+    assert_eq!((out("/login"), out("")), (json!(true), json!(false)));
+    assert_eq!(
+        d["tryStart"], false,
+        "a signed-in account has nothing to try"
+    );
     // None known yet: no menu, v2's "Varsayılan model".
     let bare = Shell {
         accounts: vec![account("home", Some(true))],
