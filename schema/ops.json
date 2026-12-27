@@ -2983,7 +2983,7 @@
           "seq": {
             "type": "integer",
             "minimum": 0,
-            "description": "Grows when the project changes; 1 until the hub watches the files."
+            "description": "How many times the project changed as the hub saw it, counted as v2 counts: 1 when first read, one more each time its items are found changed by someone else (by hand, another program) and for each op that wrote them. Kept while the hub runs."
           },
           "items": {
             "type": "array",

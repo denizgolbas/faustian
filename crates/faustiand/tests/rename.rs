@@ -249,3 +249,64 @@ async fn a_new_chat_is_named_in_the_language_the_hub_was_started_in() {
     );
     stop(c, &root).await;
 }
+
+/// The hub's own socket finds a chat as v2 did: by its key, by its whole nickname in any case,
+/// or by its nickname's last word. A word two chats share names both, with their keys, and finds
+/// neither; a name no chat has is not found.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_is_found_by_its_nicknames_last_word_and_a_shared_word_names_both() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (_, mut events) = c.subscribe(Subscription::events(Map::new())).await.unwrap();
+    for nickname in ["Deli Recep", "Uzun Recep", "Kara Temel"] {
+        c.call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "nickname": nickname}),
+        )
+        .await
+        .unwrap();
+    }
+    list_until(&mut events, |l| {
+        l.len() == 3 && l.iter().all(|r| r["state"] == "idle")
+    })
+    .await;
+    let nickname = |page: Value| page["meta"]["nickname"].clone();
+
+    for (name, want) in [
+        ("hub:2", "Uzun Recep"),
+        ("  deli recep ", "Deli Recep"),
+        ("temel", "Kara Temel"),
+    ] {
+        let page = c.call_raw("chat.page", json!({"chat": name})).await;
+        assert_eq!(nickname(page.unwrap()), want, "{name:?}");
+    }
+    match c.call_raw("chat.page", json!({"chat": "Recep"})).await {
+        Err(LinkError::Hub {
+            code: Some(ErrorCode::Ambiguous),
+            message,
+            ..
+        }) => {
+            for named in ["Deli Recep (hub:1)", "Uzun Recep (hub:2)"] {
+                assert!(message.contains(named), "{named} in {message:?}");
+            }
+        }
+        other => panic!("ambiguous, not {other:?}"),
+    }
+    assert_eq!(
+        code(
+            c.call_raw("chat.send", json!({"chat": "Recep", "text": "hi"}))
+                .await
+        ),
+        Some(ErrorCode::Ambiguous),
+        "a send by a shared word goes to neither"
+    );
+    assert_eq!(
+        code(c.call_raw("chat.page", json!({"chat": "Nobody"})).await),
+        Some(ErrorCode::NotFound)
+    );
+    drop(events);
+    stop(c, &root).await;
+}

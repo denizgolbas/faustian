@@ -58,6 +58,8 @@ pub struct Project {
     pub config: Map<String, Value>,
     pub runtime: Map<String, Value>,
     pub items: Items,
+    /// The item files' texts as read, in one number: another one means they changed.
+    pub texts: u64,
 }
 
 /// A JSON file of the home's (`runtime.json`): the user's own, read as it is.
@@ -189,10 +191,10 @@ impl Projects {
             runtime.insert("items".into(), json!({}));
         }
         runtime.insert("folder".into(), json!(folder.to_string_lossy()));
-        let items = if items {
+        let (items, texts) = if items {
             read_items(&dir.join("items"))
         } else {
-            Items::new()
+            (Items::new(), 0)
         };
         self.list.push(Project {
             id: id.to_string(),
@@ -202,6 +204,7 @@ impl Projects {
             config,
             runtime,
             items,
+            texts,
         });
     }
 
@@ -294,14 +297,22 @@ fn not_found(what: &str, msg: impl Into<String>) -> HubError {
     e
 }
 
-/// Every `*.md` in `dir`, by id; a link, or what is not a plain file, is left out.
-fn read_items(dir: &Path) -> Items {
+/// Every `*.md` in `dir`, by id; a link, or what is not a plain file, is left out. With them,
+/// their texts in one number ([`Project::texts`]).
+fn read_items(dir: &Path) -> (Items, u64) {
+    use std::hash::{Hash, Hasher};
     let mut items = Items::new();
+    let mut texts = std::collections::BTreeMap::new();
+    let said = |texts: &std::collections::BTreeMap<String, Vec<u8>>| {
+        let mut h = std::hash::DefaultHasher::new();
+        texts.hash(&mut h);
+        h.finish()
+    };
     if !plain::is_dir(dir) {
-        return items;
+        return (items, said(&texts));
     }
     let Ok(rd) = std::fs::read_dir(dir) else {
-        return items;
+        return (items, said(&texts));
     };
     for e in rd.filter_map(Result::ok) {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -318,8 +329,10 @@ fn read_items(dir: &Path) -> Items {
             id.to_string(),
             model::read_item(&text, id, &full.to_string_lossy(), &path),
         );
+        texts.insert(id.to_string(), bytes);
     }
-    items
+    let texts = said(&texts);
+    (items, texts)
 }
 
 impl Project {
@@ -496,6 +509,7 @@ impl Project {
             "dir": self.dir.to_string_lossy(),
             "config": self.config,
             "rootId": root,
+            // First read; [`call_seen`] says how many changes the hub has seen since.
             "seq": 1,
             "items": items,
         })
@@ -802,13 +816,56 @@ pub fn folders_of(args: &Map<String, Value>) -> Vec<String> {
     }
 }
 
+/// How many times each project changed as the hub saw it (`seq` of `project.snapshot`), counted as
+/// v2 counts it: 1 when first read, one more each time its items are found changed by someone
+/// else (a hand edit, another program), and one more for each op that wrote them. Kept while
+/// the hub runs.
+#[derive(Default)]
+pub struct Seqs(std::sync::Mutex<std::collections::HashMap<String, (u64, u64)>>);
+
+impl Seqs {
+    /// The projects as read now: each whose items are not as last seen counts once more.
+    fn seen(&self, all: &Projects) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        for p in &all.list {
+            match m.get_mut(&p.id) {
+                Some((texts, seq)) if *texts != p.texts => {
+                    *texts = p.texts;
+                    *seq += 1;
+                }
+                Some(_) => {}
+                None => {
+                    m.insert(p.id.clone(), (p.texts, 1));
+                }
+            }
+        }
+    }
+
+    fn of(&self, id: &str) -> u64 {
+        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.get(id).map_or(1, |(_, seq)| *seq)
+    }
+}
+
 /// Answers one of [`OPS`]. `home` is the user's home (projects are under `~/.faustian/projects`);
 /// `ui`: the call came from the Faustian app, the only one that may give `folders`.
+/// A snapshot's `seq` is 1: [`call_seen`] counts the changes.
 pub fn call(
     op: &str,
     args: &Map<String, Value>,
     home: Option<&Path>,
     ui: bool,
+) -> Result<Value, HubError> {
+    call_seen(op, args, home, ui, &Seqs::default())
+}
+
+/// [`call`], the changes counted in `seqs` (the hub's, as long as it runs).
+pub fn call_seen(
+    op: &str,
+    args: &Map<String, Value>,
+    home: Option<&Path>,
+    ui: bool,
+    seqs: &Seqs,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
     // Items are made, changed and deleted by the app only, for now: `item_edit_ui_only`,
@@ -824,6 +881,31 @@ pub fn call(
         return Err(e);
     }
     let all = Projects::discover(home, &folders_of(args));
+    seqs.seen(&all);
+    let s = |k: &str| args.get(k).and_then(Value::as_str);
+    let writes = write::OPS.contains(&op) || edit::OPS.contains(&op) || create::OPS.contains(&op);
+    if writes {
+        let r = answer(&all, op, args);
+        // Written: read again, so the op counts once and its own writes are not found later
+        // as someone else's.
+        if r.is_ok() {
+            seqs.seen(&Projects::discover(home, &folders_of(args)));
+        }
+        return r;
+    }
+    match op {
+        "project.snapshot" => {
+            let p = all.project_of(s("project"))?;
+            let mut snap = p.snapshot();
+            snap["seq"] = json!(seqs.of(&p.id));
+            Ok(snap)
+        }
+        _ => answer(&all, op, args),
+    }
+}
+
+/// One of [`OPS`] on the projects as read.
+fn answer(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
     let s = |k: &str| args.get(k).and_then(Value::as_str);
     match op {
         "project.list" => Ok(Value::Array(
@@ -843,9 +925,9 @@ pub fn call(
             let p = all.project_for_item(args)?;
             Ok(p.detail(p.item_of(s("item"))?))
         }
-        op if write::OPS.contains(&op) => write::call(&all, op, args),
-        op if edit::OPS.contains(&op) => edit::call(&all, op, args),
-        op if create::OPS.contains(&op) => create::call(&all, op, args),
+        op if write::OPS.contains(&op) => write::call(all, op, args),
+        op if edit::OPS.contains(&op) => edit::call(all, op, args),
+        op if create::OPS.contains(&op) => create::call(all, op, args),
         other => Err(HubError::new(
             ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),

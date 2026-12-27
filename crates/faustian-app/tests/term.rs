@@ -494,7 +494,8 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
 /// "Hatayı ajana ver" in the band of a program that ended with an error: its last lines go, as
 /// a fenced block under a heading, into the message box of the chat in front, and nothing is
 /// sent: the user reads it and sends it. The home folder is said as `~`, and a secret-looking
-/// environment variable's value as its name.
+/// environment variable's value as its name. Its key is the app's "give to an agent" (⌘L;
+/// Ctrl+Shift+L in the terminal elsewhere).
 #[test]
 fn giving_the_error_to_an_agent_fills_the_chats_message_box_and_sends_nothing() {
     let s = Scratch::new();
@@ -530,11 +531,15 @@ fn giving_the_error_to_an_agent_fills_the_chats_message_box_and_sends_nothing() 
         let chat = |js: &str| d.call("island.eval", json!({"island": "chat", "js": js}));
         let sent = "return document.querySelectorAll('.user').length;";
         assert_eq!(chat(sent)?, json!(0));
+        // By its key, the app's (⌘L; Ctrl+Shift+L in the terminal elsewhere): the window asks
+        // the page, and the page gives what its button gives.
+        let l = if cfg!(target_os = "macos") {
+            "metaKey: true,"
+        } else {
+            "ctrlKey: true, shiftKey: true,"
+        };
         let t = d.last_seq()?;
-        in_term(
-            d,
-            "document.getElementById('toagent').click(); return true;",
-        )?;
+        in_term(d, &press("l", "KeyL", l))?;
         let to = d.call(
             "wait_for",
             json!({"cond": {"event": "term_to_chat", "after": t}, "timeout_ms": WAIT_MS}),
@@ -787,8 +792,8 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
 /// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,
 /// asking first while a program runs in it (the hub's `busy`), naming it; at a prompt, or once
 /// its program ended, it asks nothing. The shown one closed, the tab left is shown. A tab whose
-/// program ended with an error says so, on its tab and in a band over it whose Run again starts
-/// the same program in the same tab.
+/// program ended with an error says so, on its tab and in a band over it whose Run again (⌘R;
+/// Ctrl+R, the band's while it shows) starts the same program in the same tab.
 #[test]
 fn the_drawers_tabs_open_terminals_and_switch_between_them() {
     let s = Scratch::new();
@@ -926,10 +931,27 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
             json!([false, "Süreç 3 koduyla çıktı.", "Yeniden çalıştır"])
         );
         look(d, &dir, "term-12-tab-failed.png", true)?;
-        // Run again: the same program in the same tab (its id), running; the band goes.
+        // Run again, by its key (⌘R; Ctrl+R): the same program in the same tab (its id),
+        // running; the band goes.
+        let (r, keys) = if cfg!(target_os = "macos") {
+            ("metaKey: true,", "Meta+R")
+        } else {
+            ("ctrlKey: true,", "Control+R")
+        };
+        assert_eq!(
+            in_term(
+                d,
+                "return document.getElementById('rerun').getAttribute('aria-keyshortcuts');"
+            )?,
+            json!(keys)
+        );
         let id = "return document.querySelector('#tabs [aria-selected=true]').dataset.term;";
         let before = in_term(d, id)?;
-        in_term(d, "document.getElementById('rerun').click(); return true;")?;
+        assert_eq!(
+            in_term(d, &press("r", "KeyR", r))?,
+            json!(true),
+            "the band takes it"
+        );
         wait(
             "the tab running again",
             "const t = document.querySelector('#tabs [aria-selected=true]'); \

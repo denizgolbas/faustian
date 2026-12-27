@@ -1833,6 +1833,15 @@ pub enum Ask {
     /// `item.delete`, the items under it too when `with_children` (the hub refuses an item with
     /// items under it without).
     ItemDelete { item: String, with_children: bool },
+    /// The detail's "Şunun altına taşı…" (v2's) and its "Yukarı" / "Aşağı" (`itemMove {item,
+    /// parent?, before?, after?}`): the hub's `item.move`, under `parent` (its own when not
+    /// given), before or after a sibling there (the end when neither is given).
+    ItemMove {
+        item: String,
+        parent: Option<String>,
+        before: Option<String>,
+        after: Option<String>,
+    },
     /// A pane's head: its "Bölmeyi kapat", "Odakta aç" or a click that takes the keyboard
     /// (`paneClose`, `paneExpand` or `paneFocus {chat}`).
     Pane { op: PaneOp, chat: String },
@@ -2076,6 +2085,15 @@ pub fn ask(m: &Value) -> Ask {
                             .to_string(),
                     },
                     _ => Ask::Nothing,
+                },
+                Some("itemMove") => match text(&a["item"]) {
+                    Some(item) => Ask::ItemMove {
+                        item,
+                        parent: text(&a["parent"]),
+                        before: text(&a["before"]),
+                        after: text(&a["after"]).filter(|_| text(&a["before"]).is_none()),
+                    },
+                    None => Ask::Nothing,
                 },
                 Some("itemDelete") => match text(&a["item"]) {
                     Some(item) => Ask::ItemDelete {
@@ -2427,6 +2445,36 @@ pub fn item_add_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         },
         _ => return None,
     })
+}
+
+/// Why `item.move` was refused, in the user's language: the project's goal, under itself, a
+/// neighbour that is not under the new parent. `None` for the rest ([`refusal`] then, else the
+/// hub's words).
+pub fn item_move_refusal(detail: &Value) -> Option<String> {
+    item_move_refusal_in(language(), detail)
+}
+
+/// [`item_move_refusal`] in `lang`.
+pub fn item_move_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(
+        match detail["code"].as_str()? {
+            "item_goal_kept" => "Projenin hedefi taşınamaz.",
+            "item_under_itself" => {
+                "Bir iş kendi altına ya da altındakilerden birinin altına \
+                                    taşınamaz."
+            }
+            "item_not_sibling" => match detail["args"]["side"].as_str() {
+                Some("before") => "Önüne konacağı iş, taşındığı yerde değil.",
+                Some("after") => "Ardına konacağı iş, taşındığı yerde değil.",
+                _ => return None,
+            },
+            _ => return None,
+        }
+        .to_string(),
+    )
 }
 
 /// The most characters of an item's title, as the hub keeps it.

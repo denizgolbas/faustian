@@ -158,3 +158,6 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-btn.danger { color: var(--err); }
 .fa-pj-deleting .fa-pj-q { margin: 0; font-size: 13px; color: var(--tx); overflow-wrap: anywhere; }
 .fa-pj-deleting .meta { margin: 0; }
+/* "Şunun altına taşı…": its place among the items beside it, then where it goes. */
+.fa-pj-order { gap: 8px; align-items: center; }
+.fa-pj-wait input[type="radio"] { accent-color: var(--ember); }

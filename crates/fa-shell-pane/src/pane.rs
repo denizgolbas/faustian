@@ -206,6 +206,8 @@ enum Waiting {
     ItemAdd(String),
     /// `item.delete` of an item of this project ("Sil").
     ItemDelete(String),
+    /// `item.move` of an item of this project ("Şunun altına taşı…", "Yukarı", "Aşağı").
+    ItemMove(String),
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -1691,6 +1693,44 @@ impl ShellPane {
                 out.push(self.call("item.delete", args, Waiting::ItemDelete(project)));
                 out
             }
+            Ask::ItemMove {
+                item,
+                parent,
+                before,
+                after,
+            } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let snap = pj.snapshot.as_ref();
+                let good = |id: &str| {
+                    snap.and_then(|s| s["items"].as_array())
+                        .is_some_and(|l| l.iter().any(|i| i["id"] == id && i["error"].is_null()))
+                };
+                let named = [&parent, &before, &after];
+                if !good(&item)
+                    || snap.is_some_and(|s| s["rootId"] == item.as_str())
+                    || named.iter().any(|r| r.as_deref().is_some_and(|r| !good(r)))
+                {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                for (k, v) in [("parent", parent), ("before", before), ("after", after)] {
+                    if let Some(v) = v {
+                        args[k] = json!(v);
+                    }
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.move", args, Waiting::ItemMove(project)));
+                out
+            }
             Ask::ItemContinue { item } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -1812,7 +1852,7 @@ impl ShellPane {
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
                         | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemAdd(p)
-                        | Waiting::ItemDelete(p) if *p == project)
+                        | Waiting::ItemDelete(p) | Waiting::ItemMove(p) if *p == project)
                 });
                 if !shown || waiting {
                     return vec![];
@@ -1903,6 +1943,10 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemEdit(_)));
+                let moved = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemMove(_)));
                 let made = self.waiting.iter().any(|(t, w)| {
                     *t == tag && matches!(w, Waiting::ItemAdd(_) | Waiting::ItemDelete(_))
                 });
@@ -1935,6 +1979,9 @@ impl ShellPane {
                 {
                     why
                 } else if let Some(why) = made.then(|| state::item_add_refusal(&detail)).flatten() {
+                    why
+                } else if let Some(why) = moved.then(|| state::item_move_refusal(&detail)).flatten()
+                {
                     why
                 } else {
                     state::refusal(&detail).unwrap_or(text)
@@ -2241,7 +2288,12 @@ impl ShellPane {
                     }
                     (Waiting::Snapshot(_), _) => vec![],
                     // Written or not, the project is read again: the item as it is now.
-                    (Waiting::ItemStatus(project) | Waiting::ItemEdit(project), result) => {
+                    (
+                        Waiting::ItemStatus(project)
+                        | Waiting::ItemEdit(project)
+                        | Waiting::ItemMove(project),
+                        result,
+                    ) => {
                         let pj = &mut self.shell.projects;
                         let item = pj.writing.take();
                         if pj.pick.as_deref() != Some(project.as_str()) {

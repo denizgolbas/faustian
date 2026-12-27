@@ -174,6 +174,9 @@ pub enum AppAction {
     Layout(crate::panes::Layout),
     /// The settings page (⌘,, Faustian > "Ayarlar…"), in the shell page.
     Settings,
+    /// Give something to an agent (⌘L; Ctrl+L, Ctrl+Shift+L in the terminal on Windows/Linux):
+    /// today the terminal drawer's error, while the terminal has the keyboard.
+    GiveToAgent,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
@@ -199,6 +202,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "pane.split" => Some(AppAction::Split),
         "drawer.toggle" => Some(AppAction::ToggleDrawer),
         "settings.open" => Some(AppAction::Settings),
+        "agent.give" => Some(AppAction::GiveToAgent),
         "pane.focusNext" => Some(AppAction::OtherPane { back: false }),
         "pane.focusPrev" => Some(AppAction::OtherPane { back: true }),
         "layout.set" => args
@@ -526,6 +530,11 @@ impl Focus {
             self.term,
             self.failed.is_some(),
         ))
+    }
+
+    /// Whether the terminal has the keyboard (any system).
+    pub fn term_owns(&self) -> bool {
+        *self.handover.owner() == Stop::island(TERM)
     }
 
     /// Whether a key is read as in the terminal ([`term_chord`]): Windows/Linux, the
@@ -876,8 +885,10 @@ mod tests {
 
     /// On Windows/Linux the terminal's Ctrl keys (Ctrl+N, Ctrl+W, Ctrl+\, …) are the
     /// program's: its page does not send them, and one that comes anyway does nothing. With
-    /// Shift they run the app's action; Ctrl+Shift+N is a new agent there, not a new window.
-    /// Out of the terminal, and on macOS, nothing changes.
+    /// Shift they run the app's action; Ctrl+Shift+N is a new agent there, not a new window,
+    /// and Ctrl+Shift+L gives to an agent (the error band's), while Ctrl+L clears the screen.
+    /// Out of the terminal, and on macOS, nothing changes: ⌘L is "give to an agent" there too.
+    /// ⌘R / Ctrl+R, the band's Run again, is no chord of the app's.
     #[test]
     fn in_the_terminal_ctrl_keys_are_the_programs_and_ctrl_shift_the_apps() {
         for platform in [Platform::Win, Platform::Linux] {
@@ -922,6 +933,12 @@ mod tests {
                 ran(chord(&mut f, "ctrl-`")).as_deref(),
                 Some("drawer.toggle")
             );
+            assert_eq!(ran(chord(&mut f, "ctrl-l")), None, "the program's");
+            assert_eq!(
+                ran(chord(&mut f, "ctrl-shift-l")).as_deref(),
+                Some("agent.give")
+            );
+            assert!(f.term_owns());
             assert_eq!(f.owner_name(), "term");
 
             // The drawer closed, the shell page has the keyboard: Ctrl+N is the app's new
@@ -938,6 +955,24 @@ mod tests {
         f.set_term(true);
         let chord = page(&mut f, TERM, msg::CHORD, json!({"chord": "cmd-n"}));
         assert_eq!(ran(chord).as_deref(), Some("agent.new"));
+        let give = page(&mut f, TERM, msg::CHORD, json!({"chord": "cmd-l"}));
+        assert_eq!(ran(give).as_deref(), Some("agent.give"));
+        assert!(
+            f.term_owns() && !f.in_term(),
+            "the terminal's, its keys as anywhere"
+        );
+        assert_eq!(app_action("agent.give", None), Some(AppAction::GiveToAgent));
+        // Run again's ⌘R (Ctrl+R) is the page's: no chord of the app's has it.
+        for platform in [Platform::Mac, Platform::Win, Platform::Linux] {
+            let f = Focus::new(platform);
+            for c in ["cmd-r", "ctrl-r"] {
+                assert!(!f.reserved().iter().any(|r| r == c), "{c} on {platform:?}");
+                assert!(
+                    !f.term_reserved().iter().any(|r| r == c),
+                    "{c} on {platform:?}"
+                );
+            }
+        }
     }
 
     /// On Windows/Linux the menu's chords that are the program's in the terminal (Ctrl+N, W,

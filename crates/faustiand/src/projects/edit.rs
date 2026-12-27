@@ -555,6 +555,7 @@ pub(super) fn with_items(p: &Project, items: Items) -> Project {
         config: p.config.clone(),
         runtime: p.runtime.clone(),
         items,
+        texts: p.texts,
     }
 }
 

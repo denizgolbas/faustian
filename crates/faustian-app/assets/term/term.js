@@ -91,10 +91,20 @@
   add.setAttribute("aria-label", `${W.newTerm} (⌃⇧\`)`);
   add.title = `${W.newTerm} (⌃⇧\`)`;
   add.addEventListener("click", () => B.send("term.new", {}));
-  // Ctrl+Shift+` anywhere in the drawer, before xterm.js reads it.
+  const mac = /Mac/.test(navigator.userAgent);
+  // Ctrl+Shift+` anywhere in the drawer, before xterm.js reads it. ⌘R (Ctrl+R) while the error
+  // band shows: Run again (its program has ended, so the key is no program's; no app chord
+  // has it).
   window.addEventListener(
     "keydown",
     (e) => {
+      const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (mod && !e.shiftKey && !e.altKey && e.code === "KeyR" && !$("err").hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) $("rerun").click();
+        return;
+      }
       if (!(e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "Backquote")) return;
       e.preventDefault();
       e.stopPropagation();
@@ -329,6 +339,19 @@
   // Where the page's own line after an ended program begins: not the program's, not given.
   let noteAt = -1;
   $("toagent").textContent = W.toAgent;
+  // The keys on the buttons: ⌘L is the app's "give to an agent" (agent.give), which the window
+  // sends here as term.give; in the terminal on Windows/Linux it is Ctrl+Shift+L (Ctrl+L
+  // clears the program's screen).
+  for (const [id, keys, said] of [
+    ["rerun", mac ? "Meta+R" : "Control+R", mac ? "⌘R" : "Ctrl+R"],
+    ["toagent", mac ? "Meta+L" : "Control+Shift+L", mac ? "⌘L" : "Ctrl+Shift+L"],
+  ]) {
+    $(id).setAttribute("aria-keyshortcuts", keys);
+    $(id).title = `${$(id).textContent} (${said})`;
+  }
+  B.on("term.give", () => {
+    if (!$("err").hidden) $("toagent").click();
+  });
   $("toagent").addEventListener("click", () => {
     const name = (tabs.find((t) => t.term === shown) || {}).title || W.terminal;
     let text = term.hasSelection() ? term.getSelection() : "";

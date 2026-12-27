@@ -31,16 +31,19 @@ function copy(from, to) {
 }
 
 /**
- * Item lists in id order (v2 keeps them in the order the folder lists them), paths as @ROOT@; a
- * batch made or changed keeps its order (`made`: some of its ids are random).
+ * Item lists in id order (v2 keeps them in the order the folder lists them), paths as @ROOT@,
+ * an `updated` from this run (`since` or later) as @NOW@; a batch made or changed keeps its order
+ * (`made`: some of its ids are random).
  */
-function normal(v, root, made) {
+function normal(v, root, made, since) {
   const text = JSON.stringify(v).split(JSON.stringify(root).slice(1, -1)).join('@ROOT@');
   const out = JSON.parse(text);
   const sortItems = (x) => {
     if (Array.isArray(x)) { x.forEach(sortItems); return; }
     if (!x || typeof x !== 'object') { return; }
     for (const k of Object.keys(x)) { sortItems(x[k]); }
+    // An item written in this run: when is another moment each time.
+    if (typeof x.updated === 'string' && x.updated >= since) { x.updated = '@NOW@'; }
     if (!made && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string')) { x.items.sort((a, b) => (a.id < b.id ? -1 : 1)); }
   };
   sortItems(out);
@@ -54,6 +57,7 @@ const inJson = (p) => JSON.stringify(p).slice(1, -1);
 async function answer(dir) {
   const cases = require(path.join(dir, 'cases.json'));
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dvvkc0-')));
+  const since = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   copy(path.join(dir, 'home'), path.join(root, 'home'));
   copy(path.join(dir, 'repo'), path.join(root, 'repo'));
   for (const id of fs.readdirSync(path.join(root, 'home', '.faustian', 'projects'))) {
@@ -83,7 +87,7 @@ async function answer(dir) {
         ? { file: c.file, text: c.file.map((id) => hide(itemFile(id))) }
         : { file: c.file, text: hide(itemFile(c.file)) };
       const files = c.files ? { texts: made.map((id) => hide(itemFile(fresh.get(id)))) } : {};
-      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op))))) } : { error: r.error }), ...file, ...files });
+      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files });
     }
   } finally {
     svc.close();
