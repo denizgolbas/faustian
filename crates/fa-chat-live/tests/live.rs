@@ -160,7 +160,7 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             .chat;
         let (page_tx, page_rx) = mpsc::unbounded_channel();
         let (post_tx, mut post_rx) = mpsc::unbounded_channel();
-        let pane = tokio::spawn(run(app.clone(), chat, page_rx, post_tx, None));
+        let pane = tokio::spawn(run(app.clone(), chat, page_rx, post_tx));
 
         // The page is ready: it gets the whole chat.
         page_tx.send(PageIn::Ready).unwrap();
