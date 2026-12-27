@@ -306,7 +306,8 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
 
 /// The chat as design/ draws it (ajanlar): your message a bubble on the right, the agent's words
 /// and steps with no head over them ("Sen", the agent's name and mark), a tool call a step on a
-/// line (its verb and what it worked on, a dot on the line), not a chip.
+/// line (its verb and what it worked on, a dot on the line, how long it took at its end), not a
+/// chip.
 #[test]
 fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
     let s = Scratch::new();
@@ -328,7 +329,9 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
                   left: Math.round(box.left - log.left), \
                   head: [getComputedStyle(user, '::before').content, getComputedStyle(user, '::after').content, getComputedStyle(user.querySelector('time')).display], \
                   step: [st.display, st.borderLeftWidth, Math.round(step.getBoundingClientRect().width) >= Math.round(log.width * 0.8), getComputedStyle(step, '::before').content], \
-                  verb: step.querySelector('.head b').textContent });"}),
+                  verb: step.querySelector('.head b').textContent, \
+                  took: (() => { const t = step.querySelector('.head > .t'); if (!t) return null; \
+                    return [t.textContent, Math.round(step.getBoundingClientRect().right - t.getBoundingClientRect().right)]; })() });"}),
         )?;
         let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {seen}"))?;
@@ -343,6 +346,21 @@ fn the_chat_draws_your_message_on_the_right_and_the_agents_steps_on_a_line() {
         // A step: a line across, with its dot.
         assert_eq!(seen["step"], json!(["flex", "1px", true, "\"\""]), "{seen}");
         assert_eq!(seen["verb"], "Alt ajan başlattı", "{seen}");
+        // How long it took (the hub's `endedAt`), at the line's right end ("<0,1 sn", "0,3 sn").
+        let took = seen["took"][0].as_str().unwrap_or("");
+        let figure = took.strip_suffix(" sn").unwrap_or("x");
+        assert!(
+            figure == "<0,1"
+                || figure
+                    .split_once(',')
+                    .is_some_and(|(a, b)| a.parse::<u32>().is_ok() && b.len() == 1)
+                || figure.parse::<u32>().is_ok(),
+            "{seen}"
+        );
+        assert!(
+            seen["took"][1].as_i64().is_some_and(|d| d.abs() <= 2),
+            "{seen}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -3476,13 +3494,19 @@ fn an_agent_that_did_not_start_says_why_in_short_and_its_words_under_ayrinti() {
         // The agent's words: under "Ayrıntı", closed until it is opened.
         let words = "Cannot find module";
         let more = "#log .notice .thought[data-act=\"toggle-thought\"]";
-        let state = r.call(
-            "island.eval",
-            json!({"js": format!("const m = document.querySelector({}); \
-                if (!m) return 'none'; const b = m.querySelector('.body'); \
-                return [m.firstChild.textContent, b.textContent.includes({}), \
-                  getComputedStyle(b).display];", json!(more), json!(words))}),
-        )?;
+        // (Its words may come in a later update than the line: waited for.)
+        let state = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log .notice", "until": format!("const m = document.querySelector({}); \
+                    const b = m && m.querySelector('.body'); \
+                    return b && b.textContent.includes({}) ? JSON.stringify([m.firstChild.textContent, true, \
+                      getComputedStyle(b).display]) : null;", json!(more), json!(words)),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the agent's words are not under Ayrıntı: {e}"))?;
+        let state: Value = serde_json::from_str(state["text"].as_str().unwrap_or("null"))
+            .map_err(|e| format!("{e}: {state}"))?;
         assert_eq!(state, json!(["Ayrıntı", true, "none"]), "closed at first");
         let line = said.split("Ayrıntı").next().unwrap_or("");
         assert!(
@@ -4832,7 +4856,17 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         drawn(&r, "[team start_agent: ")?;
         // The helper's answer comes back: the starter's turn is over after it.
         drawn(&r, "[The answer from")?;
-        let starter = shown()?;
+        // (Its name in the shell's head: drawn there on its own time, not with the chat page.)
+        let starter = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead h1",
+                    "until": "const b = document.querySelector('#root .ajan .chead h1'); \
+                        return b && b.textContent || null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the starter's name is not in the head: {e}"))?;
+        let starter = starter["text"].as_str().unwrap_or_default().to_string();
         assert!(!starter.is_empty());
 
         // Folded under its starter; unfolded and shown, its header says who started it.
@@ -4847,7 +4881,9 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         )?;
         let helper = shown()?;
         assert_ne!(helper, starter);
-        // A button to the starter.
+        // A button to the starter: its chat page is made again (`chat_ready`), and what the
+        // test asks the page waits for it (a wait in flight goes with the page it asked).
+        let back = r.seq()?;
         click("#root .ajan .chead .fa-started-by", "")?;
         r.call(
             "island.wait_for",
@@ -4857,6 +4893,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the starter is not shown: {e}"))?;
+        r.event("chat_ready", back)?;
         // Its turn is over (the helper's answer drawn is not yet its end): a chat at work would
         // be asked about first ("Durdur ve kapat"), not closed.
         r.call(

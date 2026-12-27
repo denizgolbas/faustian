@@ -50,6 +50,12 @@ fn samples_round_trip_through_the_types() {
     for v in t["ChatDelta"].as_array().unwrap() {
         same::<ChatDelta>(v, "ChatDelta");
     }
+    // An adapter's notice: its words as they came, for the window to say.
+    let notice = serde_json::json!({"kind": "notice", "id": "i3", "code": "agent_notice",
+        "args": {"severity": "warning", "title": "Model fallback", "description": "Sonnet answers."},
+        "text": "Model fallback: Sonnet answers."});
+    same::<Item>(&notice, "an adapter's notice");
+    assert_eq!(validate("Item", Some(&notice)), "");
     // A tool says when it ended, a subagent's too: with its time, how long it took.
     let tool = serde_json::json!({"kind": "tool", "id": "i1", "time": 1767225600000u64,
         "toolId": "t1", "status": "completed", "endedAt": 1767225600300u64,

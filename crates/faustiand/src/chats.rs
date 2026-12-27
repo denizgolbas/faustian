@@ -76,6 +76,33 @@ impl Notice {
             text: text.into(),
         }
     }
+
+    /// A notice the agent's adapter gave (ACP `notice {severity, title, description}`, sent
+    /// because the hub says it takes them: "Model fallback", "Auto mode unavailable", an MCP
+    /// server's start…): `agent_notice {severity, title, description}`, its words as they came
+    /// (cut to 200 and 2000 characters). None without a title.
+    pub fn from_agent(update: &Value) -> Option<Notice> {
+        let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        let title = cut(update["title"].as_str()?.trim(), 200);
+        if title.is_empty() {
+            return None;
+        }
+        let description = cut(update["description"].as_str().unwrap_or("").trim(), 2000);
+        let severity = update["severity"]
+            .as_str()
+            .filter(|s| matches!(*s, "info" | "warning" | "error"))
+            .unwrap_or("info");
+        let text = if description.is_empty() {
+            title.clone()
+        } else {
+            format!("{title}: {description}")
+        };
+        Some(Notice::new(
+            "agent_notice",
+            json!({"severity": severity, "title": title, "description": description}),
+            text,
+        ))
+    }
 }
 
 pub struct Chat {
@@ -1141,6 +1168,37 @@ mod tests {
         c.set_agent_title("Again");
         let back = Chat::from_saved(c.to_saved(None), 1);
         assert_eq!(back.agent_title.as_deref(), Some("Again"), "saved");
+    }
+
+    #[test]
+    fn an_adapters_notice_is_said_with_its_own_words() {
+        let n = Notice::from_agent(&json!({"sessionUpdate": "notice", "severity": "warning",
+            "title": "Model fallback", "description": "Opus is busy, so Sonnet answers."}))
+        .unwrap();
+        assert_eq!(n.code, "agent_notice");
+        assert_eq!(
+            n.args,
+            json!({"severity": "warning", "title": "Model fallback",
+                "description": "Opus is busy, so Sonnet answers."})
+        );
+        assert_eq!(n.text, "Model fallback: Opus is busy, so Sonnet answers.");
+        let bare =
+            Notice::from_agent(&json!({"title": "Remote Control connected", "severity": "odd"}))
+                .unwrap();
+        assert_eq!(
+            (
+                bare.text.as_str(),
+                &bare.args["severity"],
+                &bare.args["description"]
+            ),
+            ("Remote Control connected", &json!("info"), &json!(""))
+        );
+        assert!(
+            Notice::from_agent(&json!({"severity": "info"})).is_none(),
+            "no title"
+        );
+        let long = Notice::from_agent(&json!({"title": "x".repeat(300)})).unwrap();
+        assert_eq!(long.args["title"].as_str().unwrap().len(), 200);
     }
 
     #[test]

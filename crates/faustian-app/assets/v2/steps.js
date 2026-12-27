@@ -66,6 +66,15 @@
     const SUB_TOOLS = ['Task', 'Agent'];
     const startsSub = (item) => SUB_TOOLS.includes(item.name) || (item.toolKind === 'think' && SUB_TOOLS.includes(item.title));
 
+    /** How long a tool took (the hub's `endedAt` less when it came, `time`), as design/ says it ("0,3 sn", "12 sn", "2 dk 5 sn"; "<0,1 sn" for less); none while it runs. */
+    function tookText(item) {
+      if (!(item.endedAt > 0 && item.time > 0) || item.endedAt < item.time) { return ''; }
+      const s = (item.endedAt - item.time) / 1000;
+      if (s >= 60) { return T('tookMin', Math.floor(s / 60), Math.floor(s % 60)); }
+      const n = s < 0.05 ? '<0.1' : s < 10 ? (Math.round(s * 10) / 10).toFixed(1) : String(Math.round(s));
+      return T('tookSec', T('lang') === 'tr' ? n.replace('.', ',') : n);
+    }
+
     function toolHtml(item) {
       const sub = startsSub(item);
       const verb = T(sub ? 'vSubagentStart' : VERBS[item.toolKind] || 'vOther');
@@ -81,7 +90,8 @@
       else if (item.diffs.length) { body = item.diffs.map((_, i) => diffBox(item, i)).join(''); }
       else if (item.toolKind !== 'read' && item.output) { body = ioBox(item.id, [['OUT', item.output]]); }
       const cls = item.status === 'completed' ? 'ok' : item.status === 'failed' ? 'bad' : 'run';
-      return { cls, html: `<div class="head"><b>${verb}</b>${sum}${item.status === 'failed' ? `<span class="fail">${esc(T('failed'))}</span>` : ''}</div>${body}` };
+      const took = tookText(item);
+      return { cls, html: `<div class="head"><b>${verb}</b>${sum}${item.status === 'failed' ? `<span class="fail">${esc(T('failed'))}</span>` : ''}${took ? `<span class="t">${esc(took)}</span>` : ''}</div>${body}` };
     }
 
     return { diffLines, diffBox, ioBox, shortPath, toolHtml };
