@@ -602,6 +602,12 @@ fn read(
 ) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
     let e = target(chats, me, seen, name)?;
+    Ok(page(e, args))
+}
+
+/// A page of `e` as `team.read` and the hub's own `chat.read` give it (v2's `chat.read`
+/// arguments: `before`, `limit`, `maxChars`).
+pub(super) fn page(e: &Entry, args: &Map<String, Value>) -> Value {
     let number = |k: &str| {
         args.get(k)
             .and_then(Value::as_u64)
@@ -644,10 +650,8 @@ fn read(
     }
     items.reverse();
     let next = (first > 0).then_some(first);
-    Ok(
-        json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
-        "items": items, "total": total, "nextBefore": next, "more": next.is_some()}),
-    )
+    json!({"chat": e.chat.key, "nickname": e.chat.nickname, "state": e.chat.state,
+        "items": items, "total": total, "nextBefore": next, "more": next.is_some()})
 }
 
 /// `text` cut at `max` characters as v2 cuts a page's text: its start, and how many more.

@@ -1866,7 +1866,7 @@ impl Hub {
             [] => {
                 return Err(HubError::new(
                     ErrorCode::NotFound,
-                    format!("no chat {name:?}"),
+                    format!("no chat named {text}"),
                 ));
             }
             [e] => e.chat.key.clone(),
@@ -3975,6 +3975,20 @@ impl Hub {
         });
     }
 
+    /// `chat.read`, as v2's: a page of a chat in short text, newest last (its user and agent
+    /// texts and its tool calls' titles), by its key or nickname; the arguments are checked
+    /// against the table in v2's words. The user's own clients reach every chat.
+    fn chat_read(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let why = faustian_proto::check_args("chat.read", Some(&Value::Object(args.clone())));
+        if !why.is_empty() {
+            return Err(bad(why));
+        }
+        let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::chat_of(&mut chats, name)?;
+        Ok(team_ops::page(e, args))
+    }
+
     fn page(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let name = args
             .get("chat")
@@ -4216,6 +4230,7 @@ impl Handler for Hub {
             "chat.subscribe" => return self.subscribe(conn, call.id, &args),
             "chat.unsubscribe" => self.unsubscribe(conn, &args),
             "chat.page" => self.page(&args),
+            "chat.read" => self.chat_read(&args),
             "chat.stop" => self.stop_turn(&args),
             "chat.close" => self.close_chat(&args),
             "chat.resume" => self.resume_chat(&args),
