@@ -533,8 +533,9 @@ fn only_the_hub_answers_the_programs_queries() {
 /// with the keyboard on the terminal the hub opens for the sign-in (`accounts.signIn`: Claude
 /// Code in the account's folder), titled with the account's name. Here `claude` is the test's
 /// own file, which says the folder it is given (`CLAUDE_CONFIG_DIR`) and ends; the drawer says
-/// it ended, and Enter gives the user's terminal back. Without `claude` the hub refuses: the
-/// drawer says the terminal did not open, and Enter gives the user's terminal too.
+/// it ended, and Enter gives the user's terminal back. Without `claude` the hub refuses
+/// (`sign_in_no_claude`): the drawer says Claude Code is not installed and the command that
+/// installs it, and Enter gives the user's terminal, where to run it.
 /// With `FAUSTIAN_LOOK_DIR` set, the window before "Giriş yap" and after it is saved there
 /// (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`).
 #[test]
@@ -607,7 +608,17 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
         d.event("term_ready", t)?;
         d.owner(t, "term")?;
         in_term(d, WATCH_JS)?;
-        shows(d, "Terminal açılamadı. Yeni terminal için Enter'a bas.")?;
+        // The hub says why, and what installs Claude Code: the drawer words it.
+        shows(
+            d,
+            "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor.",
+        )?;
+        let text = shows(d, "curl -fsSL https://claude.ai/install.sh | bash")?;
+        assert!(
+            !text.contains("Terminal açılamadı"),
+            "the plain line instead of the reason: {text}"
+        );
+        look(d, &dir, "term-11-no-claude.png", true)?;
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
         state(d, "sh", "")?;
         shows(d, "$")?;
