@@ -634,15 +634,42 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "true or false"
     );
-    // With the pairs the user let reach each other for good, and whether agents may start agents.
-    let saved =
-        serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]], "mayStart": true});
+    // Whether agents may make work-item projects, alone: true or false.
+    assert_eq!(
+        check_args(
+            "reach.set",
+            Some(&serde_json::json!({"mayCreateProjects": true}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "reach.set",
+            Some(&serde_json::json!({"mayCreateProjects": "yes"}))
+        ),
+        "",
+        "true or false"
+    );
+    // With the pairs the user let reach each other for good, whether agents may start agents,
+    // and whether they may make projects.
+    let saved = serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]],
+        "mayStart": true, "mayCreateProjects": false});
     // reach.get names the pairs' chats, a closed one too.
     let mut seen = saved.clone();
     seen["chats"] = serde_json::json!([{"chat": "hub:1", "nickname": "Chat 1", "closed": false},
         {"chat": "hub:3", "nickname": "Docs", "closed": true}]);
     assert_eq!(check_data("reach.get", Some(&seen)), "");
     assert_ne!(check_data("reach.get", Some(&saved)), "", "chats is said");
+    let mut no_create = seen.clone();
+    no_create
+        .as_object_mut()
+        .unwrap()
+        .remove("mayCreateProjects");
+    assert_ne!(
+        check_data("reach.get", Some(&no_create)),
+        "",
+        "mayCreateProjects is said"
+    );
     let mut unsaid = seen.clone();
     unsaid.as_object_mut().unwrap().remove("mayStart");
     assert_ne!(

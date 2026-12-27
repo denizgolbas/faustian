@@ -823,6 +823,9 @@ pub struct ReachGetData {
     pub always: Vec<Vec<String>>,
     /// Each chat in those pairs the hub has: its key, its name and whether it is closed.
     pub chats: Vec<ReachGetDataChats>,
+    /// Agents may make work-item projects (create_project): off unless the user turns it on; off while the file cannot be read.
+    #[serde(rename = "mayCreateProjects")]
+    pub may_create_projects: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -868,6 +871,10 @@ pub struct ReachSetArgs {
     #[serde(rename = "mayStart")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub may_start: Option<bool>,
+    /// Whether agents may make work-item projects (create_project): off, an agent's create_project is refused project_create_off.
+    #[serde(rename = "mayCreateProjects")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub may_create_projects: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -906,6 +913,9 @@ pub struct ReachSetData {
     pub may_start: bool,
     /// Two chats' keys each, the smaller first.
     pub always: Vec<Vec<String>>,
+    /// Agents may make work-item projects (create_project): off unless the user turns it on; off while the file cannot be read.
+    #[serde(rename = "mayCreateProjects")]
+    pub may_create_projects: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -951,6 +961,9 @@ pub struct ReachUnlinkData {
     pub may_start: bool,
     /// Two chats' keys each, the smaller first.
     pub always: Vec<Vec<String>>,
+    /// Agents may make work-item projects (create_project): off unless the user turns it on; off while the file cannot be read.
+    #[serde(rename = "mayCreateProjects")]
+    pub may_create_projects: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -4271,7 +4284,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's settings; the user's setting, not the CLI's"),
-        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file. chats: the names of the chats in those pairs, each with whether it is closed (a deleted chat's pairs go with it), so a closed one is named too. mayStart: whether agents may start agents (start_agent), kept in the same file.",
+        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file. chats: the names of the chats in those pairs, each with whether it is closed (a deleted chat's pairs go with it), so a closed one is named too. mayStart: whether agents may start agents (start_agent), kept in the same file. mayCreateProjects: whether agents may make work-item projects (create_project; v2's faustian.projects.agentsMayCreate), kept in the same file, off unless the user turns it on.",
         args: &[],
         has_data: true,
     },
@@ -4290,10 +4303,11 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"),
-        description: "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or both, saved at once; one of them at least (else BAD_ARGS). Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+        description: "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
         args: &[
             ArgInfo { name: "reach", kind: "string", required: false, cli: false, description: "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking." },
             ArgInfo { name: "mayStart", kind: "boolean", required: false, cli: false, description: "Whether agents may start agents (start_agent): off, an agent's start_agent is refused team_start_off." },
+            ArgInfo { name: "mayCreateProjects", kind: "boolean", required: false, cli: false, description: "Whether agents may make work-item projects (create_project): off, an agent's create_project is refused project_create_off." },
         ],
         has_data: true,
     },

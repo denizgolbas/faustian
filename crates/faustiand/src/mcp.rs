@@ -86,6 +86,7 @@ pub fn tools() -> Value {
         from_ops("accounts.list"),
         from_ops("projects.list"),
         from_ops("chat.setOption"),
+        from_ops("project.create"),
     ])
 }
 
@@ -135,6 +136,7 @@ const TABLE_OPS: &[&str] = &[
     "accounts.list",
     "projects.list",
     "chat.setOption",
+    "project.create",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -300,6 +302,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "list_accounts" => Some("team.accounts"),
         "list_projects" => Some("team.projects"),
         "set_chat_option" => Some("team.option"),
+        "create_project" => Some("team.createProject"),
         _ => None,
     }
 }
@@ -569,6 +572,7 @@ mod tests {
                 "list_accounts",
                 "list_projects",
                 "set_chat_option",
+                "create_project",
             ]
             .contains(&name)
             {
@@ -605,7 +609,8 @@ mod tests {
                 "set_chat_flag",
                 "list_accounts",
                 "list_projects",
-                "set_chat_option"
+                "set_chat_option",
+                "create_project"
             ]
         );
         // A page is v2's, and the hub reads it within the same bounds.

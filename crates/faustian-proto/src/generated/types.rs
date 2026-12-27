@@ -1269,6 +1269,9 @@ pub struct ReachChanged {
     /// Agents may start agents.
     #[serde(rename = "mayStart")]
     pub may_start: bool,
+    /// Agents may make work-item projects.
+    #[serde(rename = "mayCreateProjects")]
+    pub may_create_projects: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
