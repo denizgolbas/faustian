@@ -369,10 +369,13 @@ fn view(e: &Entry) -> reach::Chat<'_> {
 }
 
 /// A chat's folder as the system has it (a link, /tmp on macOS), so the same folder written two
-/// ways is one work; none when it cannot be read. Read from the disk, so never with the chats'
-/// lock held: once, when the chat is made or loaded (`Session::real_folder`).
-pub(super) fn real_folder(folder: &str) -> Option<String> {
-    std::fs::canonicalize(folder).ok().map(plain)
+/// ways is one work, as `chats.list`'s `projectPath` says it ([`crate::places::real`]). Read from
+/// the disk, so never with the chats' lock held: once, when the chat is made or loaded
+/// (`Session::real_folder`).
+pub(super) fn real_folder(folder: &str) -> String {
+    crate::places::real(Path::new(folder))
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// `setting`: the user's reach setting ([`crate::reach_file`]).

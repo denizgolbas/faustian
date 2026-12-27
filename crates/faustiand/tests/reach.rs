@@ -1,7 +1,8 @@
 //! The user's reach setting (`reach.get`, `reach.set`; [`faustiand::reach`]): whom an agent may
 //! reach outside its work. Only the app's own connection (role `ui`) changes it; the CLI, a
 //! client or an MCP connection is refused, and no team tool reaches it. It is kept in the data
-//! root and is there again after the hub starts again, and the agents' `list_chats` says it.
+//! root and is there again after the hub starts again (a file that cannot be read is the default
+//! and is left as it is), and the agents' `list_chats` says it.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -112,6 +113,22 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
         got,
         json!({"reach": "linked"}),
         "kept when the hub starts again"
+    );
+    stop(app, &root).await;
+
+    // A file that cannot be read is the default, and is not written over.
+    std::fs::write(root.path().join("reach.json"), "{broken").unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let got = app.call_raw("reach.get", json!({})).await.unwrap();
+    assert_eq!(got["reach"], "ask");
+    let r = app.call_raw("reach.set", json!({"reach": "all"})).await;
+    assert_eq!(
+        refusal(r),
+        (Some(ErrorCode::Failed), json!("reach_file_unreadable"))
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("reach.json")).unwrap(),
+        "{broken"
     );
     stop(app, &root).await;
 }
