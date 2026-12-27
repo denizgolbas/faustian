@@ -165,13 +165,15 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         )?;
         let first = d.shell(
             "const n = document.querySelector('#root section.panel.chat > .none'); \
-             return [n.textContent, n.querySelectorAll('button').length];",
+             return [n.textContent, n.querySelectorAll('button').length, \
+               n.querySelector('button.fa-signin-go').textContent];",
         )?;
         assert!(
             first[0]
                 .as_str()
                 .is_some_and(|t| t.contains(sh(w.lang, "Önce giriş yap")))
-                && first[1] == 0,
+                && first[1] == 1
+                && first[2] == sh(w.lang, "Claude ile giriş yap"),
             "the first screen: {first}"
         );
 
@@ -505,6 +507,7 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
     }
     match tr {
         "Önce giriş yap" => "Sign in first",
+        "Claude ile giriş yap" => "Sign in with Claude",
         "Önce kurulum" => "Install first",
         "Başlamadı" => "Not started",
         "Başlamadı · giriş gerekli" => "Not started · sign-in needed",

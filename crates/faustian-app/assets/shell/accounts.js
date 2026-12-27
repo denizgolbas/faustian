@@ -1,7 +1,8 @@
 // The accounts view (design/app/screens/hesaplar.js) beside the rail, opened from the rail's
-// use at its foot: a card for each account (its name and tool, signed in or not, the command to
-// sign it in, its use as its agents last said it) and "Hesap ekle", which asks a name and adds a
-// Claude account of its own (the hub's `accounts.add`; the card then says how to sign it in).
+// use at its foot: a card for each account (its name and tool, signed in or not; when not,
+// "Giriş yap" and the command to sign it in; its use as its agents last said it) and "Hesap
+// ekle", which asks a name and adds a Claude account of its own (the hub's `accounts.add`; the
+// card then says how to sign it in).
 // A card's "Kaldır" asks first, then removes it (`accounts.remove`: its folder goes to the data
 // root's trash, from where it can be put back). The data is the page's `accounts` (the shell
 // pane's, from `accounts.list`) and the pane's `areaData.accountsView` ({adding, added, error,
@@ -109,9 +110,15 @@
     if (a.read && !signed) {
       const sign = a.signIn && typeof a.signIn.command === 'string' ? a.signIn : null;
       if (sign) {
+        // "Giriş yap": as the new agent dialog's (`newSignIn`), the drawer opens on a terminal
+        // of its own that runs the command; the command stays, for a terminal of the owner's.
         body.append(el('p', 'how', sign.then
-          ? `Giriş için bir terminalde şunu çalıştır, Claude açılınca ${sign.then} yaz, sonra buraya dön:`
-          : 'Giriş için bir terminalde şunu çalıştır; Claude giriş ekranını açar. Girişi tamamlayınca buraya dön:'));
+          ? `"Giriş yap" altta bir terminal açar ve giriş komutunu orada çalıştırır; Claude açılınca ${sign.then} yaz.`
+          : '"Giriş yap" altta bir terminal açar ve giriş komutunu orada çalıştırır; Claude giriş ekranını açar.'));
+        const go = button('btn primary sm fa-ac-sign', 'Giriş yap', () => post({ op: 'newSignIn', account: a.id }));
+        const acts = el('div', 'acts');
+        acts.append(go);
+        body.append(acts, el('p', 'how', 'Ya da kendi terminalinde şunu çalıştır, girişi tamamlayınca buraya dön:'));
         const cmd = el('div', 'cmd');
         cmd.append(icon('term', 12), el('code', null, sign.command));
         body.append(cmd);
