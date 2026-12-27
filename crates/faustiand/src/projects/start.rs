@@ -329,7 +329,7 @@ fn item_entry<'a>(r: &'a mut Map<String, Value>, id: &str) -> &'a mut Map<String
 
 /// Writes a runtime file as v2 does (JSON with two-space indents, 0600, its folder 0700), only if
 /// it is still as it was read: what was written.
-fn save_runtime(
+pub(super) fn save_runtime(
     file: &Path,
     old: Option<&[u8]>,
     r: &Map<String, Value>,

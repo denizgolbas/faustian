@@ -42,8 +42,8 @@ function normal(v, root, made, since) {
     if (Array.isArray(x)) { x.forEach(sortItems); return; }
     if (!x || typeof x !== 'object') { return; }
     for (const k of Object.keys(x)) { sortItems(x[k]); }
-    // An item written in this run: when is another moment each time.
-    if (typeof x.updated === 'string' && x.updated >= since) { x.updated = '@NOW@'; }
+    // An item written or made in this run: when is another moment each time.
+    for (const k of ['updated', 'created']) { if (typeof x[k] === 'string' && x[k] >= since) { x[k] = '@NOW@'; } }
     if (!made && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string')) { x.items.sort((a, b) => (a.id < b.id ? -1 : 1)); }
   };
   sortItems(out);
@@ -83,11 +83,23 @@ async function answer(dir) {
         walk(r.data.items);
         for (const id of made) { if (!fresh.has(id)) { fresh.set(id, `@ID${fresh.size + 1}@`); } }
       }
+      // A project made: its id, then its goal's.
+      if (r.ok && c.op === 'project.create' && !r.data.restored) {
+        for (const id of [r.data.id, r.data.rootId]) { if (!fresh.has(id)) { fresh.set(id, `@ID${fresh.size + 1}@`); } }
+      }
+      // The files a case names by their path under the scratch folder, after the call.
+      const saved = !c.paths ? {} : { saved: c.paths.map((p) => {
+        let at = p;
+        for (const [id, k] of fresh) { at = at.split(k).join(id); }
+        const text = fs.readFileSync(path.join(root, ...at.split('/')), 'utf8')
+          .replace(/^(updated|created): .*$/gm, '$1: @NOW@').replace(/"at":"[^"]*"/g, '"at":"@NOW@"');
+        return hide(text.split(inJson(root)).join('@ROOT@').split(root).join('@ROOT@'));
+      }) };
       const file = !c.file ? {} : Array.isArray(c.file)
         ? { file: c.file, text: c.file.map((id) => hide(itemFile(id))) }
         : { file: c.file, text: hide(itemFile(c.file)) };
       const files = c.files ? { texts: made.map((id) => hide(itemFile(fresh.get(id)))) } : {};
-      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files });
+      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files, ...(c.paths ? { paths: c.paths } : {}), ...saved });
     }
   } finally {
     svc.close();
@@ -124,7 +136,7 @@ function prompts() {
 }
 
 (async () => {
-  // The fixture, and the tree of v2's roll-up test (tree/).
-  for (const dir of [here, path.join(here, 'tree')]) { await answer(dir); }
+  // The fixture, the tree of v2's roll-up test (tree/), and projects made (create/).
+  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create')]) { await answer(dir); }
   prompts();
 })();

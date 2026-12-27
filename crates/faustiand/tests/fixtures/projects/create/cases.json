@@ -1,0 +1,11 @@
+[
+  {"op": "project.create", "args": {"folder": "@REPO@/nope", "title": "x"}},
+  {"op": "project.create", "args": {"folder": "@REPO@/x.txt", "title": "x"}},
+  {"op": "project.create", "args": {"folder": "@REPO@", "title": "   "}},
+  {"op": "project.create", "args": {"folder": "@REPO@", "title": "  Yeni proje  ", "goal": "Hedef\nikinci satır  ", "baseBranch": "v3"}, "paths": ["repo/.faustian/project/project.json", "repo/.faustian/project/.gitattributes", "repo/.faustian/project/items/@ID2@.md", "repo/.faustian/project/items/@ID2@.log.jsonl", "home/.faustian/projects/@ID1@/runtime.json"]},
+  {"op": "project.create", "args": {"folder": "@REPO@", "title": "Again"}},
+  {"op": "project.create", "args": {"folder": "@REPO@/sub", "title": "Kişisel", "personal": true}, "paths": ["home/.faustian/projects/@ID3@/project.json", "home/.faustian/projects/@ID3@/.gitattributes", "home/.faustian/projects/@ID3@/items/@ID4@.md", "home/.faustian/projects/@ID3@/runtime.json"]},
+  {"op": "project.create", "args": {"folder": "@REPO@/sub", "title": "Again"}},
+  {"op": "project.create", "args": {"folder": "@REPO@/old", "title": "Not this one"}, "paths": ["home/.faustian/projects/hid002/runtime.json"]},
+  {"op": "project.snapshot", "args": {"project": "@REPO@/sub"}}
+]

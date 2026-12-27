@@ -1,0 +1,362 @@
+[
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@/nope",
+      "title": "x"
+    },
+    "error": "the folder does not exist"
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@/x.txt",
+      "title": "x"
+    },
+    "error": "the folder does not exist"
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@",
+      "title": "   "
+    },
+    "error": "a project needs a title"
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@",
+      "title": "  Yeni proje  ",
+      "goal": "Hedef\nikinci satır  ",
+      "baseBranch": "v3"
+    },
+    "data": {
+      "id": "@ID1@",
+      "title": "Yeni proje",
+      "folder": "@ROOT@/repo",
+      "personal": false,
+      "dir": "@ROOT@/repo/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "@ID1@",
+        "title": "Yeni proje",
+        "root": "@ID2@",
+        "baseBranch": "v3",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "@ID2@",
+      "seq": 2,
+      "items": [
+        {
+          "id": "@ID2@",
+          "parent": null,
+          "order": "n",
+          "title": "Yeni proje",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "@NOW@",
+          "updated": "@NOW@",
+          "rev": 1,
+          "description": "Hedef\nikinci satır  ",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ]
+    },
+    "paths": [
+      "repo/.faustian/project/project.json",
+      "repo/.faustian/project/.gitattributes",
+      "repo/.faustian/project/items/@ID2@.md",
+      "repo/.faustian/project/items/@ID2@.log.jsonl",
+      "home/.faustian/projects/@ID1@/runtime.json"
+    ],
+    "saved": [
+      "{\n  \"v\": 1,\n  \"id\": \"@ID1@\",\n  \"title\": \"Yeni proje\",\n  \"root\": \"@ID2@\",\n  \"baseBranch\": \"v3\",\n  \"review\": \"always\",\n  \"depsNeed\": \"accepted\",\n  \"branching\": \"nested\",\n  \"defaults\": {\n    \"tool\": \"claude\",\n    \"mode\": \"default\"\n  }\n}\n",
+      "*.jsonl merge=union\n",
+      "---\nid: @ID2@\norder: \"n\"\ntitle: Yeni proje\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\nHedef\nikinci satır\n",
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"created\",\"title\":\"Yeni proje\"}\n",
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {}\n}"
+    ]
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@",
+      "title": "Again"
+    },
+    "error": "this folder already has a project"
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@/sub",
+      "title": "Kişisel",
+      "personal": true
+    },
+    "data": {
+      "id": "@ID3@",
+      "title": "Kişisel",
+      "folder": "@ROOT@/repo/sub",
+      "personal": true,
+      "dir": "@ROOT@/home/.faustian/projects/@ID3@",
+      "config": {
+        "v": 1,
+        "id": "@ID3@",
+        "title": "Kişisel",
+        "root": "@ID4@",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "@ID4@",
+      "seq": 2,
+      "items": [
+        {
+          "id": "@ID4@",
+          "parent": null,
+          "order": "n",
+          "title": "Kişisel",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "@NOW@",
+          "updated": "@NOW@",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ]
+    },
+    "paths": [
+      "home/.faustian/projects/@ID3@/project.json",
+      "home/.faustian/projects/@ID3@/.gitattributes",
+      "home/.faustian/projects/@ID3@/items/@ID4@.md",
+      "home/.faustian/projects/@ID3@/runtime.json"
+    ],
+    "saved": [
+      "{\n  \"v\": 1,\n  \"id\": \"@ID3@\",\n  \"title\": \"Kişisel\",\n  \"root\": \"@ID4@\",\n  \"baseBranch\": \"main\",\n  \"review\": \"always\",\n  \"depsNeed\": \"accepted\",\n  \"branching\": \"nested\",\n  \"defaults\": {\n    \"tool\": \"claude\",\n    \"mode\": \"default\"\n  }\n}\n",
+      "*.jsonl merge=union\n",
+      "---\nid: @ID4@\norder: \"n\"\ntitle: Kişisel\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n",
+      "{\n  \"folder\": \"@ROOT@/repo/sub\",\n  \"items\": {}\n}"
+    ]
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@/sub",
+      "title": "Again"
+    },
+    "error": "this folder already has a project"
+  },
+  {
+    "op": "project.create",
+    "args": {
+      "folder": "@REPO@/old",
+      "title": "Not this one"
+    },
+    "data": {
+      "id": "hid002",
+      "title": "Taken off the list",
+      "folder": "@ROOT@/repo/old",
+      "personal": false,
+      "dir": "@ROOT@/repo/old/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "hid002",
+        "title": "Taken off the list",
+        "root": "old000",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "old000",
+      "seq": 1,
+      "items": [
+        {
+          "id": "old000",
+          "parent": null,
+          "order": "n",
+          "title": "Taken off the list",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-20T10:00:00Z",
+          "rev": 1,
+          "description": "Kept as it was.",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ],
+      "restored": true
+    },
+    "paths": [
+      "home/.faustian/projects/hid002/runtime.json"
+    ],
+    "saved": [
+      "{\n  \"folder\": \"@ROOT@/repo/old\",\n  \"items\": {}\n}"
+    ]
+  },
+  {
+    "op": "project.snapshot",
+    "args": {
+      "project": "@REPO@/sub"
+    },
+    "data": {
+      "id": "@ID3@",
+      "title": "Kişisel",
+      "folder": "@ROOT@/repo/sub",
+      "personal": true,
+      "dir": "@ROOT@/home/.faustian/projects/@ID3@",
+      "config": {
+        "v": 1,
+        "id": "@ID3@",
+        "title": "Kişisel",
+        "root": "@ID4@",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested",
+        "defaults": {
+          "tool": "claude",
+          "mode": "default"
+        }
+      },
+      "rootId": "@ID4@",
+      "seq": 2,
+      "items": [
+        {
+          "id": "@ID4@",
+          "parent": null,
+          "order": "n",
+          "title": "Kişisel",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "@NOW@",
+          "updated": "@NOW@",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ]
+    }
+  }
+]
