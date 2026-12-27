@@ -2265,6 +2265,14 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             "\"{}\" başka bir sohbetin adı. Başka bir ad seç.",
             args["nickname"].as_str()?
         ),
+        // `agent.start` (and so an item's "Ajan başlat"), the account with as many agents at
+        // work as `accounts.parallelPerAccount` allows (srgfc4's #875; their words).
+        "account_parallel_full" => format!(
+            "\"{}\" hesabında sınırı kadar ajan çalışıyor ({}). Biri bitince başlat ya da \
+             başka bir hesap seç.",
+            args["account"].as_str()?,
+            args["most"].as_u64()?
+        ),
         // The settings' reach file (`reach.set`, `reach.unlink`): Uşak 93's words.
         "reach_file_unreadable" => format!(
             "Erişim ayarı dosyası okunamıyor ({}); üstüne yazılmadı. Dosyayı düzelt ya da sil.",
@@ -2885,6 +2893,21 @@ mod tests {
         assert_eq!(
             say("nickname_taken", json!({"nickname": "Ada"})).as_deref(),
             Some("\"Ada\" başka bir sohbetin adı. Başka bir ad seç.")
+        );
+        assert_eq!(
+            say(
+                "account_parallel_full",
+                json!({"account": "claude", "most": 2})
+            )
+            .as_deref(),
+            Some(
+                "\"claude\" hesabında sınırı kadar ajan çalışıyor (2). Biri bitince başlat ya \
+                 da başka bir hesap seç."
+            )
+        );
+        assert_eq!(
+            say("account_parallel_full", json!({"account": "claude"})),
+            None
         );
         assert_eq!(
             say("nickname_too_long", json!({"max": 200})).as_deref(),
