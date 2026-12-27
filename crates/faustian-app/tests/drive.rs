@@ -2903,7 +2903,15 @@ fn a_used_account_folder_without_a_sign_in_may_still_start() {
             json!([
                 ["İptal Esc", false],
                 ["Giriş yap", false],
-                ["Başlat ⌘↵", true]
+                // (Its key as this computer writes it.)
+                [
+                    if cfg!(target_os = "macos") {
+                        "Başlat ⌘↵"
+                    } else {
+                        "Başlat Ctrl+↵"
+                    },
+                    true
+                ]
             ]),
             "{foot}"
         );
@@ -7651,6 +7659,62 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .hs", "timeout_ms": 20000}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The new agent dialog keeps the worktree card the owner picked when the hub reads the same
+/// folder again (its answer after the pick comes as `newPlace` once more); another folder
+/// picked starts anew at "Otomatik". (A late answer used to put "Otomatik" back, and the chat
+/// started in the folder, not in the worktree picked.)
+#[test]
+fn the_dialog_keeps_the_worktree_picked_when_its_folder_is_read_again() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        new_agent(&r)?;
+        // A git folder comes as the hub read it.
+        let place = |path: &str| {
+            format!(
+                "window.dispatchEvent(new MessageEvent('message', {{ origin: location.origin, \
+                   data: {{ type: 'areaMsg', area: 'ajanlar', msg: {{ op: 'newPlace', \
+                   place: {{ path: '{path}', name: 'repo', shown: '{path}', branch: 'main', agents: 0 }} }} }} }})); \
+                 return true;"
+            )
+        };
+        let picked = |want: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".na-modal .na-wt",
+                    "until": "const on = document.querySelector('.na-modal .na-wt .opt.on > b'); \
+                       return on ? on.firstChild.textContent : null;",
+                    "text": want, "timeout_ms": 20000}),
+            )
+        };
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        shell(&place("/w/repo"))?;
+        picked("Otomatik")?;
+        assert_eq!(
+            shell(
+                "const c = [...document.querySelectorAll('.na-modal .na-wt .opt')]\
+                   .find(c => c.querySelector('b').textContent === 'Yeni worktree'); \
+                 c.click(); return true;"
+            )?,
+            true
+        );
+        picked("Yeni worktree")?;
+        // Read again (the page handles it as it comes): still the one picked.
+        shell(&place("/w/repo"))?;
+        let on = shell(
+            "return document.querySelector('.na-modal .na-wt .opt.on > b').firstChild.textContent;",
+        )?;
+        assert_eq!(on, "Yeni worktree", "the folder read again kept the pick");
+        // Another folder: anew.
+        shell(&place("/w/other"))?;
+        picked("Otomatik")?;
         Ok(())
     })();
     r.end(steps, "quit");
