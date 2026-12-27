@@ -5,11 +5,13 @@
 //! more each chat that did not start because that account was not signed in
 //! ([`crate::hub::Hub::accounts_seen`]).
 //!
-//! Only `.claude.json` (what `/login` writes, also as its temporary file) and account folders
-//! made or removed count: Claude Code writes much else in an account's folder while it works.
-//! So the watch goes one level deep and no further: `accounts` itself and each account folder
-//! in it, each without its subfolders ([`Watch::follow`]), a handful of inotify watches on
-//! Linux however many projects an account has. When the system gives no watch, or stops giving
+//! Only `.claude.json` (what `/login` writes, also as its temporary file), another tool's
+//! sign-in file ([`faustian_agent::Seen::File`]: `auth.json`, Gemini's `.gemini/oauth_creds.json`,
+//! looked at by name, never opened) and account folders made or removed count: Claude Code writes
+//! much else in an account's folder while it works. So the watch goes one level deep and no
+//! further: `accounts` itself and each account folder in it, each without its subfolders, and
+//! the one subfolder a sign-in file is in where there is one (`.gemini`) ([`Watch::follow`]), a
+//! handful of inotify watches on Linux however many projects an account has. When the system gives no watch, or stops giving
 //! one, the hub says so once in its log and reads the accounts when asked, as before.
 
 use notify::{Event, RecursiveMode, Watcher};
@@ -34,9 +36,21 @@ pub fn counts(accounts: &Path, event: &Event) -> bool {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let parent = p.parent().and_then(Path::file_name);
             name.starts_with(".claude.json")
+                || sign_in_files().any(|f| {
+                    let file = f.rsplit('/').next().unwrap_or(f);
+                    name.starts_with(file) || f.split_once('/').is_some_and(|(d, _)| name == d)
+                })
                 || parent == accounts.file_name() && parent.is_some()
                 || p.as_path() == accounts
         })
+}
+
+/// The other tools' sign-in files, in an account's folder (`auth.json`, `.gemini/oauth_creds.json`).
+fn sign_in_files() -> impl Iterator<Item = &'static str> {
+    faustian_agent::TOOLS.iter().filter_map(|t| match t.seen {
+        faustian_agent::Seen::File(f) => Some(f),
+        _ => None,
+    })
 }
 
 /// The watch of `<root>/accounts`; it lasts as long as this does.
@@ -75,12 +89,23 @@ impl Watch {
     /// subfolders, and forgets those gone. The first one the system would not watch, which is
     /// tried again the next time.
     pub fn follow(&mut self) -> Option<String> {
-        let now: BTreeSet<PathBuf> = std::fs::read_dir(&self.accounts)
+        let folders: Vec<PathBuf> = std::fs::read_dir(&self.accounts)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.is_dir())
+            .collect();
+        // Each folder, and the subfolder of a sign-in file in it where it is there.
+        let subs: Vec<&str> = sign_in_files()
+            .filter_map(|f| f.split_once('/').map(|(d, _)| d))
+            .collect();
+        let now: BTreeSet<PathBuf> = folders
+            .iter()
+            .flat_map(|d| {
+                let inner = subs.iter().map(|s| d.join(s)).filter(|p| p.is_dir());
+                std::iter::once(d.clone()).chain(inner)
+            })
             .collect();
         for gone in self.watched.difference(&now) {
             let _ = self.watcher.unwatch(gone);
@@ -122,6 +147,9 @@ mod tests {
             "/r/accounts/claude/.claude.json.tmp.123.456",
             "/r/accounts/work",
             "/r/accounts",
+            "/r/accounts/codex-work/auth.json",
+            "/r/accounts/gemini-home/.gemini",
+            "/r/accounts/gemini-home/.gemini/oauth_creds.json",
         ] {
             assert!(counts(&accounts, &at(yes)), "{yes}");
         }
@@ -131,6 +159,8 @@ mod tests {
         for no in [
             "/r/accounts/claude/projects/x/1.jsonl",
             "/r/accounts/claude/settings.json",
+            "/r/accounts/codex-work/sessions/x.jsonl",
+            "/r/accounts/gemini-home/.gemini/settings.json",
             "/r/chats/1.json",
         ] {
             assert!(!counts(&accounts, &at(no)), "{no}");
@@ -138,7 +168,9 @@ mod tests {
     }
 
     /// One level deep: each account folder, made before the watch or after it, is watched
-    /// without its subfolders and forgotten when gone; its `.claude.json` is seen.
+    /// without its subfolders and forgotten when gone; its `.claude.json` is seen. A sign-in
+    /// file's own subfolder (Gemini's `.gemini`) is watched too, once it is there, and what is
+    /// written in it seen.
     #[tokio::test]
     async fn the_watch_follows_each_account_folder_and_no_deeper() {
         let root = tempfile::tempdir().unwrap();
@@ -161,6 +193,14 @@ mod tests {
         std::fs::remove_dir_all(accounts.join("b")).unwrap();
         assert_eq!(w.follow(), None);
         assert_eq!(w.watched(), &BTreeSet::from([accounts.join("a")]));
+        let gemini = accounts.join("g").join(".gemini");
+        std::fs::create_dir_all(&gemini).unwrap();
+        assert_eq!(w.follow(), None);
+        assert!(w.watched().contains(&gemini), "{:?}", w.watched());
+        while rx.try_recv().is_ok() {}
+        std::fs::write(gemini.join("oauth_creds.json"), "").unwrap();
+        let seen = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await;
+        assert!(matches!(seen, Ok(Some(Seen::Changed))), "{seen:?}");
     }
 
     /// No watch to be had (here `accounts` is a file): why, and no panic.

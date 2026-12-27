@@ -1,0 +1,25 @@
+{
+  "folder": "@REPO@",
+  "items": {
+    "pd0004": {
+      "machine": "local",
+      "account": "",
+      "worktree": "",
+      "base": "",
+      "chats": [],
+      "question": null,
+      "queued": false,
+      "auto": false
+    },
+    "pn0005": {
+      "machine": "local",
+      "account": "",
+      "worktree": "",
+      "base": "",
+      "chats": [],
+      "question": null,
+      "queued": false,
+      "auto": false
+    }
+  }
+}

@@ -208,6 +208,8 @@ enum Waiting {
     ItemDelete(String),
     /// `item.move` of an item of this project ("Şunun altına taşı…", "Yukarı", "Aşağı").
     ItemMove(String),
+    /// `project.create` ("Yeni proje"'s "Oluştur").
+    ProjectCreate,
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -292,6 +294,9 @@ pub struct ShellPane {
     home: Option<String>,
     /// Folders picked for a new agent ("Klasör seç…"), newest first: the dialog lists them.
     picked: Vec<String>,
+    /// The window's folder picker is open for a new project ("Yeni proje"'s "Klasör seç…"):
+    /// what it gives is that project's folder.
+    folder_for_project: bool,
     /// The chat whose changed files were read last, with its `[lastActivity, subagents]` then.
     changes_read: Option<(String, Value)>,
     /// A changes reading is due ([`ShellPane::background`]): `Some(true)` for a chat just
@@ -346,6 +351,7 @@ impl ShellPane {
             next_tag: 1,
             home: None,
             picked: Vec::new(),
+            folder_for_project: false,
             changes_read: None,
             changes_due: None,
             accounts_again: false,
@@ -428,6 +434,15 @@ impl ShellPane {
         git: bool,
         real: Option<String>,
     ) -> Vec<Out> {
+        // Picked for a new project: its folder, not a new agent's.
+        if std::mem::take(&mut self.folder_for_project) {
+            let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
+                return vec![];
+            };
+            self.shell.projects.folder = Some(path);
+            self.shell.projects.create_note = None;
+            return self.state().into_iter().collect();
+        }
         let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
             return vec![];
         };
@@ -1527,6 +1542,35 @@ impl ShellPane {
                 _ => vec![],
             },
             Ask::PaneSplit => vec![Out::App(App::Split)],
+            Ask::ProjectFolder => {
+                self.folder_for_project = true;
+                vec![Out::App(App::PickFolder)]
+            }
+            Ask::ProjectCreate {
+                folder,
+                title,
+                goal,
+                base_branch,
+                personal,
+            } => {
+                if self.shell.projects.creating {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "folder": folder,
+                    "title": title,
+                    "goal": goal,
+                    "personal": personal,
+                });
+                if let Some(b) = base_branch {
+                    args["baseBranch"] = json!(b);
+                }
+                self.shell.projects.creating = true;
+                self.shell.projects.create_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("project.create", args, Waiting::ProjectCreate));
+                out
+            }
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();
                 if !known.clone().any(|p| p["id"] == project.as_str()) {
@@ -1535,6 +1579,7 @@ impl ShellPane {
                 self.shell.projects.pick = Some(project.clone());
                 self.shell.projects.snapshot = None;
                 self.shell.projects.note = None;
+                self.shell.projects.created = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.read_snapshot(project));
                 out
@@ -1943,6 +1988,10 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemEdit(_)));
+                let project_made = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ProjectCreate));
                 let moved = self
                     .waiting
                     .iter()
@@ -1981,6 +2030,11 @@ impl ShellPane {
                 } else if let Some(why) = made.then(|| state::item_add_refusal(&detail)).flatten() {
                     why
                 } else if let Some(why) = moved.then(|| state::item_move_refusal(&detail)).flatten()
+                {
+                    why
+                } else if let Some(why) = project_made
+                    .then(|| state::project_create_refusal(&detail, &text))
+                    .flatten()
                 {
                     why
                 } else {
@@ -2259,6 +2313,45 @@ impl ShellPane {
                     (Waiting::AccountModel(id), Err(e)) => {
                         self.shell.settings.busy = None;
                         self.shell.settings.note = Some(json!({ "error": e, "model": id }));
+                        self.state().into_iter().collect()
+                    }
+                    // Made: shown (its snapshot is the answer), said once; the list read
+                    // again has it. Not made: why, under the questions still open.
+                    (Waiting::ProjectCreate, Ok(v)) => {
+                        let pj = &mut self.shell.projects;
+                        pj.creating = false;
+                        pj.create_answers += 1;
+                        let Some(id) = v["id"].as_str().map(str::to_string) else {
+                            return self.state().into_iter().collect();
+                        };
+                        pj.folder = None;
+                        pj.created = Some(json!({
+                            "id": id,
+                            "title": v["title"],
+                            "restored": v["restored"] == true,
+                        }));
+                        pj.pick = Some(id);
+                        pj.note = None;
+                        let mut snap = v;
+                        if let Some(o) = snap.as_object_mut() {
+                            o.remove("restored");
+                        }
+                        pj.snapshot = Some(snap);
+                        let folders = self.project_folders();
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(self.call(
+                            "project.list",
+                            json!({ "folders": folders }),
+                            Waiting::Projects,
+                        ));
+                        out
+                    }
+                    (Waiting::ProjectCreate, Err(e)) => {
+                        self.shell.projects.creating = false;
+                        self.shell.projects.create_answers += 1;
+                        // The hub's error with no code (v2's English words): said here too.
+                        let why = state::project_create_refusal(&Value::Null, &e).unwrap_or(e);
+                        self.shell.projects.create_note = Some(why);
                         self.state().into_iter().collect()
                     }
                     (Waiting::Projects, Ok(v)) => {

@@ -15,6 +15,12 @@ path = "src/main.rs"
 name = "faustian-acp-stub"
 path = "src/bin/acp_stub.rs"
 
+# Test stand-in for an agent's sign-in program (codex, gemini, grok, opencode, agy): the tests
+# sign accounts in with no real tool, account or home.
+[[bin]]
+name = "faustian-signin-stub"
+path = "src/bin/signin_stub.rs"
+
 [dependencies]
 base64 = "0.23"
 faustian-agent = { path = "../faustian-agent" }

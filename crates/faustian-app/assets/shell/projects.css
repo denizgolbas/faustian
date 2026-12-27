@@ -161,3 +161,18 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 /* "Şunun altına taşı…": its place among the items beside it, then where it goes. */
 .fa-pj-order { gap: 8px; align-items: center; }
 .fa-pj-wait input[type="radio"] { accent-color: var(--ember); }
+
+/* "Yeni proje": design/'s "+" by the title, and v2's questions in one place. */
+.fa-pj-newp { width: 26px; height: 26px; padding: 0; justify-content: center; }
+.fa-pj-maker { margin: 14px; width: min(560px, calc(100% - 28px)); align-self: flex-start; overflow-y: auto; }
+.fa-pj-maker h2 { margin: 0 0 2px; font-size: 14px; font-weight: 600; color: var(--tx); }
+.fa-pj-mkf { display: flex; flex-direction: column; gap: 4px; }
+.fa-pj-mkf > label, .fa-pj-mkl { font-size: 12.5px; color: var(--tx); }
+.fa-pj-mkf input { height: 30px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 14px var(--sans); padding: 0 8px; }
+.fa-pj-mkf input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-pj-mkdir { align-items: center; gap: 8px; min-width: 0; }
+.fa-pj-path { flex: 1; min-width: 0; font: 12.5px var(--mono); color: var(--tx); }
+.fa-pj-path.meta { font-family: var(--sans); color: var(--tx2); }
+.fa-pj-mkkeep .fa-pj-wait .grow { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; }
+.fa-pj-mkhint { font-size: 12px; }
+.fa-pj-made { margin: 10px 14px 0; padding: 8px 12px; border-radius: 9px; font-size: 12.5px; color: var(--tx); background: color-mix(in srgb, var(--ok) 14%, transparent); flex: none; }

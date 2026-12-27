@@ -1,0 +1,18 @@
+[
+  {"op": "plan.accept", "args": {"item": "nothing here"}},
+  {"op": "plan.versions", "args": {"item": "pa0001"}},
+  {"op": "plan.saveVersion", "args": {"item": "pa0001", "items": "x"}},
+  {"op": "plan.saveVersion", "args": {"item": "pa0001", "items": [5]}},
+  {"op": "plan.dropVersion", "args": {"item": "pa0001"}},
+  {"op": "plan.saveVersion", "args": {"item": "pa0001", "items": [{"key": "a", "title": "  First  ", "description": "d", "size": "m", "criteria": [" c ", "", 3], "after": [" a1 "], "children": [{"title": "Under"}]}]}, "paths": ["home/.faustian/projects/plid01/plans/pa0001.json"]},
+  {"op": "plan.saveVersion", "args": {"item": "pa0001", "items": [{"key": "a", "title": "  First  ", "description": "d", "size": "m", "criteria": [" c ", "", 3], "after": [" a1 "], "children": [{"title": "Under"}]}]}},
+  {"op": "plan.saveVersion", "args": {"item": "pa0001", "items": [{"key": "a", "title": "First"}, {"key": "b", "title": "Second", "children": "no"}]}, "paths": ["home/.faustian/projects/plid01/plans/pa0001.json"]},
+  {"op": "plan.dropVersion", "args": {"item": "pa0001"}, "paths": ["home/.faustian/projects/plid01/plans/pa0001.json"]},
+  {"op": "plan.versions", "args": {"item": "pa0001"}},
+  {"op": "plan.accept", "args": {"item": "pb0001"}, "file": ["pe0001", "pe0002"], "paths": ["repo/.faustian/project/items/pb0001.log.jsonl"]},
+  {"op": "plan.accept", "args": {"item": "pb0001"}},
+  {"op": "project.snapshot", "args": {"project": "plid01"}},
+  {"op": "plan.discard", "args": {"item": "pa0001"}, "paths": ["home/.faustian/projects/plid01/runtime.json", "repo/.faustian/project/items/pa0001.log.jsonl"]},
+  {"op": "plan.discard", "args": {"item": "pa0001"}},
+  {"op": "project.snapshot", "args": {"project": "plid01"}}
+]

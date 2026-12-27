@@ -42,8 +42,8 @@ function normal(v, root, made, since) {
     if (Array.isArray(x)) { x.forEach(sortItems); return; }
     if (!x || typeof x !== 'object') { return; }
     for (const k of Object.keys(x)) { sortItems(x[k]); }
-    // An item written or made in this run: when is another moment each time.
-    for (const k of ['updated', 'created']) { if (typeof x[k] === 'string' && x[k] >= since) { x[k] = '@NOW@'; } }
+    // An item written or made in this run, or a version kept: when is another moment each time.
+    for (const k of ['updated', 'created', 'at']) { if (typeof x[k] === 'string' && x[k] >= since) { x[k] = '@NOW@'; } }
     if (!made && Array.isArray(x.items) && x.items.every((i) => i && typeof i.id === 'string')) { x.items.sort((a, b) => (a.id < b.id ? -1 : 1)); }
   };
   sortItems(out);
@@ -136,7 +136,7 @@ function prompts() {
 }
 
 (async () => {
-  // The fixture, the tree of v2's roll-up test (tree/), and projects made (create/).
-  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create')]) { await answer(dir); }
+  // The fixture, the tree of v2's roll-up test (tree/), projects made (create/), plans (plan/).
+  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create'), path.join(here, 'plan')]) { await answer(dir); }
   prompts();
 })();

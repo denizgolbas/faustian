@@ -9907,6 +9907,126 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
     r.end(steps, "quit");
 }
 
+/// Six chats side by side, each on its own account (F-CHAT-5): six accounts signed in under the
+/// test's own root, a chat started on each and put beside the others (⌘\), the grid lays out six
+/// panes, each drawn; in each pane its chat's agent says the account folder it runs with (the
+/// stand-in's "account?"), six different ones, and the hub has each chat on its account.
+#[test]
+fn six_chats_side_by_side_each_run_on_their_own_account() {
+    const ACCOUNTS: [&str; 6] = [
+        "claude", "claude-2", "claude-3", "claude-4", "claude-5", "claude-6",
+    ];
+    let s = Scratch::new();
+    for account in ACCOUNTS {
+        s.sign_in(account);
+    }
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        opening_size(&r)?;
+        // Every pane live (`ui.liveIslands` is 4 by default).
+        r.call("limits.set", json!({"key": "ui.liveIslands", "value": 6}))?;
+        let ready = r.event("hub_ready", 0)?;
+        assert_eq!(ready["accounts"], json!(ACCOUNTS), "{ready}");
+        let keys = if cfg!(target_os = "macos") {
+            "cmd-\\"
+        } else {
+            "ctrl-\\"
+        };
+        let mut chats = Vec::new();
+        for (n, account) in ACCOUNTS.into_iter().enumerate() {
+            let after = r.seq()?;
+            r.call("chat.start", json!({ "account": account }))?;
+            let chat = r.event("chat_started", after)?["chat"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            r.event("chat_ready", after)?;
+            send(&r, "account?")?;
+            drawn(&r, &format!("[account={account}]"))?;
+            chats.push((chat, account));
+            if n == 0 {
+                continue;
+            }
+            // ⌘\: the one shown before gets a pane beside it.
+            let after = r.seq()?;
+            r.call("key", json!({ "keys": keys }))?;
+            let side = r.event("chat_side", after)?;
+            assert_eq!(
+                side["panes"].as_array().map(Vec::len),
+                Some(n + 1),
+                "{side}"
+            );
+            // Its page is ready again where it goes.
+            if !side["chat"].is_null() {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+                )?;
+            }
+        }
+        // The page lays the six out, each drawn.
+        let mut at = 0;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+            )?;
+            let slots = &got["event"]["data"]["slots"];
+            if slots
+                .as_array()
+                .is_some_and(|s| s.len() == 6 && s.iter().all(|x| !x.is_null()))
+            {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        // In each pane's page, the account its agent runs with: six different ones.
+        let mut seen = Vec::new();
+        for island in ["chat", "side", "side:2", "side:3", "side:4", "side:5"] {
+            let log = r
+                .call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "#log", "text": "[account=",
+                        "timeout_ms": 20000}),
+                )
+                .map_err(|e| format!("{island}: {e}"))?;
+            let text = log["text"].as_str().unwrap_or_default();
+            let account = text
+                .split("[account=")
+                .nth(1)
+                .and_then(|t| t.split(']').next())
+                .unwrap_or_default()
+                .to_string();
+            assert_eq!(
+                text.matches("[account=").count(),
+                1,
+                "{island}: one chat's answer: {text}"
+            );
+            seen.push(account);
+        }
+        seen.sort();
+        assert_eq!(seen, ACCOUNTS, "each pane on its own account");
+        let hub = s.client(&rt);
+        let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+        rt.block_on(hub.close());
+        let listed = listed.map_err(|e| e.to_string())?;
+        for (chat, account) in &chats {
+            let row = listed
+                .as_array()
+                .and_then(|a| a.iter().find(|c| c["key"] == json!(chat)).cloned())
+                .unwrap_or_default();
+            assert_eq!(row["account"], json!(account), "{row}");
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// More panes than `ui.liveIslands` (here 2, set as the limit registry will): the one used
 /// longest ago sleeps. Its picture is taken, its page saves its draft, its web view goes, and its
 /// place shows the picture with "duraklatıldı" (the window's own layer draws it). ⌥⌘→ shows it: it
@@ -12420,6 +12540,141 @@ fn the_projects_detail_moves_an_item_in_its_file() {
         wait(format!("{pj} .fa-pj-tree"), "Accepted leaf")?;
         assert_eq!(field("parent").as_deref(), Some("r9s8t7"));
         wait(format!("{det} h2"), "Read only")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// "Yeni proje" through the real hub (`project.create`), as files: with no project yet the
+/// empty view offers it; v2's questions ("Proje hangi klasörde?" with the window's picker,
+/// "Projenin başlığı", the goal, the branch, where its files are kept) make the project in
+/// the folder picked, shown at once with v2's "… projesi hazır.". The same folder again is
+/// refused, said under the questions still open. A picture goes to `FAUSTIAN_LOOK_DIR` when it
+/// is set (`projects-new.png`).
+#[test]
+fn the_projects_view_makes_a_project_in_a_folder() {
+    let s = Scratch::new();
+    let folder = s.work().join("deneme");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let path = folder.to_string_lossy().to_string();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let mk = format!("{pj} .fa-pj-maker");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{sel} with {text:?}: {e}"))
+        };
+        // A click where a user scrolls to first.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let pick = || -> Result<(), String> {
+            let after = r.seq()?;
+            click(format!("{mk} .fa-pj-mkpick"))?;
+            r.event("pick_folder", after)?;
+            r.call("folder.pick", json!({"path": path}))?;
+            wait(format!("{mk} .fa-pj-path"), &path)?;
+            Ok(())
+        };
+        let go_off = || {
+            shell(&format!(
+                "return document.querySelector('{mk} .fa-pj-go').disabled;"
+            ))
+        };
+
+        // No project yet: the empty view's "Yeni proje".
+        wait(format!("{pj} .fa-pj-empty .fa-pj-first"), "Yeni proje")?;
+        click(format!("{pj} .fa-pj-empty .fa-pj-first"))?;
+        wait(format!("{mk} h2"), "Yeni proje")?;
+        let words = shell(&format!(
+            "return [...document.querySelectorAll('{mk} label, {mk} .fa-pj-mkl, {mk} legend')].map(l => (l.querySelector('.grow > span') || l).firstChild.textContent);"
+        ))?;
+        assert_eq!(
+            words,
+            json!([
+                "Proje hangi klasörde?",
+                "Projenin başlığı",
+                "Hedef, bir iki cümleyle (kök iş olur)",
+                "İşlerin başlayacağı dal",
+                "Projenin dosyaları nerede tutulsun?",
+                "Depoda",
+                "Kişisel"
+            ])
+        );
+        assert_eq!(go_off()?, true, "no folder, no title");
+        pick()?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "Deneme"}),
+        )?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-goal", "text": "Bir iki cümlelik hedef."}),
+        )?;
+        assert_eq!(go_off()?, false);
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-new.png")}),
+        )?;
+        click(format!("{mk} .fa-pj-go"))?;
+        wait(format!("{pj} .fa-pj-made"), "Deneme projesi hazır.")?;
+        wait(format!("{pj} .fa-pj-bar .meta"), "Deneme")?;
+        wait(format!("{pj} .fa-pj-empty .fa-pj-first"), "Madde ekle")?;
+        let made = folder.join(".faustian/project");
+        assert!(made.join("project.json").exists(), "the project's file");
+        let goal = std::fs::read_dir(made.join("items"))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".md"))
+            .map(|e| std::fs::read_to_string(e.path()).unwrap_or_default())
+            .collect::<Vec<_>>();
+        assert_eq!(goal.len(), 1, "the goal, its root item: {goal:?}");
+        assert!(
+            goal[0].contains("Deneme") && goal[0].contains("Bir iki cümlelik hedef."),
+            "{}",
+            goal[0]
+        );
+
+        // The same folder again: refused, why under the questions still open; "İptal" closes.
+        click(format!("{pj} .fa-pj-bar .fa-pj-newp"))?;
+        wait(format!("{mk} h2"), "Yeni proje")?;
+        pick()?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "İkinci"}),
+        )?;
+        click(format!("{mk} .fa-pj-go"))?;
+        wait(
+            format!("{mk} .fa-pj-note"),
+            "Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç.",
+        )?;
+        let kept = shell("return document.querySelector('#fa-pj-mk-title').value;")?;
+        assert_eq!(kept, "İkinci");
+        click(format!("{mk} .fa-pj-no"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelector({}) ? null : true;", json!(mk))}),
+        )?;
+        wait(format!("{pj} .fa-pj-bar .meta"), "Deneme")?;
         Ok(())
     })();
     r.end(steps, "quit");
