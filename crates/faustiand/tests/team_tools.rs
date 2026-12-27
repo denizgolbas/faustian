@@ -475,7 +475,8 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
 
 /// Faustian 2's `list_projects`: the known projects (the folders the hub's chats work in), the
 /// open chats' first and marked open, then a closed chat's; only those its agent may start
-/// agents in: a folder no longer there and Faustian's own data are left out. Each is v2's row.
+/// agents in: a folder no longer there and Faustian's own data are left out. Each is v2's row,
+/// a folder and nothing else: no account, email or token.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_agent_lists_the_known_projects_it_may_start_agents_in() {
     let dir = scratch();
@@ -498,12 +499,29 @@ async fn a_team_agent_lists_the_known_projects_it_may_start_agents_in() {
     )
     .await;
 
+    // The account signed in, with an email and a token where Claude Code keeps them.
+    let accounts = root.path().join("accounts");
+    let (email, token) = ("someone@example.test", "sk-ant-oat01-secret-token-value");
+    std::fs::write(
+        accounts.join("claude").join(".claude.json"),
+        json!({"oauthAccount": {"emailAddress": email}, "primaryApiKey": token}).to_string(),
+    )
+    .unwrap();
+
     let echo = said(&c, &a, &call("list_projects", json!({}))).await;
+    for private in [email, token, &*accounts.to_string_lossy()] {
+        assert!(!echo.contains(private), "{private} in {echo}");
+    }
     let got = result(&echo, "list_projects");
     let rows = got["projects"].as_array().expect("{got}");
     let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["a", "b", "old"], "{got}");
     for r in rows {
+        // A folder and nothing else: no account, email or token.
+        let mut keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        keys.retain(|k| *k != "open");
+        assert_eq!(keys, ["display", "name", "path"], "{r}");
         let path = r["path"].as_str().unwrap();
         assert!(Path::new(path).is_absolute(), "{r}");
         assert!(path.ends_with(r["name"].as_str().unwrap()), "{r}");
