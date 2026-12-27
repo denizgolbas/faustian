@@ -162,8 +162,8 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             // Let the answer to hub.stop leave first.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        ops.stop_agents().await;
-        ops.close_terminals().await;
+        // Together: the agents' and the terminals' grace times do not add up.
+        tokio::join!(ops.stop_agents(), ops.close_terminals());
         ops.save_dirty();
         Ok::<_, io::Error>(why)
     });
