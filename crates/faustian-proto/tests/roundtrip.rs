@@ -183,8 +183,9 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
 }
 
 /// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
-/// type and passes the check (the answer kept in faustiand's golden file, made by v2); and the
-/// event that says when to read it again, `projects.changed`: ids only.
+/// type and passes the check (the answer kept in faustiand's golden file, made by v2), a
+/// snapshot after writes with the seq that counts them; and the event that says when to read it
+/// again, `projects.changed`: ids only.
 #[test]
 fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
     let m = op("project.snapshot").unwrap();
@@ -254,6 +255,21 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
         "",
         "the folders to look in, as project.list's"
     );
+    // A snapshot after writes counts them (v2's own answer on the tree, after seven writes).
+    let tree = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../faustiand/tests/fixtures/projects/tree/v2-golden.json"
+    ))
+    .expect("tree/v2-golden.json");
+    let tree: Vec<Value> = serde_json::from_str(&tree).unwrap();
+    let last = tree
+        .iter()
+        .rfind(|c| c["op"] == "project.snapshot")
+        .expect("the tree's last snapshot")["data"]
+        .clone();
+    assert_eq!(check_data("project.snapshot", Some(&last)), "");
+    let typed: ProjectSnapshotData = serde_json::from_value(last).unwrap();
+    assert_eq!(typed.seq, 8, "seven writes after the first read");
     let changed = serde_json::json!({"project": "fixt01", "items": ["a1b2c3", "d4e5f6"]});
     same::<faustian_proto::generated::types::ProjectsChanged>(&changed, "projects.changed");
     let all = serde_json::json!({"project": "fixt01", "items": []});
