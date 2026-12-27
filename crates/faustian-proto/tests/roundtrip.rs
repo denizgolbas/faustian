@@ -971,9 +971,18 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "color": "#c96442", "group": "Client A", "defaultModel": "opus"}]});
     same::<AccountsListData>(&card, "accounts.list with v2's card");
     assert_eq!(check_data("accounts.list", Some(&card)), "");
+    // After v2's own words, which v3 only goes on from (ops-parity's V3_ADDS).
     assert!(
         list.description
             .contains("Faustian 2 card's (accounts.json")
+            && list
+                .description
+                .starts_with("The agent accounts set up in Faustian")
+            && list
+                .description
+                .ends_with("are its card's, when it says them."),
+        "{}",
+        list.description
     );
     // Kaldır: only a plain id; the refusals say why.
     let remove = op("accounts.remove").unwrap();
