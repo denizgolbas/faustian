@@ -187,3 +187,8 @@ again. v2 itself (`main`) is not touched.
   a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc
   from the empty message box answer as before. `chat/a11y.js` gives each answer its letter as
   `aria-keyshortcuts`.
+- An answer that grows is drawn again only from its first block that changed: `md.js` gives its
+  blocks (`blocks(src)`, one element each; `markdown` is their join, as before) and `chat.js`'s
+  `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
+  changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
+  with every drawing.
