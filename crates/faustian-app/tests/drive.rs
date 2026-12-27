@@ -10394,6 +10394,162 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
     r.end(steps, "quit");
 }
 
+/// "Ajan başlat" in the projects view's detail starts the item's agent through the real hub
+/// (dvvkc0's `item.start`), in a git repository: the item gets its worktree and its branch, its
+/// file says running and its branch, and the new chat is shown in the chats' view. Back in the
+/// projects view the row says "Çalışıyor", "Ajan başlat" is gone, and "Sohbete git" shows the
+/// item's chat again. A picture of the detail before the start goes to `FAUSTIAN_LOOK_DIR` when
+/// it is set (`projects-item-start.png`).
+#[test]
+fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    // h7j8k9 is to do and waits for nothing; in the fixture it is a draft, which is not started.
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, item.replace("draft: true\n", "")).unwrap();
+    // A repository of its own, with none of the machine's git settings.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&work)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "start"]);
+    let field = |key: &str| -> Option<String> {
+        let text = std::fs::read_to_string(&file).ok()?;
+        text.lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let projects = || {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
+            )
+        };
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
+        let pick = || -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{row} .nm")}),
+            )?;
+            Ok(())
+        };
+        projects()?;
+        pick()?;
+        let go = format!("{det} .fa-pj-start .fa-pj-go-agent");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": go, "text": "Ajan başlat", "timeout_ms": 20000}),
+        )?;
+        // The test's one account is signed out: no list, and the line beside the button says so.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{det} .fa-pj-start .meta"),
+                "text": "oturum kapalı", "timeout_ms": 5000}),
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-start.png")}),
+        )?;
+        let t = r.seq()?;
+        r.call("island.click", json!({"island": "shell", "selector": go}))?;
+        // Its chat is shown, in the chats' view (else what the detail said).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
+        )
+        .map_err(|e| {
+            let note = shell(&format!(
+                "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+            ))
+            .unwrap_or_default();
+            format!("the chats' view did not come back: {e}; the detail said {note}")
+        })?;
+        r.event("chat_ready", t)?;
+        // The item's file says so, and its worktree and branch are there.
+        assert_eq!(field("status").as_deref(), Some("running"));
+        let branch = field("branch").unwrap_or_default();
+        assert!(branch.ends_with("h7j8k9"), "the item's branch: {branch:?}");
+        assert!(
+            work.join(".faustian/worktrees/h7j8k9").is_dir(),
+            "the item's worktree"
+        );
+        assert_eq!(
+            git(&["branch", "--list", &branch]).trim_start_matches(['*', '+', ' ']),
+            branch,
+            "the branch is in the repository"
+        );
+
+        // Back in the projects view: at work, its chat a click away.
+        projects()?;
+        pick()?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{row} .fa-st"), "text": "Çalışıyor",
+                "timeout_ms": 20000}),
+        )?;
+        let chat = format!("{det} .fa-pj-who .fa-pj-chat");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": chat, "text": "Sohbete git", "timeout_ms": 20000}),
+        )?;
+        let starts = shell(&format!(
+            "return document.querySelectorAll('{det} .fa-pj-go-agent').length;"
+        ))?;
+        assert_eq!(starts, 0, "no second start");
+        r.call("island.click", json!({"island": "shell", "selector": chat}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('#root .fa-pjpage') ? null : true;"}),
+        )
+        .map_err(|e| format!("\"Sohbete git\" did not show the chat: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The rail's "Projeler" against the real hub (dvvkc0): a project in the app's folder, kept as
 /// v2 keeps one (`.faustian/project` there, and its runtime file under the home's
 /// `.faustian/projects`), the files faustiand's own tests read

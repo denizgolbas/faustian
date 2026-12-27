@@ -2,8 +2,12 @@
 // left, the work items in a table, the picked one's details on the right. The data is the shell
 // pane's `areaData.projects`: `list` (the hub's `project.list`), `pick`, `snap` (its
 // `project.snapshot`: the items flat, each with its parent and order), `error`, `writing` (the
-// item whose status is being written) and `note` (why the last one was refused). The detail's
-// buttons change the picked item's status (`itemStatus`); nothing else here changes an item.
+// item whose status is being written or whose agent is starting), `note` (why the last one was
+// refused) and `accounts` (each one's id, label and whether it is signed in). The detail's
+// buttons change the picked item's status (`itemStatus`) or start its agent ("Ajan başlat",
+// `itemStart`: the hub's `item.start` makes its worktree and branch, starts the agent there and
+// marks it running; its chat is shown); "Sohbete git" shows the chat at work on it (`resume`).
+// Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
   'use strict';
@@ -59,6 +63,8 @@
   /** The detail's question open: `{item, to}` ("Yeniden aç" asks what must change, "Bırak" why). */
   let asking = null;
   let reason = '';
+  /** The account "Ajan başlat" starts with, per item ('' : the one the item used last). */
+  const startWith = new Map();
 
   /** The items in the tree's order: the goal's children are the phases, each followed by what is under it. */
   function shape(snap) {
@@ -92,7 +98,7 @@
   const worker = (it) => {
     const chats = (it.runtime && Array.isArray(it.runtime.chats)) ? it.runtime.chats : [];
     const c = chats.filter((x) => x && x.role === 'worker' && !x.ended).pop();
-    return c ? { name: c.nickname || c.account || '', live: true } : it.owner ? { name: it.owner, live: false } : null;
+    return c ? { name: c.nickname || c.account || '', live: true, chat: typeof c.chat === 'string' ? c.chat : '' } : it.owner ? { name: it.owner, live: false } : null;
   };
   const waitsFor = (it, sh) => (it.blockedBy || []).filter((id) => { const d = sh.byId.get(id); return !d || !(d.status === 'accepted' || (sh.need === 'done' && d.status === 'done')); });
   const criteria = (it) => { const c = Array.isArray(it.criteria) ? it.criteria : []; return [c.filter((x) => x && x.done).length, c.length]; };
@@ -256,6 +262,9 @@
       const words = el('div', 'col');
       words.append(el('span', 'nm', w.name), el('span', 'meta', w.live ? 'Bu maddede çalışıyor' : 'Maddenin sahibi'));
       r.append(icon('user', 15), words);
+      if (w.live && w.chat) {
+        r.append(el('span', 'grow'), button('fa-pj-btn fa-pj-chat', 'Sohbete git', () => post({ op: 'resume', id: w.chat })));
+      }
       inner.append(r);
     }
     if (it.branch) { const r = el('div', 'row meta'); r.append(icon('branch', 12), el('span', 'mono ell', it.branch)); inner.append(r); }
@@ -292,6 +301,51 @@
     if (s !== 'dropped' && s !== 'accepted' && it.id !== sh.rootId) { out.push(['dropped', 'Bırak', 'ghost']); }
     return out;
   };
+
+  /** Whether "Ajan başlat" is offered: an item to do (or reopened), not a draft nor the goal,
+   * waiting for nothing, with no agent at work on it. (The hub refuses the rest all the same.) */
+  const startable = (it, sh) => !it.draft && (it.status === 'todo' || it.status === 'reopened')
+    && it.id !== sh.rootId && !waitsFor(it, sh).length && !(worker(it) || {}).live;
+
+  /** "Ajan başlat" with the account it starts with: the one the item used last when it says one,
+   * else the first signed in; a choice among them when there is more than one, the signed-out
+   * ones last and said so (the hub then says how to sign in). */
+  function starter(it, pj, post) {
+    const row = el('div', 'row wrap fa-pj-start');
+    const all = (Array.isArray(pj.accounts) ? pj.accounts : []).filter((a) => a && a.id);
+    const out = (a) => a.signedIn === false;
+    const accounts = all.filter((a) => !out(a)).concat(all.filter(out));
+    const name = (id) => { const a = all.find((x) => x.id === id); return (a && a.label) || id; };
+    const last = it.runtime && typeof it.runtime.account === 'string' ? it.runtime.account : '';
+    const choices = (last ? [['', `Son kullanılan: ${name(last)}`]] : []).concat(accounts.filter((a) => a.id !== last).map((a) => [a.id, `${a.label || a.id}${out(a) ? ' (oturum kapalı)' : ''}`]));
+    let pick = startWith.has(it.id) ? startWith.get(it.id) : (choices.length ? choices[0][0] : '');
+    if (!choices.some(([v]) => v === pick)) { pick = choices.length ? choices[0][0] : ''; }
+    const busy = !!pj.writing;
+    const go = button('fa-pj-btn primary fa-pj-go-agent', pj.writing === it.id ? 'Ajan başlatılıyor…' : 'Ajan başlat', () => {
+      if (pj.writing) { return; }
+      const msg = { op: 'itemStart', item: it.id, rev: Number.isInteger(it.rev) ? it.rev : null };
+      if (pick) { msg.account = pick; }
+      post(msg);
+    });
+    go.disabled = busy || !choices.length;
+    if (choices.length > 1) {
+      const sel = el('select', 'fa-pj-acct');
+      sel.setAttribute('aria-label', 'Ajanın hesabı');
+      for (const [v, words] of choices) { const o = el('option', null, words); o.value = v; if (v === pick) { o.selected = true; } sel.append(o); }
+      sel.disabled = busy;
+      sel.addEventListener('change', () => { startWith.set(it.id, sel.value); pick = sel.value; });
+      row.append(sel);
+    }
+    row.append(go);
+    // One account and no list: which one, and that it is signed out, said beside the button.
+    if (choices.length === 1 && choices[0][0]) {
+      const a = all.find((x) => x.id === choices[0][0]);
+      if (a && out(a)) { row.append(el('span', 'meta', `${a.label || a.id}: oturum kapalı`)); }
+    }
+    if (!choices.length) { row.append(el('span', 'meta', 'Hesap yok: Hesaplar\'da bir hesap ekle.')); }
+    if (pj.writing === it.id) { row.setAttribute('aria-busy', 'true'); }
+    return row;
+  }
 
   /** The detail's buttons; the question of "Yeniden aç" or "Bırak" in their place; the hub's
    * refusal of the last one (the item changed meanwhile: it is read again) above them. */
@@ -337,6 +391,7 @@
       setTimeout(() => { if (asking && asking.item === it.id && !q.contains(document.activeElement)) { text.focus(); } }, 0);
       return box;
     }
+    if (startable(it, sh)) { box.append(starter(it, pj, post)); }
     const row = el('div', 'row wrap');
     for (const [to, words, kind] of moves(it, sh)) {
       const b = button(`fa-pj-btn${kind ? ` ${kind}` : ''}`, pj.writing === it.id ? `${words}…` : words, () => {

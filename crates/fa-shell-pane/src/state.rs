@@ -858,7 +858,16 @@ impl Shell {
                     _ => Value::Null,
                 },
                 "projects": match self.route {
-                    Route::Projects => self.projects.data(),
+                    // With the accounts "Ajan başlat" may start the item's agent with.
+                    Route::Projects => {
+                        let mut d = self.projects.data();
+                        d["accounts"] = self
+                            .accounts
+                            .iter()
+                            .map(|a| json!({"id": a.id, "label": a.label, "signedIn": a.signed_in}))
+                            .collect();
+                        d
+                    }
                     _ => Value::Null,
                 },
                 "settings": match self.route {
@@ -1579,6 +1588,15 @@ pub enum Ask {
         comment: String,
         rev: Option<u64>,
     },
+    /// The projects view's detail: "Ajan başlat" (`itemStart {item, account?, rev}`): the hub's
+    /// `item.start` makes the item's worktree and branch, starts its agent there and marks it
+    /// running. `account`: the one picked, none for the one the item used last. `rev`: the
+    /// revision the page showed; another one is refused by the hub.
+    ItemStart {
+        item: String,
+        account: Option<String>,
+        rev: Option<u64>,
+    },
     /// A pane's head: its "Bölmeyi kapat", "Odakta aç" or a click that takes the keyboard
     /// (`paneClose`, `paneExpand` or `paneFocus {chat}`).
     Pane { op: PaneOp, chat: String },
@@ -1756,6 +1774,14 @@ pub fn ask(m: &Value) -> Ask {
                         _ => Ask::Nothing,
                     }
                 }
+                Some("itemStart") => match text(&a["item"]) {
+                    Some(item) => Ask::ItemStart {
+                        item,
+                        account: text(&a["account"]),
+                        rev: a["rev"].as_u64(),
+                    },
+                    None => Ask::Nothing,
+                },
                 Some(op @ ("paneClose" | "paneExpand" | "paneFocus")) => match text(&a["chat"]) {
                     Some(chat) => Ask::Pane {
                         op: match op {
@@ -1980,6 +2006,88 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             .to_string(),
         // A message's attachments: the chat pane's lines (a chat's page will say them too).
         _ => return fa_chat_pane::notice::refused_in(lang, detail),
+    })
+}
+
+/// Why `item.start` ("Ajan başlat") was refused, in the user's language: the account's
+/// sign-in or what this computer lacks, as the item's detail says it (not the chat's notice,
+/// whose message waits); the item's worktree git could not make (`text`: git's words). `None`
+/// for the rest ([`refusal`] then, else the hub's words).
+pub fn item_start_refusal(detail: &Value, text: &str) -> Option<String> {
+    item_start_refusal_in(language(), detail, text)
+}
+
+/// [`item_start_refusal`] in `lang`.
+pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let args = &detail["args"];
+    let s = |k: &str| args[k].as_str().map(str::trim).filter(|v| !v.is_empty());
+    Some(match detail["code"].as_str()? {
+        "sign_in_needed" => format!(
+            "\"{}\" hesabı Claude Code'a giriş yapmamış. Hesaplar'da \"Giriş yap\"a bas; giriş \
+             bitince ajanı yeniden başlat.",
+            s("account")?
+        ),
+        "setup_needed" => {
+            let what = match s("what")? {
+                "claude" => "Claude Code (`claude` komutu)",
+                "node" => "Node.js (`node`)",
+                "adapter" => "Claude Code'un ACP bağdaştırıcısı",
+                _ => return None,
+            };
+            match (s("command"), s("url")) {
+                (Some(c), _) => format!(
+                    "{what} bu bilgisayarda kurulu değil. Bir terminalde şunu çalıştır, sonra \
+                     ajanı yeniden başlat: {c}"
+                ),
+                (None, Some(u)) => format!(
+                    "{what} bu bilgisayarda kurulu değil. {u} sayfasındaki gibi kur, sonra ajanı \
+                     yeniden başlat."
+                ),
+                (None, None) => format!("{what} bu bilgisayarda kurulu değil."),
+            }
+        }
+        // v2's refusals, with v3's codes: the page offers no start for these, so the item
+        // changed since it was read (it is read again).
+        "item_draft" => {
+            "Bu madde taslak; taslak bir madde başlatılamaz. Önce planı kabul et.".to_string()
+        }
+        "item_closed" => match s("status") {
+            Some("accepted") => "Bu madde kabul edilmiş; kapanmış bir maddenin ajanı \
+                                 başlatılamaz. Yeniden açarsan başlatabilirsin."
+                .to_string(),
+            Some("dropped") => {
+                "Bu madde bırakılmış; bırakılan bir maddenin ajanı başlatılamaz.".to_string()
+            }
+            _ => "Bu madde kapanmış; ajanı başlatılamaz.".to_string(),
+        },
+        "item_blocked" => {
+            let ids: Vec<&str> = args["blockers"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            if ids.is_empty() {
+                "Bu madde henüz bitmemiş maddeleri bekliyor; onlar bitince ajanı başlatabilirsin."
+                    .to_string()
+            } else {
+                format!(
+                    "Bu madde henüz bitmemiş maddeleri bekliyor: {}. Onlar bitince ajanı \
+                     başlatabilirsin.",
+                    ids.join(", ")
+                )
+            }
+        }
+        "item_worktree_failed" => {
+            let t = text.trim();
+            if t.is_empty() {
+                "Maddenin worktree'si ve dalı açılamadı; hiçbir şey değişmedi.".to_string()
+            } else {
+                format!("Maddenin worktree'si ve dalı açılamadı; hiçbir şey değişmedi. Git: {t}")
+            }
+        }
+        _ => return None,
     })
 }
 
@@ -2248,6 +2356,77 @@ mod tests {
         assert_eq!(say("a_new_code", json!({"folder": "/w/x"})), None);
         let known = json!({"code": "folder_none", "args": {}});
         assert_eq!(super::refusal_in(super::Lang::En, &known), None);
+    }
+
+    /// "Ajan başlat"'s refusals (`item.start`, dvvkc0): the hub's code and args in the page's
+    /// words; a code it does not know, a missing arg, or an English page: the hub's own text.
+    #[test]
+    fn an_item_starts_refusals_are_said_in_the_pages_words() {
+        let say = |code: &str, args: Value, text: &str| {
+            super::item_start_refusal_in(
+                super::Lang::Tr,
+                &json!({"code": code, "args": args}),
+                text,
+            )
+        };
+        assert_eq!(
+            say("sign_in_needed", json!({"account": "iş"}), "").as_deref(),
+            Some(
+                "\"iş\" hesabı Claude Code'a giriş yapmamış. Hesaplar'da \"Giriş yap\"a bas; \
+                 giriş bitince ajanı yeniden başlat."
+            )
+        );
+        assert_eq!(say("sign_in_needed", json!({}), ""), None);
+        assert_eq!(
+            say(
+                "setup_needed",
+                json!({"what": "node", "command": "brew install node"}),
+                ""
+            )
+            .as_deref(),
+            Some(
+                "Node.js (`node`) bu bilgisayarda kurulu değil. Bir terminalde şunu çalıştır, \
+                 sonra ajanı yeniden başlat: brew install node"
+            )
+        );
+        assert_eq!(say("setup_needed", json!({"what": "python"}), ""), None);
+        assert_eq!(
+            say("item_worktree_failed", json!({}), " fatal: x ").as_deref(),
+            Some("Maddenin worktree'si ve dalı açılamadı; hiçbir şey değişmedi. Git: fatal: x")
+        );
+        assert_eq!(
+            say("item_draft", json!({}), "a draft cannot be started").as_deref(),
+            Some("Bu madde taslak; taslak bir madde başlatılamaz. Önce planı kabul et.")
+        );
+        assert_eq!(
+            say("item_closed", json!({"status": "accepted"}), "").as_deref(),
+            Some(
+                "Bu madde kabul edilmiş; kapanmış bir maddenin ajanı başlatılamaz. Yeniden \
+                 açarsan başlatabilirsin."
+            )
+        );
+        assert_eq!(
+            say("item_closed", json!({"status": "dropped"}), "").as_deref(),
+            Some("Bu madde bırakılmış; bırakılan bir maddenin ajanı başlatılamaz.")
+        );
+        assert_eq!(
+            say(
+                "item_blocked",
+                json!({"blockers": ["a1b2c3", "m0n1p2"]}),
+                ""
+            )
+            .as_deref(),
+            Some(
+                "Bu madde henüz bitmemiş maddeleri bekliyor: a1b2c3, m0n1p2. Onlar bitince \
+                 ajanı başlatabilirsin."
+            )
+        );
+        assert_eq!(say("a_new_code", json!({}), "x"), None);
+        let known = json!({"code": "item_draft", "args": {}});
+        assert_eq!(
+            super::item_start_refusal_in(super::Lang::En, &known, ""),
+            None
+        );
     }
 
     use super::*;

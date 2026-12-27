@@ -196,6 +196,8 @@ enum Waiting {
     /// A status written for an item of this project (`item.setStatus`, `item.accept`,
     /// `item.reopen`, `item.drop`).
     ItemStatus(String),
+    /// `item.start` for an item of this project ("Ajan başlat").
+    ItemStart(String),
     /// `reach.get` for the settings.
     Reach,
     /// `reach.set` from the settings.
@@ -1287,6 +1289,35 @@ impl ShellPane {
                 out.push(self.call(op, args, Waiting::ItemStatus(project)));
                 out
             }
+            Ask::ItemStart { item, account, rev } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                if let Some(account) = account {
+                    args["account"] = json!(account);
+                }
+                if let Some(rev) = rev {
+                    args["expectRev"] = json!(rev);
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.start", args, Waiting::ItemStart(project)));
+                out
+            }
             Ask::HistoryDays(days) => {
                 self.shell.days = days;
                 // The figures are the period's: those of another are not drawn meanwhile.
@@ -1373,7 +1404,8 @@ impl ShellPane {
                 let shown = self.shell.route == Route::Projects
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
-                    matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) if *p == project)
+                    matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
+                        if *p == project)
                 });
                 if !shown || waiting {
                     return vec![];
@@ -1416,17 +1448,25 @@ impl ShellPane {
             HubIn::Refused { tag, text, detail } => {
                 // A status written over an item that changed since the page read it (another
                 // window, an agent, the file by hand): said so; it is read again.
+                let item =
+                    |w: &Waiting| matches!(w, Waiting::ItemStatus(_) | Waiting::ItemStart(_));
                 let changed = detail["code"] == "conflict"
-                    && self
-                        .waiting
-                        .iter()
-                        .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemStatus(_)));
+                    && self.waiting.iter().any(|(t, w)| *t == tag && item(w));
+                let start = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemStart(_)));
                 let why = if changed {
                     state::say(
                         "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene.",
                         "The item changed meanwhile; it was read again. Look at it and try again.",
                     )
                     .to_string()
+                } else if let Some(why) = start
+                    .then(|| state::item_start_refusal(&detail, &text))
+                    .flatten()
+                {
+                    why
                 } else {
                     state::refusal(&detail).unwrap_or(text)
                 };
@@ -1645,6 +1685,35 @@ impl ShellPane {
                         pj.note = result.err().map(|text| json!({"item": item, "text": text}));
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         out.push(self.read_snapshot(project));
+                        out
+                    }
+                    // Started: its chat is shown (as the new agent dialog's), and the project is
+                    // read again (the item is running now). Refused: why, under the item.
+                    (Waiting::ItemStart(project), result) => {
+                        let pj = &mut self.shell.projects;
+                        let item = pj.writing.take();
+                        let mine = pj.pick.as_deref() == Some(project.as_str());
+                        let chat = result.as_ref().ok().and_then(|v| {
+                            v["chat"]
+                                .as_str()
+                                .filter(|c| !c.is_empty())
+                                .map(str::to_string)
+                        });
+                        if let (Err(text), true) = (&result, mine) {
+                            pj.note = Some(json!({"item": item, "text": text}));
+                        }
+                        let mut out = Vec::new();
+                        if mine {
+                            out.push(self.read_snapshot(project));
+                        }
+                        match chat {
+                            Some(chat) => {
+                                self.places_due = true;
+                                self.shell.route = Route::Chat;
+                                out.extend(self.show(&chat));
+                            }
+                            None => out.extend(self.state()),
+                        }
                         out
                     }
                     // Only the figures of the period shown now; without them none are drawn.

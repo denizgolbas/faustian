@@ -90,6 +90,10 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-ask label { font-size: 12.5px; color: var(--tx); }
 .fa-pj-ask textarea { resize: vertical; min-height: 60px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 13px var(--sans); padding: 6px 8px; }
 .fa-pj-acts .row { flex-wrap: wrap; }
+/* "Ajan başlat" and the account it starts with (design/'s detail: a select, then the button). */
+.fa-pj-start { gap: 8px; align-items: center; }
+.fa-pj-acct { height: 28px; max-width: 220px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg1); color: var(--tx); font: 12.5px var(--sans); padding: 0 8px; }
+.fa-pj-acct:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .fa-pj-askacts { justify-content: flex-end; }
 .fa-pj-note { margin: 0; padding: 8px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.45; color: var(--tx); background: color-mix(in srgb, var(--wait) 14%, transparent); overflow-wrap: anywhere; }
 .fa-pj-who svg { color: var(--tx3); flex: none; }
