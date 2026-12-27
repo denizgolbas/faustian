@@ -510,6 +510,9 @@
     "term.restart": {
       "b": {}
     },
+    "term.rerun": {
+      "b": {}
+    },
     "term.tabs": {
       "b": {
         "tabs": [

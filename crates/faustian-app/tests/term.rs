@@ -662,7 +662,8 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
 /// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,
 /// asking first while a program runs in it (the hub's `busy`), naming it; at a prompt, or once
 /// its program ended, it asks nothing. The shown one closed, the tab left is shown. A tab whose
-/// program ended with an error says so.
+/// program ended with an error says so, on its tab and in a band over it whose Run again starts
+/// the same program in the same tab.
 #[test]
 fn the_drawers_tabs_open_terminals_and_switch_between_them() {
     let s = Scratch::new();
@@ -791,7 +792,39 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
              return [t.querySelector('.sr-only').textContent, t.querySelector('.dot').className];",
         )?;
         assert_eq!(said, json!([", hata ile çıktı", "dot err"]));
+        // Over it, a band says how it ended, with Run again.
+        let band = "return [document.getElementById('err').hidden, \
+             document.getElementById('err-text').textContent, \
+             document.getElementById('rerun').textContent];";
+        assert_eq!(
+            in_term(d, band)?,
+            json!([false, "Süreç 3 koduyla çıktı.", "Yeniden çalıştır"])
+        );
         look(d, &dir, "term-12-tab-failed.png", true)?;
+        // Run again: the same program in the same tab (its id), running; the band goes.
+        let id = "return document.querySelector('#tabs [aria-selected=true]').dataset.term;";
+        let before = in_term(d, id)?;
+        in_term(d, "document.getElementById('rerun').click(); return true;")?;
+        wait(
+            "the tab running again",
+            "const t = document.querySelector('#tabs [aria-selected=true]'); \
+             return t && !t.querySelector('.sr-only') ? true : null;",
+        )?;
+        assert_eq!(in_term(d, id)?, before, "the same tab");
+        assert_eq!(in_term(d, band)?[0], json!(true), "no band while it runs");
+        tabs(d, 1, 0)?;
+        plain_prompt(d)?;
+        // It ends well this time: no band; its × closes it without a question.
+        run(d, "exit")?;
+        wait(
+            "its tab to say it ended",
+            "return document.querySelector('#tabs [aria-selected=true] .sr-only') ? true : null;",
+        )?;
+        assert_eq!(
+            in_term(d, band)?[0],
+            json!(true),
+            "no band for an exit code 0"
+        );
         in_term(d, &close(0))?;
         wait(
             "a new terminal in its place",
