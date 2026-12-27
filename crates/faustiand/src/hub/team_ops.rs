@@ -34,18 +34,23 @@
 //! `reach_no_answer`, `reach_asking` ([`ask`]); one that does not exist `team_unknown_chat
 //! {chat}`.
 //!
-//! - `team.start {prompt, folder?, account?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
-//!   status}` as `team.send`: a new chat with the caller's account, or `account` (its id or
-//!   name) when it is of the caller's own account group (v2's rule), on the team when the caller
-//!   is, in its folder or one inside it, or in a known project (a folder the hub's chats work
+//! - `team.start {prompt, folder?, account?, nickname?, model?, effort?, mode?, wait?,
+//!   timeoutSeconds?}` → `{messageId, chat, nickname, status}` as `team.send`: a new chat named
+//!   `nickname` (Chat N when not given), on `model`, `effort` and `mode` (set before its first
+//!   message, as `agent.start` sets them: one its agent does not offer, and a mode that acts
+//!   without asking, is said in the new chat and not set), with the caller's account, or
+//!   `account` (its id or name) when it is of the caller's own account group (v2's rule), on the
+//!   team when the caller is, in its folder or one inside it, or in a known project (a folder the hub's chats work
 //!   in) itself (`folder`: a full path, or one inside the caller's folder; checked on the real
 //!   paths), never in Faustian's data, nor in the computer's root or the home unless it works
-//!   there itself ([`Never`]), started by it (`startedBy {chat, name}`, a `started_by {name, chat}` notice);
+//!   there itself ([`Never`]), started by it (`startedBy {chat, name}`, a `started_by {name,
+//!   chat}` notice);
 //!   `prompt` goes to it as the caller's team message. Refused as `team.send` (`team_empty`,
 //!   `team_too_long`, `team_hops`, `team_rate`), and `team_folder_outside {folder}`, the folder
 //!   refusals of `agent.start` (`folder_missing {folder}`, …), `team_children {max}`,
 //!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
-//!   the caller is closed or deleted), `team_start_failed {error}`, `team_no_account {account}`,
+//!   the caller is closed or deleted), `nickname_taken {nickname}`, `nickname_too_long {max}`,
+//!   `team_start_failed {error}`, `team_no_account {account}`,
 //!   `team_account_group {account, group, yours, may}` (an account of another group: v2's words,
 //!   naming both groups and the accounts it may use).
 //!
@@ -872,15 +877,27 @@ impl Hub {
                 .ok_or_else(team_off)?,
         )?;
         let by = json!({"chat": me, "name": name});
+        let given = |k: &str| {
+            args.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        };
+        // Set before its first message, as agent.start sets them: one its agent does not offer,
+        // or a mode that acts without asking, is said in the new chat and not set.
+        let start_with = ["model", "effort", "mode"]
+            .into_iter()
+            .filter_map(|k| given(k).map(|v| (k, v.to_string())))
+            .collect();
         let (key, _, _) = self
             .new_chat(
                 &account,
                 &folder,
                 false,
-                None,
+                given("nickname"),
                 None,
                 Vec::new(),
-                Vec::new(),
+                start_with,
                 |c| {
                     // On the team only when its starter is: a chat outside it does not bring
                     // one onto the team's work by starting it (it is on its starter's anyway).
@@ -890,11 +907,17 @@ impl Hub {
                 },
             )
             .map_err(|e| {
-                Notice::new(
-                    "team_start_failed",
-                    json!({"error": e.message}),
-                    format!("The chat could not start: {}", e.message),
-                )
+                let detail = e.detail.unwrap_or_default();
+                let args = detail.get("args").cloned().unwrap_or_default();
+                match detail.get("code").and_then(Value::as_str) {
+                    Some("nickname_taken") => Notice::new("nickname_taken", args, e.message),
+                    Some("nickname_too_long") => Notice::new("nickname_too_long", args, e.message),
+                    _ => Notice::new(
+                        "team_start_failed",
+                        json!({"error": e.message}),
+                        format!("The chat could not start: {}", e.message),
+                    ),
+                }
             })?;
         self.with_chat(&key, |e| {
             e.chat.notice(&Notice::new(

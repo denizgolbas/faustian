@@ -526,3 +526,75 @@ async fn a_team_agent_starts_agents_only_with_accounts_of_its_own_group() {
     );
     stop(c, &root).await;
 }
+
+/// v2's `start_agent` arguments: `nickname`, `model`, `effort` and `mode` are the new chat's
+/// before its first message, so its first turn already runs on them. A mode that acts without
+/// asking is never set (the new chat says so and starts in its own); a name another chat has is
+/// refused before anything is made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_starts_one_with_its_name_and_settings_never_a_mode_that_acts_without_asking() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w-with-effort");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+    // The child's first message asks the stand-in for its settings ("options?"); the starter's
+    // own prompt says it escaped, so its answer is the call's.
+    let asking = |args: Value| start_agent(args).replace("options?", "options\\u003f");
+    let agent_text = |p: &Value| {
+        items(p)
+            .iter()
+            .filter(|i| i["kind"] == "agent")
+            .filter_map(|i| i["text"].as_str())
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+
+    let r = said(
+        &c,
+        &a,
+        &asking(
+            json!({"prompt": "options?", "nickname": "Helper", "model": "opus",
+            "effort": "high", "mode": "plan", "wait": true}),
+        ),
+    )
+    .await;
+    let helper = started(&r);
+    let p = page_until(&c, &helper, |p| !agent_text(p).is_empty()).await;
+    assert_eq!(p["meta"]["nickname"], "Helper");
+    let first = agent_text(&p).remove(0);
+    assert!(first.ends_with("[mode=plan model=opus]"), "{first}");
+    let effort = p["meta"]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == "effort")
+        .map(|o| o["current"].clone());
+    assert_eq!(effort, Some(json!("high")), "{}", p["meta"]["options"]);
+
+    let r = said(
+        &c,
+        &a,
+        &asking(json!({"prompt": "options?", "mode": "bypassPermissions", "wait": true})),
+    )
+    .await;
+    let other = started(&r);
+    let p = page_until(&c, &other, |p| !agent_text(p).is_empty()).await;
+    let first = agent_text(&p).remove(0);
+    assert!(first.ends_with("[mode=default model=default]"), "{first}");
+    let said_so = items(&p)
+        .iter()
+        .any(|i| i["kind"] == "notice" && i["code"] == "setting_auto_mode");
+    assert!(said_so, "{p}");
+
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "x", "nickname": "Helper"})),
+    )
+    .await;
+    assert!(refused(&r, "nickname_taken"), "{r}");
+    let rows = c.call_raw("chats.list", json!({})).await.unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 3, "nothing made: {rows}");
+    stop(c, &root).await;
+}
