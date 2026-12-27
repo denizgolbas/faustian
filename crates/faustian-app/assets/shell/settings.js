@@ -4,7 +4,8 @@
 // (`accountModel {id, model}`, the card's `defaultModel` through `accounts.update`). And
 // "Ajanlar arası erişim": the hub's reach setting
 // (ask, linked, all; `reach.set`) and the pairs of chats the owner chose "Her zaman izin ver" for
-// on a card, each with "Kaldır" (`reach.unlink`). The data is the pane's `areaData.settings`
+// on a card, each with "Kaldır" (`reach.unlink`). Then "Ajanlar ajan başlatabilsin" (v2's
+// switch; `reachMayStart {on}`, reach.set's `mayStart`). The data is the pane's `areaData.settings`
 // ({reach: reach.get's {reach, always, chats}, error, busy, note}); a pair's names come from its
 // `chats`. Its words are in the page's language (`<html lang>`), as handover.js's are. Everything
 // is built with el()/textContent.
@@ -35,6 +36,8 @@
         noModels: 'Bu hesapla bir sohbet açılınca modelleri burada görünür.',
         modelSaved: (a, m) => m ? `Kaydedildi; ${a} hesabının yeni sohbetleri ${m} ile başlar.` : `Kaydedildi; ${a} hesabının yeni sohbetleri aracın varsayılanıyla başlar.`,
         notSaved: (why) => `Kaydedilemedi: ${why}`,
+        mayStart: 'Ajanlar ajan başlatabilsin', mayStartHelp: 'Kendi klasörlerinde ya da bilinen bir projede',
+        on: 'Açık', off: 'Kapalı',
       }
     : {
         title: 'Settings', sections: 'Settings sections', content: 'Settings content', agents: 'Agents and accounts',
@@ -56,6 +59,8 @@
         noModels: 'Its models show here once a chat is opened with this account.',
         modelSaved: (a, m) => m ? `Saved; new chats of ${a} start on ${m}.` : `Saved; new chats of ${a} start on the tool's default.`,
         notSaved: (why) => `Could not save: ${why}`,
+        mayStart: 'Agents may start agents', mayStartHelp: 'In their own folder or in a known project',
+        on: 'On', off: 'Off',
       };
 
   const ICONS = {
@@ -187,6 +192,29 @@
     return set;
   }
 
+  /** "Ajanlar ajan başlatabilsin": a switch (`reachMayStart {on}`); none while it is being read. */
+  function mayStart(reach, busy, post) {
+    const set = el('div', 'fa-sx-set fa-sx-start');
+    set.setAttribute('role', 'group');
+    set.setAttribute('aria-label', W.mayStart);
+    const text = el('span', 'fa-sx-optt');
+    text.append(el('span', 'nm', W.mayStart), el('span', 'hl', W.mayStartHelp));
+    const on = busy && typeof busy.mayStart === 'boolean' ? busy.mayStart : reach.mayStart !== false;
+    const sw = el('button', `fa-sx-switch${on ? ' on' : ''}`);
+    sw.type = 'button';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.setAttribute('aria-label', W.mayStart);
+    sw.dataset.k = 'mayStart';
+    sw.disabled = !!busy;
+    sw.append(el('i'));
+    sw.addEventListener('click', () => { sent = 'mayStart'; post({ op: 'reachMayStart', on: !on }); });
+    const row = el('div', 'fa-sx-row');
+    row.append(text, el('span', 'fa-sx-now', on ? W.on : W.off), sw);
+    set.append(row);
+    return set;
+  }
+
   /** What the last change said: the pair removed, the model written, or why it was not done. */
   function said(note, accounts) {
     if (!note) { return null; }
@@ -253,7 +281,7 @@
       inner.append(m);
     }
     inner.append(set);
-    if (reach) { inner.append(pairs(reach, v.busy, post)); }
+    if (reach) { inner.append(pairs(reach, v.busy, post), mayStart(reach, v.busy, post)); }
     if (note && !ofModels) { inner.append(note); }
     main.append(inner);
     body.append(nav, main);

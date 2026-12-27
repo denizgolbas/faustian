@@ -610,16 +610,27 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
 }
 
 /// The settings' "Hesap başına varsayılan model": each Claude account with its default model and
-/// the models its agents offered; a pick goes to `accounts.update {id, defaultModel}` ("" takes
-/// it away), one at a time, then the accounts are read again; a refusal says why.
+/// the models its agents offered (the accounts read again when the settings open: the models
+/// may have come since); a pick goes to `accounts.update {id, defaultModel}` ("" takes it away),
+/// one at a time, then the accounts are read again; a refusal says why.
 #[test]
 fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
     let mut pane = ShellPane::new("/w", "/v2/tools/");
     let first = pane.start();
     let accounts = calls(&first)[1].tag.unwrap();
     pane.on_page_ready();
+    // Read before any agent said its models.
     pane.on_hub(HubIn::Reply {
         tag: accounts,
+        result: Ok(json!({"accounts": [{"id": "work", "label": "İş", "tool": "claude"}]})),
+    });
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let again = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "accounts.list")
+        .expect("the accounts read again");
+    let out = pane.on_hub(HubIn::Reply {
+        tag: again.tag.unwrap(),
         result: Ok(json!({"accounts": [
             {"id": "work", "label": "İş", "tool": "claude", "defaultModel": "opus",
                 "models": [{"value": "default", "name": "Default (recommended)"},
@@ -627,7 +638,6 @@ fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
             {"id": "home", "tool": "claude"},
             {"id": "other", "tool": "codex"}]})),
     });
-    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
     let v = state_of(&out)["areaData"]["settings"]["accounts"].clone();
     assert_eq!(
         v.as_array().map_or(0, Vec::len),
@@ -710,6 +720,63 @@ fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
     assert_eq!(v["accounts"][0]["defaultModel"], "opus", "as it was");
 }
 
+/// The settings' "Ajanlar ajan başlatabilsin": `reachMayStart {on}` goes to `reach.set
+/// {mayStart}`, one change at a time, and the answer is what the page shows; a save that failed
+/// says why with one period.
+#[test]
+fn the_settings_turn_agents_starting_agents_off_and_on() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let read = calls(&out)[0].tag.unwrap();
+    pane.on_hub(HubIn::Reply {
+        tag: read,
+        result: Ok(json!({"reach": "ask", "always": [], "chats": [], "mayStart": true})),
+    });
+    for bad in [
+        json!({"op": "reachMayStart"}),
+        json!({"op": "reachMayStart", "on": "no"}),
+    ] {
+        assert!(pane.on_page(&area(bad)).is_empty());
+    }
+    let out = pane.on_page(&area(json!({"op": "reachMayStart", "on": false})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"mayStart": false})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "reach.set"));
+    assert_eq!(c[0].args, json!({"mayStart": false}));
+    assert!(
+        pane.on_page(&area(json!({"op": "reachMayStart", "on": true})))
+            .is_empty(),
+        "one at a time"
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"reach": "ask", "always": [], "mayStart": false})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(
+        (&v["busy"], &v["reach"]["mayStart"]),
+        (&Value::Null, &json!(false))
+    );
+
+    // A save that failed: why, the system's words and one period.
+    let out = pane.on_page(&area(json!({"op": "reachMayStart", "on": true})));
+    let out = pane.on_hub(HubIn::Refused {
+        tag: calls(&out)[0].tag.unwrap(),
+        text: "The setting could not be saved: disk full.".into(),
+        detail: json!({"code": "reach_save_failed", "args": {"error": "disk full."}}),
+    });
+    let said = state_of(&out)["areaData"]["settings"]["note"]["error"].clone();
+    assert!(
+        said == "Ayar kaydedilemedi: disk full."
+            || said == "The setting could not be saved: disk full.",
+        "{said}"
+    );
+}
+
 /// The settings (the rail's gear, ⌘,): they read the reach setting when they open and again
 /// on `reach.changed` while they show; a choice goes to `reach.set` and a pair's "Kaldır" to
 /// `reach.unlink`, one at a time, the page waiting (`busy`); what the last one said stays
@@ -728,7 +795,11 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": []})
     );
     let c = calls(&out);
-    assert_eq!((c.len(), c[0].op), (1, "reach.get"), "{out:?}");
+    assert_eq!(
+        c.iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["reach.get", "accounts.list"],
+        "the setting, and the accounts for their models: {out:?}"
+    );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.
     assert!(pane.on_hub(HubIn::ReachChanged).is_empty());

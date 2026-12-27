@@ -551,14 +551,34 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!((row.tool, row.grant, row.agents), (None, "ui", false));
     let setting = serde_json::json!({"reach": "linked"});
     assert_eq!(check_args("reach.set", Some(&setting)), "");
-    // With the pairs the user let reach each other for good.
-    let saved = serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]]});
+    // Whether agents may start agents, alone or with it.
+    for args in [
+        serde_json::json!({"mayStart": false}),
+        serde_json::json!({"reach": "ask", "mayStart": true}),
+    ] {
+        assert_eq!(check_args("reach.set", Some(&args)), "", "{args}");
+    }
+    assert_ne!(
+        check_args("reach.set", Some(&serde_json::json!({"mayStart": "no"}))),
+        "",
+        "true or false"
+    );
+    // With the pairs the user let reach each other for good, and whether agents may start agents.
+    let saved =
+        serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]], "mayStart": true});
     // reach.get names the pairs' chats, a closed one too.
     let mut seen = saved.clone();
     seen["chats"] = serde_json::json!([{"chat": "hub:1", "nickname": "Chat 1", "closed": false},
         {"chat": "hub:3", "nickname": "Docs", "closed": true}]);
     assert_eq!(check_data("reach.get", Some(&seen)), "");
     assert_ne!(check_data("reach.get", Some(&saved)), "", "chats is said");
+    let mut unsaid = seen.clone();
+    unsaid.as_object_mut().unwrap().remove("mayStart");
+    assert_ne!(
+        check_data("reach.get", Some(&unsaid)),
+        "",
+        "mayStart is said"
+    );
     assert_ne!(
         check_data("reach.get", Some(&setting)),
         "",
