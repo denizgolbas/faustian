@@ -723,16 +723,13 @@ fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
             }
         ]
     );
-    // Two: closing the shown one is the other one alone.
+    // Closing the shown one: the window's (its pane goes, the next one is shown, as ⌘W).
     assert_eq!(
         pane_ask(&mut pane, "paneClose", "hub:4"),
-        vec![
-            App::Show("hub:3".into()),
-            App::Pane {
-                op: PaneOp::Expand,
-                chat: "hub:3".into()
-            }
-        ]
+        vec![App::Pane {
+            op: PaneOp::Close,
+            chat: "hub:4".into()
+        }]
     );
     // A click in a pane, and the layout bar: for the window.
     assert_eq!(

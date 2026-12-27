@@ -1157,22 +1157,8 @@ impl ShellPane {
                 {
                     return vec![];
                 }
-                // Two (as the window has them): closing the shown one is the other one alone.
-                let other = self.shell.panes.as_ref().and_then(|p| match &p.chats[..] {
-                    [a, b] if *a == key => Some(b.clone()),
-                    [a, b] if *b == key => Some(a.clone()),
-                    _ => None,
-                });
-                if let (PaneOp::Close, Some(other)) = (op, other)
-                    && self.shell.shown.as_deref() == Some(key.as_str())
-                {
-                    let mut out = self.show(&other);
-                    out.push(Out::App(App::Pane {
-                        op: PaneOp::Expand,
-                        chat: other,
-                    }));
-                    return out;
-                }
+                // Closing the shown one is the window's too: its pane goes and the next one is
+                // shown (as ⌘W).
                 let mut out = match op {
                     PaneOp::Expand => self.show(&key),
                     PaneOp::Close | PaneOp::Focus => vec![],
