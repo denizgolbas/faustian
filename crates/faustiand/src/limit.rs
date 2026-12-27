@@ -223,9 +223,11 @@ pub fn quota_warning(usage: &[serde_json::Value], warn: &[i64]) -> Option<serde_
                 .partial_cmp(&(b.0, b.1))
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
-        .map(|(at, _, w)| {
+        .map(|(at, percent, w)| {
             let mut out = w.clone();
             out["at"] = serde_json::json!(at);
+            // A whole percent, as the warning says it (never more than was used).
+            out["percent"] = serde_json::json!(percent.floor() as i64);
             out
         })
 }
@@ -470,7 +472,12 @@ mod tests {
         assert_eq!(quota_warning(&[w("win5h", 79.999)], &warn), None);
         assert_eq!(
             quota_warning(&[w("win5h", 80.0)], &warn),
-            Some(json!({"name": "win5h", "percent": 80.0, "resetsAt": 1, "at": 80}))
+            Some(json!({"name": "win5h", "percent": 80, "resetsAt": 1, "at": 80}))
+        );
+        // A whole percent, never more than was used.
+        assert_eq!(
+            quota_warning(&[w("win5h", 82.9)], &warn).unwrap()["percent"],
+            82
         );
         assert_eq!(
             quota_warning(&[w("win5h", 96.0), w("winWeek", 85.0)], &warn).unwrap()["at"],
