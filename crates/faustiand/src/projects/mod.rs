@@ -136,8 +136,9 @@ impl Projects {
             else {
                 continue;
             };
+            // Said without Windows' `\\?\`: git and agents are given paths made from it.
             let folder = match runtime.get("folder") {
-                Some(Value::String(f)) if !f.is_empty() => PathBuf::from(f),
+                Some(Value::String(f)) if !f.is_empty() => crate::places::plain(PathBuf::from(f)),
                 _ => continue,
             };
             if runtime.get("hidden").is_some_and(truthy) {
@@ -151,7 +152,7 @@ impl Projects {
             }
         }
         for folder in folders.iter().filter(|f| !f.is_empty()) {
-            let folder = resolve(Path::new(folder));
+            let folder = crate::places::plain(resolve(Path::new(folder)));
             if let Some(dir) = repo_project(&folder) {
                 me.load(&dir, &folder, false, items);
             }
