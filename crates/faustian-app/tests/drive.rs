@@ -9107,7 +9107,7 @@ fn two_chats_are_shown_side_by_side() {
         let more = r.call(
             "island.eval",
             json!({"island": "shell", "js": "const s0 = window.__lastState; if (!s0) return 'no state'; \
-                const chats = [...s0.chats, ...[3, 4, 5, 6].map(i => ({ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }))]; \
+                const chats = [...s0.chats, ...Array.from({ length: 11 }, (_, k) => k + 3).map(i => ({ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }))]; \
                 const check = (n, layout) => { \
                   const ids = chats.slice(0, n).map(c => c.id); \
                   window.dispatchEvent(new MessageEvent('message', { data: { ...s0, __u93: true, chats, \
@@ -9120,7 +9120,9 @@ fn two_chats_are_shown_side_by_side() {
                     panes: [...g.querySelectorAll(':scope > .panel.chat')].map(p => [p.querySelector('h1, h2').textContent, p.classList.contains('fa-focus'), ...box(p)]), \
                     strips: [...m.querySelectorAll('.fa-strip b')].map(b => b.textContent), \
                     slots: [...g.querySelectorAll('.slot[data-pane]')].map(s => Number(s.dataset.pane)) }; }; \
-                const out = { names: chats.slice(0, 3).map(c => c.name), grid3: check(3, 'grid'), grid4: check(4, 'grid'), grid6: check(6, 'grid'), stack: check(3, 'stack'), focus: check(3, 'focus') }; \
+                const out = { names: chats.slice(0, 3).map(c => c.name), grid3: check(3, 'grid'), grid4: check(4, 'grid'), grid6: check(6, 'grid'), \
+                  grid7: check(7, 'grid'), grid9: check(9, 'grid'), grid10: check(10, 'grid'), grid13: check(13, 'grid'), stack9: check(9, 'stack'), \
+                  stack: check(3, 'stack'), focus: check(3, 'focus') }; \
                 window.dispatchEvent(new MessageEvent('message', { data: s0, origin: location.origin })); return out;"}),
         )?;
         let panes = |k: &str| more[k]["panes"].as_array().cloned().unwrap_or_default();
@@ -9152,6 +9154,42 @@ fn two_chats_are_shown_side_by_side() {
         };
         assert_eq!(tops_lefts("grid4"), (4, 2, 2), "{more}");
         assert_eq!(tops_lefts("grid6"), (6, 3, 2), "{more}");
+        // Seven to nine: three by three; ten to twelve: four columns; more: ⌈√n⌉ (`ui.maxPanes`
+        // raised). A stack of nine is still one pane and its strips.
+        assert_eq!(tops_lefts("grid7"), (7, 3, 3), "{more}");
+        assert_eq!(tops_lefts("grid9"), (9, 3, 3), "{more}");
+        assert_eq!(tops_lefts("grid10"), (10, 4, 3), "{more}");
+        assert_eq!(tops_lefts("grid13"), (13, 4, 4), "{more}");
+        assert_eq!(
+            (
+                panes("stack9").len(),
+                more["stack9"]["strips"].as_array().map(Vec::len)
+            ),
+            (1, Some(8)),
+            "{more}"
+        );
+        // In a window under 1120 px, two columns: nine in five rows.
+        r.call("window.resize", json!({"w": 1000.0, "h": 800.0}))?;
+        let mut narrow = Value::Null;
+        for _ in 0..500 {
+            narrow = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "if (innerWidth > 1000) return null; const s0 = window.__lastState; \
+                    const chats = [...s0.chats, ...Array.from({ length: 7 }, (_, k) => k + 3).map(i => ({ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }))]; \
+                    const ids = chats.slice(0, 9).map(c => c.id); \
+                    window.dispatchEvent(new MessageEvent('message', { data: { ...s0, __u93: true, chats, \
+                      areaData: { ...s0.areaData, panes: { chats: ids, focused: ids[0], layout: 'grid' } } }, origin: location.origin })); \
+                    const g = document.querySelector('#root .ajanlar.ajan.fa-panes .fa-pn-grid'); \
+                    const b = [...g.querySelectorAll(':scope > .panel.chat')].map(p => p.getBoundingClientRect()); \
+                    const out = [b.length, new Set(b.map(x => Math.round(x.left))).size, new Set(b.map(x => Math.round(x.top))).size]; \
+                    window.dispatchEvent(new MessageEvent('message', { data: s0, origin: location.origin })); return out;"}),
+            )?;
+            if !narrow.is_null() {
+                break;
+            }
+        }
+        assert_eq!(narrow, json!([9, 2, 5]), "nine panes under 1120 px");
+        opening_size(&r)?;
         // A stack: the one at work, the others as strips; only it has a place.
         assert_eq!(
             (
@@ -9178,11 +9216,17 @@ fn two_chats_are_shown_side_by_side() {
 
         // Their pictures, when they are asked for.
         if std::env::var_os("FAUSTIAN_LOOK_DIR").is_some() {
-            for (n, layout) in [(4, "grid"), (6, "grid"), (3, "stack"), (3, "focus")] {
+            for (n, layout) in [
+                (4, "grid"),
+                (6, "grid"),
+                (9, "grid"),
+                (3, "stack"),
+                (3, "focus"),
+            ] {
                 r.call(
                     "island.eval",
                     json!({"island": "shell", "js": format!("const s0 = window.__lastState; \
-                        const chats = [...s0.chats, ...[3, 4, 5, 6].map(i => ({{ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }}))]; \
+                        const chats = [...s0.chats, ...Array.from({{ length: 7 }}, (_, k) => k + 3).map(i => ({{ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }}))]; \
                         const ids = chats.slice(0, {n}).map(c => c.id); \
                         window.dispatchEvent(new MessageEvent('message', {{ data: {{ ...s0, __u93: true, chats, \
                           areaData: {{ ...s0.areaData, panes: {{ chats: ids, focused: ids[1], layout: '{layout}' }} }} }}, origin: location.origin }})); return true;")}),
