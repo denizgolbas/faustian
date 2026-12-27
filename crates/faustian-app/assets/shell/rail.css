@@ -6,12 +6,14 @@
    back at 960 px and over.
    It replaces v2's rail as a row above the rest under 900 px. While its search has focus or a
    query, or a row's menu is open, the rail is wide again: the chat islands lie over the columns
-   beside it, so nothing of the rail can be drawn over them. */
+   beside it, so nothing of the rail can be drawn over them. The page says so on the body
+   (`fa-railwide`, ajanlar.js), not by `:has(.inbox.fa-wide)`: the CI's macOS WebKit did not
+   match that again once the class went, and the rail stayed 240 px wide with no words. */
 @media (max-width: 959.98px) {
   body .ajanlar.ajan { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px) 440px; height: auto; }
   body .ajanlar.ajan.fa-panes, body .fa-nochat .ajanlar.ajan, body .ajanlar.ajan.fa-sxpage,
   body .ajanlar.ajan.fa-acpage, body .ajanlar.ajan.fa-pjpage { grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
-  body .ajanlar.ajan:has(.inbox.fa-wide) { grid-template-columns: 240px minmax(0, 1fr); }
+  html body.fa-railwide .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); }
   body .ajanlar.ajan .inbox { max-height: none; }
 
   /* The words go; each one's name and title say them (ajanlar.js). */

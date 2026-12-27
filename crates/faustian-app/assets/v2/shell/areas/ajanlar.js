@@ -454,8 +454,10 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // design/'s rail: "+ Yeni ajan" and the search on top, the places (Ajanlar, Geçmiş), the chats
     // by project, each account's use and the hub at the foot.
     const col = el('aside', 'panel inbox rail');
-    // The narrow rail is wide again while its search is used or a row's menu is open (rail.css).
-    if (inboxQuery || rowMenu) { col.classList.add('fa-wide'); }
+    // The narrow rail is wide again while its search is used or a row's menu is open (rail.css):
+    // the rail says so itself (`fa-wide`), and the body for the grid around it (`fa-railwide`).
+    const wide = (on) => { col.classList.toggle('fa-wide', on); document.body.classList.toggle('fa-railwide', on); };
+    wide(Boolean(inboxQuery || rowMenu));
     const head = el('div', 'fa-rail-top');
     const add = btn('', 'fa-new', () => post({ op: 'newAgent' }));
     add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
@@ -465,8 +467,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const input = el('input');
     input.placeholder = 'Sohbetlerde ara';
     input.value = inboxQuery;
-    input.addEventListener('focus', () => col.classList.add('fa-wide'));
-    input.addEventListener('blur', () => { if (!inboxQuery.trim() && !rowMenu) { col.classList.remove('fa-wide'); } });
+    input.addEventListener('focus', () => wide(true));
+    input.addEventListener('blur', () => { if (!inboxQuery.trim() && !rowMenu) { wide(false); } });
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
     top.append(search);
