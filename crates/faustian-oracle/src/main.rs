@@ -93,7 +93,8 @@ fn opts(a: &Args, hub: Hub, hub_bin: Option<PathBuf>, ext: PathBuf) -> RunOpts {
         .get("expect-build")
         .map(str::to_string)
         .unwrap_or_else(|| match hub {
-            Hub::Rust => "rust".into(),
+            // What faustiand writes in its hub.json (crates/faustiand/src/daemon.rs).
+            Hub::Rust => "dev".into(),
             _ => "node-sea".into(),
         });
     RunOpts {

@@ -79,13 +79,21 @@ const t = setInterval(() => {
 }, 50);
 `;
 
+/** The home a hub start was given, as v2's hub reads it (and the watcher below). */
+function homeOf(env) {
+  return (process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || require('os').homedir();
+}
+
 /**
  * The env a redirected hub gets: the test's own, without the oracle's preload. What else the test
  * put in NODE_OPTIONS (mcp-agents: --require fixtures/clock-behind.js) is kept for a Node hub; a
  * non-Node hub cannot honour it, so the start is logged `notequivalent` and the file is not green.
+ * A non-Node hub (v3's) keeps its data in `~/.faustian-preview` unless FAUSTIAN_HOME says where;
+ * v2's tests look in `~/.faustian` (hub.json, the socket), so it is given that, in the test's home.
  */
 function hubEnv(test, given) {
   const env = { ...(given || process.env) };
+  if (KIND !== 'node' && !env.FAUSTIAN_HOME) { env.FAUSTIAN_HOME = path.join(homeOf(env), '.faustian'); }
   const rest = stripOurs(env.NODE_OPTIONS);
   if (!rest) { delete env.NODE_OPTIONS; return env; }
   if (KIND === 'node') { env.NODE_OPTIONS = rest; return env; }
@@ -96,8 +104,7 @@ function hubEnv(test, given) {
 
 /** Watches the HOME a redirected hub was given for hub.json state ready, and logs who it names. */
 function watchAnswer(test, pid, env) {
-  const home = (process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || require('os').homedir();
-  const file = path.join(home, '.faustian', 'run', 'hub.json');
+  const file = path.join(homeOf(env), '.faustian', 'run', 'hub.json');
   const end = Date.now() + 30000;
   let done = false;
   const finish = (line) => { if (!done) { done = true; clearInterval(timer); log(line); } };
