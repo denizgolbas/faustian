@@ -4375,7 +4375,7 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
     let out = p.on_hub(HubIn::Refused {
         tag: c.tag.unwrap(),
         text: "changed meanwhile (revision 6, not 5)".into(),
-        detail: json!({"code": "conflict", "current": {"id": "k1", "rev": 6}}),
+        detail: json!({"code": "conflict", "current": {"id": "k1", "rev": 6, "log": []}}),
     });
     let pj = state_of(&out)["areaData"]["projects"].clone();
     assert_eq!(
@@ -4387,6 +4387,19 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
         said.starts_with("Madde bu arada değişti") || said.starts_with("The item changed"),
         "{pj}"
     );
+    // With the words, the item as it is now (the refusal's `current`; not `item.get`'s own
+    // fields): the next try, before the project is read again, goes at its new revision.
+    let k1 = |pj: &Value| {
+        pj["snap"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == "k1")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(k1(&pj)["rev"], 6);
+    assert!(k1(&pj).get("log").is_none(), "{}", k1(&pj));
     assert_eq!(calls(&out)[0].op, "project.snapshot");
     // Another refusal: the hub's words; the next one written clears it.
     let out = p.on_page(&area(
@@ -5037,9 +5050,24 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         "Madde bu arada değişti; son hâli okundu. Ona bakıp yeniden dene."
     );
     assert_eq!(r["item"]["canDecide"], true);
+    // The item as it is now came with it: tried again before the project is read again, it
+    // goes at the new revision.
+    assert_eq!(r["item"]["rev"], 5);
     let c = calls(&out);
     assert_eq!((c.len(), c[0].op), (1, "project.snapshot"));
     assert!(p.on_hub(HubIn::ProjectChanged("p1".into())).is_empty());
+    let out = p.on_page(&area(
+        json!({"op": "reviewDecide", "chat": "hub:4", "decision": "accept"}),
+    ));
+    let again = calls(&out);
+    assert_eq!(
+        (again[0].op, &again[0].args["expectRev"]),
+        ("item.accept", &json!(5))
+    );
+    p.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Err("the hub is gone".into()),
+    });
     p.on_hub(HubIn::Reply {
         tag: c[0].tag.unwrap(),
         result: Ok(snapshot("toReview", 5)),
