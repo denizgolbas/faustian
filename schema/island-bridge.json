@@ -596,8 +596,10 @@
         "title": { "type": "string", "maxLength": 200 },
         "code": { "type": "integer", "description": "exited: the program's exit code (absent when a signal ended it)." },
         "signal": { "type": "string", "maxLength": 64, "description": "exited: the signal that ended the program, when one did." },
-        "why": { "type": "string", "enum": ["sign_in_no_claude"], "x-open-enum": true, "description": "failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with)." },
-        "command": { "type": "string", "maxLength": 1000, "description": "failed, sign_in_no_claude: the command that installs Claude Code, for the user to run." }
+        "why": { "type": "string", "enum": ["sign_in_no_claude", "sign_in_no_program"], "x-open-enum": true, "description": "failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with; sign_in_no_program: no program of the account's tool, named in tool)." },
+        "command": { "type": "string", "maxLength": 1000, "description": "failed, sign_in_no_claude: the command that installs Claude Code, for the user to run." },
+        "tool": { "type": "string", "maxLength": 64, "description": "failed, sign_in_no_program: the tool whose program is not installed, as the user reads it (Codex)." },
+        "via": { "type": "string", "maxLength": 64, "description": "failed, sign_in_no_program: the tool whose program it runs on, when another one's (DeepSeek on OpenCode)." }
       }
     },
     "TermTabs": {

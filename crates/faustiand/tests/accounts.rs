@@ -401,7 +401,7 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
 /// for Antigravity, one sign-in for the computer: its command alone); once the tool's sign-in
 /// file is there (looked for, never opened), `accounts.changed` says it is signed in, and where
 /// the folder cannot say (OpenCode, DeepSeek) nothing is said. With its program missing, the
-/// notice names the tool. Each program is the sign-in stand-in in a temporary folder, which
+/// notice names the tool, and the one whose program it runs on (DeepSeek on OpenCode's). Each program is the sign-in stand-in in a temporary folder, which
 /// fails on a folder outside the test's root; no variable names a real home's folder of a tool.
 #[tokio::test]
 async fn each_agents_sign_in_runs_its_own_command_in_its_own_folder() {
@@ -421,7 +421,7 @@ async fn each_agents_sign_in_runs_its_own_command_in_its_own_folder() {
         )
         .unwrap();
     };
-    for name in ["codex", "gemini", "grok", "opencode"] {
+    for name in ["codex", "gemini", "grok"] {
         stub(name);
     }
     // The stand-in fails on a folder outside the test's root, and writes nothing there.
@@ -503,6 +503,22 @@ async fn each_agents_sign_in_runs_its_own_command_in_its_own_folder() {
                 .map(|d| h.join(d))
             })
             .collect();
+    // DeepSeek runs on OpenCode's program: with none, the notice names OpenCode too.
+    match c.call_raw("accounts.signIn", size("deepseek-api")).await {
+        Err(faustian_link::LinkError::Hub {
+            detail: Some(d), ..
+        }) => assert_eq!(
+            (&d["code"], &d["args"]),
+            (
+                &json!("sign_in_no_program"),
+                &json!({"tool": "deepseek", "name": "DeepSeek", "program": "opencode",
+                        "via": "OpenCode"})
+            ),
+            "{d:?}"
+        ),
+        other => panic!("refused, not {other:?}"),
+    }
+    stub("opencode");
     for (id, tool, args) in accounts {
         let r = c.call_raw("accounts.signIn", size(id)).await.unwrap();
         assert!(r["term"].is_string(), "{id}: its terminal: {r}");

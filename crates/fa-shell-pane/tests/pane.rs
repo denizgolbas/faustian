@@ -2486,12 +2486,31 @@ fn the_sign_in_command_says_the_home_folder_as_home_and_still_runs() {
         ),
         r#"$env:CLAUDE_CONFIG_DIR="$HOME\.f\accounts\it's `$a"; claude"#
     );
+    // Every tool's: its own variable and its sign-in, with its words.
+    assert_eq!(
+        from_home(
+            "CODEX_HOME='/home/u/.faustian/accounts/codex-work' codex login --device-auth",
+            home
+        ),
+        r#"CODEX_HOME="$HOME/.faustian/accounts/codex-work" codex login --device-auth"#
+    );
+    assert_eq!(
+        from_home(
+            r"$env:XDG_DATA_HOME='C:\Users\U\.f\accounts\ds'; opencode auth login --provider deepseek",
+            r"C:\Users\U"
+        ),
+        r#"$env:XDG_DATA_HOME="$HOME\.f\accounts\ds"; opencode auth login --provider deepseek"#
+    );
     // Outside the home, a look-alike folder, another shape, no home: left as it is.
     for c in [
         "CLAUDE_CONFIG_DIR='/srv/accounts/claude' claude",
         "CLAUDE_CONFIG_DIR='/home/user2/accounts/claude' claude",
         "CLAUDE_CONFIG_DIR='/Home/U/accounts/claude' claude",
         "claude --config /home/u/x",
+        "agy acp --login",
+        "lower_case='/home/u/x' codex login",
+        "CODEX_HOME='/home/u/x' codex 'login'",
+        "CODEX_HOME='/home/u/x'",
     ] {
         assert_eq!(from_home(c, home), c);
     }
