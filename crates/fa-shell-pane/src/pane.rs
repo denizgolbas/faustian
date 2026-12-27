@@ -176,6 +176,8 @@ enum Waiting {
     Projects,
     /// `accounts.add` for the accounts view's "Hesap ekle".
     AccountAdd,
+    /// `accounts.remove` of this account for the accounts view's "Kaldır".
+    AccountRemove(String),
     /// `project.snapshot` of this project for the projects view.
     Snapshot(String),
     /// `usage.history` for the history's figures, for this period.
@@ -805,10 +807,11 @@ impl ShellPane {
             out.push(self.call("chats.history", json!({}), Waiting::History));
             out.push(self.read_usage());
         }
-        // The accounts view opens without what its last "Hesap ekle" said; the accounts are
-        // read again (their use, a sign-in made meanwhile).
+        // The accounts view opens without what its last "Hesap ekle" or "Kaldır" said; the
+        // accounts are read again (their use, a sign-in made meanwhile).
         if route == Route::Accounts {
-            if !self.shell.accounts_view.adding {
+            let view = &self.shell.accounts_view;
+            if !view.adding && view.removing.is_none() {
                 self.shell.accounts_view = Default::default();
             }
             out = self.state().into_iter().collect();
@@ -1087,7 +1090,8 @@ impl ShellPane {
             Ask::Route(r) => self.route(r),
             // One at a time; the view says it is being added, then which, or why not.
             Ask::AccountAdd(label) => {
-                if self.shell.accounts_view.adding {
+                let view = &self.shell.accounts_view;
+                if view.adding || view.removing.is_some() {
                     return vec![];
                 }
                 self.shell.accounts_view = state::AccountsView {
@@ -1099,6 +1103,25 @@ impl ShellPane {
                     "accounts.add",
                     json!({ "label": label }),
                     Waiting::AccountAdd,
+                ));
+                out
+            }
+            // The same, for "Kaldır" (the page asked the user first): which one is going, then
+            // which went and where its folder is, or why not.
+            Ask::AccountRemove(id) => {
+                let view = &self.shell.accounts_view;
+                if view.adding || view.removing.is_some() {
+                    return vec![];
+                }
+                self.shell.accounts_view = state::AccountsView {
+                    removing: Some(id.clone()),
+                    ..Default::default()
+                };
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "accounts.remove",
+                    json!({ "id": id }),
+                    Waiting::AccountRemove(id),
                 ));
                 out
             }
@@ -1367,6 +1390,25 @@ impl ShellPane {
                     (Waiting::AccountAdd, Err(e)) => {
                         self.shell.accounts_view = state::AccountsView {
                             error: Some(e),
+                            ..Default::default()
+                        };
+                        self.state().into_iter().collect()
+                    }
+                    // Removed: its card goes once the accounts are read again (the hub's
+                    // `accounts.changed` says so as well).
+                    (Waiting::AccountRemove(id), Ok(v)) => {
+                        self.shell.accounts_view = state::AccountsView {
+                            removed: Some(v["id"].as_str().unwrap_or(&id).to_string()),
+                            trash: v["trash"].as_str().map(str::to_string),
+                            ..Default::default()
+                        };
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_accounts_again());
+                        out
+                    }
+                    (Waiting::AccountRemove(_), Err(e)) => {
+                        self.shell.accounts_view = state::AccountsView {
+                            remove_error: Some(e),
                             ..Default::default()
                         };
                         self.state().into_iter().collect()

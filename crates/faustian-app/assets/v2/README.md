@@ -86,9 +86,9 @@ again. v2 itself (`main`) is not touched.
   "Önizleme" and "Terminal" tabs had nothing behind them in the app and are not drawn.
 - `areas/ajanlar.js`, two chats side by side (the window's ⌘\, the shell pane's
   `areaData.panes {chats, focused}`): the one beside takes the right panel's place
-  (`sideColumn`, the page `fa-split`), under design/'s pane head (its mark, name and state,
-  "Odakta aç" `paneExpand`, "Yan sohbeti kapat" `paneClose`); the one at work has its edge
-  marked (`fa-focus`). `compat.js` says both places (`layout`'s `slots`), where the window lays
+  (`sideColumn`, the page `fa-split`), under design/'s pane head (its mark, name, "tool ·
+  account · model" as the shown one's head says it, and state, "Odakta aç" `paneExpand`, "Yan
+  sohbeti kapat" `paneClose`); the one at work has its edge marked (`fa-focus`). `compat.js` says both places (`layout`'s `slots`), where the window lays
   each chat island. An `expand` icon is added. v2 had one chat at a time.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
@@ -180,8 +180,15 @@ again. v2 itself (`main`) is not touched.
   and the square send button. Not drawn: "@" (nothing mentions a file yet).
 - `md.js`: a line break inside a paragraph stays a line break (`<br>`); v2 joined the lines
   with a space, so an answer of "1", "2", "3" on lines of their own was drawn as "1 2 3".
+  Markdown's hard breaks (two spaces or a backslash at a line's end) give the same, the backslash
+  not shown.
 - `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
   A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
   a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc
   from the empty message box answer as before. `chat/a11y.js` gives each answer its letter as
   `aria-keyshortcuts`.
+- An answer that grows is drawn again only from its first block that changed: `md.js` gives its
+  blocks (`blocks(src)`, one element each; `markdown` is their join, as before) and `chat.js`'s
+  `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
+  changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
+  with every drawing.

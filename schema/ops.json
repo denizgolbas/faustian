@@ -3310,6 +3310,12 @@
             "type": "string",
             "description": "Why (needed for reopened).",
             "maxLength": 10000
+          },
+          "expectRev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current).",
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -3878,6 +3884,12 @@
             "type": "string",
             "description": "A comment for the log.",
             "maxLength": 10000
+          },
+          "expectRev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current).",
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -3916,6 +3928,12 @@
             "type": "string",
             "description": "What must change.",
             "maxLength": 10000
+          },
+          "expectRev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current).",
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -3955,6 +3973,12 @@
             "type": "string",
             "description": "Why.",
             "maxLength": 10000
+          },
+          "expectRev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current).",
+            "maximum": 9007199254740991
           }
         },
         "required": [

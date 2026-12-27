@@ -643,7 +643,8 @@ async fn a_setting_its_agent_never_answers_is_refused_in_time() {
 /// `list_chats` gives every open chat of this computer, each saying whether the caller may
 /// reach it (`canMessage`) and why it is on the same work (`sameWork`); of a chat it may not
 /// reach freely nothing written in it comes (no message, no permission question), only its
-/// name, folder, account, state and marks. Reaching one outside the team is refused for now.
+/// name, folder, account, state and marks. One on the same work is reached, on the team or not;
+/// one the user would be asked about is refused for now.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_team_sees_every_open_chat_and_whom_it_may_reach_but_nothing_written_in_the_others() {
     let dir = scratch();
@@ -733,15 +734,15 @@ async fn the_team_sees_every_open_chat_and_whom_it_may_reach_but_nothing_written
         assert!(!echo.contains(words), "{words:?} is in {echo}");
     }
 
-    // Reaching one outside the team: not yet, even on the same work.
-    for to in [&far, &near] {
-        let r = said(&c, &a, &call("read_chat", json!({"chat": to}))).await;
-        assert!(refused(&r, "read_chat", "reach_not_yet"), "{to}: {r}");
-        assert!(
-            !r.contains("secret-words-42") && !r.contains("near words"),
-            "{r}"
-        );
-    }
+    // One on the same work is read, outside the team too; one that would be asked about is not.
+    let r = said(&c, &a, &call("read_chat", json!({"chat": near}))).await;
+    assert!(
+        result(&r, "read_chat")["items"][0]["text"] == "near words",
+        "{r}"
+    );
+    let r = said(&c, &a, &call("read_chat", json!({"chat": far}))).await;
+    assert!(refused(&r, "read_chat", "reach_not_yet"), "{r}");
+    assert!(!r.contains("secret-words-42"), "{r}");
     c.call_raw("chat.stop", json!({"chat": far})).await.unwrap();
     stop(c, &root).await;
 }

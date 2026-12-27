@@ -133,7 +133,7 @@ pub struct Chat {
     /// Its marks (`chat.flag`), saved with it.
     pub starred: bool,
     pub important: bool,
-    /// Started with the team on: its agent gets the team tools ([`crate::team`]); saved.
+    /// Started with the team on (or put on it): on the team's work ([`crate::reach`]); saved.
     pub team: bool,
     /// Its agent's settings ([`crate::options`] rows); none while no agent runs.
     pub options: Vec<Value>,

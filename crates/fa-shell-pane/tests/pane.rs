@@ -474,7 +474,8 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
     assert_eq!(s["areaData"]["route"], "accounts");
     assert_eq!(
         s["areaData"]["accountsView"],
-        json!({"adding": false, "added": null, "error": null})
+        json!({"adding": false, "added": null, "error": null,
+            "removing": null, "removed": null, "trash": null, "removeError": null})
     );
     let read = calls(&out)
         .iter()
@@ -510,9 +511,18 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
     });
     assert_eq!(
         state_of(&out)["areaData"]["accountsView"],
-        json!({"adding": false, "added": "claude-is", "error": null})
+        json!({"adding": false, "added": "claude-is", "error": null,
+            "removing": null, "removed": null, "trash": null, "removeError": null})
     );
-    assert!(calls(&out).iter().any(|c| c.op == "accounts.list"));
+    let read = calls(&out)
+        .iter()
+        .find(|c| c.op == "accounts.list")
+        .and_then(|c| c.tag)
+        .expect("the accounts read again");
+    pane.on_hub(HubIn::Reply {
+        tag: read,
+        result: Ok(json!({"accounts": [{"id": "claude"}, {"id": "claude-is"}]})),
+    });
     // The same name again: the hub's refusal in the page's words.
     let out = pane.on_page(&area(json!({"op": "accountAdd", "label": "İş"})));
     let tag = calls(&out)[0].tag.unwrap();
@@ -527,6 +537,63 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
     assert!(
         said == "Bu adla bir hesap zaten var. Başka bir ad seç."
             || said == "an account claude-is is there",
+        "{view}"
+    );
+    // "Kaldır", once the page asked: one `accounts.remove` at a time, and no add meanwhile.
+    assert!(
+        pane.on_page(&area(json!({"op": "accountRemove", "id": ""})))
+            .is_empty()
+    );
+    let out = pane.on_page(&area(json!({"op": "accountRemove", "id": "claude-is"})));
+    let view = &state_of(&out)["areaData"]["accountsView"];
+    assert_eq!(
+        (&view["removing"], &view["error"]),
+        (&json!("claude-is"), &Value::Null)
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "accounts.remove"), "{out:?}");
+    assert_eq!(c[0].args, json!({"id": "claude-is"}));
+    let remove = c[0].tag.unwrap();
+    for busy in [
+        json!({"op": "accountRemove", "id": "claude"}),
+        json!({"op": "accountAdd", "label": "Ev"}),
+    ] {
+        assert!(pane.on_page(&area(busy)).is_empty());
+    }
+    // Removed: which one and where its folder went; the accounts read again.
+    let out = pane.on_hub(HubIn::Reply {
+        tag: remove,
+        result: Ok(json!({"id": "claude-is", "removed": true,
+            "trash": "trash/accounts/claude-is-20261227T100000Z"})),
+    });
+    let view = &state_of(&out)["areaData"]["accountsView"];
+    assert_eq!(
+        (&view["removing"], &view["removed"], &view["trash"]),
+        (
+            &Value::Null,
+            &json!("claude-is"),
+            &json!("trash/accounts/claude-is-20261227T100000Z")
+        ),
+        "{view}"
+    );
+    assert!(calls(&out).iter().any(|c| c.op == "accounts.list"));
+    // One with chats not closed: the hub's refusal in the page's words.
+    let out = pane.on_page(&area(json!({"op": "accountRemove", "id": "claude"})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag,
+        text: "account \"claude\" has 1 chat(s) not closed; close them first".into(),
+        detail: json!({"code": "account_busy", "args": {"id": "claude", "chats": 1}}),
+    });
+    let view = &state_of(&out)["areaData"]["accountsView"];
+    assert_eq!(
+        (&view["removing"], &view["removed"]),
+        (&Value::Null, &Value::Null)
+    );
+    let said = view["removeError"].as_str().unwrap_or_default();
+    assert!(
+        said == "Bu hesabın kapanmamış bir sohbeti var. Önce onu kapat, sonra kaldır."
+            || said.starts_with("account \"claude\" has 1 chat(s)"),
         "{view}"
     );
     // Another view: the accounts view's own data goes.

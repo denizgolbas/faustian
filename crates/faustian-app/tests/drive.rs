@@ -322,7 +322,8 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
 }
 
 /// The agent's words keep their lines: an answer whose lines are "1", "2", "3" is drawn on three
-/// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space).
+/// lines, not as "1 2 3" (v2's Markdown joined a paragraph's lines with a space); a line ended by
+/// Markdown's hard break (two spaces, a backslash) is drawn the same, the backslash not shown.
 #[test]
 fn an_answers_lines_are_drawn_as_lines() {
     let s = Scratch::new();
@@ -330,16 +331,16 @@ fn an_answers_lines_are_drawn_as_lines() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        send(&r, "1\n2\n3")?;
+        send(&r, "1\n2\n3  \n4\\\n5")?;
         // The answer's paragraph once its last line came.
         let until = "const ps = [...document.querySelectorAll('#log .md p')]; \
             const p = ps[ps.length - 1]; \
-            return p && p.textContent.includes('3') ? p.innerHTML : null;";
+            return p && p.textContent.includes('5') ? p.innerHTML : null;";
         let p = r.call(
             "island.wait_for",
             json!({"until": until, "timeout_ms": 20000}),
         )?;
-        assert_eq!(p["text"], "echo: 1<br>2<br>3", "{p}");
+        assert_eq!(p["text"], "echo: 1<br>2<br>3<br>4<br>5", "{p}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -7396,6 +7397,68 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
     r.end(steps, "quit");
 }
 
+/// An answer that grows is drawn again only from its first block that changed (a streaming
+/// answer changes its last): the blocks before it keep their elements, a code block among them
+/// its one copy button; a change in an earlier block draws again from there.
+#[test]
+fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The chat's last update, and its answer, as they reached v2.
+        r.call(
+            "island.eval",
+            json!({"js": "window.addEventListener('message', (e) => { const m = e.data; \
+                if (!m || m.type !== 'update') return; window.faLast = m; \
+                const a = (m.items || []).find((i) => i.kind === 'agent'); if (a) window.faAnswer = a; }); \
+                return true;"}),
+        )?;
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const u = window.faLast, a = window.faAnswer; \
+                const say = (text) => window.dispatchEvent(new MessageEvent('message', \
+                  { data: { ...u, full: false, items: [{ ...a, text }] } })); \
+                const md = () => document.querySelector(`#log > [data-id=\"${a.id}\"] > .md`); \
+                const marked = () => [...md().children].map((n) => !!n.faMark); \
+                const mark = () => { for (const n of md().children) n.faMark = true; }; \
+                say('bir\\n\\n```\\nx\\n```\\n\\niki'); mark(); \
+                say('bir\\n\\n```\\nx\\n```\\n\\niki üç\\n\\n- dört'); \
+                const grown = { marked: marked(), copies: md().querySelectorAll('pre > button.copy').length, \
+                  text: [...md().children].map((n) => n.tagName + ':' + n.textContent) }; \
+                mark(); say('BİR\\n\\n```\\nx\\n```\\n\\niki üç\\n\\n- dört'); \
+                return JSON.stringify({ grown, first: marked() });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(
+            seen["grown"]["marked"],
+            json!([true, true, false, false]),
+            "only the changed block and the new one are drawn again: {seen}"
+        );
+        assert_eq!(seen["grown"]["copies"], 1, "{seen}");
+        assert_eq!(
+            seen["grown"]["text"],
+            json!(["P:bir", "PRE:Kopyalax", "P:iki üç", "UL:dört"]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["first"],
+            json!([false, false, false, false]),
+            "a change in the first block draws again from there: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Updates that come together (a loaded machine hands the page several at once): a change of the
 /// chat's state is not joined away. A turn that ran is drawn at work before its end, however fast
 /// it ended, so its end is said ("Yarım kaldı" was not, under load: a11y.js tells a turn's end
@@ -7585,6 +7648,7 @@ fn two_chats_are_shown_side_by_side() {
                 return { split: m.classList.contains('fa-split'), ctxp: !!m.querySelector('.ctxp'), \
                   slots: [...m.querySelectorAll(':scope > .panel.chat > .slot')].map(at), \
                   head: side && [side.dataset.chat, side.querySelector('.pane-head h2').textContent, \
+                    side.querySelector('.pane-head .fa-meta').textContent, \
                     side.querySelector('.pane-head .st').textContent, \
                     [...side.querySelectorAll('.pane-head .acts button')].map(b => b.getAttribute('aria-label'))], \
                   focus: [...m.querySelectorAll(':scope > .panel.chat.fa-focus h1')].map(h => h.textContent) };"}),
@@ -7599,6 +7663,7 @@ fn two_chats_are_shown_side_by_side() {
             json!([
                 first,
                 "Sohbet 1",
+                "Claude Code · claude",
                 "Bitti",
                 ["Odakta aç", "Yan sohbeti kapat"]
             ]),
@@ -8250,8 +8315,10 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
 /// each account and "Hesap ekle". A name typed there adds a Claude account of its own through
 /// the hub (`accounts.add`): its card is new, not signed in, with the command to sign it in.
 /// The same name again is refused, in the page's words, and nothing is added; "Vazgeç" closes
-/// the box, and Escape goes back to the chats. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
-/// set.
+/// the box. A card's "Kaldır" asks first: the account of the open chat is refused (its chats are
+/// not closed), in the page's words; the one added goes, and the view says where its folder
+/// went (the data root's trash, where it is). Escape goes back to the chats. Pictures go to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
     let s = Scratch::new();
@@ -8355,6 +8422,99 @@ fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
             json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-form .fa-ac-no"}),
         )?;
         wait("#root .fa-ac button.fa-ac-add", None)?;
+
+        // "Kaldır" asks first; the open chat's account is not removed.
+        let ids = shell(
+            "return [...document.querySelectorAll('#root .fa-ac .fa-ac-card')].map(c => [c.dataset.account, c.querySelector('h2').textContent]);",
+        )?;
+        let id_of = |name: &str| {
+            ids.as_array()
+                .and_then(|a| a.iter().find(|c| c[1] == name))
+                .and_then(|c| c[0].as_str())
+                .map(str::to_string)
+                .ok_or(format!("no card {name}: {ids}"))
+        };
+        let work = id_of("İş")?;
+        let busy = ids[0][0].as_str().unwrap_or_default().to_string();
+        let card = |id: &str, part: &str| {
+            format!("#root .fa-ac .fa-ac-card[data-account=\"{id}\"] {part}")
+        };
+        let click = |selector: String| {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": selector}),
+            )
+        };
+        click(card(&busy, ".fa-ac-rm"))?;
+        wait(&card(&busy, ".fa-ac-ask p"), None)?;
+        assert_eq!(
+            shell("return document.activeElement && document.activeElement.textContent;")?,
+            "Vazgeç",
+            "the question takes the keyboard on its Vazgeç"
+        );
+        click(card(&busy, ".fa-ac-ask .fa-ac-yes"))?;
+        wait(
+            &card(&busy, ".fa-ac-ask .err"),
+            Some("Bu hesabın kapanmamış bir sohbeti var. Önce onu kapat, sonra kaldır."),
+        )?;
+        assert_eq!(
+            cards()?.as_array().map_or(0, Vec::len),
+            first + 1,
+            "nothing removed"
+        );
+        click(card(&busy, ".fa-ac-ask .fa-ac-no"))?;
+        wait(&card(&busy, ".fa-ac-rm"), None)?;
+
+        // The one added goes; its folder is in the data root's trash.
+        click(card(&work, ".fa-ac-rm"))?;
+        let asked = wait(&card(&work, ".fa-ac-ask p"), None)?;
+        assert!(
+            asked["text"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("İş kaldırılsın mı?"),
+            "{asked}"
+        );
+        assert_eq!(
+            shell("return document.querySelectorAll('#root .fa-ac .fa-ac-ask .err').length;")?,
+            0,
+            "the other card's refusal is not this one's"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": std::path::Path::new(&dir).join("accounts-remove-asks.png")}),
+            )?;
+        }
+        click(card(&work, ".fa-ac-ask .fa-ac-yes"))?;
+        let note = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-ac .fa-ac-note",
+                "until": "const n = document.querySelector('#root .fa-ac .fa-ac-note'); \
+                    const there = [...document.querySelectorAll('#root .fa-ac .fa-ac-card h2')].some(h => h.textContent === 'İş'); \
+                    return n && !there ? n.textContent : null;",
+                "timeout_ms": 20000}),
+        )?;
+        let said = note["text"].as_str().unwrap_or_default();
+        let trash = said
+            .strip_prefix("İş kaldırıldı. Klasörü Faustian'ın veri klasöründe ")
+            .and_then(|t| t.strip_suffix(" altında; oradan geri alabilirsin."))
+            .ok_or(format!("{note}"))?;
+        assert!(
+            trash.starts_with(&format!("trash/accounts/{work}-")),
+            "{note}"
+        );
+        assert!(
+            s.home().join(trash).is_dir(),
+            "its folder is where the view says, in the hub's data root: {note}"
+        );
+        assert_eq!(cards()?.as_array().map_or(0, Vec::len), first, "{note}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": std::path::Path::new(&dir).join("accounts-removed.png")}),
+            )?;
+        }
 
         // Escape: back to the chats.
         shell(
@@ -8556,6 +8716,46 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
             json!(["r5d2kf", "m7q3sb", "z2w8yh"]),
             "{phase}"
         );
+        // From as wide as the design to as narrow as the window goes (c98tv5 saw no names at
+        // 900 px): each item's name keeps a column of its own and the picked one's details are
+        // seen, beside the table or under it. A picture of each goes to `FAUSTIAN_LOOK_DIR` when
+        // it is set. The window is as wide as it was again.
+        let was = r.call("window.place", json!({}))?;
+        let mut names = Vec::new();
+        for w in [900.0, 1000.0, 1100.0, 1200.0, 1300.0, 1440.0, 1600.0] {
+            r.call("window.resize", json!({"w": w, "h": 640.0}))?;
+            // A resize changes no element: its width is read again until it is the new one.
+            for _ in 0..500 {
+                if shell("return innerWidth;")?
+                    .as_f64()
+                    .is_some_and(|x| (x - w).abs() < 1.0)
+                {
+                    break;
+                }
+            }
+            let seen = shell(
+                "const tds = [...document.querySelectorAll('#root .fa-pj tbody tr[data-item] td.ttl')]; \
+                 return [innerWidth, Math.round(Math.min(...tds.map(t => t.getBoundingClientRect().width))), \
+                   (({width, height}) => [Math.round(width), Math.round(height)])(document.querySelector('#root .fa-pj-det').getBoundingClientRect())];",
+            )?;
+            names.push(seen);
+            if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+                r.call(
+                    "island.snapshot",
+                    json!({"island": "shell", "path": std::path::Path::new(&dir).join(format!("projects-{w}.png"))}),
+                )?;
+            }
+        }
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        assert!(
+            names
+                .iter()
+                .all(|n| n[1].as_f64().is_some_and(|x| x >= 180.0)
+                    && n[2][0].as_f64().is_some_and(|x| x >= 280.0)
+                    && n[2][1].as_f64().is_some_and(|x| x >= 200.0)),
+            "each width's [innerWidth, narrowest name, details' width and height]: {names:?}"
+        );
+
         // Another project goes to the pane.
         let posted = shell(&format!(
             "window.__posted = []; \

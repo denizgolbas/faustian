@@ -38,11 +38,13 @@
   }
 
   /** Converts blocks: heading, list, code block, table, quote, paragraph. */
-  function markdown(src) {
+  function parts(src) {
     const out = [];
     let para = [], list = null, code = null, codeLang = '', table = [];
-    // A line break inside a paragraph stays one (an agent writes "1\n2\n3" to mean three lines).
-    const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join('\n')).replace(/\n/g, '<br>')}</p>`); para = []; } };
+    // A line break inside a paragraph stays one (an agent writes "1\n2\n3" to mean three lines);
+    // Markdown's own hard breaks say the same: two spaces at the line's end (gone with its trim)
+    // and a backslash, which is dropped (one at the paragraph's end stays, as in CommonMark).
+    const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.map((l, i) => (i < para.length - 1 ? l.replace(/\\$/, '') : l)).join('\n')).replace(/\n/g, '<br>')}</p>`); para = []; } };
     const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
     const flushTable = () => {
       if (!table.length) { return; }
@@ -69,8 +71,25 @@
     }
     closeAll();
     if (code) { out.push(`<pre><code data-lang="${esc(codeLang)}">${esc(code.join('\n'))}</code></pre>`); }
-    return out.join('');
+    return out;
   }
 
-  window.FaustianMarkdown = { esc, inline, linkify, markdown };
+  /** The blocks of `src`, each one element's HTML, in order (a list's items with it): a streaming
+   * answer's blocks before its last stay the same strings, so the chat draws again only those that
+   * changed (chat.js `paintMd`). */
+  function blocks(src) {
+    const out = [];
+    let list = null;
+    for (const part of parts(src)) {
+      if (list !== null) {
+        list += part;
+        if (part === '</ul>' || part === '</ol>') { out.push(list); list = null; }
+      } else if (part === '<ul>' || part === '<ol>') { list = part; } else { out.push(part); }
+    }
+    return out;
+  }
+
+  const markdown = (src) => parts(src).join('');
+
+  window.FaustianMarkdown = { esc, inline, linkify, markdown, blocks };
 })();

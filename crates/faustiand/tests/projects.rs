@@ -324,3 +324,305 @@ async fn a_snapshot_finds_a_project_in_the_folders_it_is_given() {
     assert_eq!(snap["id"], "fixt01");
     assert_eq!(snap["items"].as_array().unwrap().len(), 10);
 }
+
+/// The front matter lines of `text` whose key is not one of `keys`, and the rest of the file:
+/// what a status change must leave as it was.
+fn untouched(text: &str, keys: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_front = 0;
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if in_front < 2 && bare == "---" {
+            in_front += 1;
+        } else if in_front == 1
+            && keys
+                .iter()
+                .any(|k| bare.strip_prefix(k).is_some_and(|r| r.starts_with(':')))
+        {
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    out
+}
+
+const STATUS_LINES: [&str; 3] = ["status", "updated", "rev"];
+
+/// Setting a status through the hub: the file's status, updated and rev lines change and nothing
+/// else (CRLF kept, a missing line put where v2 puts it), the log gets one line at its end, the
+/// question an item asked is answered, and the snapshot says the new status.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_status_is_written_in_place_and_logged() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let before = (read("d4e5f6"), log("d4e5f6"), read("t6v7w8"));
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(opts(&root, &base.join("home")))
+        .await
+        .unwrap();
+    let done = c
+        .call_raw(
+            "item.setStatus",
+            json!({"item": "d4e5f6", "status": "done", "comment": "merged"}),
+        )
+        .await
+        .unwrap();
+    // CRLF, with no updated line: it goes after created, rev after it.
+    let accepted = c
+        .call_raw("item.accept", json!({"item": "t6v7w8"}))
+        .await
+        .unwrap();
+    // The item that asked a question.
+    let answered = c
+        .call_raw(
+            "item.drop",
+            json!({"item": "m0n1p2", "comment": "not needed"}),
+        )
+        .await
+        .unwrap();
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(done["id"], "d4e5f6");
+    assert_eq!((&done["status"], &done["rev"]), (&json!("done"), &json!(6)));
+    let after = read("d4e5f6");
+    assert_eq!(
+        untouched(&after, &STATUS_LINES),
+        untouched(&before.0, &STATUS_LINES),
+        "only status, updated and rev change"
+    );
+    assert!(
+        after.contains("\nstatus: done\n") && after.contains("\nrev: 6\n"),
+        "{after}"
+    );
+    let added = log("d4e5f6");
+    let new_line = added.strip_prefix(&before.1).expect("the log only grows");
+    let entry: Value = serde_json::from_str(new_line.trim_end()).unwrap();
+    assert_eq!(
+        (
+            &entry["by"],
+            &entry["kind"],
+            &entry["from"],
+            &entry["to"],
+            &entry["comment"]
+        ),
+        (
+            &json!("user"),
+            &json!("status"),
+            &json!("running"),
+            &json!("done"),
+            &json!("merged")
+        )
+    );
+    assert!(new_line.ends_with('\n') && new_line.matches('\n').count() == 1);
+
+    assert_eq!(accepted["rev"], 3);
+    let crlf = read("t6v7w8");
+    assert!(
+        !crlf.replace("\r\n", "").contains('\n'),
+        "CRLF kept: {crlf:?}"
+    );
+    assert_eq!(
+        untouched(&crlf, &STATUS_LINES),
+        untouched(&before.2, &STATUS_LINES)
+    );
+    assert!(
+        crlf.contains("created: 2026-12-24T12:00:00Z\r\nupdated: ")
+            && crlf.contains("\r\nrev: 3\r\n---\r\n"),
+        "{crlf:?}"
+    );
+
+    assert_eq!(answered["status"], "dropped");
+    let runtime: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    assert!(runtime["items"]["m0n1p2"]["question"].is_null(), "answered");
+    assert_eq!(runtime["items"]["d4e5f6"]["chats"][0]["nickname"], "Worker");
+
+    let status_of = |id: &str| {
+        snap["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["status"]
+            .clone()
+    };
+    assert_eq!(
+        (
+            status_of("d4e5f6"),
+            status_of("t6v7w8"),
+            status_of("m0n1p2")
+        ),
+        (json!("done"), json!("accepted"), json!("dropped"))
+    );
+}
+
+/// What is refused writes nothing: a stale expectRev (CONFLICT, with the item as it is), a
+/// reopening without a comment, dropping the goal, a status v2 does not know, an unreadable item.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_status_writes_nothing() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let all = || {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&items)
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                (p.to_string_lossy().into_owned(), std::fs::read(&p).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let before = all();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(opts(&root, &base.join("home")))
+        .await
+        .unwrap();
+    let mut said = Vec::new();
+    for (op, args) in [
+        (
+            "item.setStatus",
+            json!({"item": "d4e5f6", "status": "done", "expectRev": 4}),
+        ),
+        ("item.reopen", json!({"item": "a1b2c3", "comment": "  "})),
+        (
+            "item.setStatus",
+            json!({"item": "a1b2c3", "status": "reopened"}),
+        ),
+        ("item.drop", json!({"item": "g0al00"})),
+        (
+            "item.setStatus",
+            json!({"item": "a1b2c3", "status": "later"}),
+        ),
+        ("item.accept", json!({"item": "bad001"})),
+    ] {
+        match c.call_raw(op, args).await {
+            Err(LinkError::Hub {
+                code,
+                message,
+                detail,
+                ..
+            }) => said.push((code, message, detail)),
+            other => panic!("{op}: {other:?}"),
+        }
+    }
+    stop(c, &root).await;
+    use faustian_proto::ErrorCode::*;
+    let codes: Vec<_> = said.iter().map(|s| (s.0, s.1.as_str())).collect();
+    assert_eq!(
+        codes,
+        vec![
+            (Some(Conflict), "changed meanwhile (revision 5, not 4)"),
+            (Some(BadArgs), "reopening needs a comment for the agent"),
+            (Some(BadArgs), "reopening needs a comment for the agent"),
+            (Some(BadArgs), "the project's goal cannot be dropped"),
+            (
+                Some(BadArgs),
+                "status must be one of todo, running, done, toReview, accepted, reopened, dropped"
+            ),
+            (
+                Some(Failed),
+                "the file of item bad001 cannot be read (unknown status later); fix it by hand"
+            ),
+        ]
+    );
+    let current = &said[0].2.as_ref().unwrap()["current"];
+    assert_eq!(
+        (&current["id"], &current["rev"]),
+        (&json!("d4e5f6"), &json!(5))
+    );
+    assert!(before == all(), "no file changed");
+}
+
+/// Every item of this repository's own plan (a copy in a scratch folder; the real files are only
+/// read): a status set on each changes its status, updated and rev lines and not one other byte,
+/// keeps its line endings, reads back the same but for those, and only adds to its log.
+#[test]
+fn a_status_on_each_of_this_plans_items_leaves_every_other_byte() {
+    let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.faustian/project");
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&plan, &base.join("repo/.faustian/project"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let home = base.join("home");
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    let items = base.join("repo/.faustian/project/items");
+    let mut ids: Vec<String> = std::fs::read_dir(&items)
+        .unwrap()
+        .filter_map(|e| {
+            let n = e.unwrap().file_name().to_string_lossy().into_owned();
+            n.strip_suffix(".md").map(String::from)
+        })
+        .collect();
+    ids.sort();
+    assert!(
+        ids.len() >= 200,
+        "this plan's items are there: {}",
+        ids.len()
+    );
+    let args = |v: Value| v.as_object().unwrap().clone();
+    let mut changed = 0;
+    for id in &ids {
+        let file = items.join(format!("{id}.md"));
+        let log = items.join(format!("{id}.log.jsonl"));
+        let before = std::fs::read_to_string(&file).unwrap();
+        let log_before = std::fs::read(&log).unwrap_or_default();
+        let read = faustiand::projects::model::read_item(&before, id, "", "");
+        let Some(item) = read.item() else { continue };
+        let to = if item.status == "running" {
+            "todo"
+        } else {
+            "running"
+        };
+        faustiand::projects::call(
+            "item.setStatus",
+            &args(json!({"item": id, "status": to, "folders": [repo]})),
+            Some(&home),
+        )
+        .unwrap_or_else(|e| panic!("{id}: {}", e.message));
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(
+            untouched(&after, &STATUS_LINES),
+            untouched(&before, &STATUS_LINES),
+            "{id}: only status, updated and rev change"
+        );
+        let crlf = |t: &str| t.matches("\r\n").count() == t.matches('\n').count();
+        assert_eq!(crlf(&after), crlf(&before), "{id}: line endings kept");
+        let again = faustiand::projects::model::read_item(&after, id, "", "");
+        let again = again.item().unwrap_or_else(|| panic!("{id}: reads back"));
+        assert_eq!(
+            (again.status.as_str(), again.rev),
+            (to, item.rev + 1),
+            "{id}"
+        );
+        let mut a = again.public();
+        let mut b = item.public();
+        for k in STATUS_LINES {
+            a.remove(k);
+            b.remove(k);
+        }
+        assert_eq!(
+            a, b,
+            "{id}: reads back the same but for status, updated and rev"
+        );
+        let log_after = std::fs::read(&log).unwrap();
+        assert!(
+            log_after.starts_with(&log_before),
+            "{id}: the log only grows"
+        );
+        changed += 1;
+    }
+    assert!(changed >= 200, "{changed} items written");
+}

@@ -84,15 +84,23 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-empty svg { color: var(--tx3); }
 .fa-pj-empty h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--tx); }
 .fa-pj-empty p { margin: 0; max-width: 420px; font-size: 13px; }
-/* Beside the rail the window is narrower than the design's: the side columns give way first. */
-@media (max-width: 1440px) {
+/* Beside the rail the window is narrower than the design's: the side columns give way first,
+   so that each item's name keeps a column of its own. Narrower, the details go under the table,
+   and then the phases go (their views are the bar's counts). */
+@media (max-width: 1520px) {
   .fa-pj-body { grid-template-columns: 184px minmax(0, 1fr) 300px; }
   .fa-pj-tbl col.c-st { width: 124px; }
   .fa-pj-tbl col.c-acc { width: 80px; }
   .fa-pj-tbl col.c-pr { width: 60px; }
   .fa-pj-tbl td, .fa-pj-tbl th { padding-left: 8px; padding-right: 8px; }
 }
+@media (max-width: 1280px) {
+  .fa-pj-body { grid-template-columns: 184px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 40%); }
+  .fa-pj-tree { grid-row: 1 / -1; }
+  .fa-pj-main { grid-column: -2; grid-row: 1; }
+  .fa-pj-det { grid-column: -2; grid-row: 2; border-left: 0; border-top: 1px solid var(--line); }
+}
 @media (max-width: 1080px) {
-  .fa-pj-body { grid-template-columns: minmax(0, 1fr) 300px; }
+  .fa-pj-body { grid-template-columns: minmax(0, 1fr); }
   .fa-pj-tree { display: none; }
 }

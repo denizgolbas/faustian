@@ -49,7 +49,7 @@
   let meta = { state: 'starting', options: [], commands: [], queued: [], peers: [], accounts: [], nickname: '', account: { tool: 'claude', label: '' }, usage: null };
 
   // The Markdown renderer is shared with the preview panel (media/md.js).
-  const { esc, linkify, markdown } = window.FaustianMarkdown;
+  const { esc, linkify, markdown, blocks } = window.FaustianMarkdown;
   const busy = () => ['starting', 'running', 'permission'].includes(meta.state);
   /** True in the phone page's frame (remote/frame.js): a narrow screen, fingers, no panel beside the chat. */
   const PHONE = !!window.FAUSTIAN_PHONE;
@@ -109,8 +109,34 @@
       : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}" data-kind="${esc(o.kind || '')}">${permOption(item, o)}</button>`).join('')}</div>`}</div>`;
   }
 
+  /** Each code block gets its own copy button. */
+  function copyButtons(pres) { pres.forEach((pre) => { const b = document.createElement('button'); b.className = 'copy'; b.dataset.act = 'copyCode'; b.textContent = T('copy'); pre.prepend(b); }); }
+
+  /** An answer's text into its node: drawn whole the first time; after that only from its first block
+   * that changed, as a streaming answer changes only its last (the web view's memory grew with every
+   * drawing of the whole answer, and was not given back). */
+  function paintMd(node, item) {
+    const now = blocks(item.text);
+    const md = node.faMd;
+    if (!md || md.parentNode !== node) {
+      node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><div class="md">${now.join('')}</div>`;
+      node.faMd = node.querySelector(':scope > .md');
+      node.faBlocks = now;
+      copyButtons(node.querySelectorAll('.md pre'));
+      return;
+    }
+    const was = node.faBlocks;
+    let same = 0;
+    while (same < was.length && same < now.length && was[same] === now[same]) { same++; }
+    while (md.children.length > same) { md.lastElementChild.remove(); }
+    md.insertAdjacentHTML('beforeend', now.slice(same).join(''));
+    copyButtons([...md.children].slice(same).filter((n) => n.tagName === 'PRE'));
+    node.faBlocks = now;
+  }
+
   /** Paints an item into its DOM node. */
   function paint(node, item) {
+    if (item.kind !== 'agent') { node.faMd = null; }
     node.className = 'step';
     switch (item.kind) {
       case 'user':
@@ -118,9 +144,7 @@
         node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><time>${item.label ? `<b>${esc(item.label)}</b> · ` : ''}${new Date(item.time).toLocaleTimeString(STR.lang === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</time><div class="box">${linkify(esc(item.text))}</div>`;
         break;
       case 'agent':
-        node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><div class="md">${markdown(item.text)}</div>`;
-        // Each code block gets its own copy button.
-        node.querySelectorAll('.md pre').forEach((pre) => { const b = document.createElement('button'); b.className = 'copy'; b.dataset.act = 'copyCode'; b.textContent = T('copy'); pre.prepend(b); });
+        paintMd(node, item);
         break;
       case 'thought':
         node.innerHTML = `<div class="thought ${opened.has(item.id) ? 'open' : ''}" data-act="toggle-thought" data-key="${item.id}">${esc(T('thought'))}<div class="body">${esc(item.text)}</div></div>`;

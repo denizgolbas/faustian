@@ -1,7 +1,8 @@
-//! "Ekip" ([`faustiand::team`]): a chat started with `team: true` gets the hub's MCP server
-//! (`faustiand mcp`); through it its agent lists the team chats and reads them, and sees no
-//! other chat. The server reaches the hub over the team socket with a token of the chat's
-//! session, which opens nothing once the session or the hub is gone, and is written nowhere.
+//! "Ekip" ([`faustiand::team`]): every agent chat gets the hub's MCP server (`faustiand mcp`),
+//! as in v2; through it its agent lists the chats and reads those on its work (the team's among
+//! them), and of the others sees only their names. The server reaches the hub over the team
+//! socket with a token of the chat's session, which opens nothing once the session or the hub is
+//! gone, and is written nowhere.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -149,10 +150,11 @@ fn files(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     out
 }
 
-/// A team chat's agent gets the server and a token of its own; a chat outside the team gets
-/// neither. The team lists that chat (with nothing written in it) but every op on it is refused
-/// `reach_not_yet`, apart from a chat that does not exist (`team_unknown_chat`); only the right
-/// token opens the team socket, and a later hub's session gets a new one.
+/// Each agent chat gets the server and a token of its own, a chat outside the team too. The
+/// team lists that chat (with nothing written in it) but every op on it is refused
+/// `reach_not_yet` (the user would be asked), apart from a chat that does not exist
+/// (`team_unknown_chat`); it lists the team's chats the same way. Only the right token opens the
+/// team socket, and a later hub's session gets a new one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let dir = scratch();
@@ -166,8 +168,8 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let peer = start(&c, &b, "notes from b", true).await;
     let outside = start(&c, &other, "private words", false).await;
 
-    // Only a team chat's session gets the server: faustiand itself, with the token and the
-    // team socket in its environment.
+    // Each chat's session gets the server: faustiand itself, with the token and the team socket
+    // in its environment.
     let s = servers(&a);
     assert_eq!(
         (&s[0]["name"], &s[0]["args"], &s[0]["command"]),
@@ -179,7 +181,12 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     );
     let token = token_of(&a);
     assert_ne!(token, token_of(&b), "a token per chat");
-    assert_eq!(servers(&other), json!([]), "no team: no server");
+    assert_eq!(
+        servers(&other)[0]["name"],
+        "faustian",
+        "outside the team too"
+    );
+    assert_ne!(token_of(&other), token, "its own token");
     let page = c
         .call_raw("chat.page", json!({"chat": mine, "tail": 1}))
         .await
@@ -238,17 +245,37 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let nowhere = refused("hub:99").await;
     assert!(
         not_team.contains(&format!(
-            "[team read_chat refused: reach_not_yet: {outside} is not on the team"
+            "[team read_chat refused: reach_not_yet: {outside} is not on your work"
         )),
         "{not_team}"
     );
     assert!(
-        nowhere.contains(
-            "[team read_chat refused: team_unknown_chat: There is no team chat \"hub:99\""
-        ),
+        nowhere.contains("[team read_chat refused: team_unknown_chat: There is no chat \"hub:99\""),
         "{nowhere}"
     );
     assert!(!not_team.contains("private words"));
+    // The chat outside the team has the tools: it lists the team's chats as names it would ask
+    // to reach, and cannot read them.
+    let theirs = said(
+        &c,
+        &outside,
+        Some("team-call list_chats"),
+        "team-call list_chats",
+    )
+    .await;
+    assert!(
+        theirs.contains(&format!("\"chat\":\"{mine}\""))
+            && theirs.contains("\"canMessage\":\"ask\""),
+        "{theirs}"
+    );
+    assert!(
+        !theirs.contains("notes from b") && !theirs.contains("hello a"),
+        "{theirs}"
+    );
+    let ask = format!("team-call read_chat {}", json!({"chat": peer}));
+    let read = said(&c, &outside, Some(&ask), &ask).await;
+    assert!(read.contains("refused: reach_not_yet"), "{read}");
+    assert!(!read.contains("notes from b"), "{read}");
 
     // Only the right token opens the team socket.
     #[cfg(unix)]

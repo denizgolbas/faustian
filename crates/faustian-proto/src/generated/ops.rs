@@ -1645,6 +1645,10 @@ pub struct ItemSetStatusArgs {
     /// Why (needed for reopened).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// The item's revision as the caller read it: another one is refused (CONFLICT, "changed meanwhile", with the item as it is now in detail.current).
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
 }
 
 /// `item.flags` arguments.
@@ -1877,6 +1881,10 @@ pub struct ItemAcceptArgs {
     /// A comment for the log.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// The item's revision as the caller read it: another one is refused (CONFLICT, "changed meanwhile", with the item as it is now in detail.current).
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
 }
 
 /// `item.reopen` arguments.
@@ -1889,6 +1897,10 @@ pub struct ItemReopenArgs {
     pub item: String,
     /// What must change.
     pub comment: String,
+    /// The item's revision as the caller read it: another one is refused (CONFLICT, "changed meanwhile", with the item as it is now in detail.current).
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
 }
 
 /// `item.drop` arguments.
@@ -1902,6 +1914,10 @@ pub struct ItemDropArgs {
     /// Why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// The item's revision as the caller read it: another one is refused (CONFLICT, "changed meanwhile", with the item as it is now in detail.current).
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
 }
 
 /// `plan.start` arguments.
@@ -4600,6 +4616,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "summary", kind: "string", required: false, cli: false, description: "What was done (needed for done)." },
             ArgInfo { name: "criteria", kind: "array", required: false, cli: false, description: "Per acceptance criterion, in order: { met: boolean, evidence: one line }." },
             ArgInfo { name: "comment", kind: "string", required: false, cli: false, description: "Why (needed for reopened)." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current)." },
         ],
         has_data: false,
     },
@@ -4918,6 +4935,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
             ArgInfo { name: "comment", kind: "string", required: false, cli: false, description: "A comment for the log." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current)." },
         ],
         has_data: false,
     },
@@ -4941,6 +4959,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
             ArgInfo { name: "comment", kind: "string", required: true, cli: false, description: "What must change." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current)." },
         ],
         has_data: false,
     },
@@ -4964,6 +4983,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
             ArgInfo { name: "comment", kind: "string", required: false, cli: false, description: "Why." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision as the caller read it: another one is refused (CONFLICT, \"changed meanwhile\", with the item as it is now in detail.current)." },
         ],
         has_data: false,
     },
