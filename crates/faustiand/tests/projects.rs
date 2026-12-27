@@ -3145,16 +3145,73 @@ fn a_planners_and_a_reviewers_context_is_what_v2_gives_them() {
 
 /// A planner's and a reviewer's chat are kept as v2's window binds them (`item.bind`): a row in
 /// the item's runtime entry with its role (a reviewer's `mayAccept` too) and v3's `chat`, and
-/// the item's log saying the start (`plan`, `review started`), then the chat.
+/// the item's log saying the start (`plan`, `review started`), then the chat. Each is an agent of
+/// its account: past the account's limit of agents at work (`accounts.parallelPerAccount`) it is
+/// refused (`account_parallel_full`), and nothing is written.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     lay_out_set(&fixture().join("plan"), &base);
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+    let mut o = ui(opts(&root, &base.join("home")));
+    o.starter.program = o.starter.program.map(|p| p.env("FAUSTIAN_TEST_OPS", "1"));
+    let c = HubClient::connect(o).await.unwrap();
+    // The account's one place taken by an agent that never answers (the stand-in's "no-answer").
+    c.call_raw(
+        "test.limit",
+        json!({"key": "accounts.parallelPerAccount", "value": 1}),
+    )
+    .await
+    .unwrap();
+    let held_in = base.join("no-answer");
+    std::fs::create_dir_all(&held_in).unwrap();
+    let held = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": held_in.to_string_lossy(), "prompt": "hello"}),
+        )
         .await
         .unwrap();
+    let items = base.join("repo/.faustian/project/items");
+    let runtime_file = base.join("home/.faustian/projects/plid01/runtime.json");
+    let files = || -> Vec<Option<Vec<u8>>> {
+        ["pc0001.log.jsonl", "pb0001.log.jsonl", "pc0001.md"]
+            .iter()
+            .map(|f| std::fs::read(items.join(f)).ok())
+            .chain([std::fs::read(&runtime_file).ok()])
+            .collect()
+    };
+    let before = files();
+    for (op, args) in [
+        (
+            "review.start",
+            json!({"item": "pc0001", "account": "claude", "mayAccept": true}),
+        ),
+        ("plan.start", json!({"item": "pb0001", "account": "claude"})),
+    ] {
+        match c.call_raw(op, args).await {
+            Err(LinkError::Hub { code, detail, .. }) => {
+                assert_eq!(code, Some(faustian_proto::ErrorCode::Refused), "{op}");
+                assert_eq!(
+                    Value::Object(detail.unwrap()),
+                    json!({"code": "account_parallel_full", "args": {"account": "claude", "most": 1}}),
+                    "{op}"
+                );
+            }
+            other => panic!("{op} past the limit: {other:?}"),
+        }
+    }
+    assert!(before == files(), "a refused start wrote nothing");
+    c.call_raw("chat.close", json!({"chat": held["chat"], "stop": true}))
+        .await
+        .unwrap();
+    c.call_raw(
+        "test.limit",
+        json!({"key": "accounts.parallelPerAccount", "value": null}),
+    )
+    .await
+    .unwrap();
     let review = c
         .call_raw(
             "review.start",
