@@ -329,7 +329,10 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// A click on an element that is only out of view (its page not laid out yet for the window, as
 /// on Linux a moment after a view changes) waits until it is in view, as a user would, and then
-/// clicks it; one that is not seen for another reason fails at once, saying why.
+/// clicks it; one that is not seen for another reason fails at once, saying why. It comes into
+/// view by a style rule, which no MutationObserver sees: the driver's asking the page to look
+/// again finds it (on macOS and Windows runners a hidden page's observer did not wake even for
+/// a change of the element's own style).
 #[test]
 fn a_click_waits_for_its_element_to_come_into_view() {
     let s = Scratch::new();
@@ -350,13 +353,20 @@ fn a_click_waits_for_its_element_to_come_into_view() {
               window.__faWhy = (e) => { if (e.id === 'fa-late') window.__faLooked = (window.__faLooked || 0) + 1; \
                 return why(e); }; return true;"}),
         )?;
-        let click = r.c.send("island.click", json!({"selector": "#fa-late"}));
-        // (The page runs the click's script before this one: it has looked, and waits.)
+        // (Its time is the test's: a hidden window on a loaded runner is slow to answer.)
+        let sent = std::time::Instant::now();
+        let click = r.c.send(
+            "island.click",
+            json!({"selector": "#fa-late", "timeout_ms": CALL.as_millis() as u64}),
+        );
+        // (The page runs the click's script before this one: it has looked, and waits, where
+        // the driver can ask it to look again.)
         let then = r.call(
             "island.eval",
-            json!({"js": "return [window.__faLooked > 0, window.__faClicked || null];"}),
+            json!({"js": "return [window.__faLooked > 0, window.__faClicked || null, \
+                window.__faAgain ? window.__faAgain.size : null];"}),
         )?;
-        assert_eq!(then, json!([true, null]), "the click did not wait");
+        assert_eq!(then, json!([true, null, 1]), "the click did not wait");
         // Where it was and the page's size are kept, for a wait that runs out to say.
         let unseen = r.call(
             "island.eval",
@@ -364,17 +374,37 @@ fn a_click_waits_for_its_element_to_come_into_view() {
                 return [u.what, u.at[0] < 0, u.view[0] === innerWidth && u.view[1] === innerHeight];"}),
         )?;
         assert_eq!(unseen, json!(["button#fa-late", true, true]));
-        // In view now: the page changed, the click is made.
+        // In view now, by a rule put in the page's own style sheet (no element changes; the
+        // page allows no style element of a script's): the click is made.
         r.call(
             "island.eval",
-            json!({"js": "document.getElementById('fa-late').style.left = '10px'; return true;"}),
+            json!({"js": "document.styleSheets[0].insertRule('#fa-late { left: 10px !important; }'); \
+                return true;"}),
         )?;
-        click
-            .wait(CALL)
-            .map_err(|Fail { code, msg }| format!("the waiting click: {code}: {msg}"))?;
+        click.wait(CALL).map_err(|Fail { code, msg }| {
+            // What the page says of the button then, for a run that fails where it cannot be
+            // watched (macOS and Windows CI).
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const e = document.getElementById('fa-late'); \
+                    const r = e && e.getBoundingClientRect(); \
+                    return {why: e ? window.__faWhy(e) : 'gone', \
+                      at: r ? [r.left, r.top, r.width, r.height].map(Math.round) : null, \
+                      view: [innerWidth, innerHeight], clicked: window.__faClicked || null, \
+                      looked: window.__faLooked || 0, unseen: window.__faUnseen || null, \
+                      hidden: document.hidden, now: Math.round(performance.now())};"}),
+            );
+            format!(
+                "the waiting click: {code}: {msg} after {:?}; the page then: {page:?}",
+                sent.elapsed()
+            )
+        })?;
         assert_eq!(
-            r.call("island.eval", json!({"js": "return window.__faClicked;"}))?,
-            "fa-late"
+            r.call(
+                "island.eval",
+                json!({"js": "return [window.__faClicked, window.__faAgain.size];"})
+            )?,
+            json!(["fa-late", 0])
         );
         // Hidden: no waiting.
         let hidden = r
