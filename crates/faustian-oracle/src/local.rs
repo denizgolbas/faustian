@@ -1,6 +1,10 @@
 //! v2 test files `oracle run` never runs on a developer's machine, only in CI: the shared rules
 //! forbid running them locally. They stay out even when they are named on the command line; each
 //! is reported as in transit with why, so a local run is never green for them.
+//!
+//! CI is told by `GITHUB_ACTIONS=true` ([`in_ci`]); that is for GitHub's runners alone. On a
+//! developer's machine no agent sets `GITHUB_ACTIONS=true` or `CI=true`, in a shell, a script or
+//! a test, to get past this rule.
 
 use std::path::Path;
 
