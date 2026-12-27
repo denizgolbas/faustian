@@ -537,6 +537,19 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         ))
         .map_err(|e| e.to_string())?;
         rt.block_on(hub_client.close());
+        // Listed, but none in front: not "Henüz ajan yok" with an agent in the list.
+        l.in_shell("#root .list .it", "")?;
+        l.in_shell(
+            "#root section.panel.chat > .none h1",
+            "Önde açık bir sohbet yok",
+        )?;
+        let said = l.shell(
+            "return document.querySelector('#root section.panel.chat > .none').textContent;",
+        )?;
+        let said = said.as_str().unwrap_or_default();
+        assert!(!said.contains("Henüz ajan yok"), "{said}");
+        l.in_shell("#root section.panel.chat > .none button", "Ajana iş ver")?;
+        l.look("1-none-in-front.png")?;
 
         // 2. A chat with the defaults, answered, in the shell's middle column.
         let before = l.seq()?;

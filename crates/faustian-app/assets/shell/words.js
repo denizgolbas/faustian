@@ -22,6 +22,7 @@
     ["Açık sohbet yok", "No open chats"],
     ["Bir ajan başlat; sohbeti burada açılır.", "Start an agent; its chat opens here."],
     ["Henüz ajan yok", "No agents yet"],
+    ["Önde açık bir sohbet yok", "No chat is open in front"],
     ["Bir işi anlat; Faustian uygun hesabı, modeli ve çalışma yerini seçer. Seçtiklerini burada görür, istersen değiştirirsin.",
       "Describe a task; Faustian picks a suitable account, model and workspace. You see what it picked here and can change it."],
     ["Ajana iş ver", "Give an agent a task"],

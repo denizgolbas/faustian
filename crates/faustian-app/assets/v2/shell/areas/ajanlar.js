@@ -573,11 +573,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (!c) {
       const none = el('div', 'none');
       // design/'s empty state: its mark, "Henüz ajan yok", what happens, "Ajana iş ver ⌘N".
+      // With chats in the list but none in front, v2's own words for that (`flagNoChat`).
       const mark = el('div', 'fa-mark');
       mark.append(icon('spark', 18));
       const go = btn('Ajana iş ver ', 'primary', () => post({ op: 'newAgent' }));
       go.append(el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
-      none.append(mark, el('h1', null, 'Henüz ajan yok'), el('div', null, 'Bir işi anlat; Faustian uygun hesabı, modeli ve çalışma yerini seçer. Seçtiklerini burada görür, istersen değiştirirsin.'), go);
+      if ((s.chats || []).length) { none.append(mark, el('h1', null, word('flagNoChat', 'Önde açık bir sohbet yok.').replace(/\.$/, '')), go); }
+      else { none.append(mark, el('h1', null, 'Henüz ajan yok'), el('div', null, 'Bir işi anlat; Faustian uygun hesabı, modeli ve çalışma yerini seçer. Seçtiklerini burada görür, istersen değiştirirsin.'), go); }
       col.append(none);
       return col;
     }
@@ -818,7 +820,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     }
     const keys = [
       railKey(s),
-      JSON.stringify([drawn, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
+      JSON.stringify([drawn, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id), !c && !!(s.chats || []).length]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, null), () => contextColumn(c)], keys);
