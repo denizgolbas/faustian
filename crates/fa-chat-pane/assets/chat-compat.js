@@ -459,10 +459,14 @@
   // not given back. Updates that are not the whole chat are put together here and given to v2 at
   // most once every UPDATE_MS: each item as it last came, the last meta and order, what came
   // before the first counted up; an ask that comes once (`pickAccount`, `revealItem`) is kept for
-  // when they go. The whole chat, and anything else given to v2, goes at once, after what waits.
+  // when they go. A state of the chat (at work, asking, done) that would be joined away before it
+  // was ever drawn goes first, alone, UPDATE_MS before the rest: a turn that ran is drawn and said
+  // to have run (a11y.js tells its end only then), however fast it ended. The whole chat, and
+  // anything else given to v2, goes at once, after what waits.
   const UPDATE_MS = 100;
-  let pending = null;
+  let batches = [];
   let timer = 0;
+  let shown = { state: undefined, order: null }; // the chat's state and order as v2 last got them
   const join = (a, b) => {
     const items = a.items.slice();
     const at = new Map(items.map((it, i) => [it && it.id, i]));
@@ -487,6 +491,8 @@
       drawAgent(b.meta);
     }
     const { asks, ...update } = b;
+    if (b.meta) shown.state = b.meta.state;
+    if (Array.isArray(b.order)) shown.order = b.order;
     deliver({ type: "update", ...update });
     markFailed();
     headFolds();
@@ -498,12 +504,18 @@
     }
     if (asks && typeof asks.revealItem === "string") reveal(asks.revealItem);
   };
+  const flushOne = () => {
+    timer = 0;
+    const b = batches.shift();
+    if (b) show(b);
+    if (batches.length) timer = setTimeout(flushOne, UPDATE_MS);
+  };
   const flush = () => {
     clearTimeout(timer);
     timer = 0;
-    const b = pending;
-    pending = null;
-    if (b) show(b);
+    const all = batches;
+    batches = [];
+    for (const b of all) show(b);
   };
   const deliverAfter = (data) => {
     flush();
@@ -519,10 +531,22 @@
       show({ ...b, asks });
       return;
     }
-    const had = pending ? pending.asks : { pickAccount: false, revealItem: null };
-    pending = pending ? join(pending, b) : b;
-    pending.asks = { pickAccount: had.pickAccount || asks.pickAccount, revealItem: asks.revealItem || had.revealItem };
-    if (!timer) timer = setTimeout(flush, UPDATE_MS);
+    const last = batches[batches.length - 1];
+    if (!last) batches.push({ ...b, asks });
+    else {
+      const prev = batches.length > 1 ? batches[batches.length - 2] : null;
+      const before = prev ? (prev.meta || {}).state : shown.state;
+      const order = (prev && Array.isArray(prev.order) && prev.order) || shown.order;
+      const unseen = last.meta && b.meta && last.meta.state !== b.meta.state && last.meta.state !== before;
+      const joined = join(last, b);
+      joined.asks = { pickAccount: last.asks.pickAccount || asks.pickAccount, revealItem: asks.revealItem || last.asks.revealItem };
+      if (unseen && order) {
+        // The chat as drawn, in the state it would skip; what came with it waits with the rest.
+        batches[batches.length - 1] = { meta: last.meta, order, items: [], asks: { pickAccount: false, revealItem: null } };
+        batches.push(joined);
+      } else batches[batches.length - 1] = joined;
+    }
+    if (!timer) timer = setTimeout(flushOne, UPDATE_MS);
   });
   // A file row of the shell's right panel: the card of the file's last change, scrolled to the
   // middle and focused. One above those drawn comes as v2 draws earlier items on a scroll up

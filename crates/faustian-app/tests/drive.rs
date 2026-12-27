@@ -7061,6 +7061,43 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
     r.end(steps, "quit");
 }
 
+/// Updates that come together (a loaded machine hands the page several at once): a change of the
+/// chat's state is not joined away. A turn that ran is drawn at work before its end, however fast
+/// it ended, so its end is said ("Yarım kaldı" was not, under load: a11y.js tells a turn's end
+/// only after it saw the turn at work).
+#[test]
+fn updates_that_come_together_still_draw_the_turn_at_work_before_its_end() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        // From here on the page gets the chat's updates in bursts, every 300 ms; whether its
+        // log ever showed the turn at work is noted.
+        r.call(
+            "island.eval",
+            json!({"js": "const f = window.__faustian; const recv = f.receive.bind(f); let held = []; \
+                f.receive = (env) => { if (!env || env.t !== 'chat.update') return recv(env); \
+                  held.push(env); if (held.length === 1) setTimeout(() => { const h = held; held = []; h.forEach(recv); }, 300); }; \
+                window.faAtWork = false; \
+                new MutationObserver(() => { if (document.querySelector('#log > .tail.working')) window.faAtWork = true; }) \
+                  .observe(document.getElementById('log'), { childList: true, subtree: true }); \
+                return true;"}),
+        )?;
+        send(&r, "ikinci")?;
+        drawn(&r, "echo: ikinci")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call("island.eval", json!({"js": "return window.faAtWork;"}))?;
+        assert_eq!(seen, true, "the turn was never drawn at work");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The hub dies in the middle of a turn: once it is back, the chat says that turn was cut short
 /// ("Yarım kaldı" with "Devam et" on its last line, the hub's #383) instead of leaving the
 /// half answer as if it were whole; so does its row in the list.
