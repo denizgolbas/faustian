@@ -542,6 +542,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(unsaved.code.as_deref(), Some("not_saved"));
     assert_eq!(unsaved.resolved, Some(true));
+    // An agent of the team stopped the chat's turn: who.
+    let stopped: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5d",
+            "text": "Chat 3 stopped this turn: an agent of the team.",
+            "code": "stopped_by", "args": {"name": "Chat 3", "chat": "hub:3"}}))
+        .unwrap();
+    assert_eq!(stopped.code.as_deref(), Some("stopped_by"));
+    assert_eq!(stopped.args.unwrap()["name"], "Chat 3");
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",

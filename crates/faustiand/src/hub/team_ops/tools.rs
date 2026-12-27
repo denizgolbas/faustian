@@ -10,7 +10,8 @@
 //!   {messageId}` (another call waits for it), `team_circle {chat}`.
 //! - `team.stopTurn {chat}` (`stop`) → `{chat, state}`: stops the turn another team chat is
 //!   running, as the user's stop does (its open permission questions are cancelled, its chain
-//!   of team messages is cut; the messages waiting in it stay). Refused: `team_unknown_chat
+//!   of team messages is cut; the messages waiting in it stay), and a running turn's chat
+//!   says who stopped it (a `stopped_by {name, chat}` notice). Refused: `team_unknown_chat
 //!   {chat}` (a chat outside the team is refused as one that does not exist),
 //!   `team_own_chat {}`, `team_closed {chat}`.
 
@@ -92,8 +93,12 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-        let key = {
+        let (key, running, by) = {
             let chats = self.chats.lock().unwrap();
+            let by = chats
+                .get(me)
+                .map(|e| e.chat.nickname.clone())
+                .ok_or_else(team_off)?;
             let target = team_chat(&chats, name).ok_or_else(|| unknown_chat(name))?;
             if target.chat.key == me {
                 return Err(Notice::new(
@@ -105,16 +110,27 @@ impl Hub {
             if target.chat.closed {
                 return Err(closed(&target.chat.key));
             }
-            target.chat.key.clone()
+            (target.chat.key.clone(), target.session.busy, by)
         };
         let mut by_key = Map::new();
         by_key.insert("chat".into(), json!(key));
-        self.stop_turn(&by_key).map(Answer::Now).map_err(|e| {
+        let answer = self.stop_turn(&by_key).map_err(|e| {
             Notice::new(
                 "team_stop_failed",
                 json!({"error": e.message}),
                 format!("The turn could not be stopped: {}", e.message),
             )
-        })
+        })?;
+        // The user sees who stopped it.
+        if running {
+            self.with_chat(&key, |e| {
+                e.chat.notice(&Notice::new(
+                    "stopped_by",
+                    json!({"name": by, "chat": me}),
+                    format!("{by} stopped this turn: an agent of the team."),
+                ));
+            });
+        }
+        Ok(Answer::Now(answer))
     }
 }
