@@ -423,6 +423,9 @@ pub struct Hub {
     /// Held from a start's count of its account's agents at work to its chat in the list, while
     /// `accounts.parallelPerAccount` is set: two starts at once do not both pass the limit.
     start_gate: Mutex<()>,
+    /// Each account's usage windows already warned of ([`Hub::quota_heard`]): by window, the
+    /// period (its reset) and the highest share told in it.
+    quota_told: Mutex<QuotaTold>,
     /// Added to the wall clock where rate limits are read against it (ms): 0 but in this file's
     /// tests, whose tokio clock is paused.
     clock_skew: std::sync::atomic::AtomicI64,
@@ -1004,6 +1007,38 @@ struct RateTold {
 
 /// Keeps what the chat's agent said of its account's rate limit; whether it says something new
 /// (anything but when it was said).
+/// By account, then by usage window (`win5h`, `winWeek/Opus`…): the period (its reset, ms) and
+/// the highest share of `accounts.quotaWarn` told in it.
+type QuotaTold = HashMap<String, HashMap<String, (i64, i64)>>;
+
+/// A quota warning's words: "Work has used 82% of its 5-hour limit (the warning is at 80%); it
+/// resets at 2027-12-31 10:00 UTC."
+fn quota_words(label: &str, w: &Value) -> String {
+    let window = match (w["name"].as_str(), w["group"].as_str()) {
+        (Some("win5h"), None) => "5-hour".to_string(),
+        (Some("win5h"), Some(g)) => format!("5-hour {g}"),
+        (_, Some(g)) => format!("weekly {g}"),
+        _ => "weekly".to_string(),
+    };
+    let percent = w["percent"].as_f64().unwrap_or(0.0).floor();
+    let mut words = format!(
+        "{label} has used {percent}% of its {window} limit (the warning is at {}%)",
+        w["at"]
+    );
+    if let Some(at) = w["resetsAt"]
+        .as_i64()
+        .filter(|ms| *ms > 0)
+        .and_then(|ms| Timestamp::from_millisecond(ms).ok())
+    {
+        words.push_str(&format!(
+            "; it resets at {} UTC",
+            at.strftime("%Y-%m-%d %H:%M")
+        ));
+    }
+    words.push('.');
+    words
+}
+
 fn said_rate(e: &mut Entry, rl: Value) -> bool {
     let bare = |v: &Value| {
         let mut v = v.clone();
@@ -1369,6 +1404,7 @@ impl Hub {
             renewals: Mutex::new(HashMap::new()),
             limits: Mutex::default(),
             start_gate: Mutex::new(()),
+            quota_told: Mutex::default(),
             clock_skew: std::sync::atomic::AtomicI64::new(0),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
@@ -1466,6 +1502,14 @@ impl Hub {
             .ok_or_else(|| bad("test.limit needs key"))?;
         let mut limits = self.limits.lock().unwrap();
         let done = match args.get("value").filter(|v| !v.is_null()) {
+            Some(Value::Array(list)) => {
+                let list = list
+                    .iter()
+                    .map(Value::as_i64)
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| bad("test.limit's values are whole numbers"))?;
+                limits.set_list(key, list)
+            }
             Some(v) => {
                 let v = v
                     .as_i64()
@@ -1475,7 +1519,12 @@ impl Hub {
             None => limits.reset(key),
         };
         done.map_err(|e| bad(e.to_string()))?;
-        Ok(json!({"key": key, "value": crate::limits::LimitSource::get(&*limits, key)}))
+        use crate::limits::LimitSource;
+        let value = match limits.get_list(key) {
+            Some(list) => json!(list),
+            None => json!(limits.get(key)),
+        };
+        Ok(json!({"key": key, "value": value}))
     }
 
     /// Whether another agent of `account` may start now: refused once as many of its agents are
@@ -1515,6 +1564,84 @@ impl Hub {
             ));
         }
         Ok(Some(gate))
+    }
+
+    /// `accounts.quotaWarn`'s shares (a stored list out of its range: the default, said).
+    fn quota_shares(&self) -> Vec<i64> {
+        crate::limits::quota_warn(&*self.limits.lock().unwrap()).unwrap_or_else(|e| {
+            (self.say)("limits.unread", json!({"error": e.to_string()}));
+            crate::limits::QUOTA_WARN_DEFAULT.to_vec()
+        })
+    }
+
+    /// `key`'s agent said something new of its account's rate limit: each of the account's usage
+    /// windows that passed a share of `accounts.quotaWarn` it was not yet warned of in this
+    /// period (its reset) is said once, in that chat (notice `quota_warn`), and in the hub's
+    /// log. A higher share in the same period is said again; a new period starts over.
+    fn quota_heard(&self, key: &str) {
+        let shares = self.quota_shares();
+        let now = self.now_ms();
+        let (account, usage) = {
+            let chats = self.chats.lock().unwrap();
+            let Some(account) = chats.get(key).map(|e| e.chat.account.clone()) else {
+                return;
+            };
+            let rl = chats
+                .values()
+                .filter(|e| e.chat.account == account)
+                .filter_map(|e| e.chat.rate_limit.as_ref())
+                .max_by_key(|rl| rl["seenAt"].as_i64().unwrap_or(0))
+                .map(|rl| limit::rate_limit_as_of(rl, now));
+            (
+                account,
+                rl.map(|rl| limit::usage_windows(&rl)).unwrap_or_default(),
+            )
+        };
+        let mut new = Vec::new();
+        {
+            let mut told = self.quota_told.lock().unwrap();
+            let told = told.entry(account.clone()).or_default();
+            for w in &usage {
+                let Some(warning) = limit::quota_warning(std::slice::from_ref(w), &shares) else {
+                    continue;
+                };
+                let at = warning["at"].as_i64().unwrap_or(0);
+                let period = warning["resetsAt"].as_i64().unwrap_or(0);
+                let id = match warning["group"].as_str() {
+                    Some(g) => format!("{}/{g}", warning["name"].as_str().unwrap_or("")),
+                    None => warning["name"].as_str().unwrap_or("").to_string(),
+                };
+                let again = told
+                    .get(&id)
+                    .is_some_and(|&(p, had)| p == period && had >= at);
+                if !again {
+                    told.insert(id, (period, at));
+                    new.push(warning);
+                }
+            }
+        }
+        if new.is_empty() {
+            return;
+        }
+        let label = crate::accounts::entries(&self.root)
+            .iter()
+            .find(|c| c["id"] == account.as_str())
+            .and_then(|c| c["label"].as_str())
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map_or_else(|| account.clone(), str::to_string);
+        for w in new {
+            (self.say)(
+                "accounts.quota_warn",
+                json!({"account": account, "at": w["at"], "name": w["name"], "group": w["group"]}),
+            );
+            let mut args = w.clone();
+            args["account"] = json!(account);
+            let notice = Notice::new("quota_warn", args, quota_words(&label, &w));
+            self.with_chat(key, |e| {
+                e.chat.notice(&notice);
+            });
+        }
     }
 
     fn test_emit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -3729,6 +3856,7 @@ impl Hub {
             })
             .unwrap_or(false);
         if rate_new.get() {
+            self.quota_heard(key);
             self.rate_heard();
         }
         if let Some(turn) = spent
@@ -4323,7 +4451,9 @@ impl Hub {
     /// usage read from Anthropic: that needs the account's token). `rateLimit`: what its agents
     /// last said of its rate limit ([`limit::rate_limit`]), since the hub started; `allowed`
     /// again once the reset it said has passed ([`limit::rate_limit_as_of`]); `usage`: the same
-    /// as v2's usage bars list it ([`limit::usage_windows`]), only once a use was said.
+    /// as v2's usage bars list it ([`limit::usage_windows`]), only once a use was said;
+    /// `quotaWarn`: the window past the highest share of `accounts.quotaWarn` it passed
+    /// ([`limit::quota_warning`]), none while no use was said.
     fn accounts(&self) -> Vec<Value> {
         let mut rows = agent::list_accounts(&self.root);
         // A root with no account yet has the default one, not signed in, so the first screen
@@ -4367,6 +4497,7 @@ impl Hub {
         };
         let any = latest(None).unwrap_or_default();
         let now = self.now_ms();
+        let shares = self.quota_shares();
         for row in &mut rows {
             let id = row["id"].as_str().unwrap_or("").to_string();
             let running = chats
@@ -4420,6 +4551,9 @@ impl Hub {
                 let rl = limit::rate_limit_as_of(rl, now);
                 // As v2's usage bars list it; not given while no use was said (unknown).
                 let usage = limit::usage_windows(&rl);
+                if let Some(w) = limit::quota_warning(&usage, &shares) {
+                    row["quotaWarn"] = w;
+                }
                 if !usage.is_empty() {
                     row["usage"] = json!(usage);
                 }

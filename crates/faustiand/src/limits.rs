@@ -3,7 +3,11 @@
 //! | Key | Default | Range | Unit | Class |
 //! |---|---|---|---|---|
 //! | `accounts.parallelPerAccount` | none (no limit) | 1–32 | agents | K |
+//! | `accounts.quotaWarn` | 80, 95 | 50–99, one to four of them | percent | K |
 //! | `accounts.usageInterval` | 5 | 1–60 | min | N |
+//!
+//! `accounts.quotaWarn`: the shares of a usage window (what an agent said of it) at which the
+//! account is warned, once each in a window's period (`Hub::quota_heard`).
 //!
 //! `accounts.usageInterval` is v2's interval between reads of an account's usage (usage.js). The
 //! hub reads no usage on a timer: what it shows is what each agent said
@@ -48,12 +52,29 @@ pub const USAGE_INTERVAL: Spec = Spec {
     unit: "min",
 };
 
+/// The shares of a usage window, in percent, at which its account is warned. A list: its
+/// default is [`QUOTA_WARN_DEFAULT`], each value in the range, at most [`QUOTA_WARN_MOST`].
+pub const QUOTA_WARN: Spec = Spec {
+    key: "accounts.quotaWarn",
+    default: None,
+    min: 50,
+    max: 99,
+    unit: "percent",
+};
+/// Plan/18's 80% and 95%.
+pub const QUOTA_WARN_DEFAULT: [i64; 2] = [80, 95];
+pub const QUOTA_WARN_MOST: usize = 4;
+
 const ALL: [Spec; 2] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL];
+/// The rows whose value is a list.
+const LISTS: [Spec; 1] = [QUOTA_WARN];
 
 /// What the hub needs from the limit registry: the current value of a key, or `None` when the
 /// user never set it (the default applies).
 pub trait LimitSource {
     fn get(&self, key: &str) -> Option<i64>;
+    /// A row whose value is a list ([`QUOTA_WARN`]).
+    fn get_list(&self, key: &str) -> Option<Vec<i64>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +86,11 @@ pub enum LimitError {
         min: i64,
         max: i64,
         unit: &'static str,
+    },
+    /// A list row given none, or more values than it takes.
+    Count {
+        key: &'static str,
+        most: usize,
     },
     UnknownKey(String),
 }
@@ -79,6 +105,7 @@ impl std::fmt::Display for LimitError {
                 max,
                 unit,
             } => write!(f, "{key}: {value} is outside {min}–{max} {unit}"),
+            LimitError::Count { key, most } => write!(f, "{key}: one to {most} values"),
             LimitError::UnknownKey(k) => write!(f, "{k}: not a limit the hub's accounts follow"),
         }
     }
@@ -113,11 +140,34 @@ pub fn parallel_per_account(src: &dyn LimitSource) -> Result<Option<usize>, Limi
     Ok(read(src, PARALLEL_PER_ACCOUNT)?.map(|n| n as usize))
 }
 
+/// `accounts.quotaWarn`: the shares (percent) at which an account is warned, lowest first, each
+/// once.
+pub fn quota_warn(src: &dyn LimitSource) -> Result<Vec<i64>, LimitError> {
+    let mut all = match src.get_list(QUOTA_WARN.key) {
+        Some(v) => checked_list(QUOTA_WARN, v)?,
+        None => QUOTA_WARN_DEFAULT.to_vec(),
+    };
+    all.sort_unstable();
+    all.dedup();
+    Ok(all)
+}
+
+fn checked_list(s: Spec, values: Vec<i64>) -> Result<Vec<i64>, LimitError> {
+    if values.is_empty() || values.len() > QUOTA_WARN_MOST {
+        return Err(LimitError::Count {
+            key: s.key,
+            most: QUOTA_WARN_MOST,
+        });
+    }
+    values.into_iter().map(|v| checked(s, v)).collect()
+}
+
 /// The in-memory registry stand-in until 0zx3k0 exists. `set` checks the range as the registry
 /// will.
 #[derive(Debug, Clone, Default)]
 pub struct MemLimits {
     values: HashMap<String, i64>,
+    lists: HashMap<String, Vec<i64>>,
 }
 
 impl MemLimits {
@@ -130,12 +180,23 @@ impl MemLimits {
         Ok(())
     }
 
+    /// Sets a row whose value is a list.
+    pub fn set_list(&mut self, key: &str, values: Vec<i64>) -> Result<(), LimitError> {
+        let s = LISTS
+            .into_iter()
+            .find(|s| s.key == key)
+            .ok_or_else(|| LimitError::UnknownKey(key.into()))?;
+        self.lists.insert(key.into(), checked_list(s, values)?);
+        Ok(())
+    }
+
     /// Back to the default.
     pub fn reset(&mut self, key: &str) -> Result<(), LimitError> {
-        if !ALL.iter().any(|s| s.key == key) {
+        if !ALL.iter().chain(LISTS.iter()).any(|s| s.key == key) {
             return Err(LimitError::UnknownKey(key.into()));
         }
         self.values.remove(key);
+        self.lists.remove(key);
         Ok(())
     }
 
@@ -149,6 +210,10 @@ impl MemLimits {
 impl LimitSource for MemLimits {
     fn get(&self, key: &str) -> Option<i64> {
         self.values.get(key).copied()
+    }
+
+    fn get_list(&self, key: &str) -> Option<Vec<i64>> {
+        self.lists.get(key).cloned()
     }
 }
 
@@ -194,6 +259,15 @@ mod tests {
             Err(LimitError::UnknownKey("accounts.nope".into()))
         );
         assert_eq!(
+            l.set(QUOTA_WARN.key, 80),
+            Err(LimitError::UnknownKey(QUOTA_WARN.key.into())),
+            "a list row takes a list"
+        );
+        assert_eq!(
+            l.set_list("accounts.nope", vec![1]),
+            Err(LimitError::UnknownKey("accounts.nope".into()))
+        );
+        assert_eq!(
             LimitError::OutOfRange {
                 key: PARALLEL_PER_ACCOUNT.key,
                 value: 40,
@@ -204,5 +278,33 @@ mod tests {
             .to_string(),
             "accounts.parallelPerAccount: 40 is outside 1–32 agents"
         );
+    }
+
+    #[test]
+    fn an_account_is_warned_at_80_and_95_percent_until_other_shares_are_set() {
+        let mut l = MemLimits::default();
+        assert_eq!(quota_warn(&l), Ok(vec![80, 95]), "plan/18");
+        l.set_list(QUOTA_WARN.key, vec![90, 70, 90]).unwrap();
+        assert_eq!(quota_warn(&l), Ok(vec![70, 90]), "lowest first, each once");
+        for bad in [vec![], vec![60, 70, 80, 90, 95]] {
+            assert_eq!(
+                l.set_list(QUOTA_WARN.key, bad),
+                Err(LimitError::Count {
+                    key: QUOTA_WARN.key,
+                    most: 4
+                })
+            );
+        }
+        assert!(matches!(
+            l.set_list(QUOTA_WARN.key, vec![80, 100]),
+            Err(LimitError::OutOfRange { value: 100, .. })
+        ));
+        assert!(matches!(
+            l.set_list(QUOTA_WARN.key, vec![49]),
+            Err(LimitError::OutOfRange { value: 49, .. })
+        ));
+        assert_eq!(quota_warn(&l), Ok(vec![70, 90]), "the last good shares");
+        l.reset(QUOTA_WARN.key).unwrap();
+        assert_eq!(quota_warn(&l), Ok(vec![80, 95]), "back to the default");
     }
 }
