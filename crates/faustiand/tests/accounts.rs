@@ -196,14 +196,37 @@ async fn an_account_whose_last_turn_hit_its_limit_says_so_until_a_turn_ends_well
 
 /// Faustian 2's account cards (`accounts.json` in the data root, as v2 writes it): an account's
 /// row says its card's name, colour, group and default model; its card's `directory` is not
-/// followed; another tool's card and a folder with no card are as they were.
+/// followed; a folder with no card is as it was. Another tool's card with a folder is that tool's
+/// account: its sign-in is seen by its sign-in file's being there (never opened), or not at all
+/// where the folder cannot say (OpenCode, DeepSeek), and its sign-in command is its tool's own.
+/// Antigravity's card, one sign-in for the computer, is a row with no folder; another tool's
+/// card with no folder (a default one, in the tool's own home) is left out, and an unknown tool's
+/// folder is Claude Code's. Only Claude Code is signed in from the hub so far.
 #[tokio::test]
 async fn v2s_account_cards_name_and_colour_the_accounts() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    for id in ["claude-work", "claude-plain"] {
+    for id in [
+        "claude-work",
+        "claude-plain",
+        "codex-work",
+        "gemini-home",
+        "grok-x",
+        "opencode-free",
+        "deepseek-api",
+        "cursor-what",
+    ] {
         std::fs::create_dir_all(root.path().join("accounts").join(id)).unwrap();
     }
+    // Codex's sign-in file is there; what it holds is nothing a sign-in would hold.
+    std::fs::write(root.path().join("accounts/codex-work/auth.json"), "").unwrap();
+    std::fs::create_dir_all(root.path().join("accounts/opencode-free/opencode")).unwrap();
+    std::fs::write(
+        root.path()
+            .join("accounts/opencode-free/opencode/auth.json"),
+        "",
+    )
+    .unwrap();
     std::fs::write(
         root.path().join("accounts.json"),
         serde_json::to_vec_pretty(&json!([
@@ -212,6 +235,14 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
                 "color": "#c96442", "group": "Client A", "defaultModel": "opus"},
             {"id": "codex-default", "tool": "codex", "label": "Codex",
                 "directory": "~/.codex", "isDefault": true},
+            {"id": "codex-work", "tool": "codex", "label": "Codex İş", "color": "#7f8cf5"},
+            {"id": "gemini-home", "tool": "gemini", "label": "Gemini"},
+            {"id": "grok-x", "tool": "grok", "label": "Grok"},
+            {"id": "opencode-free", "tool": "opencode", "label": "OpenCode"},
+            {"id": "deepseek-api", "tool": "deepseek", "label": "DeepSeek"},
+            {"id": "antigravity-default", "tool": "antigravity", "label": "Antigravity",
+                "isDefault": true},
+            {"id": "cursor-what", "tool": "cursor", "label": "Not a tool of ours"},
         ]))
         .unwrap(),
     )
@@ -231,12 +262,111 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
     let p = account(&c, "claude-plain").await;
     assert_eq!(p["label"], "claude-plain", "no card: its folder's name");
     assert!(p.get("color").is_none() && p.get("group").is_none());
-    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    let codex = account(&c, "codex-work").await;
     assert_eq!(
-        r["accounts"].as_array().unwrap().len(),
-        2,
+        (
+            &codex["tool"],
+            &codex["toolName"],
+            &codex["label"],
+            &codex["color"]
+        ),
+        (
+            &json!("codex"),
+            &json!("Codex"),
+            &json!("Codex İş"),
+            &json!("#7f8cf5")
+        )
+    );
+    assert_eq!(codex["signedIn"], true, "its sign-in file is there");
+    assert!(codex.get("signIn").is_none(), "{codex}");
+    let gemini = account(&c, "gemini-home").await;
+    assert_eq!(
+        (&gemini["tool"], &gemini["signedIn"]),
+        (&json!("gemini"), &json!(false))
+    );
+    let how = gemini["signIn"]["command"].as_str().unwrap_or_default();
+    assert!(
+        how.contains("GEMINI_CLI_HOME") && how.ends_with("gemini"),
+        "{how}"
+    );
+    assert!(how.contains("gemini-home"), "its own folder: {how}");
+    assert!(
+        gemini["signIn"].get("then").is_none(),
+        "Claude Code's /login alone"
+    );
+    let grok = account(&c, "grok-x").await;
+    assert!(
+        grok["signIn"]["command"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("grok login")
+    );
+    for (id, run) in [
+        ("opencode-free", "opencode auth login"),
+        ("deepseek-api", "opencode auth login --provider deepseek"),
+    ] {
+        let a = account(&c, id).await;
+        assert!(a.get("signedIn").is_none(), "its folder does not say: {a}");
+        let how = a["signIn"]["command"].as_str().unwrap_or_default();
+        assert!(how.contains("XDG_DATA_HOME") && how.ends_with(run), "{how}");
+    }
+    let agy = account(&c, "antigravity-default").await;
+    assert_eq!(
+        (&agy["tool"], &agy["label"], &agy["signIn"]),
+        (
+            &json!("antigravity"),
+            &json!("Antigravity"),
+            &json!({"command": "agy acp --login"})
+        )
+    );
+    assert!(
+        agy.get("signedIn").is_none(),
+        "the keyring is not read: {agy}"
+    );
+    let cursor = account(&c, "cursor-what").await;
+    assert_eq!(
+        (&cursor["tool"], &cursor["label"]),
+        (&json!("claude"), &json!("cursor-what")),
+        "a tool Faustian does not know: its folder is Claude Code's, as before"
+    );
+    let r = c.call_raw("accounts.list", json!({})).await.unwrap();
+    let ids: Vec<&str> = r["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert!(
+        !ids.contains(&"codex-default"),
         "the Codex card has no folder: {r}"
     );
+    assert_eq!(ids.len(), 9, "{r}");
+    let mut ui = opts(&root);
+    ui.link.role = faustian_proto::Role::Ui;
+    let app = HubClient::connect(ui).await.unwrap();
+    let e = app
+        .call_raw(
+            "accounts.signIn",
+            json!({"id": "codex-work", "cols": 80, "rows": 24}),
+        )
+        .await
+        .expect_err("not Claude Code's");
+    assert!(e.to_string().contains("Codex"), "{e}");
+    // Nor does a chat start with it, though a .claude.json were there.
+    std::fs::write(
+        root.path().join("accounts/codex-work/.claude.json"),
+        r#"{"oauthAccount": {}}"#,
+    )
+    .unwrap();
+    let e = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "codex-work", "folder": dir.path().to_string_lossy()}),
+        )
+        .await
+        .expect_err("not Claude Code's");
+    assert!(e.to_string().contains("only Claude Code runs chats"), "{e}");
+    app.close().await;
     stop(c, &root).await;
 }
 

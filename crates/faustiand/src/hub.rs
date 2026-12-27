@@ -59,9 +59,10 @@
 //!   agent's open permission question (a `permission` item, state `open`; the chat's state is
 //!   `permission` meanwhile) with an "allow once" or "reject" option. Questions still open when
 //!   the turn stops or ends are answered "cancelled".
-//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn, signIn?, plan?, running,
+//! - `accounts.list` → `{accounts: [{id, label, tool, toolName, signedIn?, signIn?, plan?, running,
 //!   models, model, levels, level, limit?, resetsAt?}]}` (folders
-//!   under `<root>/accounts`); one not signed in has `signIn: {command, then?}`, the command to
+//!   under `<root>/accounts`, each of its card's tool, and Antigravity's card with none: see
+//!   [`crate::accounts::single_rows`]; `signedIn` absent where its folder cannot say); one not signed in has `signIn: {command, then?}`, the command to
 //!   paste in a terminal and what to type in it after (`/login`; none in a fresh folder: Claude
 //!   Code opens on its sign-in by itself); one whose last turn stopped
 //!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then;
@@ -2055,6 +2056,7 @@ impl Hub {
                 Notice::new("account_invalid", json!({"account": account}), why),
             )
         })?;
+        self.claude_account(account)?;
         let signed_in = self.may_start_as(account);
         match setup_needed(&self.root, signed_in)
             .or_else(|| sign_in_needed(&self.root, account, signed_in))
@@ -2356,6 +2358,7 @@ impl Hub {
                 Notice::new("account_invalid", json!({"account": account}), why),
             )
         })?;
+        self.claude_account(account)?;
         // Before anything is made: a folder picked wrong leaves nothing behind.
         check_folder(Path::new(folder)).map_err(|n| refused(ErrorCode::BadArgs, n))?;
         // The account's agents at work, counted again only once this start's chat is in the
@@ -4474,20 +4477,26 @@ impl Hub {
     /// `quotaWarn`: the window past the highest share of `accounts.quotaWarn` it passed
     /// ([`limit::quota_warning`]), none while no use was said.
     fn accounts(&self) -> Vec<Value> {
-        let mut rows = agent::list_accounts(&self.root);
+        let entries = crate::accounts::entries(&self.root);
+        let mut rows = self.account_folders(&entries);
         // A root with no account yet has the default one, not signed in, so the first screen
         // and the new agent dialog say how to sign in. Its folder is made (private, as
         // agent.start makes it) before the sign-in command names it.
         if rows.is_empty() {
             let dir = agent::account_dir(&self.root, DEFAULT_ACCOUNT);
             if faustian_hub_life::paths::ensure_private_dir(&dir).is_ok() {
-                rows = agent::list_accounts(&self.root);
+                rows = self.account_folders(&entries);
             }
         }
+        // A tool with one sign-in for the computer has a card and no folder.
+        rows.extend(crate::accounts::single_rows(&self.root, &entries));
         // Faustian 2's cards name them (its accounts.json, read as it is).
-        crate::accounts::dress(&mut rows, &crate::accounts::entries(&self.root));
-        // What its agents said it is signed in as goes over what its folder says.
+        crate::accounts::dress(&mut rows, &entries);
+        // What its agents (Claude Code's) said it is signed in as goes over what its folder says.
         for row in &mut rows {
+            if row["tool"] != agent::CLAUDE.id {
+                continue;
+            }
             let id = row["id"].as_str().unwrap_or("").to_string();
             let Some(said) = self.auth_said(&id) else {
                 continue;
@@ -4718,6 +4727,16 @@ impl Hub {
             )));
         }
         let size = crate::term::size_arg(args)?;
+        let tool = crate::accounts::tool_of(&crate::accounts::entries(&self.root), id);
+        if tool.id != agent::CLAUDE.id {
+            return Err(HubError::new(
+                ErrorCode::Refused,
+                format!(
+                    "accounts.signIn: {}'s sign-in is not in the hub yet",
+                    tool.name
+                ),
+            ));
+        }
         let dir = agent::account_dir(&self.root, id);
         if !dir.is_dir() {
             return Err(HubError::new(
@@ -4952,7 +4971,8 @@ impl Hub {
     /// the same.
     fn accounts_looked(self: &Arc<Self>, changed: bool) {
         // As accounts.list says it, without making the default account's folder.
-        let now: std::collections::BTreeSet<String> = agent::list_accounts(&self.root)
+        let now: std::collections::BTreeSet<String> = self
+            .account_folders(&crate::accounts::entries(&self.root))
             .iter()
             .filter_map(|r| {
                 let id = r["id"].as_str()?;
@@ -4994,6 +5014,28 @@ impl Hub {
 
     /// What `account`'s agents last said it is signed in as, while its `.claude.json` has not
     /// changed since ([`AuthSeen`]).
+    /// Only a Claude Code account runs chats so far: another tool's (its card's) is refused
+    /// before anything is made, so Claude Code never runs in its folder.
+    fn claude_account(&self, account: &str) -> Result<(), HubError> {
+        let tool = crate::accounts::tool_of(&crate::accounts::entries(&self.root), account);
+        if tool.id == agent::CLAUDE.id {
+            return Ok(());
+        }
+        Err(HubError::new(
+            ErrorCode::Refused,
+            format!(
+                "{account} is a {} account: only Claude Code runs chats in Faustian so far",
+                tool.name
+            ),
+        ))
+    }
+
+    /// The account folders' `accounts.list` rows, each of the tool its card names
+    /// ([`crate::accounts::tool_of`]).
+    fn account_folders(&self, entries: &[Value]) -> Vec<Value> {
+        agent::list_accounts_of(&self.root, &|id| crate::accounts::tool_of(entries, id))
+    }
+
     fn auth_said(&self, account: &str) -> Option<AuthSeen> {
         let stamp = claude_json_stamp(&agent::account_dir(&self.root, account));
         self.auth

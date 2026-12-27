@@ -1150,6 +1150,21 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     same::<AccountsListData>(&said, "accounts.list with a rate limit");
     assert_eq!(check_data("accounts.list", Some(&said)), "");
     assert!(list.description.contains("rateLimit"));
+    // Another tool's account: its own sign-in command, and no signedIn where its folder cannot
+    // say; its sign-in file is never opened.
+    let codex = serde_json::json!({"accounts": [
+        {"id": "codex-work", "label": "Codex", "tool": "codex", "toolName": "Codex",
+            "signedIn": true},
+        {"id": "opencode-free", "label": "OpenCode", "tool": "opencode", "toolName": "OpenCode",
+            "signIn": {"command": "XDG_DATA_HOME='/r/accounts/opencode-free' opencode auth login"}}]});
+    same::<AccountsListData>(&codex, "accounts.list of other tools");
+    assert_eq!(check_data("accounts.list", Some(&codex)), "");
+    assert!(
+        list.description.contains("never opened")
+            && list.description.contains("absent where that cannot say"),
+        "{}",
+        list.description
+    );
     assert!(
         list.description
             .contains("allowed again without utilization once its resetsAt has passed"),
