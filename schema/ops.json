@@ -1882,6 +1882,88 @@
     },
     {
       "area": "chats",
+      "name": "reach.get",
+      "grant": "read",
+      "agents": false,
+      "since": "v3",
+      "readOnly": true,
+      "cli": {
+        "none": "the app's settings; the user's setting, not the CLI's"
+      },
+      "description": "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json).",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "reach": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "linked",
+              "all"
+            ],
+            "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
+          }
+        },
+        "required": [
+          "reach"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "reach.set",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": false,
+      "cli": {
+        "none": "the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"
+      },
+      "description": "Changes the user's setting for whom agents may reach (reach.get), saved at once. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "reach": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "linked",
+              "all"
+            ],
+            "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
+          }
+        },
+        "required": [
+          "reach"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "reach": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "linked",
+              "all"
+            ],
+            "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
+          }
+        },
+        "required": [
+          "reach"
+        ]
+      }
+    },
+    {
+      "area": "chats",
       "name": "chat.unqueue",
       "grant": "message",
       "agents": false,

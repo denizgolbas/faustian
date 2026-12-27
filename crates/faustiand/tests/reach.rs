@@ -1,0 +1,227 @@
+//! The user's reach setting (`reach.get`, `reach.set`; [`faustiand::reach`]): whom an agent may
+//! reach outside its work. Only the app's own connection (role `ui`) changes it; the CLI, a
+//! client or an MCP connection is refused, and no team tool reaches it. It is kept in the data
+//! root and is there again after the hub starts again, and the agents' `list_chats` says it.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use faustian_link::LinkError;
+use faustian_proto::{ErrorCode, Role};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fr")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root, role: Role) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
+    o.link.role = role;
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+/// The refusal's code and its notice's code.
+fn refusal(r: Result<Value, LinkError>) -> (Option<ErrorCode>, Value) {
+    match r {
+        Err(LinkError::Hub { code, detail, .. }) => (
+            code,
+            detail.map_or(Value::Null, |d| d.get("code").cloned().unwrap_or_default()),
+        ),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let got = app.call_raw("reach.get", json!({})).await.unwrap();
+    assert_eq!(got, json!({"reach": "ask"}), "the default asks the user");
+
+    for role in [Role::Cli, Role::Client, Role::Mcp] {
+        let c = HubClient::connect(opts(&root, role)).await.unwrap();
+        let r = c.call_raw("reach.set", json!({"reach": "all"})).await;
+        assert_eq!(
+            refusal(r),
+            (Some(ErrorCode::Refused), json!("reach_ui_only")),
+            "{role:?}"
+        );
+        // Reading it is not changing it.
+        let got = c.call_raw("reach.get", json!({})).await.unwrap();
+        assert_eq!(got["reach"], "ask", "{role:?}");
+        c.close().await;
+    }
+    assert!(!root.path().join("reach.json").exists());
+
+    let r = app
+        .call_raw("reach.set", json!({"reach": "everything"}))
+        .await;
+    assert_eq!(refusal(r).0, Some(ErrorCode::BadArgs));
+    let set = app
+        .call_raw("reach.set", json!({"reach": "linked"}))
+        .await
+        .unwrap();
+    assert_eq!(set, json!({"reach": "linked"}));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(root.path().join("reach.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600, "the file is the user's only");
+    }
+    stop(app, &root).await;
+
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let got = app.call_raw("reach.get", json!({})).await.unwrap();
+    assert_eq!(
+        got,
+        json!({"reach": "linked"}),
+        "kept when the hub starts again"
+    );
+    stop(app, &root).await;
+}
+
+/// Reads the chat's page until `want` holds for it; that page.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                .await
+                .unwrap();
+            if want(&p) {
+                return p;
+            }
+            last = p;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time; the page: {last}"))
+}
+
+/// The chat's latest agent text starting with `start`, once the chat is idle.
+async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
+    let is =
+        |i: &Value| i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(start);
+    let p = page_until(c, chat, |p| {
+        p["meta"]["state"] == "idle" && p["items"].as_array().unwrap().iter().any(is)
+    })
+    .await;
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|i| is(i))
+        .unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+async fn start(c: &HubClient, folder: &Path, prompt: &str, team: bool) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
+                "team": team}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    answered(c, &chat, &format!("echo: {prompt}")).await;
+    chat
+}
+
+/// The agent of `chat` lists the chats; whether it may reach `to` (`canMessage`).
+async fn can_message(c: &HubClient, chat: &str, to: &str) -> Value {
+    c.call_raw(
+        "chat.send",
+        json!({"chat": chat, "text": "team-call list_chats {}"}),
+    )
+    .await
+    .unwrap();
+    let echo = answered(c, chat, "echo: team-call list_chats").await;
+    let at = echo.find("[team list_chats: ").expect("a list") + "[team list_chats: ".len();
+    let listed: Value = serde_json::Deserializer::from_str(&echo[at..])
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap();
+    listed["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chat"] == json!(to))
+        .unwrap_or_else(|| panic!("no {to}: {listed}"))["canMessage"]
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let a = start(&app, &dir.path().join("a"), "hello a", true).await;
+    let mate = start(&app, &dir.path().join("m"), "hello m", true).await;
+    let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    let tools = {
+        app.call_raw("chat.send", json!({"chat": a, "text": "team-tools"}))
+            .await
+            .unwrap();
+        answered(&app, &a, "echo: team-tools").await
+    };
+    assert!(!tools.contains("reach"), "no tool changes it: {tools}");
+
+    for (setting, far_says) in [
+        ("ask", json!("ask")),
+        ("linked", json!(false)),
+        ("all", json!(true)),
+    ] {
+        app.call_raw("reach.set", json!({"reach": setting}))
+            .await
+            .unwrap();
+        assert_eq!(can_message(&app, &a, &far).await, far_says, "{setting}");
+        assert_eq!(can_message(&app, &a, &mate).await, true, "{setting}");
+    }
+    stop(app, &root).await;
+}

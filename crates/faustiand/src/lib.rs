@@ -42,6 +42,7 @@ pub mod options;
 pub mod places;
 pub mod projects;
 pub mod reach;
+pub mod reach_file;
 pub mod search;
 pub mod signins;
 pub mod store;

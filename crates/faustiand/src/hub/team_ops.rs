@@ -5,7 +5,7 @@
 //!   important, team, canMessage, sameWork?, options?, startedBy?}]}`: the team chats (started
 //!   with the team on; `options`: their settings as `chat.page` gives them) and every other open
 //!   chat of this computer, each with whether the caller may reach it and why it is on the same
-//!   work ([`crate::reach`]; the user's setting is "ask" until it can be set). Of a chat
+//!   work ([`crate::reach`], by the user's setting: `reach.set`, the app's only). Of a chat
 //!   outside the team nothing written in it: its name, folder, account, state and marks only.
 //! - `team.send {chat, text, wait?, timeoutSeconds?}` → `{messageId, chat, nickname, status}`:
 //!   the text goes to another open team chat as a message, its user item saying whose
@@ -358,30 +358,25 @@ fn number(key: &str) -> u64 {
     crate::store::number_of(key).unwrap_or(u64::MAX)
 }
 
-/// What the reach rules read of a chat, its folder as `real` gives it.
-fn view<'a>(e: &'a Entry, real: &'a BTreeMap<String, String>) -> reach::Chat<'a> {
-    let folder = real
-        .get(e.chat.key.as_str())
-        .map_or(e.chat.folder.as_str(), String::as_str);
+/// What the reach rules read of a chat: its folder as the system has it when that was read.
+fn view(e: &Entry) -> reach::Chat<'_> {
     reach::Chat {
         key: e.chat.key.as_str(),
-        folder,
+        folder: e.session.real_folder.as_deref().unwrap_or(&e.chat.folder),
         team: e.chat.team,
         started_by: starter(e),
     }
 }
 
-/// Each chat's folder as the system has it (a link, /tmp on macOS), so the same folder written two
-/// ways is one work: read from the disk with the chats' lock not held ([`Hub::team_list`]).
-fn real_folders(folders: Vec<(String, String)>) -> BTreeMap<String, String> {
-    folders
-        .into_iter()
-        .filter_map(|(key, folder)| Some((key, plain(std::fs::canonicalize(folder).ok()?))))
-        .collect()
+/// A chat's folder as the system has it (a link, /tmp on macOS), so the same folder written two
+/// ways is one work; none when it cannot be read. Read from the disk, so never with the chats'
+/// lock held: once, when the chat is made or loaded (`Session::real_folder`).
+pub(super) fn real_folder(folder: &str) -> Option<String> {
+    std::fs::canonicalize(folder).ok().map(plain)
 }
 
-/// `real`: [`real_folders`].
-fn list(chats: &BTreeMap<String, Entry>, me: &str, real: &BTreeMap<String, String>) -> Value {
+/// `setting`: the user's reach setting ([`crate::reach_file`]).
+fn list(chats: &BTreeMap<String, Entry>, me: &str, setting: reach::Reach) -> Value {
     // The team's chats as they were (closed ones among them), and every other open chat of this
     // computer, each saying whether the caller may reach it (crate::reach).
     let mut rows: Vec<&Entry> = chats
@@ -389,8 +384,8 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str, real: &BTreeMap<String, Strin
         .filter(|e| e.chat.team || !e.chat.closed)
         .collect();
     rows.sort_by_key(|e| number(&e.chat.key));
-    let views: Vec<reach::Chat> = chats.values().map(|e| view(e, real)).collect();
-    let mine = chats.get(me).map(|e| view(e, real));
+    let views: Vec<reach::Chat> = chats.values().map(view).collect();
+    let mine = chats.get(me).map(view);
     let rows: Vec<Value> = rows
         .into_iter()
         .map(|e| {
@@ -407,8 +402,8 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str, real: &BTreeMap<String, Strin
                 }
             }
             if let Some(mine) = &mine {
-                let to = view(e, real);
-                row["canMessage"] = reach::can_message(reach::Reach::default(), &views, mine, &to);
+                let to = view(e);
+                row["canMessage"] = reach::can_message(setting, &views, mine, &to);
                 if let Some(why) = reach::same_work(&views, mine, &to) {
                     row["sameWork"] = json!(why);
                 }
@@ -579,15 +574,8 @@ impl Hub {
     /// `team.list` for `me`: the folders are read off the lock, then the rows made under it (a
     /// chat that came meanwhile is compared by its folder as written).
     fn team_list(&self, me: &str) -> Value {
-        let folders: Vec<(String, String)> = self
-            .chats
-            .lock()
-            .unwrap()
-            .values()
-            .map(|e| (e.chat.key.clone(), e.chat.folder.clone()))
-            .collect();
-        let real = real_folders(folders);
-        list(&self.chats.lock().unwrap(), me, &real)
+        let setting = *self.reach.lock().unwrap();
+        list(&self.chats.lock().unwrap(), me, setting)
     }
 
     /// A team op called with `token` (checked again at every call).

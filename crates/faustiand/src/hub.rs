@@ -105,7 +105,7 @@ use faustian_agent::{
     SessionId, SessionOpts, StopReason,
 };
 use faustian_hub_wire::{Conn, Handler, HubError, Lane};
-use faustian_proto::{Call, ErrorCode};
+use faustian_proto::{Call, ErrorCode, Role};
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -164,6 +164,10 @@ struct Session {
     /// ([`crate::usage`]).
     cost: Option<(f64, String)>,
     cost_before: Option<f64>,
+    /// The chat's folder as the system has it (a link followed, /tmp on macOS), read once when
+    /// the chat is made or loaded, off the chats' lock; none when it could not be read
+    /// ([`team_ops::real_folder`]).
+    real_folder: Option<String>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -336,6 +340,7 @@ impl Session {
             reply_out: None,
             cost: None,
             cost_before: None,
+            real_folder: None,
         }
     }
 }
@@ -367,6 +372,8 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The team messages waiting for their answers (locked after `chats`, never before).
     team: Mutex<team_ops::State>,
+    /// The user's reach setting ([`crate::reach_file`]; locked alone, or after `chats`).
+    reach: Mutex<crate::reach::Reach>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
@@ -1184,6 +1191,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             team: Mutex::new(team_ops::State::default()),
+            reach: Mutex::new(crate::reach_file::load(root)),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             terms: {
@@ -1281,6 +1289,11 @@ impl Hub {
         if !skipped.is_empty() {
             (self.say)("chats.skipped", json!({"files": skipped.len()}));
         }
+        // Before the lock: reading the disk under it would hold up every call.
+        let real: Vec<Option<String>> = saved
+            .iter()
+            .map(|s| team_ops::real_folder(&s.folder))
+            .collect();
         let mut chats = self.chats.lock().unwrap();
         // A file that could not be read keeps its number: no new chat is written over it.
         let mut top = skipped
@@ -1288,7 +1301,7 @@ impl Hub {
             .filter_map(|p| p.file_stem()?.to_str()?.parse::<u64>().ok())
             .max()
             .unwrap_or(0);
-        for s in saved {
+        for (s, real_folder) in saved.into_iter().zip(real) {
             top = top.max(crate::store::number_of(&s.key).unwrap_or(0));
             // What waited when the hub ended waits again, held: sent when the user says.
             let held = s.queued.iter().enumerate().map(|(i, t)| Waiting {
@@ -1298,6 +1311,7 @@ impl Hub {
             });
             let mut session = Session::new(held.collect());
             session.saved_session = s.session_id.clone();
+            session.real_folder = real_folder;
             let mut chat = Chat::from_saved(s, self.epoch);
             chat.saver = Some(self.save_wanted.clone());
             chats.insert(chat.key.clone(), Entry { chat, session });
@@ -1591,12 +1605,14 @@ impl Hub {
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         chat.queued_attachments = queue.iter().map(|w| w.attachments.clone()).collect();
+        let real_folder = team_ops::real_folder(&folder);
         self.chats.lock().unwrap().insert(
             key.clone(),
             Entry {
                 chat,
                 session: Session {
                     start_with,
+                    real_folder,
                     ..Session::new(queue)
                 },
             },
@@ -3361,6 +3377,8 @@ impl Handler for Hub {
             }
             "test.drop" if self.test_ops => return self.test_drop(conn, call.id, &args),
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
+            "reach.get" => Ok(self.reach_now()),
+            "reach.set" => self.set_reach(conn, &args),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
@@ -3386,6 +3404,50 @@ impl Handler for Hub {
 }
 
 impl Hub {
+    /// `reach.get`: the user's reach setting ([`crate::reach`]).
+    fn reach_now(&self) -> Value {
+        json!({"reach": self.reach.lock().unwrap().word()})
+    }
+
+    /// `reach.set`: the user's only. Refused to any connection but the app's own (role `ui`):
+    /// an agent, the CLI or an MCP client never changes whom agents may reach.
+    fn set_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "reach_ui_only",
+                    json!({}),
+                    "Only the user changes whom agents may reach, in Faustian's settings.",
+                ),
+            ));
+        }
+        let word = args.get("reach").and_then(Value::as_str).unwrap_or("");
+        let reach = crate::reach::Reach::from_word(word).ok_or_else(|| {
+            refused(
+                ErrorCode::BadArgs,
+                Notice::new(
+                    "reach_unknown",
+                    json!({"reach": word}),
+                    format!("{word:?} is not a reach setting: ask, linked or all."),
+                ),
+            )
+        })?;
+        crate::reach_file::save(&self.root, reach).map_err(|e| {
+            refused(
+                ErrorCode::Failed,
+                Notice::new(
+                    "reach_save_failed",
+                    json!({"error": e.to_string()}),
+                    format!("The setting could not be saved: {e}."),
+                ),
+            )
+        })?;
+        *self.reach.lock().unwrap() = reach;
+        (self.say)("reach.set", json!({"reach": word}));
+        Ok(self.reach_now())
+    }
+
     /// The open chats' rows (closed ones are in the history).
     fn summaries(chats: &BTreeMap<String, Entry>) -> Vec<Value> {
         chats
