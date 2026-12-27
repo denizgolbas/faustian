@@ -1,0 +1,3 @@
+{"at":"2026-12-21T09:00:00Z","by":"agent claude","kind":"claims","criteria":[{"met":false,"evidence":"not yet"}]}
+{"at":"2026-12-21T10:00:00Z","by":"agent claude","kind":"claims","criteria":[{"met":true,"evidence":"plan test passes"},{"met":false,"evidence":""}]}
+{"at":"2026-12-21T10:00:01Z","by":"agent claude","kind":"status","from":"running","to":"done"}

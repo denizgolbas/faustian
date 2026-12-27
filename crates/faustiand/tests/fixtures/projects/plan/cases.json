@@ -14,5 +14,10 @@
   {"op": "project.snapshot", "args": {"project": "plid01"}},
   {"op": "plan.discard", "args": {"item": "pa0001"}, "paths": ["home/.faustian/projects/plid01/runtime.json", "repo/.faustian/project/items/pa0001.log.jsonl"]},
   {"op": "plan.discard", "args": {"item": "pa0001"}},
-  {"op": "project.snapshot", "args": {"project": "plid01"}}
+  {"op": "project.snapshot", "args": {"project": "plid01"}},
+  {"op": "plan.start", "args": {"item": "nothing here", "account": "claude"}},
+  {"op": "plan.start", "args": {"item": "pb0001", "account": "claude"}},
+  {"op": "plan.start", "args": {"item": "pl0000", "account": "claude"}},
+  {"op": "review.start", "args": {"item": "pc0001", "account": "claude", "mayAccept": true}, "file": "pc0001"},
+  {"op": "review.start", "args": {"item": "pc0001", "account": "claude"}, "file": "pc0001"}
 ]
