@@ -590,6 +590,8 @@ async fn the_handshake_and_the_environment() {
         init["clientCapabilities"]["session"]["compaction"],
         json!({})
     );
+    // The adapter's notices come as notices, not as words of the agent's answer.
+    assert_eq!(init["clientCapabilities"]["session"]["notices"], json!({}));
     assert_eq!(init["clientInfo"]["name"], "faustian");
     assert_eq!(seen["new"]["cwd"], "/w");
     assert_eq!(seen["new"]["mcpServers"], json!([]));
