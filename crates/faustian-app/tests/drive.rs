@@ -11205,7 +11205,7 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         );
         assert_eq!(
             narrow["names"],
-            json!(["Ajanlar", "Projeler", "Geçmiş"]),
+            json!(["Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
             "{narrow}"
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
