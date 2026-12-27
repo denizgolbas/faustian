@@ -21,8 +21,8 @@ pub const PROTOCOL_VERSION: u64 = 1;
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 /// How much of the agent's stderr is kept (its end), for the exit report.
 const STDERR_TAIL: usize = 2000;
-/// After the process ends, how long its stdout may still be drained (a grandchild that kept a
-/// copy of it must not hold the exit report back).
+/// After the process ends, how long its stdout and stderr may still be drained (a grandchild that
+/// kept a copy of them must not hold the exit report back).
 const DRAIN: Duration = Duration::from_millis(500);
 
 /// An ACP session id.
@@ -664,7 +664,7 @@ impl Agent {
         });
 
         tokio::spawn(write_lines(stdin, out_rx));
-        {
+        let errors = {
             let shared = shared.clone();
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -682,8 +682,8 @@ impl Agent {
                         tail.drain(..cut);
                     }
                 }
-            });
-        }
+            })
+        };
         let reader = {
             let shared = shared.clone();
             tokio::spawn(async move {
@@ -701,9 +701,13 @@ impl Agent {
             let shared = shared.clone();
             tokio::spawn(async move {
                 let code = child.wait().await.ok().and_then(|s| s.code());
-                let mut reader = reader;
-                if tokio::time::timeout(DRAIN, &mut reader).await.is_err() {
-                    reader.abort();
+                // What it wrote before it ended is read first, its stderr too: the exit report
+                // says its last words (a Node.js error, say), which may still be in the pipe.
+                let until = tokio::time::Instant::now() + DRAIN;
+                for mut task in [reader, errors] {
+                    if tokio::time::timeout_at(until, &mut task).await.is_err() {
+                        task.abort();
+                    }
                 }
                 shared.finish(code);
                 let _ = exit_tx.send(Some(code));

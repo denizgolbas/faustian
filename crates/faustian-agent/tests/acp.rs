@@ -293,6 +293,21 @@ fn fake_agent() {
                     }
                     "crash" => {
                         eprintln!("fake: going down");
+                        // Its last words come after its stdout has closed, as a process's still in
+                        // the pipe when it is reaped: a child with its stderr alone says them
+                        // once the agent has been reaped, then ends.
+                        #[cfg(unix)]
+                        #[allow(clippy::zombie_processes)]
+                        std::process::Command::new("sh")
+                            .args([
+                                "-c",
+                                "while kill -0 $PPID 2>/dev/null; do :; done; \
+                                 echo 'fake: its last words' >&2",
+                            ])
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .spawn()
+                            .unwrap();
                         std::process::exit(3);
                     }
                     #[cfg(unix)]
@@ -765,6 +780,11 @@ async fn an_agent_that_dies_fails_the_turn_and_every_later_call() {
         Err(AgentError::Exited { code, stderr_tail }) => {
             assert_eq!(code, Some(3));
             assert!(stderr_tail.contains("fake: going down"), "{stderr_tail}");
+            #[cfg(unix)]
+            assert!(
+                stderr_tail.contains("fake: its last words"),
+                "all it said, also what was still to be read: {stderr_tail}"
+            );
         }
         other => panic!("{other:?}"),
     }
