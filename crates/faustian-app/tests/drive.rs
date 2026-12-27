@@ -8208,7 +8208,8 @@ fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
 /// Stopping a turn its agent does not end (F-CHAT-2, the stand-in's "hang-turn": it ignores
 /// `session/cancel`): the stop button stays while the hub waits for it, and once the hub has
 /// given the turn up (its `STOP_GRACE`) the chat says so in v2's words, the command that ran
-/// in it is failed, the button is send again, and the next message is answered.
+/// in it is failed, the button is send again, and the next message is answered. A picture of
+/// the chat then goes to `FAUSTIAN_LOOK_DIR` when it is set (`stop-forced.png`).
 #[test]
 fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() {
     let s = Scratch::new();
@@ -8249,6 +8250,13 @@ fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() 
             json!({"selector": "#log > .step.bad", "text": "sleep 1000", "timeout_ms": 10000}),
         )
         .map_err(|e| format!("the command is not failed: {e}"))?;
+        if let Some(l) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&l).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": l.join("stop-forced.png"), "timeout_ms": 20000}),
+            )?;
+        }
         send(&r, "merhaba")?;
         drawn(&r, "echo: merhaba")?;
         Ok(())
