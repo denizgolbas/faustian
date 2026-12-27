@@ -167,6 +167,10 @@ enum Waiting {
     /// `team.stop` for this chat.
     TeamStop(String),
     History,
+    /// `project.list` for the projects view.
+    Projects,
+    /// `project.snapshot` of this project for the projects view.
+    Snapshot(String),
     /// `usage.history` for the history's figures, for this period.
     Usage(u32),
     /// `chats.search` for the history's search box, for this text.
@@ -758,7 +762,20 @@ impl ShellPane {
             out.push(self.call("chats.history", json!({}), Waiting::History));
             out.push(self.read_usage());
         }
+        // The projects are read again each time the view opens (the hub says no change yet).
+        if route == Route::Projects {
+            out.push(self.call("project.list", json!({}), Waiting::Projects));
+        }
         out
+    }
+
+    /// The work items of this project, for the projects view.
+    fn read_snapshot(&mut self, project: String) -> Out {
+        self.call(
+            "project.snapshot",
+            json!({ "project": project }),
+            Waiting::Snapshot(project),
+        )
     }
 
     /// The shown chat is no more: the open chat that did something last takes its place (as
@@ -990,6 +1007,17 @@ impl ShellPane {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
             }
+            Ask::ProjectPick(project) => {
+                let known = self.shell.projects.list.iter().flatten();
+                if !known.clone().any(|p| p["id"] == project.as_str()) {
+                    return vec![];
+                }
+                self.shell.projects.pick = Some(project.clone());
+                self.shell.projects.snapshot = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.read_snapshot(project));
+                out
+            }
             Ask::HistoryDays(days) => {
                 self.shell.days = days;
                 // The figures are the period's: those of another are not drawn meanwhile.
@@ -1188,6 +1216,32 @@ impl ShellPane {
                     }
                     // The history stays as it was.
                     (Waiting::History, Err(_)) => vec![],
+                    (Waiting::Projects, Ok(v)) => {
+                        let pick = self.shell.projects.listed(&v, &self.folder);
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(pick.map(|p| self.read_snapshot(p)));
+                        out
+                    }
+                    // A hub without the projects service says why; the page says there are
+                    // none to show.
+                    (Waiting::Projects, Err(e)) => {
+                        self.shell.projects.error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    // Only the project shown now.
+                    (Waiting::Snapshot(p), Ok(v))
+                        if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>
+                    {
+                        self.shell.projects.snapshot = Some(v);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Snapshot(p), Err(e))
+                        if self.shell.projects.pick.as_deref() == Some(p.as_str()) =>
+                    {
+                        self.shell.projects.error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Snapshot(_), _) => vec![],
                     // Only the figures of the period shown now; without them none are drawn.
                     (Waiting::Usage(days), Ok(v)) if days == self.shell.days => {
                         self.shell.usage = Some(v);

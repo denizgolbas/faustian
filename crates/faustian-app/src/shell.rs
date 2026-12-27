@@ -81,6 +81,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         "/shell/worktree.css" => (CSS, include_bytes!("../assets/shell/worktree.css")),
         // A chat's team ("Ekip"): its header says it is on, and turns it off or stops it.
         "/shell/team.js" => (JS, include_bytes!("../assets/shell/team.js")),
+        // The projects and their work items beside the rail.
+        "/shell/projects.js" => (JS, include_bytes!("../assets/shell/projects.js")),
+        "/shell/projects.css" => (CSS, include_bytes!("../assets/shell/projects.css")),
         "/shell/team.css" => (CSS, include_bytes!("../assets/shell/team.css")),
         // A chat's ✕ the hub wants confirmed asks as v2 does ("Durdur ve kapat").
         "/shell/close.js" => (JS, include_bytes!("../assets/shell/close.js")),

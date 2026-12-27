@@ -379,3 +379,7 @@ pub fn events(out: &Output) -> Vec<serde_json::Value> {
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
 }
+
+/// A project's view as the shell pane gives it (`areaData.projects`: the hub's `project.list`
+/// and `project.snapshot`): three phases, the seven statuses, an item that could not be read.
+pub const PROJECTS: &str = include_str!("project.json");

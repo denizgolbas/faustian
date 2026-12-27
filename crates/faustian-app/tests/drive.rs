@@ -7590,7 +7590,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
 }
 
 /// The rail (design/'s `rail()`): "+ Yeni ajan" and the search on top, the places "Ajanlar"
-/// (here) and "Geçmiş", the chats under their project's name with its count, each signed-in
+/// (here), "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
 /// account's use at the foot ("—" before its agents said it), and the hub's line once the
 /// window said where it is (`shell.pageMsg {page: "hub"}`): ready, or lost with the window's
 /// words.
@@ -7621,7 +7621,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
         assert_eq!(rail["top"], "+ Yeni ajan", "{rail}");
         assert_eq!(
             rail["places"],
-            json!([["Ajanlar", "page"], ["Geçmiş", null]]),
+            json!([["Ajanlar", "page"], ["Projeler", null], ["Geçmiş", null]]),
             "{rail}"
         );
         // The chat is under its project, with the project's count.
@@ -7743,6 +7743,218 @@ fn a_rows_second_line_is_the_title_its_agent_gave() {
             shown.as_str().is_some_and(|n| n.starts_with("Sohbet ")),
             "{shown:?} {row:?}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The rail's "Projeler": the projects view beside the rail. The hub here has no project, or no
+/// projects service yet, and the view says so. A project's items as the pane gives them
+/// (`common::PROJECTS`) are drawn as design/ does: the phases and views with their counts, the
+/// items under their phase with their status, criteria and PR, one that could not be read with
+/// its error, and the picked one's details. A row picks its item; a view in the tree keeps its
+/// items; another project goes to the pane; Escape goes back to the chats.
+#[test]
+fn the_projects_place_shows_the_projects_beside_the_rail() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
+        )?;
+        let said = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3",
+                "until": "const h = document.querySelector('#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3'); \
+                    return h && !/okunuyor/.test(h.textContent) ? h.textContent : null;",
+                "timeout_ms": 20000}),
+        )?;
+        assert!(
+            ["Projeler okunamadı", "Bu bilgisayarda proje yok"]
+                .contains(&said["text"].as_str().unwrap_or_default()),
+            "{said}"
+        );
+        let places = shell(
+            "return [...document.querySelectorAll('#root .ajan .fa-places .fa-place')].map(p => [p.textContent, p.getAttribute('aria-current')]);",
+        )?;
+        assert_eq!(
+            places,
+            json!([["Ajanlar", null], ["Projeler", "page"], ["Geçmiş", null]])
+        );
+
+        // A project's items, drawn where the view is.
+        let draw = format!(
+            "window.__posted = []; \
+             const el = window.FaustianProjects.screen({}, (m) => window.__posted.push(m)); \
+             document.querySelector('#root .ajan.fa-pjpage .fa-pj').replaceWith(el); \
+             const q = (s) => [...el.querySelectorAll(s)]; \
+             const det = el.querySelector('.fa-pj-det'); \
+             return {{ meta: el.querySelector('.fa-pj-bar .meta').textContent, \
+               pick: q('.fa-pj-pick option').map(o => [o.value, o.selected]), \
+               tree: q('.fa-pj-row').map(b => [b.dataset.view, b.querySelector('.ell').textContent, b.querySelector('.end').textContent, b.getAttribute('aria-current')]), \
+               groups: q('.fa-pj-grp td').map(t => t.textContent), \
+               rows: q('tbody tr[data-item]').map(t => [t.dataset.item, t.querySelector('.nm').textContent, t.querySelector('.fa-st').textContent, t.children[2].textContent, t.children[3].textContent]), \
+               subs: q('tbody tr[data-item] .fa-pj-sub').map(t => t.textContent), \
+               sel: q('tbody tr.sel').map(t => t.dataset.item), \
+               banner: (el.querySelector('.fa-pj-banner') || {{}}).textContent || null, \
+               det: [det.querySelector('h2').textContent, det.querySelectorAll('.crit').length, det.querySelectorAll('.crit[aria-checked=\"true\"]').length, \
+                 (det.querySelector('.fa-pj-who .nm') || {{}}).textContent || null, [...det.querySelectorAll('.fa-pj-deps')].map(d => d.textContent)] }};",
+            common::PROJECTS
+        );
+        let seen = shell(&draw)?;
+        assert_eq!(
+            seen["meta"], "kumbara · 9 madde · 2 çalışıyor · 1 incelemede · 1 okunamadı",
+            "{seen}"
+        );
+        assert_eq!(
+            seen["pick"],
+            json!([["kumbara", true], ["harita", false]]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["tree"],
+            json!([
+                ["all", "Hepsi", "9", "true"],
+                ["phase:ph0001", "Ödeme yenileme", "4", null],
+                ["phase:ph0002", "Erişilebilirlik", "3", null],
+                ["phase:ph0003", "Sürüm 2.4", "1", null],
+                ["review", "İncelemem gereken", "1", null],
+                ["agent", "Ajanda olan", "3", null],
+                ["unassigned", "Atanmamış", "1", null]
+            ]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["groups"],
+            json!([
+                "Ödeme yenileme",
+                "Erişilebilirlik",
+                "Sürüm 2.4",
+                "Okunamayanlar"
+            ]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["rows"],
+            json!([
+                [
+                    "k3x9pa",
+                    "Sepet toplamı tek yuvarlama",
+                    "Çalışıyor",
+                    "2/5",
+                    "#212"
+                ],
+                [
+                    "v8m2qe",
+                    "Ödeme testi ara sıra düşüyor",
+                    "İncelemede",
+                    "3/3",
+                    "#209"
+                ],
+                ["p4c7wz", "İndirim kodu olayları", "Yapılacak", "0/4", "—"],
+                [
+                    "g1h6tn",
+                    "Fatura PDF'inde kuruş sapması",
+                    "Yeniden açıldı",
+                    "3/4",
+                    "#198"
+                ],
+                ["r5d2kf", "Ödeme formu etiketleri", "Bitti", "4/4", "#211"],
+                [
+                    "m7q3sb",
+                    "Odak sırası denetimi CI'da",
+                    "Kabul edildi",
+                    "2/2",
+                    "#204"
+                ],
+                ["z2w8yh", "Yüksek kontrast teması", "Bırakıldı", "0/3", "—"],
+                ["b6n1ux", "Bağımlılıkları yükselt", "Çalışıyor", "1/3", "—"],
+                ["h9e4ld", "h9e4ld", "Okunamadı", "—", "—"]
+            ]),
+            "{seen}"
+        );
+        let subs = seen["subs"].as_array().unwrap();
+        assert_eq!(subs[0], "k3x9paÖdeme akışı", "{seen}");
+        assert_eq!(subs[2], "p4c7wzAtanmadı· 1 maddeyi bekliyor", "{seen}");
+        assert!(
+            subs[8].as_str().unwrap().contains("bilinmeyen durum"),
+            "{seen}"
+        );
+        assert_eq!(seen["sel"], json!(["k3x9pa"]), "{seen}");
+        assert!(
+            seen["banner"]
+                .as_str()
+                .is_some_and(|b| b.starts_with("1 madde okunamadı.")),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["det"],
+            json!([
+                "Sepet toplamı tek yuvarlama",
+                5,
+                2,
+                "Ödeme akışı",
+                ["Bunu bekleyen: p4c7wz İndirim kodu olayları"]
+            ]),
+            "{seen}"
+        );
+
+        // A row picks its item; a view keeps its items (each a click, then drawn again).
+        let after = |js: &str| -> Result<Value, String> {
+            shell(&format!(
+                "{js} \
+                 const el = window.FaustianProjects.screen({}, () => {{}}); \
+                 document.querySelector('#root .ajan.fa-pjpage .fa-pj').replaceWith(el); \
+                 return {{ sel: [...el.querySelectorAll('tbody tr.sel')].map(t => t.dataset.item), \
+                   rows: [...el.querySelectorAll('tbody tr[data-item]')].map(t => t.dataset.item), \
+                   h2: el.querySelector('.fa-pj-det h2').textContent }};",
+                common::PROJECTS
+            ))
+        };
+        let picked =
+            after("document.querySelector('#root .fa-pj tr[data-item=\"v8m2qe\"] .nm').click();")?;
+        assert_eq!(
+            (&picked["sel"], &picked["h2"]),
+            (&json!(["v8m2qe"]), &json!("Ödeme testi ara sıra düşüyor")),
+            "{picked}"
+        );
+        let viewed = after(
+            "document.querySelector('#root .fa-pj .fa-pj-row[data-view=\"unassigned\"]').click();",
+        )?;
+        assert_eq!(viewed["rows"], json!(["p4c7wz"]), "{viewed}");
+        assert_eq!(viewed["h2"], "İndirim kodu olayları", "{viewed}");
+        let phase = after(
+            "document.querySelector('#root .fa-pj .fa-pj-row[data-view=\"phase:ph0002\"]').click();",
+        )?;
+        assert_eq!(
+            phase["rows"],
+            json!(["r5d2kf", "m7q3sb", "z2w8yh"]),
+            "{phase}"
+        );
+        // Another project goes to the pane.
+        let posted = shell(&format!(
+            "window.__posted = []; \
+             const el = window.FaustianProjects.screen({}, (m) => window.__posted.push(m)); \
+             const s = el.querySelector('.fa-pj-pick'); s.value = 'harita'; s.dispatchEvent(new Event('change')); \
+             return window.__posted;",
+            common::PROJECTS
+        ))?;
+        assert_eq!(posted, json!([{"op": "projectPick", "project": "harita"}]));
+
+        // Escape: back to the chats.
+        shell(
+            "document.activeElement && document.activeElement.blur(); \
+             document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root > .ajan:not(.fa-pjpage) .fa-place[data-route=\"chat\"][aria-current=\"page\"]",
+                "timeout_ms": 10000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");

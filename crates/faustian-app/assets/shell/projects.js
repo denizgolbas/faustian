@@ -1,0 +1,321 @@
+// The projects view (design/app/screens/projeler.js) beside the rail: the phases and views on the
+// left, the work items in a table, the picked one's details on the right. The data is the shell
+// pane's `areaData.projects`: `list` (the hub's `project.list`), `pick`, `snap` (its
+// `project.snapshot`: the items flat, each with its parent and order) and `error`. Read only:
+// nothing here changes an item yet. Everything is built with el()/textContent.
+(function () {
+  'use strict';
+  const FS = window.FaustianShell;
+  if (!FS) { return; }
+  const { el, svg } = FS;
+
+  const ICONS = {
+    board: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['line', { x1: 9, y1: 4, x2: 9, y2: 20 }], ['line', { x1: 15, y1: 4, x2: 15, y2: 20 }]],
+    box: [['path', { d: 'M21 8l-9-5-9 5 9 5 9-5z' }], ['path', { d: 'M3 8v8l9 5 9-5V8' }], ['line', { x1: 12, y1: 13, x2: 12, y2: 21 }]],
+    diff: [['path', { d: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z' }], ['line', { x1: 9, y1: 13, x2: 15, y2: 13 }], ['line', { x1: 12, y1: 10, x2: 12, y2: 16 }]],
+    spark: [['path', { d: 'M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8z' }]],
+    user: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M4 21c0-4 3.6-7 8-7s8 3 8 7' }]],
+    folder: [['path', { d: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }]],
+    link: [['path', { d: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1' }], ['path', { d: 'M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1' }]],
+    check: [['polyline', { points: '5 12 10 17 19 7' }]],
+    checks: [['polyline', { points: '2 12 7 17 16 7' }], ['polyline', { points: '10 15 12 17 21 7' }]],
+    refresh: [['path', { d: 'M20 11a8 8 0 0 0-14.9-3.5L3 10' }], ['polyline', { points: '3 4 3 10 9 10' }], ['path', { d: 'M4 13a8 8 0 0 0 14.9 3.5L21 14' }], ['polyline', { points: '21 20 21 14 15 14' }]],
+    x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
+    alert: [['path', { d: 'M12 3l10 18H2z' }], ['line', { x1: 12, y1: 10, x2: 12, y2: 14 }], ['line', { x1: 12, y1: 17.5, x2: 12, y2: 17.6 }]],
+    pr: [['circle', { cx: 6, cy: 6, r: 2.5 }], ['circle', { cx: 6, cy: 18, r: 2.5 }], ['circle', { cx: 18, cy: 18, r: 2.5 }], ['line', { x1: 6, y1: 8.5, x2: 6, y2: 15.5 }], ['path', { d: 'M18 15.5V9a3 3 0 0 0-3-3h-4' }], ['polyline', { points: '13 3.5 10.5 6 13 8.5' }]],
+    branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
+  };
+  const icon = (name, size) => {
+    const s = svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  };
+
+  // The seven statuses (and an item that could not be read): the pill's tone, icon and words.
+  const STATUS = {
+    todo: ['idle', null, 'Yapılacak'],
+    running: ['run', null, 'Çalışıyor'],
+    toReview: ['wait', 'diff', 'İncelemede'],
+    done: ['done', 'check', 'Bitti'],
+    accepted: ['done', 'checks', 'Kabul edildi'],
+    reopened: ['halt', 'refresh', 'Yeniden açıldı'],
+    dropped: ['idle', 'x', 'Bırakıldı'],
+    bad: ['err', 'alert', 'Okunamadı'],
+  };
+  const statusOf = (it) => (it.error ? 'bad' : STATUS[it.status] ? it.status : 'todo');
+  const pill = (s) => {
+    const [tone, ic, words] = STATUS[s];
+    const p = el('span', `fa-st ${tone}`);
+    p.append(ic ? icon(ic, 12) : el('span', `dot ${tone === 'run' ? 'run' : 'idle'}`), document.createTextNode(words));
+    return p;
+  };
+
+  /** The page's own choices: the view in the tree and the item picked, per project. */
+  let view = 'all';
+  let picked = null;
+  let shownProject = null;
+
+  /** The items in the tree's order: the goal's children are the phases, each followed by what is under it. */
+  function shape(snap) {
+    const items = Array.isArray(snap.items) ? snap.items : [];
+    const good = items.filter((it) => !it.error);
+    const byId = new Map(good.map((it) => [it.id, it]));
+    const kids = new Map();
+    for (const it of good) {
+      const p = it.parent || '';
+      if (!kids.has(p)) { kids.set(p, []); }
+      kids.get(p).push(it);
+    }
+    const ord = (a, b) => String(a.order || '').localeCompare(String(b.order || '')) || String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true });
+    for (const list of kids.values()) { list.sort(ord); }
+    const rootId = snap.rootId && byId.has(snap.rootId) ? snap.rootId : '';
+    const under = (id) => { const out = []; const walk = (p) => { for (const k of kids.get(p) || []) { out.push(k); walk(k.id); } }; walk(id); return out; };
+    const phases = [];
+    const loose = [];
+    for (const top of kids.get(rootId) || []) {
+      if (top.id === rootId) { continue; }
+      const rows = under(top.id);
+      if (rows.length) { phases.push({ item: top, rows }); } else { loose.push(top); }
+    }
+    // An item whose parent is not there is listed all the same, with the loose ones.
+    for (const it of good) { if (it.id !== rootId && it.parent && it.parent !== rootId && !byId.has(it.parent)) { loose.push(it); } }
+    const bad = items.filter((it) => it.error);
+    return { byId, phases, loose, bad, rootId, need: snap.config && snap.config.depsNeed === 'done' ? 'done' : 'accepted' };
+  }
+
+  /** The chat at work on the item (its worker, not ended), else the owner the item names. */
+  const worker = (it) => {
+    const chats = (it.runtime && Array.isArray(it.runtime.chats)) ? it.runtime.chats : [];
+    const c = chats.filter((x) => x && x.role === 'worker' && !x.ended).pop();
+    return c ? { name: c.nickname || c.account || '', live: true } : it.owner ? { name: it.owner, live: false } : null;
+  };
+  const waitsFor = (it, sh) => (it.blockedBy || []).filter((id) => { const d = sh.byId.get(id); return !d || !(d.status === 'accepted' || (sh.need === 'done' && d.status === 'done')); });
+  const criteria = (it) => { const c = Array.isArray(it.criteria) ? it.criteria : []; return [c.filter((x) => x && x.done).length, c.length]; };
+  const prNumber = (url) => { const m = /\/pull\/(\d+)/.exec(url || '') || /\/merge_requests\/(\d+)/.exec(url || ''); return m ? `#${m[1]}` : url ? 'PR' : ''; };
+  const VIEWS = [
+    ['review', 'diff', 'İncelemem gereken', (it) => it.status === 'toReview'],
+    ['agent', 'spark', 'Ajanda olan', (it) => !!(worker(it) && worker(it).live) || it.status === 'running'],
+    ['unassigned', 'user', 'Atanmamış', (it) => !worker(it) && !['done', 'accepted', 'dropped'].includes(it.status)],
+  ];
+
+  function tree(sh, all) {
+    const nav = el('nav', 'fa-pj-tree');
+    nav.setAttribute('aria-label', 'Proje ağacı');
+    const row = (key, iconName, label, count) => {
+      const b = el('button', 'fa-pj-row');
+      b.type = 'button';
+      b.dataset.view = key;
+      if (view === key) { b.setAttribute('aria-current', 'true'); }
+      b.append(icon(iconName, 15), el('span', 'ell', label), el('span', 'end', String(count)));
+      b.addEventListener('click', () => { view = key; FS.redraw(); });
+      return b;
+    };
+    nav.append(el('div', 'fa-pj-label', 'Aşamalar'), row('all', 'board', 'Hepsi', all.length));
+    for (const ph of sh.phases) { nav.append(row(`phase:${ph.item.id}`, 'box', ph.item.title || ph.item.id, ph.rows.length)); }
+    nav.append(el('div', 'fa-pj-label', 'Görünümler'));
+    for (const [key, ic, label, test] of VIEWS) { nav.append(row(key, ic, label, all.filter((it) => !it.error && test(it)).length)); }
+    nav.append(el('div', 'grow'));
+    const foot = el('div', 'fa-pj-foot');
+    foot.append(icon('folder', 12), el('span', 'mono', '.faustian/project'));
+    nav.append(foot);
+    return nav;
+  }
+
+  function itemRow(it, sh, sel) {
+    const s = statusOf(it);
+    const tr = el('tr', sel ? 'sel' : '');
+    tr.dataset.item = it.id;
+    if (sel) { tr.setAttribute('aria-selected', 'true'); }
+    const ttl = el('td', 'ttl');
+    const name = el('button', `ell nm${s === 'dropped' ? ' strike' : ''}`, it.error ? it.id : (it.title || it.id));
+    name.type = 'button';
+    name.addEventListener('click', () => { picked = it.id; FS.redraw(); });
+    const sub = el('span', 'fa-pj-sub');
+    sub.append(el('span', 'mono', it.error ? (it.file || it.id) : it.id));
+    if (it.error) { sub.append(el('span', 'ell err', it.error)); }
+    else {
+      const w = worker(it);
+      sub.append(el('span', 'ell', w ? w.name : 'Atanmadı'));
+      const waits = waitsFor(it, sh).length;
+      if (waits) { const n = el('span', 'nowrap'); n.append(document.createTextNode('·'), icon('link', 11), document.createTextNode(` ${waits} maddeyi bekliyor`)); sub.append(n); }
+      if (it.draft) { sub.append(el('span', 'nowrap', '· taslak')); }
+    }
+    ttl.append(name, sub);
+    const st = el('td');
+    st.append(pill(s));
+    const ac = el('td');
+    const [d, n] = criteria(it);
+    if (n && !it.error) {
+      const a = el('span', 'fa-pj-acc');
+      const m = el('span', `fa-bar${d === n ? ' ok' : ''}`);
+      const i = el('i');
+      i.style.width = `${Math.round((d / n) * 100)}%`;
+      m.append(i);
+      a.append(m, el('span', 'num', `${d}/${n}`));
+      ac.append(a);
+    } else { ac.append(el('span', 'tx3', '—')); }
+    const pr = el('td');
+    const num = prNumber(it.pr);
+    if (num) { const p = el('span', 'fa-pj-pr'); p.title = it.pr; p.append(icon('pr', 12), document.createTextNode(num)); pr.append(p); } else { pr.append(el('span', 'tx3', '—')); }
+    tr.append(ttl, st, ac, pr);
+    return tr;
+  }
+
+  function table(groups, sh, selId) {
+    const t = el('table', 'fa-pj-tbl');
+    t.setAttribute('aria-label', 'İş maddeleri');
+    const cg = el('colgroup');
+    for (const k of ['c-ttl', 'c-st', 'c-acc', 'c-pr']) { cg.append(el('col', k)); }
+    const head = el('thead');
+    const hr = el('tr');
+    for (const h of ['Madde', 'Durum', 'Ölçüt', 'PR']) { hr.append(el('th', null, h)); }
+    head.append(hr);
+    const body = el('tbody');
+    for (const g of groups) {
+      if (g.title) { const gr = el('tr', 'fa-pj-grp'); const td = el('td', null, g.title); td.colSpan = 4; gr.append(td); body.append(gr); }
+      for (const it of g.rows) { body.append(itemRow(it, sh, it.id === selId)); }
+    }
+    t.append(cg, head, body);
+    return t;
+  }
+
+  function detail(it, sh) {
+    const a = el('aside', 'fa-pj-det');
+    a.setAttribute('aria-label', 'Madde ayrıntısı');
+    if (!it) { return a; }
+    const inner = el('div', 'in');
+    const top = el('div', 'row');
+    top.append(el('span', 'mono meta', it.id), pill(statusOf(it)));
+    inner.append(top, el('h2', null, it.error ? it.id : (it.title || it.id)));
+    if (it.error) {
+      const box = el('div', 'fa-pj-err');
+      box.setAttribute('role', 'alert');
+      box.append(el('b', null, it.file || it.id), el('span', null, it.error));
+      inner.append(box);
+      a.append(inner);
+      return a;
+    }
+    if (it.description) { inner.append(el('p', 'desc', it.description)); }
+    const c = Array.isArray(it.criteria) ? it.criteria : [];
+    if (c.length) {
+      const col = el('div', 'col');
+      const h = el('div', 'row');
+      const [d, n] = criteria(it);
+      h.append(el('span', 'fa-pj-label', 'Kabul ölçütleri'), el('span', 'meta end', `${d}/${n}`));
+      col.append(h);
+      for (const x of c) {
+        const r = el('div', 'crit');
+        r.setAttribute('role', 'checkbox');
+        r.setAttribute('aria-checked', x.done ? 'true' : 'false');
+        r.setAttribute('aria-readonly', 'true');
+        const box = el('span', `check${x.done ? ' on' : ''}`);
+        box.setAttribute('aria-hidden', 'true');
+        if (x.done) { box.append(icon('check', 11)); }
+        r.append(box, el('span', x.done ? 'tx2' : '', x.text || ''));
+        col.append(r);
+      }
+      inner.append(col);
+    }
+    if (it.result) { const col = el('div', 'col'); col.append(el('span', 'fa-pj-label', 'Sonuç'), el('p', 'desc', it.result)); inner.append(col); }
+    const w = worker(it);
+    if (w) {
+      const r = el('div', 'row fa-pj-who');
+      const words = el('div', 'col');
+      words.append(el('span', 'nm', w.name), el('span', 'meta', w.live ? 'Bu maddede çalışıyor' : 'Maddenin sahibi'));
+      r.append(icon('user', 15), words);
+      inner.append(r);
+    }
+    if (it.branch) { const r = el('div', 'row meta'); r.append(icon('branch', 12), el('span', 'mono ell', it.branch)); inner.append(r); }
+    const named = (ids, lead) => {
+      if (!ids.length) { return; }
+      const r = el('div', 'row meta fa-pj-deps');
+      r.append(icon('link', 12), el('span', null, `${lead}: ${ids.map((id) => { const d = sh.byId.get(id); return d ? `${id} ${d.title || ''}`.trim() : id; }).join(', ')}`));
+      inner.append(r);
+    };
+    named(waitsFor(it, sh), 'Bunu bekliyor');
+    named(it.blocked || [], 'Bunu bekleyen');
+    a.append(inner);
+    return a;
+  }
+
+  /** An empty or failed view, as the design's empty state: what is not there and why. */
+  const empty = (title, text, busy) => {
+    const e = el('div', 'fa-pj-empty');
+    if (busy) { e.setAttribute('aria-busy', 'true'); }
+    e.append(icon('board', 22), el('h3', null, title));
+    if (text) { e.append(el('p', null, text)); }
+    return e;
+  };
+
+  function screen(pj, post) {
+    pj = pj || {};
+    const col = el('section', 'panel fa-pj');
+    col.setAttribute('aria-label', 'Projeler');
+    const bar = el('div', 'fa-pj-bar');
+    const h = el('h1', null, 'Projeler');
+    const meta = el('span', 'meta ell');
+    bar.append(h, meta);
+    col.append(bar);
+    const list = Array.isArray(pj.list) ? pj.list : null;
+    if (list && list.length > 1) {
+      const sel = el('select', 'fa-pj-pick');
+      sel.setAttribute('aria-label', 'Proje');
+      for (const p of list) { const o = el('option', null, p.title || p.folder || p.id); o.value = p.id; if (p.id === pj.pick) { o.selected = true; } sel.append(o); }
+      sel.addEventListener('change', () => post({ op: 'projectPick', project: sel.value }));
+      bar.append(el('span', 'grow'), sel);
+    }
+    if (pj.error && !(pj.snap && list)) {
+      col.append(empty('Projeler okunamadı', `Hub projeleri vermedi: ${pj.error}`));
+      return col;
+    }
+    if (!list) { meta.textContent = 'Projeler okunuyor…'; col.append(empty('Projeler okunuyor…', '', true)); return col; }
+    if (!list.length) {
+      col.append(empty('Bu bilgisayarda proje yok', 'Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur.'));
+      return col;
+    }
+    const snap = pj.snap;
+    const shown = list.find((p) => p.id === pj.pick) || list[0];
+    if (!snap) { meta.textContent = `${shown.title || shown.id} · maddeler okunuyor…`; col.append(empty('Maddeler okunuyor…', '', true)); return col; }
+    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; }
+    const sh = shape(snap);
+    const all = sh.phases.flatMap((p) => p.rows).concat(sh.loose, sh.bad);
+    const working = all.filter((it) => !it.error && it.status === 'running').length;
+    const review = all.filter((it) => !it.error && it.status === 'toReview').length;
+    meta.textContent = [snap.title || shown.title || snap.id, `${all.length} madde`, working ? `${working} çalışıyor` : '', review ? `${review} incelemede` : '', sh.bad.length ? `${sh.bad.length} okunamadı` : ''].filter(Boolean).join(' · ');
+    if (!all.length) {
+      col.append(empty('Bu projede iş maddesi yok', 'Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur.'));
+      return col;
+    }
+    // The view picked in the tree; one no longer there is "Hepsi".
+    const phase = view.startsWith('phase:') ? sh.phases.find((p) => `phase:${p.item.id}` === view) : null;
+    const test = (VIEWS.find(([k]) => k === view) || [])[3];
+    if (!phase && !test) { view = 'all'; }
+    let groups;
+    if (phase) { groups = [{ title: '', rows: phase.rows }]; }
+    else if (test) { groups = [{ title: '', rows: all.filter((it) => !it.error && test(it)) }]; }
+    else { groups = [{ title: '', rows: sh.loose }].concat(sh.phases.map((p) => ({ title: p.item.title || p.item.id, rows: p.rows })), [{ title: sh.bad.length ? 'Okunamayanlar' : '', rows: sh.bad }]); }
+    groups = groups.filter((g) => g.rows.length);
+    const rows = groups.flatMap((g) => g.rows);
+    const sel = rows.find((it) => it.id === picked) || rows[0] || null;
+    const body = el('div', 'fa-pj-body');
+    const main = el('section', 'fa-pj-main');
+    main.setAttribute('aria-label', 'Maddeler');
+    if (sh.bad.length) {
+      const b = el('div', 'fa-pj-banner');
+      b.setAttribute('role', 'alert');
+      b.append(icon('alert', 14), el('span', null, `${sh.bad.length} madde okunamadı. Gizlenmedi; aşağıda hatasıyla duruyor. Ötekiler etkilenmedi.`));
+      main.append(b);
+    }
+    const scroll = el('div', 'fa-pj-scroll');
+    scroll.append(rows.length ? table(groups, sh, sel && sel.id) : empty('Bu görünümde madde yok', ''));
+    main.append(scroll);
+    body.append(tree(sh, all), main, detail(sel, sh));
+    col.append(body);
+    return col;
+  }
+
+  /** The page's own choices: the projects are drawn again when they change. */
+  const key = () => JSON.stringify([view, picked]);
+
+  window.FaustianProjects = { screen, key };
+})();

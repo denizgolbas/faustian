@@ -68,6 +68,12 @@ again. v2 itself (`main`) is not touched.
 - `areas/ajanlar.js`, the right panel's "Alt ajanlar": a subagent's row (`.fa-sub`) shows its box
   in the chat on a click (`openSub {chat, item}`, its item's id from the shell pane), as a
   changed file's row shows its last change; v2's row took no click.
+- `areas/ajanlar.js`, the rail's places: "Projeler" between "Ajanlar" and "Geçmiş" (`route
+  projects`), and the projects view beside the rail (`projectsPage`, the page `fa-pjpage`): the
+  app's own `assets/shell/projects.js` draws it from the shell pane's `areaData.projects`
+  (`project.list`, `project.snapshot`); Escape goes back to the chats as from the history. The
+  rail's redraw key is `railKey`, the chats' page and the projects' alike. v2's projects were an
+  area of their own (`areas/projeler.js`), not copied.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
   Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps

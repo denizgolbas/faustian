@@ -3382,3 +3382,86 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
     assert_eq!(menu[3]["opens"], 1_830_297_600_000i64);
     assert!(!shell.can_hand_to("own", "said") && shell.can_hand_to("own", "five"));
 }
+
+/// The projects view reads the hub's projects each time it opens, shows the app folder's one
+/// (else the first) with its work items, and another one when it is picked. A hub without the
+/// projects service says why, and the page has that.
+#[test]
+fn the_projects_view_reads_the_projects_and_the_shown_ones_items() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "route", "route": "projects"})),
+        Ask::Route(Route::Projects)
+    );
+    assert_eq!(
+        a(json!({"op": "projectPick", "project": "p2"})),
+        Ask::ProjectPick("p2".into())
+    );
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    assert_eq!(state_of(&out)["areaData"]["route"], "projects");
+    assert!(state_of(&out)["areaData"]["projects"]["list"].is_null());
+    let list = calls(&out)[0];
+    assert_eq!((list.op, &list.args), ("project.list", &json!({})));
+    let projects = json!([
+        {"id": "p1", "title": "other", "folder": "/elsewhere", "items": 3, "progress": "1/3"},
+        {"id": "p2", "title": "w", "folder": "/w", "items": 9, "progress": "2/5"},
+    ]);
+    let out = p.on_hub(HubIn::Reply {
+        tag: list.tag.unwrap(),
+        result: Ok(projects.clone()),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["list"], &pj["pick"]), (&projects, &json!("p2")));
+    assert!(pj["snap"].is_null());
+    let snap = calls(&out)[0];
+    assert_eq!(
+        (snap.op, &snap.args),
+        ("project.snapshot", &json!({"project": "p2"}))
+    );
+    let items = json!({"id": "p2", "title": "w", "folder": "/w", "rootId": "r",
+        "items": [{"id": "r", "parent": null, "title": "goal", "status": "running"}]});
+    let out = p.on_hub(HubIn::Reply {
+        tag: snap.tag.unwrap(),
+        result: Ok(items.clone()),
+    });
+    assert_eq!(state_of(&out)["areaData"]["projects"]["snap"], items);
+
+    // Another one picked: its items are read; an old answer for the first is not drawn.
+    let out = p.on_page(&area(json!({"op": "projectPick", "project": "p1"})));
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["pick"], &pj["snap"]), (&json!("p1"), &Value::Null));
+    let again = calls(&out)[0];
+    assert_eq!(again.args, json!({"project": "p1"}));
+    assert!(
+        p.on_hub(HubIn::Reply {
+            tag: snap.tag.unwrap(),
+            result: Ok(items),
+        })
+        .is_empty()
+    );
+    // One the hub did not list is not asked for.
+    assert!(
+        p.on_page(&area(json!({"op": "projectPick", "project": "nope"})))
+            .is_empty()
+    );
+    // The view opened again keeps the one picked.
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(projects),
+    });
+    assert_eq!(calls(&out)[0].args, json!({"project": "p1"}));
+
+    // A hub without the service: its words, no list.
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Err("unknown op project.list".into()),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!(pj["error"], "unknown op project.list");
+    assert!(pj["list"].is_null() && calls(&out).is_empty());
+}

@@ -270,6 +270,8 @@ pub struct Shell {
     pub detail: Value,
     /// `places.list`'s folders as the new agent dialog lists them ([`hub_places`]), as last read.
     pub places: Vec<Value>,
+    /// The projects view's ([`Route::Projects`]).
+    pub projects: Projects,
     /// Folders picked in the dialog that are in a git repository (the host looked): v2 offers a
     /// new worktree in them though the hub does not list them.
     pub git_picked: Vec<String>,
@@ -304,6 +306,7 @@ impl Default for Shell {
             found: None,
             detail: Value::Null,
             places: Vec::new(),
+            projects: Projects::default(),
             git_picked: Vec::new(),
             real_paths: Vec::new(),
             worktrees: Vec::new(),
@@ -362,6 +365,61 @@ pub enum Route {
     Chat,
     /// The closed chats (v2's `history`, 12-gecmis.html).
     History,
+    /// The projects and their work items (design/'s `projeler`), beside the rail.
+    Projects,
+}
+
+/// The projects view's data: the hub's projects (`project.list`), the one picked and its work
+/// items as the hub keeps them (`project.snapshot`), or why they could not be read.
+#[derive(Debug, Clone, Default)]
+pub struct Projects {
+    /// `project.list`'s answer once it came (`{id, title, folder, items, progress}` each).
+    pub list: Option<Vec<Value>>,
+    /// The project shown (its id).
+    pub pick: Option<String>,
+    /// `project.snapshot` of [`Projects::pick`] once it came (`{id, title, folder, rootId,
+    /// items: [...]}`, the items flat, each with its parent and order).
+    pub snapshot: Option<Value>,
+    /// The hub's words when it could not give them (a hub without the projects service).
+    pub error: Option<String>,
+}
+
+impl Projects {
+    /// The projects as the page reads them (`areaData.projects`): `list` null until the hub
+    /// answered, `snap` the picked project's items when they came.
+    pub fn data(&self) -> Value {
+        json!({
+            "list": self.list,
+            "pick": self.pick,
+            "snap": self.snapshot,
+            "error": self.error,
+        })
+    }
+
+    /// The hub's projects came: the one shown stays if it is still there, else the one whose
+    /// folder is `folder` (the app's), else the first. The project to read, if any.
+    pub fn listed(&mut self, answer: &Value, folder: &str) -> Option<String> {
+        let list: Vec<Value> = answer
+            .get("projects")
+            .unwrap_or(answer)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let id = |p: &Value| p["id"].as_str().map(str::to_string);
+        let pick = self
+            .pick
+            .clone()
+            .filter(|k| list.iter().any(|p| id(p).as_deref() == Some(k)))
+            .or_else(|| list.iter().find(|p| p["folder"] == folder).and_then(id))
+            .or_else(|| list.first().and_then(id));
+        if pick != self.pick {
+            self.snapshot = None;
+        }
+        self.pick = pick.clone();
+        self.list = Some(list);
+        self.error = None;
+        pick
+    }
 }
 
 /// The history's figures from `usage.history`'s answer, as v2's page reads them; none when the
@@ -705,13 +763,21 @@ impl Shell {
             "drawn": ["pano", AREA],
             "logoBase": self.logo_base,
             "areaData": {
-                "route": match self.route { Route::Chat => "chat", Route::History => "history" },
+                "route": match self.route {
+                    Route::Chat => "chat",
+                    Route::History => "history",
+                    Route::Projects => "projects",
+                },
                 "chat": self.shown,
                 "held": [],
                 "detail": self.shown_detail(),
                 "history": match self.route {
-                    Route::Chat => Value::Null,
                     Route::History => self.history_data(),
+                    _ => Value::Null,
+                },
+                "projects": match self.route {
+                    Route::Projects => self.projects.data(),
+                    _ => Value::Null,
                 },
             },
             "panel": null,
@@ -1346,6 +1412,8 @@ pub enum Ask {
     Route(Route),
     /// Pick a closed chat in the history.
     HistoryPick(String),
+    /// Show this project (its id) in the projects view.
+    ProjectPick(String),
     /// The history's period.
     HistoryDays(u32),
     /// What the history's search box holds now (trimmed; empty when it was cleared): the hub
@@ -1468,8 +1536,10 @@ pub fn ask(m: &Value) -> Ask {
                 Some("route") => match a["route"].as_str() {
                     Some("chat") => Ask::Route(Route::Chat),
                     Some("history") => Ask::Route(Route::History),
+                    Some("projects") => Ask::Route(Route::Projects),
                     _ => Ask::Nothing,
                 },
+                Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
                 Some("historyPick") => text(&a["id"]).map_or(Ask::Nothing, Ask::HistoryPick),
                 Some("historyDays") => match a["days"].as_u64() {
                     Some(d @ (1 | 7 | 30)) => Ask::HistoryDays(d as u32),
