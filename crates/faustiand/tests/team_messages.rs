@@ -26,7 +26,9 @@ fn opts(root: &Root, hops: Option<&str>) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     let mut p = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
         .own_home()
-        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"));
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        // A card nobody answers here is refused at once.
+        .env("FAUSTIAN_REACH_ASK_SECONDS", "1");
     if let Some(h) = hops {
         p = p.env("FAUSTIAN_TEAM_HOPS", h);
     }
@@ -196,7 +198,7 @@ async fn a_team_message_goes_its_way_and_its_answer_comes_back() {
         .unwrap();
     for (to, code) in [
         (a.as_str(), "team_own_chat"),
-        (outside.as_str(), "reach_not_yet"),
+        (outside.as_str(), "reach_no_answer"),
         (closed.as_str(), "team_closed"),
     ] {
         let r = said(&c, &a, &send(json!({"chat": to, "text": "x"}))).await;

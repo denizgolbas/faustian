@@ -1,6 +1,6 @@
 use fa_island_proto::check_host;
 use fa_shell_pane::{
-    App, Call, HubIn, Out, PaneOp, ShellPane, Slot, Start,
+    App, Call, HubIn, Layout, Out, PaneOp, ShellPane, Slot, Start,
     state::{
         AREA, Account, Ask, Flag, Route, Shell, area_msg, ask, chat_row, history_row, new_done,
     },
@@ -651,15 +651,20 @@ fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
         "shell.openChat",
         Some(json!({"chat": "hub:3"})),
     ));
-    // The window says the two (the shown one first) and the one at work: the page has them.
-    let s = state_of(&pane.panes(vec!["hub:3".into(), "hub:4".into()], None));
+    // The window says the two (in their order), the one at work and the layout: the page has
+    // them.
+    let s = state_of(&pane.panes(vec!["hub:3".into(), "hub:4".into()], None, Layout::Grid));
     assert_eq!(
         s["areaData"]["panes"],
-        json!({"chats": ["hub:3", "hub:4"], "focused": "hub:3"})
+        json!({"chats": ["hub:3", "hub:4"], "focused": "hub:3", "layout": "grid"})
     );
     assert!(
-        pane.panes(vec!["hub:3".into(), "hub:4".into()], Some("hub:9".into()))
-            .is_empty(),
+        pane.panes(
+            vec!["hub:3".into(), "hub:4".into()],
+            Some("hub:9".into()),
+            Layout::Grid
+        )
+        .is_empty(),
         "the same two again; one not of them is not at work"
     );
     // Where the page laid them: said once, then none when it says one place again.
@@ -682,7 +687,7 @@ fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
         h: 600.0,
     };
     assert!(
-        apps(&out).contains(&&App::Slots(Some([at(280.0), at(690.0)]))),
+        apps(&out).contains(&&App::Slots(Some(vec![Some(at(280.0)), Some(at(690.0))]))),
         "{out:?}"
     );
     assert!(pane.on_page(&layout(two)).is_empty(), "the same again");
@@ -718,10 +723,89 @@ fn two_chats_side_by_side_are_laid_out_by_the_page_under_their_heads() {
             }
         ]
     );
+    // Two: closing the shown one is the other one alone.
+    assert_eq!(
+        pane_ask(&mut pane, "paneClose", "hub:4"),
+        vec![
+            App::Show("hub:3".into()),
+            App::Pane {
+                op: PaneOp::Expand,
+                chat: "hub:3".into()
+            }
+        ]
+    );
+    // A click in a pane, and the layout bar: for the window.
+    assert_eq!(
+        pane_ask(&mut pane, "paneFocus", "hub:3"),
+        vec![App::Pane {
+            op: PaneOp::Focus,
+            chat: "hub:3".into()
+        }]
+    );
+    assert_eq!(
+        pane_ask(&mut pane, "paneLayout", ""),
+        vec![],
+        "no mode, nothing"
+    );
+    let bar = |pane: &mut ShellPane, msg: Value| -> Vec<App> {
+        apps(&pane.on_page(&area(msg)))
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        bar(&mut pane, json!({"op": "paneLayout", "mode": "stack"})),
+        vec![App::Layout(Layout::Stack)]
+    );
+    assert_eq!(
+        bar(&mut pane, json!({"op": "paneLayout", "mode": "grid"})),
+        vec![],
+        "the layout it has"
+    );
+    assert_eq!(
+        bar(&mut pane, json!({"op": "paneLayout", "mode": "tabs"})),
+        vec![]
+    );
+    assert_eq!(bar(&mut pane, json!({"op": "paneSplit"})), vec![App::Split]);
+    // Three in a stack: the page has them; the one it does not show has no place.
+    let s = state_of(&pane.panes(
+        vec!["hub:3".into(), "hub:4".into(), "hub:5".into()],
+        Some("hub:4".into()),
+        Layout::Stack,
+    ));
+    assert_eq!(
+        s["areaData"]["panes"],
+        json!({"chats": ["hub:3", "hub:4", "hub:5"], "focused": "hub:4", "layout": "stack"})
+    );
+    let out = pane.on_page(&layout(
+        json!([null, {"x": 280, "y": 50, "w": 400, "h": 600}, null]),
+    ));
+    assert!(
+        apps(&out).contains(&&App::Slots(Some(vec![None, Some(at(280.0)), None]))),
+        "{out:?}"
+    );
+    assert_eq!(
+        pane_ask(&mut pane, "paneClose", "hub:5"),
+        vec![App::Pane {
+            op: PaneOp::Close,
+            chat: "hub:5".into()
+        }]
+    );
+    // More than the window has room for: the first six.
+    let many: Vec<String> = (1..=8).map(|i| format!("hub:{i}")).collect();
+    let s = state_of(&pane.panes(many, None, Layout::Grid));
+    assert_eq!(
+        s["areaData"]["panes"]["chats"].as_array().map(Vec::len),
+        Some(6)
+    );
     // One again: the page has none, and a head's button does nothing.
-    let s = state_of(&pane.panes(vec![], None));
+    let s = state_of(&pane.panes(vec![], None, Layout::Grid));
     assert_eq!(s["areaData"]["panes"], Value::Null);
     assert_eq!(pane_ask(&mut pane, "paneClose", "hub:4"), vec![]);
+    assert_eq!(
+        bar(&mut pane, json!({"op": "paneLayout", "mode": "stack"})),
+        vec![]
+    );
 }
 
 #[test]

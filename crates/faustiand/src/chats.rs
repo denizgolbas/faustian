@@ -135,6 +135,10 @@ pub struct Chat {
     pub important: bool,
     /// Started with the team on (or put on it): on the team's work ([`crate::reach`]); saved.
     pub team: bool,
+    /// How many cards asking the user whether an agent may reach it are open in it
+    /// (`crate::hub`'s `reach_ask`): while one is, an idle chat's state is `permission`. Not
+    /// saved: a card open when the hub ended is refused when it starts again.
+    pub asking: usize,
     /// Its agent's settings ([`crate::options`] rows); none while no agent runs.
     pub options: Vec<Value>,
     /// How its last turn ended: "done", "interrupted" or "limit" (none before one, or when it
@@ -220,6 +224,7 @@ impl Chat {
             starred: false,
             important: false,
             team: false,
+            asking: 0,
             options: Vec::new(),
             stop: None,
             resets_at: None,
@@ -1079,6 +1084,12 @@ impl Chat {
     }
 
     pub fn set_state(&mut self, state: &str) {
+        // A card asking the user stays in sight once a turn ends.
+        let state = if state == "idle" && self.asking > 0 {
+            "permission"
+        } else {
+            state
+        };
         if state != "failed" {
             self.not_started = None;
         }

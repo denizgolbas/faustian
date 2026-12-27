@@ -30,7 +30,9 @@ fn opts_with(root: &Root, env: &[(&str, &str)]) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     let mut p = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
         .own_home()
-        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"));
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"))
+        // A card nobody answers here is refused at once.
+        .env("FAUSTIAN_REACH_ASK_SECONDS", "1");
     for (k, v) in env {
         p = p.env(k, v);
     }
@@ -192,7 +194,7 @@ async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it
         .unwrap();
     for (to, code) in [
         (third.as_str(), "team_own_chat"),
-        (outside.as_str(), "reach_not_yet"),
+        (outside.as_str(), "reach_no_answer"),
         (closed.as_str(), "team_closed"),
     ] {
         let r = said(&c, &third, &call("stop", json!({"chat": to}))).await;
@@ -338,7 +340,7 @@ async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
     assert_eq!(result(&r, "set_chat_flag")["on"], false, "{r}");
     assert_eq!(row(&c, &b).await["starred"], false);
 
-    // Refused: a chat outside the team (not reached yet), a closed one, a mark that
+    // Refused: a chat outside the team (the user is asked; nobody answers here), a closed one, a mark that
     // is not one; nothing changes.
     let closed = start(&c, &dir.path().join("d"), "hello d", true).await;
     c.call_raw("chat.close", json!({"chat": closed}))
@@ -347,7 +349,7 @@ async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
     for (args, code) in [
         (
             json!({"chat": outside, "flag": "starred", "on": true}),
-            "reach_not_yet",
+            "reach_no_answer",
         ),
         (
             json!({"chat": closed, "flag": "starred", "on": true}),
@@ -560,7 +562,7 @@ async fn a_team_agent_sets_another_chats_model_and_mode_but_never_one_that_acts_
     for (args, code) in [
         (json!({"chat": plain, "effort": "high"}), "setting_missing"),
         (json!({"chat": b}), "team_bad_args"),
-        (json!({"chat": outside, "model": "opus"}), "reach_not_yet"),
+        (json!({"chat": outside, "model": "opus"}), "reach_no_answer"),
         (json!({"chat": closed, "model": "opus"}), "team_closed"),
     ] {
         let r = said(&c, &a, &call("set_chat_option", args.clone())).await;
@@ -741,7 +743,7 @@ async fn the_team_sees_every_open_chat_and_whom_it_may_reach_but_nothing_written
         "{r}"
     );
     let r = said(&c, &a, &call("read_chat", json!({"chat": far}))).await;
-    assert!(refused(&r, "read_chat", "reach_not_yet"), "{r}");
+    assert!(refused(&r, "read_chat", "reach_no_answer"), "{r}");
     assert!(!r.contains("secret-words-42"), "{r}");
     c.call_raw("chat.stop", json!({"chat": far})).await.unwrap();
     stop(c, &root).await;

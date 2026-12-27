@@ -7,6 +7,7 @@ use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
 use faustian_link::LinkError;
+use faustian_proto::{ErrorCode, Role};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -61,6 +62,12 @@ fn opts(root: &Root, home: &Path) -> HubOpts {
             .env("HOME", home)
             .env("USERPROFILE", home),
     );
+    o
+}
+
+/// As the Faustian app connects: the only connection that may give `folders`.
+fn ui(mut o: HubOpts) -> HubOpts {
+    o.link.role = Role::Ui;
     o
 }
 
@@ -156,7 +163,7 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
     let base = std::fs::canonicalize(dir.path()).unwrap();
     lay_out(&base);
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(opts(&root, &base.join("home")))
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
         .unwrap();
     let golden: Vec<Value> =
@@ -219,7 +226,7 @@ async fn reading_writes_nothing() {
     };
     let before = (snapshot(&base.join("home")), snapshot(&base.join("repo")));
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(opts(&root, &base.join("home")))
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
         .unwrap();
     let repo = base.join("repo").to_string_lossy().into_owned();
@@ -302,7 +309,7 @@ async fn a_snapshot_finds_a_project_in_the_folders_it_is_given() {
     copy(&fixture().join("repo"), &base.join("repo"));
     std::fs::create_dir_all(base.join("home")).unwrap();
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(opts(&root, &base.join("home")))
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
         .unwrap();
     let repo = base.join("repo").to_string_lossy().into_owned();
@@ -323,6 +330,234 @@ async fn a_snapshot_finds_a_project_in_the_folders_it_is_given() {
     let snap = snap.unwrap();
     assert_eq!(snap["id"], "fixt01");
     assert_eq!(snap["items"].as_array().unwrap().len(), 10);
+}
+
+/// Only the Faustian app (the `ui` connection) gives `folders`: the CLI, a client, an MCP
+/// connection or a runner that gives them is refused (a window, v2's, does not reach v3's hub), so an agent cannot have the hub
+/// read (or write in) a folder of its choosing. Without them it is answered from the home's
+/// projects.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_app_gives_folders_to_look_in() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&fixture().join("repo"), &base.join("repo"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let home = base.join("home");
+    let root = Root::from_flag(base.join("data"));
+    let app = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    let mut wrong = Vec::new();
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Runner] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let c = HubClient::connect(o).await.unwrap();
+        for (op, args) in [
+            ("project.list", json!({"folders": [repo]})),
+            (
+                "project.snapshot",
+                json!({"project": "fixt01", "folders": [repo]}),
+            ),
+        ] {
+            match c.call_raw(op, args).await {
+                Err(LinkError::Hub {
+                    code,
+                    message,
+                    detail,
+                    ..
+                }) if code == Some(ErrorCode::Refused)
+                    && message
+                        == format!("{op}: only the Faustian app gives folders to look in")
+                    && detail.as_ref().and_then(|d| d.get("code"))
+                        == Some(&json!("folders_ui_only")) => {}
+                other => wrong.push(format!("{role:?} {op}: {other:?}")),
+            }
+        }
+        match c.call_raw("project.list", json!({})).await {
+            Ok(v) if v == json!([]) => {}
+            other => wrong.push(format!("{role:?} project.list without folders: {other:?}")),
+        }
+        c.close().await;
+    }
+    // The library refuses it too: a caller in the hub says who asked.
+    let args = json!({"item": "a1b2c3", "status": "done", "folders": [repo]});
+    let lib = faustiand::projects::call(
+        "item.setStatus",
+        args.as_object().unwrap(),
+        Some(&home),
+        false,
+    );
+    let list = app
+        .call_raw("project.list", json!({"folders": [repo]}))
+        .await
+        .unwrap();
+    stop(app, &root).await;
+    assert!(wrong.is_empty(), "not refused:\n{}", wrong.join("\n"));
+    assert_eq!(
+        lib.map_err(|e| e.code),
+        Err(ErrorCode::Refused),
+        "item.setStatus with folders, not from the app"
+    );
+    assert_eq!(list[0]["id"], "fixt01", "the app's folders are looked in");
+    assert!(
+        std::fs::read_to_string(base.join("repo/.faustian/project/items/a1b2c3.md"))
+            .unwrap()
+            .contains("status: accepted"),
+        "nothing was written"
+    );
+}
+
+/// A link (symlink) in a project is not followed: a `.faustian` that is a link, an item file that
+/// is one, or an `items` folder that is one is not read; a log that is one is not written (and the
+/// item's file stays as it was); a link put where the temporary file goes is not written through.
+/// What the links point to stays as it was.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_out_of_a_project_is_not_followed() {
+    use std::os::unix::fs::symlink;
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&fixture().join("repo"), &base.join("repo"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let home = base.join("home");
+    let items = base.join("repo/.faustian/project/items");
+    // Elsewhere: an item file, a log, and a whole project.
+    let out = base.join("outside");
+    std::fs::create_dir_all(&out).unwrap();
+    let a1 = std::fs::read_to_string(items.join("a1b2c3.md")).unwrap();
+    std::fs::write(out.join("zz9999.md"), a1.replace("a1b2c3", "zz9999")).unwrap();
+    std::fs::write(out.join("log.jsonl"), "{\"kind\": \"elsewhere\"}\n").unwrap();
+    copy(&fixture().join("repo"), &out.join("proj"));
+    let proj = std::fs::read_to_string(out.join("proj/.faustian/project/project.json")).unwrap();
+    std::fs::write(
+        out.join("proj/.faustian/project/project.json"),
+        proj.replace("fixt01", "fixt02"),
+    )
+    .unwrap();
+    symlink(out.join("zz9999.md"), items.join("zz9999.md")).unwrap();
+    std::fs::remove_file(items.join("d4e5f6.log.jsonl")).unwrap();
+    symlink(out.join("log.jsonl"), items.join("d4e5f6.log.jsonl")).unwrap();
+    // A folder whose .faustian is a link, and one whose items folder is.
+    std::fs::create_dir_all(base.join("linked")).unwrap();
+    symlink(out.join("proj/.faustian"), base.join("linked/.faustian")).unwrap();
+    let third = base.join("third/.faustian/project");
+    std::fs::create_dir_all(&third).unwrap();
+    std::fs::write(third.join("project.json"), proj.replace("fixt01", "fixt03")).unwrap();
+    symlink(
+        out.join("proj/.faustian/project/items"),
+        third.join("items"),
+    )
+    .unwrap();
+    let elsewhere = || {
+        let mut files = Vec::new();
+        fn walk(d: &Path, out: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
+            for e in std::fs::read_dir(d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else {
+                    out.push((p.clone(), std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+        walk(&out, &mut files);
+        files.sort();
+        files
+    };
+    let before = elsewhere();
+    let d4 = std::fs::read(items.join("d4e5f6.md")).unwrap();
+
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    // Where the hub puts m0n1p2's new file before the rename: a link to elsewhere.
+    let tmp_link = items.join(format!("m0n1p2.md.{pid}.tmp"));
+    symlink(out.join("tmp-target"), &tmp_link).unwrap();
+    let folders = json!([base.join("repo"), base.join("linked"), base.join("third")]);
+    let list = c
+        .call_raw("project.list", json!({"folders": folders}))
+        .await
+        .unwrap();
+    let snap = c
+        .call_raw(
+            "project.snapshot",
+            json!({"project": "fixt01", "folders": folders}),
+        )
+        .await
+        .unwrap();
+    let to_log = c
+        .call_raw(
+            "item.setStatus",
+            json!({"project": "fixt01", "item": "d4e5f6", "status": "done", "folders": folders}),
+        )
+        .await;
+    let to_tmp = c
+        .call_raw(
+            "item.setStatus",
+            json!({"project": "fixt01", "item": "m0n1p2", "status": "toReview", "folders": folders}),
+        )
+        .await;
+    stop(c, &root).await;
+
+    let mut wrong = Vec::new();
+    let mut want = |ok: bool, what: String| {
+        if !ok {
+            wrong.push(what);
+        }
+    };
+    let ids: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    want(
+        ids == ["fixt01", "fixt03"],
+        format!("not the project behind a link: {ids:?}"),
+    );
+    let snap_items: Vec<&str> = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect();
+    want(
+        snap_items.len() == 10 && !snap_items.contains(&"zz9999"),
+        format!("not the item behind a link: {snap_items:?}"),
+    );
+    want(
+        matches!(&to_log, Err(LinkError::Hub { code: Some(ErrorCode::Failed), message, .. })
+            if message.contains("not a plain file")),
+        format!("not written through a log that is a link: {to_log:?}"),
+    );
+    want(
+        std::fs::read(items.join("d4e5f6.md")).unwrap() == d4,
+        "the item's file stays as it was when its log cannot be written".into(),
+    );
+    want(to_tmp.is_ok(), format!("m0n1p2 is set: {to_tmp:?}"));
+    want(
+        plain_file(&items.join("m0n1p2.md"))
+            && std::fs::read_to_string(items.join("m0n1p2.md"))
+                .unwrap()
+                .contains("status: toReview"),
+        "m0n1p2's file is a file of its own, with its new status".into(),
+    );
+    want(
+        std::fs::symlink_metadata(&tmp_link).is_err(),
+        "the link where the temporary file goes is gone".into(),
+    );
+    want(
+        before == elsewhere() && !out.join("tmp-target").exists(),
+        "nothing elsewhere changed".into(),
+    );
+    assert!(wrong.is_empty(), "followed a link:\n{}", wrong.join("\n"));
+}
+
+#[cfg(unix)]
+fn plain_file(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
 }
 
 /// The front matter lines of `text` whose key is not one of `keys`, and the rest of the file:
@@ -590,6 +825,7 @@ fn a_status_on_each_of_this_plans_items_leaves_every_other_byte() {
             "item.setStatus",
             &args(json!({"item": id, "status": to, "folders": [repo]})),
             Some(&home),
+            true,
         )
         .unwrap_or_else(|e| panic!("{id}: {}", e.message));
         let after = std::fs::read_to_string(&file).unwrap();

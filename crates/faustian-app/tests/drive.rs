@@ -7624,11 +7624,16 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
 /// one, in its own island: the shown one on the left, the other on its right, neither under
 /// the other, each at least 360 px wide, as tall as each other. Each has its own chat and
 /// answers its own messages. The shell page lays them out (`areaData.panes`): the right panel
-/// goes, the one beside has design/'s pane head (its name and state, "Odakta aç", "Yan sohbeti
-/// kapat"), and each island is laid where the page said (`layout`'s `slots`). Showing the one on
-/// the right (its row) changes their places; ⌘W closes the shown one's pane, the other alone
-/// where it was. Split again, its head's "Yan sohbeti kapat" closes the one beside, and "Odakta
-/// aç" shows it alone. Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
+/// goes, design/'s layout bar is over them ("Izgara" pressed), each has design/'s pane head (its
+/// name, tool and account, state, "Odakta aç", "Yan sohbeti kapat"), the one at work marked, and
+/// each island is laid where the page said (`layout`'s `slots`). Showing the one on the right
+/// (its row) changes their places; ⌘W closes the shown one's pane, the other alone where it
+/// was. Split again, the one beside's "Yan sohbeti kapat" closes it, and its "Odakta aç" shows
+/// it alone. Split again: the bar's "Yığın" goes to the window, which lays the stack out (the
+/// page shows the shown one alone) until ⌥⌘1; a click on the one beside's head takes it to work
+/// (the two change places); the shown one's "Yan sohbeti kapat" leaves the other alone; the
+/// bar's "Böl" is ⌘\ (with the one shown before beside already: nothing). Pictures of each go
+/// to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn two_chats_are_shown_side_by_side() {
     let s = Scratch::new();
@@ -7718,18 +7723,24 @@ fn two_chats_are_shown_side_by_side() {
             "island.eval",
             json!({"island": "shell", "js": "const m = document.querySelector('#root .ajanlar.ajan'); \
                 const at = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.width)]; }; \
-                const side = m.querySelector('.fa-side'); \
-                return { split: m.classList.contains('fa-split'), ctxp: !!m.querySelector('.ctxp'), \
-                  slots: [...m.querySelectorAll(':scope > .panel.chat > .slot')].map(at), \
+                const side = m.querySelector('.fa-pane:not(.fa-focus)'); \
+                return { split: m.classList.contains('fa-panes'), ctxp: !!m.querySelector('.ctxp'), \
+                  bar: [...m.querySelectorAll('.fa-pn-bar h2, .fa-pn-bar .meta, .fa-seg [aria-pressed=\"true\"]')].map(e => e.textContent), \
+                  slots: [...m.querySelectorAll('.fa-pn-grid > .panel.chat > .slot')].map(at), \
                   head: side && [side.dataset.chat, side.querySelector('.pane-head h2').textContent, \
                     side.querySelector('.pane-head .fa-meta').textContent, \
                     side.querySelector('.pane-head .st').textContent, \
                     [...side.querySelectorAll('.pane-head .acts button')].map(b => b.getAttribute('aria-label'))], \
-                  focus: [...m.querySelectorAll(':scope > .panel.chat.fa-focus h1')].map(h => h.textContent) };"}),
+                  focus: [...m.querySelectorAll('.fa-pane.fa-focus h2')].map(h => h.textContent) };"}),
         )?;
         assert_eq!(
             (&page["split"], &page["ctxp"]),
             (&json!(true), &json!(false)),
+            "{page}"
+        );
+        assert_eq!(
+            page["bar"],
+            json!(["Ajanlar", "2 bölme", "Izgara"]),
             "{page}"
         );
         assert_eq!(
@@ -7763,6 +7774,12 @@ fn two_chats_are_shown_side_by_side() {
                 .contains("echo: birinci"),
             "the shown one keeps its own chat"
         );
+        // The page's next state is kept, to draw more panes from it below.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "window.addEventListener('message', (e) => { \
+                if (e.data && e.data.type === 'state' && !e.data.__u93) window.__lastState = e.data; }); return true;"}),
+        )?;
         // Each answers its own.
         r.call(
             "island.type",
@@ -7776,6 +7793,100 @@ fn two_chats_are_shown_side_by_side() {
         )?;
         send(&r, "soldaki")?;
         drawn(&r, "echo: soldaki")?;
+
+        // More panes than the window has yet, and the other layouts, as the page draws them
+        // from the pane's state (its last one, with four more chats like the first): each
+        // state drawn and read in one go, then the last one again.
+        let more = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const s0 = window.__lastState; if (!s0) return 'no state'; \
+                const chats = [...s0.chats, ...[3, 4, 5, 6].map(i => ({ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }))]; \
+                const check = (n, layout) => { \
+                  const ids = chats.slice(0, n).map(c => c.id); \
+                  window.dispatchEvent(new MessageEvent('message', { data: { ...s0, __u93: true, chats, \
+                    areaData: { ...s0.areaData, panes: { chats: ids, focused: ids[1], layout } } }, origin: location.origin })); \
+                  const m = document.querySelector('#root .ajanlar.ajan.fa-panes'); if (!m) return 'not drawn'; \
+                  const g = m.querySelector('.fa-pn-grid'); \
+                  const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; }; \
+                  return { layout: m.querySelector('.fa-pn').dataset.layout, \
+                    bar: [...m.querySelectorAll('.fa-pn-bar .meta, .fa-seg [aria-pressed=\"true\"]')].map(e => e.textContent), \
+                    panes: [...g.querySelectorAll(':scope > .panel.chat')].map(p => [p.querySelector('h1, h2').textContent, p.classList.contains('fa-focus'), ...box(p)]), \
+                    strips: [...m.querySelectorAll('.fa-strip b')].map(b => b.textContent), \
+                    slots: [...g.querySelectorAll('.slot[data-pane]')].map(s => Number(s.dataset.pane)) }; }; \
+                const out = { names: chats.slice(0, 3).map(c => c.name), grid3: check(3, 'grid'), grid4: check(4, 'grid'), grid6: check(6, 'grid'), stack: check(3, 'stack'), focus: check(3, 'focus') }; \
+                window.dispatchEvent(new MessageEvent('message', { data: s0, origin: location.origin })); return out;"}),
+        )?;
+        let panes = |k: &str| more[k]["panes"].as_array().cloned().unwrap_or_default();
+        let n = |p: &Value, i: usize| p[i].as_f64().unwrap_or(-1.0);
+        // Three: the first two rows tall beside the other two, the second at work.
+        let g3 = panes("grid3");
+        assert_eq!(g3.len(), 3, "{more}");
+        assert_eq!(
+            (&more["grid3"]["bar"], g3[1][1].as_bool()),
+            (&json!(["3 bölme", "Izgara"]), Some(true)),
+            "{more}"
+        );
+        assert!(
+            n(&g3[0], 5) > n(&g3[1], 5) * 1.8
+                && n(&g3[1], 2) == n(&g3[2], 2)
+                && n(&g3[1], 3) < n(&g3[2], 3),
+            "{more}"
+        );
+        // Four: two by two. Six: three columns, two rows.
+        let tops_lefts = |k: &str| {
+            let p = panes(k);
+            let mut l: Vec<i64> = p.iter().map(|x| n(x, 2) as i64).collect();
+            let mut t: Vec<i64> = p.iter().map(|x| n(x, 3) as i64).collect();
+            l.sort();
+            l.dedup();
+            t.sort();
+            t.dedup();
+            (p.len(), l.len(), t.len())
+        };
+        assert_eq!(tops_lefts("grid4"), (4, 2, 2), "{more}");
+        assert_eq!(tops_lefts("grid6"), (6, 3, 2), "{more}");
+        // A stack: the one at work, the others as strips; only it has a place.
+        assert_eq!(
+            (
+                &more["stack"]["layout"],
+                &more["stack"]["strips"],
+                &more["stack"]["slots"],
+                &more["stack"]["bar"][1]
+            ),
+            (
+                &json!("stack"),
+                &json!([more["names"][0], more["names"][2]]),
+                &json!([1]),
+                &json!("Yığın")
+            ),
+            "{more}"
+        );
+        assert_eq!(panes("stack").len(), 1, "{more}");
+        // Focus: the one at work alone, under the chat's own head.
+        assert_eq!(
+            (&more["focus"]["panes"][0][0], &more["focus"]["slots"]),
+            (&more["names"][1], &json!([1])),
+            "{more}"
+        );
+
+        // Their pictures, when they are asked for.
+        if std::env::var_os("FAUSTIAN_LOOK_DIR").is_some() {
+            for (n, layout) in [(4, "grid"), (6, "grid"), (3, "stack"), (3, "focus")] {
+                r.call(
+                    "island.eval",
+                    json!({"island": "shell", "js": format!("const s0 = window.__lastState; \
+                        const chats = [...s0.chats, ...[3, 4, 5, 6].map(i => ({{ ...s0.chats[0], id: 'fake:' + i, name: 'Sohbet ' + i }}))]; \
+                        const ids = chats.slice(0, {n}).map(c => c.id); \
+                        window.dispatchEvent(new MessageEvent('message', {{ data: {{ ...s0, __u93: true, chats, \
+                          areaData: {{ ...s0.areaData, panes: {{ chats: ids, focused: ids[1], layout: '{layout}' }} }} }}, origin: location.origin }})); return true;")}),
+                )?;
+                picture("shell", &format!("{layout}{n}"))?;
+            }
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "window.dispatchEvent(new MessageEvent('message', { data: window.__lastState, origin: location.origin })); return true;"}),
+            )?;
+        }
 
         // The row of the one on the right (of the two, the one not shown): the two change
         // places, no island is made.
@@ -7819,7 +7930,7 @@ fn two_chats_are_shown_side_by_side() {
         assert_eq!(place("chat", "3")?, alone);
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-split) > .ctxp",
+            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-panes) > .ctxp",
                 "timeout_ms": 10000}),
         )?;
 
@@ -7828,7 +7939,7 @@ fn two_chats_are_shown_side_by_side() {
         let head = |op: &str| -> Result<(), String> {
             r.call(
                 "island.click",
-                json!({"island": "shell", "selector": format!("#root .ajan .fa-side .pane-head .fa-{op}")}),
+                json!({"island": "shell", "selector": format!("#root .ajan .fa-pane:not(.fa-focus) .pane-head .fa-{op}")}),
             )?;
             Ok(())
         };
@@ -7841,7 +7952,7 @@ fn two_chats_are_shown_side_by_side() {
         drawn(&r, "echo: soldaki")?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-split) > .ctxp",
+            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-panes) > .ctxp",
                 "timeout_ms": 10000}),
         )?;
 
@@ -7872,6 +7983,82 @@ fn two_chats_are_shown_side_by_side() {
         )?;
         whole_again(after)?;
         assert_eq!(place("chat", "4")?, alone);
+
+        // Split again (Sohbet 1 shown, Sohbet 2 beside it): the bar's "Yığın" is the window's,
+        // which lays the stack out; the page shows the shown one alone, until ⌥⌘1.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": chord}))?;
+        assert_eq!(r.event("chat_side", after)?["chat"], second.as_str());
+        let bar = |what: &str| {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("#root .ajan.fa-panes .fa-pn-bar {what}")}),
+            )
+        };
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn-bar .fa-seg-stack",
+                "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        bar(".fa-seg-stack")?;
+        assert_eq!(r.event("pane_layout", after)?["layout"], "stack");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajanlar.ajan:not(.fa-panes) > .ctxp",
+                "timeout_ms": 10000}),
+        )?;
+        let grid = if cfg!(target_os = "macos") {
+            "alt-cmd-1"
+        } else {
+            "alt-shift-1"
+        };
+        let after = r.seq()?;
+        r.call("key", json!({"keys": grid}))?;
+        assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
+        // A click on the one beside's head: it is at work, the two change places.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane:not(.fa-focus) .pane-head h2",
+                "text": "Sohbet 2", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane:not(.fa-focus) .pane-head h2"}),
+        )?;
+        assert_eq!(r.event("pane_focus", after)?["chat"], second.as_str());
+        let swapped = r.event("chat_side", after)?;
+        assert_eq!(swapped["swapped"], true, "{swapped}");
+        drawn(&r, "echo: soldaki")?;
+        // The bar's "Böl" is ⌘\: the one shown before is beside already, so nothing.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane.fa-focus .pane-head h2",
+                "text": "Sohbet 2", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        bar(".fa-pn-split")?;
+        let none = r.event("chat_side", after)?;
+        assert_eq!(
+            (&none["chat"], &none["why"]),
+            (&Value::Null, &json!("nothing")),
+            "{none}"
+        );
+        // The shown one's (Sohbet 2's) "Yan sohbeti kapat": the other one alone.
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane.fa-focus .pane-head .fa-paneClose"}),
+        )?;
+        r.event("chat_side", after)?;
+        drawn(&r, "echo: yandaki")?;
+        whole_again(after)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it.on .nm", "text": "Sohbet 1",
+                "timeout_ms": 10000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -8115,8 +8302,8 @@ fn the_keyboard_goes_from_pane_to_pane() {
         let at_work = |name: &str| {
             r.call(
                 "island.wait_for",
-                json!({"island": "shell", "selector": "#root .ajanlar.ajan.fa-split", "timeout_ms": 20000,
-                    "until": format!("const h = [...document.querySelectorAll('#root .ajanlar.ajan.fa-split > .panel.chat.fa-focus h1')]\
+                json!({"island": "shell", "selector": "#root .ajanlar.ajan.fa-panes", "timeout_ms": 20000,
+                    "until": format!("const h = [...document.querySelectorAll('#root .ajanlar.ajan.fa-panes .fa-pane.fa-focus h2')]\
                         .map(h => h.textContent); return h.length === 1 && h[0] === {name:?} ? h[0] : null;")}),
             )
             .map_err(|e| format!("{name} is not marked as at work: {e}"))

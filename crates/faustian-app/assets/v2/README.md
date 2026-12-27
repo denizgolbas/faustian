@@ -84,12 +84,17 @@ again. v2 itself (`main`) is not touched.
   "Alt ajanlar · N" (only when the chat started any), then "Değişen dosyalar · N" with
   "Hepsini incele", or "Bu sohbette değişen dosya yok." as a quiet line (`app.css`). v2's
   "Önizleme" and "Terminal" tabs had nothing behind them in the app and are not drawn.
-- `areas/ajanlar.js`, two chats side by side (the window's ⌘\, the shell pane's
-  `areaData.panes {chats, focused}`): the one beside takes the right panel's place
-  (`sideColumn`, the page `fa-split`), under design/'s pane head (its mark, name, "tool ·
-  account · model" as the shown one's head says it, and state, "Odakta aç" `paneExpand`, "Yan
-  sohbeti kapat" `paneClose`); the one at work has its edge marked (`fa-focus`). `compat.js` says both places (`layout`'s `slots`), where the window lays
-  each chat island. An `expand` icon is added. v2 had one chat at a time.
+- `areas/ajanlar.js`, chats in panes (the window's ⌘\, the shell pane's `areaData.panes {chats,
+  focused, layout}`): a page of their own (`panesColumn`, the page `fa-panes`), as design/'s grid
+  has no right panel: design/'s layout bar (how many, at work, waiting; "Izgara / Yığın / Odak"
+  `paneLayout {mode}`; "Böl" `paneSplit`), then the panes. "Izgara": each under design/'s pane head
+  (`paneCell`: its mark, name, "tool · account · model", state, "Durdur" while it works, "Odakta
+  aç" `paneExpand`, "Yan sohbeti kapat" / "Bölmeyi kapat" `paneClose`; a click on another's head
+  `paneFocus`), the one at work with its edge marked (`fa-focus`). "Yığın": the one at work, the
+  others as strips ("Öteki ajanlar · canlı"). "Odak": the one at work under the chat's own head.
+  `compat.js` says each pane's place (`layout`'s `slots`, in the panes' order, null for one not
+  shown), where the window lays each chat island. `expand` and `split` icons are added. v2 had
+  one chat at a time.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
   Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps

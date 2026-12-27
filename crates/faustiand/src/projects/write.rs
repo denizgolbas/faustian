@@ -8,12 +8,15 @@
 //! - the file is written whole or not at all (a temporary file, then a rename), and only when it
 //!   is on disk as it was read: a file that changed meanwhile is refused (CONFLICT), as is an
 //!   `expectRev` that is not its revision;
-//! - the log gets lines at its end only.
+//! - the log gets lines at its end only;
+//! - nothing is written through a link (symlink): not the item's file, its log, its temporary file
+//!   or the folder they are in ([`super::plain`]).
 //!
 //! Every caller here is the user (a window or the CLI): agents reach items another way.
 
 use super::frontmatter;
 use super::model::{Item, STATUSES};
+use super::plain;
 use super::{Project, Projects};
 use faustian_hub_wire::HubError;
 use faustian_proto::ErrorCode;
@@ -189,7 +192,15 @@ fn replace(file: &Path, old: &[u8], new: &str) -> Result<(), HubError> {
         std::process::id()
     ));
     let written = (|| -> std::io::Result<()> {
-        let mut f = std::fs::File::create(&tmp)?;
+        // A new file of its own: not one left there, and not through a link put at its name.
+        match std::fs::remove_file(&tmp) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         f.write_all(new.as_bytes())?;
         f.sync_all()
     })();
@@ -198,7 +209,7 @@ fn replace(file: &Path, old: &[u8], new: &str) -> Result<(), HubError> {
         return Err(failed(format!("the item's file could not be written: {e}")));
     }
     // Read again just before: a change made meanwhile (by hand, by v2, by git) is not lost.
-    if std::fs::read(file).ok().as_deref() != Some(old) {
+    if plain::read(file).ok().as_deref() != Some(old) {
         let _ = std::fs::remove_file(&tmp);
         return Err(conflict("the item's file changed meanwhile; read it again"));
     }
@@ -217,25 +228,44 @@ pub fn append_log(dir: &Path, id: &str, entry: Map<String, Value>) -> Result<(),
     line.extend(entry);
     let mut text = serde_json::to_string(&Value::Object(line)).unwrap_or_default();
     text.push('\n');
-    let ends_open = std::fs::read(&file)
-        .ok()
-        .is_some_and(|b| b.last().is_some_and(|c| *c != b'\n'));
+    let cannot = |e: std::io::Error| failed(format!("the item's log could not be written: {e}"));
+    let ends_open = match plain::read(&file) {
+        Ok(b) => b.last().is_some_and(|c| *c != b'\n'),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(cannot(e)),
+    };
     if ends_open {
         text.insert(0, '\n');
     }
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&file)
+    plain::open(&file, std::fs::OpenOptions::new().create(true).append(true))
         .and_then(|mut f| f.write_all(text.as_bytes()))
-        .map_err(|e| failed(format!("the item's log could not be written: {e}")))
+        .map_err(cannot)
+}
+
+/// The item's folder and log can be written: the folder is one itself, and the log is a plain
+/// file or not there yet. Asked before the item's file changes, so a log that cannot be written
+/// leaves the file as it was.
+fn writable(p: &Project, id: &str) -> Result<(), HubError> {
+    let items = p.dir.join("items");
+    if !plain::is_dir(&p.dir) || !plain::is_dir(&items) {
+        return Err(failed(
+            "the project's items folder is a link (or gone); nothing is written",
+        ));
+    }
+    let log = items.join(format!("{id}.log.jsonl"));
+    match std::fs::symlink_metadata(&log) {
+        Ok(m) if !m.is_file() => Err(failed(
+            "the item's log is not a plain file (a link, a pipe or a device); nothing is written",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// A question the item asked is answered once it leaves running (v2's `setStatus`): the runtime
 /// file says so. Only the item's `question` changes.
 fn clear_question(home_base: &Path, project: &str, id: &str) -> Result<(), HubError> {
     let file = home_base.join(project).join("runtime.json");
-    let Ok(bytes) = std::fs::read(&file) else {
+    let Ok(bytes) = plain::read(&file) else {
         return Ok(());
     };
     let Ok(mut runtime) = serde_json::from_slice::<Value>(&bytes) else {
@@ -290,7 +320,7 @@ fn set_status(
     extra: Map<String, Value>,
 ) -> Result<Value, HubError> {
     let file = p.dir.join("items").join(format!("{}.md", it.id));
-    let old = std::fs::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
+    let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
     let Ok(text) = std::str::from_utf8(&old) else {
         return Err(failed("the item's file is not UTF-8; it is not written"));
     };
@@ -362,6 +392,7 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let p = all.project_for_item(args)?;
     let it = p.item_of(args.get("item").and_then(Value::as_str))?;
+    writable(p, &it.id)?;
     let comment = |max: usize| {
         let c = text(args, "comment", max);
         let mut m = Map::new();

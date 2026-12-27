@@ -274,8 +274,8 @@ pub struct Shell {
     pub accounts_view: AccountsView,
     /// The projects view's ([`Route::Projects`]).
     pub projects: Projects,
-    /// Two chats side by side (the window's ⌘\\): the shown one, then the one beside it, and
-    /// the one at work (`areaData.panes`); none with one chat.
+    /// Chats in panes (the window's ⌘\\, two to [`MAX_PANES`]): in their order, the one at work
+    /// and how they are laid out (`areaData.panes`); none with one chat.
     pub panes: Option<Panes>,
     /// Folders picked in the dialog that are in a git repository (the host looked): v2 offers a
     /// new worktree in them though the hub does not list them.
@@ -817,9 +817,10 @@ impl Shell {
                     Route::Projects => self.projects.data(),
                     _ => Value::Null,
                 },
-                // The page lays the two chats out side by side, each under its own head.
+                // The page lays the chats in panes out, each under its own head.
                 "panes": match (&self.route, &self.panes) {
-                    (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused}),
+                    (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused,
+                        "layout": p.layout.name()}),
                     _ => Value::Null,
                 },
             },
@@ -1397,21 +1398,56 @@ pub struct Start {
     pub nickname: Option<String>,
 }
 
-/// Two chats side by side: their keys, the shown one first, and the one at work (the
-/// window's).
+/// The most chats in panes at once (the window's; design/'s `ui.maxPanes`).
+pub const MAX_PANES: usize = 6;
+
+/// Chats in panes: their keys in the panes' order, the one at work (the window's), and how
+/// they are laid out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panes {
     pub chats: Vec<String>,
     pub focused: String,
+    pub layout: Layout,
 }
 
-/// What a side by side pane's head asks of the window.
+/// How the chats in panes are laid out (design/'s "Düzen şablonu"; ⌥⌘1/2/3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Layout {
+    /// "Izgara": each in a cell of its own, under its head.
+    #[default]
+    Grid,
+    /// "Yığın": the one at work large; the others as strips beside it ("Öteki ajanlar").
+    Stack,
+    /// "Odak": the one at work alone.
+    Focus,
+}
+
+impl Layout {
+    /// Its name in `areaData.panes` and the page's `paneLayout {mode}`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Layout::Grid => "grid",
+            Layout::Stack => "stack",
+            Layout::Focus => "focus",
+        }
+    }
+
+    pub fn of(name: &str) -> Option<Layout> {
+        [Layout::Grid, Layout::Stack, Layout::Focus]
+            .into_iter()
+            .find(|l| l.name() == name)
+    }
+}
+
+/// What a pane's head asks of the window, for its chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaneOp {
-    /// "Yan sohbeti kapat": the chat beside goes; the shown one has the room alone.
+    /// "Bölmeyi kapat" (two: "Yan sohbeti kapat"): its pane goes; the others have the room.
     Close,
-    /// "Odakta aç": this chat alone, the other one goes.
+    /// "Odakta aç": this chat alone (the window's "Odak").
     Expand,
+    /// Its pane takes the keyboard: it is the one at work (a stack's strip clicked).
+    Focus,
 }
 
 /// What the page asks that Ü0 carries out.
@@ -1480,9 +1516,13 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
-    /// A side by side pane's head: its "Yan sohbeti kapat" or "Odakta aç" (`paneClose` or
-    /// `paneExpand {chat}`).
+    /// A pane's head: its "Bölmeyi kapat", "Odakta aç" or a click that takes the keyboard
+    /// (`paneClose`, `paneExpand` or `paneFocus {chat}`).
     Pane { op: PaneOp, chat: String },
+    /// The layout bar's "Izgara", "Yığın" or "Odak" (`paneLayout {mode}`).
+    PaneLayout(Layout),
+    /// The layout bar's "Böl" (`paneSplit`): what ⌘\\ does.
+    PaneSplit,
     /// The history's period.
     HistoryDays(u32),
     /// What the history's search box holds now (trimmed; empty when it was cleared): the hub
@@ -1618,17 +1658,22 @@ pub fn ask(m: &Value) -> Ask {
                     }),
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
-                Some(op @ ("paneClose" | "paneExpand")) => match text(&a["chat"]) {
+                Some(op @ ("paneClose" | "paneExpand" | "paneFocus")) => match text(&a["chat"]) {
                     Some(chat) => Ask::Pane {
-                        op: if op == "paneClose" {
-                            PaneOp::Close
-                        } else {
-                            PaneOp::Expand
+                        op: match op {
+                            "paneClose" => PaneOp::Close,
+                            "paneExpand" => PaneOp::Expand,
+                            _ => PaneOp::Focus,
                         },
                         chat,
                     },
                     None => Ask::Nothing,
                 },
+                Some("paneLayout") => a["mode"]
+                    .as_str()
+                    .and_then(Layout::of)
+                    .map_or(Ask::Nothing, Ask::PaneLayout),
+                Some("paneSplit") => Ask::PaneSplit,
                 Some("historyPick") => text(&a["id"]).map_or(Ask::Nothing, Ask::HistoryPick),
                 Some("historyDays") => match a["days"].as_u64() {
                     Some(d @ (1 | 7 | 30)) => Ask::HistoryDays(d as u32),
