@@ -67,8 +67,29 @@ pub fn for_page(item: &Value) -> Value {
         {
             detail(&mut out, words);
         }
+        // The adapter's own words of a notice it said, under its title.
+        if item["code"] == "agent_notice"
+            && let Some(words) = item["args"]["description"].as_str()
+        {
+            detail(&mut out, words);
+        }
     }
     out
+}
+
+/// The Turkish of a title the agent's adapter says (`agent_notice`), as Claude's adapter says
+/// them (0.116.0); `None` for another (an MCP server's or a hook's, with a name in it).
+fn notice_title(title: &str) -> Option<&'static str> {
+    Some(match title.trim() {
+        "Model fallback" => "Yedek modele geçildi",
+        "Auto mode unavailable" => "Otomatik kip kullanılamıyor",
+        "Fast mode turned off" => "Hızlı kip kapandı",
+        "Remote Control connected" => "Remote Control bağlandı",
+        "Could not start Remote Control" => "Remote Control başlatılamadı",
+        "Task stopped by user" => "Görevi kullanıcı durdurdu",
+        "Some subagent history is not available" => "Alt ajanların geçmişinin bir kısmı yok",
+        _ => return None,
+    })
 }
 
 /// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
@@ -524,6 +545,16 @@ pub fn words_at(
             }
             .to_string(),
         );
+    }
+    // What the agent's adapter tells the user (`agent_notice {severity, title, description}`):
+    // a title it is known to say is said in Turkish, its description (the adapter's own words)
+    // is the detail under it (`for_page`). Another title, and English, keep the hub's line
+    // ("title: description").
+    if code == "agent_notice" {
+        return match lang {
+            Lang::Tr => notice_title(args["title"].as_str()?).map(str::to_string),
+            Lang::En => None,
+        };
     }
     if code == "usage_limit" {
         let opens = args["resetsAt"]
@@ -1501,6 +1532,50 @@ mod tests {
         let page = for_page(&it);
         assert_eq!(page["detail"], "Permission denied (os error 13)", "{page}");
         assert!(page.get("command").is_none(), "{page}");
+    }
+
+    /// A title the adapter is known to say is said in Turkish with its description as the
+    /// detail; another title, and English, keep the hub's line.
+    #[test]
+    fn an_agent_notice_says_a_known_title_in_turkish_and_its_words_below() {
+        crate::outcome::set_language(Lang::Tr);
+        let it = |title: &str, description: &str| {
+            json!({"kind": "notice", "id": "n1", "code": "agent_notice",
+                "text": if description.is_empty() { title.to_string() } else { format!("{title}: {description}") },
+                "args": {"severity": "warning", "title": title, "description": description}})
+        };
+        let page = for_page(&it(
+            "Model fallback",
+            "Opus is overloaded; this turn used Sonnet.",
+        ));
+        assert_eq!(page["text"], "Yedek modele geçildi");
+        assert_eq!(page["detail"], "Opus is overloaded; this turn used Sonnet.");
+        assert_eq!(page["detailLabel"], "Ayrıntı");
+        let bare = for_page(&it("Task stopped by user", ""));
+        assert_eq!(bare["text"], "Görevi kullanıcı durdurdu");
+        assert!(bare.get("detail").is_none(), "{bare}");
+        let mcp = for_page(&it("MCP server \"x\" failed to start", "spawn ENOENT"));
+        assert_eq!(
+            mcp["text"],
+            "MCP server \"x\" failed to start: spawn ENOENT"
+        );
+        assert!(mcp.get("detail").is_none(), "{mcp}");
+        for title in [
+            "Model fallback",
+            "Auto mode unavailable",
+            "Fast mode turned off",
+            "Remote Control connected",
+            "Could not start Remote Control",
+            "Task stopped by user",
+            "Some subagent history is not available",
+        ] {
+            let args = json!({"severity": "info", "title": title, "description": ""});
+            assert!(
+                words_in(Lang::Tr, "agent_notice", &args).is_some(),
+                "{title}"
+            );
+            assert_eq!(words_in(Lang::En, "agent_notice", &args), None, "{title}");
+        }
     }
 
     #[test]
