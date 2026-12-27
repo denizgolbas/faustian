@@ -467,6 +467,55 @@
           "runtime": null
         },
         {
+          "id": "pc0001",
+          "parent": "pl0000",
+          "order": "x",
+          "title": "Phase C, done",
+          "status": "done",
+          "flags": [],
+          "owner": "agent claude",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-21T10:00:00Z",
+          "rev": 4,
+          "description": "Read the plans back.",
+          "criteria": [
+            {
+              "text": "The versions come back in order.",
+              "done": true
+            },
+            {
+              "text": "Nothing is lost.",
+              "done": false
+            }
+          ],
+          "result": "Done: versions read back; a test covers it.",
+          "number": "3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
           "id": "pd0001",
           "parent": "pa0001",
           "order": "n",
@@ -742,16 +791,16 @@
           "progress": {
             "complete": false,
             "done": 0,
-            "total": 2,
+            "total": 3,
             "bar": {
               "accepted": 0,
-              "review": 0,
+              "review": 1,
               "running": 0,
               "todo": 3
             },
-            "leaves": 3,
+            "leaves": 4,
             "needYou": 0,
-            "toReview": 0
+            "toReview": 1
           },
           "blocked": [],
           "needsYou": false,
@@ -941,6 +990,55 @@
           "runtime": null
         },
         {
+          "id": "pc0001",
+          "parent": "pl0000",
+          "order": "x",
+          "title": "Phase C, done",
+          "status": "done",
+          "flags": [],
+          "owner": "agent claude",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "2026-12-21T10:00:00Z",
+          "rev": 4,
+          "description": "Read the plans back.",
+          "criteria": [
+            {
+              "text": "The versions come back in order.",
+              "done": true
+            },
+            {
+              "text": "Nothing is lost.",
+              "done": false
+            }
+          ],
+          "result": "Done: versions read back; a test covers it.",
+          "number": "3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
           "id": "pe0001",
           "parent": "pb0001",
           "order": "n",
@@ -1045,16 +1143,16 @@
           "progress": {
             "complete": false,
             "done": 0,
-            "total": 2,
+            "total": 3,
             "bar": {
               "accepted": 0,
-              "review": 0,
+              "review": 1,
               "running": 0,
               "todo": 3
             },
-            "leaves": 3,
+            "leaves": 4,
             "needYou": 0,
-            "toReview": 0
+            "toReview": 1
           },
           "blocked": [],
           "needsYou": false,
@@ -1108,5 +1206,84 @@
         }
       ]
     }
+  },
+  {
+    "op": "plan.start",
+    "args": {
+      "item": "nothing here",
+      "account": "claude"
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "plan.start",
+    "args": {
+      "item": "pb0001",
+      "account": "claude"
+    },
+    "data": {
+      "cwd": "@ROOT@/repo",
+      "prompt": "You are planning an item of the project \"Plans\". Break the item below into a tree of work items. Do not change any files.\n\n## Item 2: Phase B\n(no description)\n\n## Where it belongs\n- Plans the user keeps\n\n## Items already under it\n- 2.1 Draft in B (todo)\n- 2.2 Draft in B, too (todo)\n\n## How to size items\n- A leaf is work for one agent chat, roughly an hour or two.\n- At most four levels under the item.\n- Every leaf has acceptance criteria that can be checked.\n- Dependencies only where order matters.\n- Give each leaf a size: S (under an hour), M (an hour or two) or L (more; consider splitting it).\n\n## How to answer\nIf you have the `faustian` MCP tools, use create_items. Otherwise end your reply with one fenced block like this (two spaces per level):\n```faustian-items\n- Login page\n  Email and password sign-in on the web app.\n  - [ ] Signing in with a valid account lands on the dashboard.\n  size: M\n  after: Auth API\n  - Form validation\n    - [ ] A wrong password shows an error under the field.\n- Auth API\n  - [ ] The API returns a session token.\n```\nYour items arrive as drafts. The user edits them and accepts the plan; when the user asks you to change the plan, answer with the whole block again.\nWhen you must ask the user to choose before planning further, end your reply with a block like this, one question per line, its options after `|`:\n```faustian-choices\n1. How do customers pay by card? | POS device | Payment link | Both\n```",
+      "label": "▣ 2 Phase B",
+      "project": "plid01",
+      "item": "pb0001",
+      "account": "claude",
+      "role": "planner"
+    }
+  },
+  {
+    "op": "plan.start",
+    "args": {
+      "item": "pl0000",
+      "account": "claude"
+    },
+    "data": {
+      "cwd": "@ROOT@/repo",
+      "prompt": "You are planning the project \"Plans\". Break its goal below into a tree of work items. Do not change any files.\n\n## Goal: Plans the user keeps\nThe goal.\n\n## Items already under it\n- 1 Phase A (todo)\n- 2 Phase B (todo)\n- 3 Phase C, done (done)\n\n## How to size items\n- A leaf is work for one agent chat, roughly an hour or two.\n- At most four levels under the item.\n- Every leaf has acceptance criteria that can be checked.\n- Dependencies only where order matters.\n- Give each leaf a size: S (under an hour), M (an hour or two) or L (more; consider splitting it).\n\n## How to answer\nIf you have the `faustian` MCP tools, use create_items. Otherwise end your reply with one fenced block like this (two spaces per level):\n```faustian-items\n- Login page\n  Email and password sign-in on the web app.\n  - [ ] Signing in with a valid account lands on the dashboard.\n  size: M\n  after: Auth API\n  - Form validation\n    - [ ] A wrong password shows an error under the field.\n- Auth API\n  - [ ] The API returns a session token.\n```\nYour items arrive as drafts. The user edits them and accepts the plan; when the user asks you to change the plan, answer with the whole block again.\nWhen you must ask the user to choose before planning further, end your reply with a block like this, one question per line, its options after `|`:\n```faustian-choices\n1. How do customers pay by card? | POS device | Payment link | Both\n```",
+      "label": "▣ Plans the user keeps",
+      "project": "plid01",
+      "item": "pl0000",
+      "account": "claude",
+      "role": "planner"
+    }
+  },
+  {
+    "op": "review.start",
+    "args": {
+      "item": "pc0001",
+      "account": "claude",
+      "mayAccept": true
+    },
+    "data": {
+      "cwd": "@ROOT@/repo",
+      "prompt": "You are reviewing item 3 \"Phase C, done\" of the project \"Plans\". Another agent did the work. You are in its worktree; read the code and run what helps, but do not change files.\n\n## The item\nRead the plans back.\n\n## Acceptance criteria\n1. The versions come back in order. (the agent says: met, plan test passes)\n2. Nothing is lost. (the agent says: not met)\n\n## The agent's summary\nDone: versions read back; a test covers it.\n\n## How to answer\nIf you have the `faustian` MCP tools, use submit_review. Otherwise end your reply with lines like these:\n`ITEM: finding: high src/login.js:42 The error is shown as a toast, not under the field.` (severity: high, medium or low)\n`ITEM: verdict: accept` or `ITEM: verdict: reopen: <what must change>`\nYour verdict is applied.",
+      "label": "▣ Review 3 Phase C, done",
+      "project": "plid01",
+      "item": "pc0001",
+      "account": "claude",
+      "role": "reviewer",
+      "mayAccept": true
+    },
+    "file": "pc0001",
+    "text": "---\nid: pc0001\nparent: pl0000\norder: x\ntitle: \"Phase C, done\"\nstatus: toReview\nflags: []\nowner: agent claude\ncreatedBy: user\ncreated: 2026-12-20T10:00:00Z\nupdated: @NOW@\nrev: 5\n---\nRead the plans back.\n\n## Acceptance\n\n- [x] The versions come back in order.\n- [ ] Nothing is lost.\n\n## Result\n\nDone: versions read back; a test covers it.\n"
+  },
+  {
+    "op": "review.start",
+    "args": {
+      "item": "pc0001",
+      "account": "claude"
+    },
+    "data": {
+      "cwd": "@ROOT@/repo",
+      "prompt": "You are reviewing item 3 \"Phase C, done\" of the project \"Plans\". Another agent did the work. You are in its worktree; read the code and run what helps, but do not change files.\n\n## The item\nRead the plans back.\n\n## Acceptance criteria\n1. The versions come back in order. (the agent says: met, plan test passes)\n2. Nothing is lost. (the agent says: not met)\n\n## The agent's summary\nDone: versions read back; a test covers it.\n\n## How to answer\nIf you have the `faustian` MCP tools, use submit_review. Otherwise end your reply with lines like these:\n`ITEM: finding: high src/login.js:42 The error is shown as a toast, not under the field.` (severity: high, medium or low)\n`ITEM: verdict: accept` or `ITEM: verdict: reopen: <what must change>`\nYour verdict is a recommendation; the user decides.",
+      "label": "▣ Review 3 Phase C, done",
+      "project": "plid01",
+      "item": "pc0001",
+      "account": "claude",
+      "role": "reviewer",
+      "mayAccept": false
+    },
+    "file": "pc0001",
+    "text": "---\nid: pc0001\nparent: pl0000\norder: x\ntitle: \"Phase C, done\"\nstatus: toReview\nflags: []\nowner: agent claude\ncreatedBy: user\ncreated: 2026-12-20T10:00:00Z\nupdated: @NOW@\nrev: 5\n---\nRead the plans back.\n\n## Acceptance\n\n- [x] The versions come back in order.\n- [ ] Nothing is lost.\n\n## Result\n\nDone: versions read back; a test covers it.\n"
   }
 ]

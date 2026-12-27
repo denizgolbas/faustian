@@ -71,6 +71,17 @@ pub struct Bound {
     item: String,
 }
 
+impl Bound {
+    /// Item `item`'s entry in project `p`'s runtime file (`runtime_file`).
+    pub(super) fn new(p: &Project, runtime_file: PathBuf, item: &str) -> Self {
+        Bound {
+            runtime_file,
+            folder: p.folder.clone(),
+            item: item.to_string(),
+        }
+    }
+}
+
 /// The session id of chat `chat` is known (its agent opened or took up a session): its row in
 /// the item's runtime says it, as v2's window writes it, so v2 can take the chat up too.
 /// Nothing is written when the row says it already, or is gone.
@@ -291,7 +302,7 @@ fn text(args: &Map<String, Value>, key: &str, max: usize) -> String {
 }
 
 /// A runtime file as it is (`None`: not there), and as JSON (v2's `{folder, items}` when not).
-fn read_runtime(file: &Path, folder: &Path) -> (Option<Vec<u8>>, Map<String, Value>) {
+pub(super) fn read_runtime(file: &Path, folder: &Path) -> (Option<Vec<u8>>, Map<String, Value>) {
     let bytes = plain::read(file).ok();
     let parsed = bytes
         .as_deref()
@@ -309,7 +320,10 @@ fn read_runtime(file: &Path, folder: &Path) -> (Option<Vec<u8>>, Map<String, Val
 }
 
 /// The item's entry in a runtime, made as v2 makes it (`rt`) when it has none.
-fn item_entry<'a>(r: &'a mut Map<String, Value>, id: &str) -> &'a mut Map<String, Value> {
+pub(super) fn item_entry<'a>(
+    r: &'a mut Map<String, Value>,
+    id: &str,
+) -> &'a mut Map<String, Value> {
     let items = r
         .get_mut("items")
         .and_then(Value::as_object_mut)

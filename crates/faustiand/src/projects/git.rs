@@ -223,6 +223,48 @@ pub fn undo(home: &Path, w: &Worktree) {
     }
 }
 
+/// One file a branch changed (`git diff --name-status`): its status letter, its path, and the
+/// path it came from when it was renamed or copied.
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub status: String,
+    pub path: String,
+    pub from: Option<String>,
+}
+
+/// The files `branch` changed since it left `base` (v2's `changedFiles`); `None` when git cannot
+/// say (no repository, no such branch).
+pub fn changed_files(home: &Path, base: &str, branch: &str) -> Option<Vec<Change>> {
+    let out = ok(
+        home,
+        &["diff", "--name-status", "-M", &format!("{base}...{branch}")],
+    )
+    .ok()?;
+    Some(
+        out.split('\n')
+            .filter(|l| !l.is_empty())
+            .map(|line| {
+                let parts: Vec<&str> = line.split('\t').collect();
+                let status: String = parts[0].chars().take(1).collect();
+                let at = |i: usize| parts.get(i).copied().unwrap_or_default().to_string();
+                if status == "R" || status == "C" {
+                    Change {
+                        status,
+                        path: at(2),
+                        from: Some(at(1)),
+                    }
+                } else {
+                    Change {
+                        status,
+                        path: at(1),
+                        from: None,
+                    }
+                }
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +287,49 @@ mod tests {
             0,
             "nothing elsewhere"
         );
+    }
+
+    /// A branch's changes as v2 reads them: the status letter, a rename's new path and its old;
+    /// no answer where git has none.
+    #[test]
+    fn a_branchs_changes_are_read_as_v2_reads_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("repo");
+        std::fs::create_dir_all(&home).unwrap();
+        let git = |args: &[&str]| {
+            let o = run(&home, args).unwrap();
+            assert!(o.status.success(), "{args:?}: {o:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "test@example.invalid"]);
+        git(&["config", "user.name", "Test"]);
+        std::fs::write(
+            home.join("old.txt"),
+            "a long enough line to be found renamed\n",
+        )
+        .unwrap();
+        std::fs::write(home.join("keep.txt"), "one\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "first"]);
+        git(&["switch", "-q", "-c", "work"]);
+        git(&["mv", "old.txt", "new.txt"]);
+        std::fs::write(home.join("keep.txt"), "two\n").unwrap();
+        std::fs::write(home.join("ğ.txt"), "new\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "second"]);
+        let got = changed_files(&home, "main", "work").unwrap();
+        let said: Vec<(String, String, Option<String>)> = got
+            .into_iter()
+            .map(|c| (c.status, c.path, c.from))
+            .collect();
+        let row = |s: &str, p: &str, f: Option<&str>| (s.into(), p.into(), f.map(String::from));
+        assert!(said.contains(&row("M", "keep.txt", None)), "{said:?}");
+        assert!(
+            said.contains(&row("R", "new.txt", Some("old.txt"))),
+            "{said:?}"
+        );
+        assert_eq!(said.len(), 3, "{said:?}");
+        assert_eq!(changed_files(&home, "main", "nothing"), None);
     }
 
     /// v2's `slug` gives these (its own tests' cases and Turkish titles).

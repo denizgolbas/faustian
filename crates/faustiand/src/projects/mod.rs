@@ -22,6 +22,7 @@ pub mod model;
 pub mod plain;
 pub mod plan;
 pub mod prompt;
+pub mod roles;
 pub mod start;
 pub mod watch;
 pub mod write;
@@ -780,12 +781,17 @@ impl Project {
 
     /// The last lines of an item's log; a line that is not JSON is left out.
     fn read_log(&self, id: &str) -> Vec<Value> {
+        self.read_log_last(id, LOG_LINES)
+    }
+
+    /// The last `n` lines of an item's log (v2's `readLog`); a line that is not JSON is left out.
+    pub(crate) fn read_log_last(&self, id: &str, n: usize) -> Vec<Value> {
         let Ok(bytes) = plain::read(&self.dir.join("items").join(format!("{id}.log.jsonl"))) else {
             return Vec::new();
         };
         let text = String::from_utf8_lossy(&bytes);
         let lines: Vec<&str> = text.split('\n').filter(|l| !l.is_empty()).collect();
-        lines[lines.len().saturating_sub(LOG_LINES)..]
+        lines[lines.len().saturating_sub(n)..]
             .iter()
             .filter_map(|l| serde_json::from_str::<Value>(l).ok())
             .filter(|v| !v.is_null())
