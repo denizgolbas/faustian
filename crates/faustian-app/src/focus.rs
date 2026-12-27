@@ -127,13 +127,16 @@ pub enum AppAction {
     Split,
     /// The terminal drawer open, its terminal with the keyboard; again, closed.
     ToggleDrawer,
+    /// The keyboard to the other pane (next or previous: with two panes, the other one).
+    OtherPane,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
 /// for yet (they are still reported as an `action` event line). The chords come from the
 /// table (`s1-focus/keys/`), not from here: in `klavye` these are ⌘. (`agent.stop`), ⌘W
 /// (`pane.close`), ⌘Q (`app.quit`), ⌘1…⌘9 (`agent.goto {index}`), ⌘N (`agent.new`), ⌘J
-/// or ⌘⇧J (`chat.new`) and ⌘\ (`pane.split`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
+/// or ⌘⇧J (`chat.new`), ⌘\ (`pane.split`), ⌥⌘→ / ⌥⌘← (`pane.focusNext` /
+/// `pane.focusPrev`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
 /// composer instead), `plan03` binds it to ⌘J.
 ///
 /// With one window and one pane, closing the pane and quitting are both "close the window".
@@ -149,6 +152,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "chat.search" => Some(AppAction::Search),
         "pane.split" => Some(AppAction::Split),
         "drawer.toggle" => Some(AppAction::ToggleDrawer),
+        "pane.focusNext" | "pane.focusPrev" => Some(AppAction::OtherPane),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
             .filter(|n| *n >= 1)
@@ -823,6 +827,15 @@ mod tests {
         );
         // ⌘\: the chat shown before beside the shown one.
         assert_eq!(action(&key(&mut f, "cmd-\\")), Some(AppAction::Split));
+        // ⌥⌘→ and ⌥⌘←: the other pane.
+        assert_eq!(
+            action(&key(&mut f, "alt-cmd-right")),
+            Some(AppAction::OtherPane)
+        );
+        assert_eq!(
+            action(&key(&mut f, "alt-cmd-left")),
+            Some(AppAction::OtherPane)
+        );
         // Bound in the table, nothing in the app yet; and not bound at all.
         assert_eq!(action(&key(&mut f, "cmd-k")), None);
         assert_eq!(key(&mut f, "cmd-b"), vec![]);
