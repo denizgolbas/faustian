@@ -2430,6 +2430,41 @@ pub fn item_edit_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
     )
 }
 
+/// What a reopened item's answer says of its comment when it reached no agent (`item.reopen`,
+/// `item.setStatus` to reopened: the hub sends it to the item's last worker chat, #853): no chat
+/// worked on the item (`sent: null`), or it could not be sent there (`notSent {message,
+/// detail}`, its words as `item.continue`'s). `None` when it went (`sent {chat, resumed}`), or
+/// the answer says nothing of it (another status).
+pub fn reopen_unsent(answer: &Value) -> Option<String> {
+    let o = answer.as_object()?;
+    if !o.get("sent").is_some_and(Value::is_null) {
+        return None;
+    }
+    match o.get("notSent").filter(|n| !n.is_null()) {
+        Some(n) => {
+            let (detail, text) = (&n["detail"], n["message"].as_str().unwrap_or_default());
+            let why = item_continue_refusal(detail, text)
+                .or_else(|| refusal(detail))
+                .unwrap_or_else(|| text.to_string());
+            Some(format!(
+                "{} {why}",
+                say(
+                    "Madde yeniden açıldı ama yorum ajanına gidemedi:",
+                    "The item was reopened, but the comment did not reach its agent:"
+                )
+            ))
+        }
+        None => Some(
+            say(
+                "Madde yeniden açıldı; üzerinde çalışmış bir sohbet olmadığı için yorum hiçbir \
+                 ajana gitmedi.",
+                "The item was reopened; no chat worked on it, so the comment reached no agent.",
+            )
+            .to_string(),
+        ),
+    }
+}
+
 /// Why `item.continue` ("Sürdür") was refused, in the user's language: no chat worked on the
 /// item yet, its chat is gone with no session to take up, no account is known to take it up
 /// with; the account's sign-in or what this computer lacks as for a start. `None` for the

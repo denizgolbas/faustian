@@ -254,19 +254,16 @@ enum Waiting {
     ReviewProjects,
     /// `project.snapshot` of this project for the review.
     ReviewSnapshot(String),
-    /// The review's `item.accept` or `item.reopen` for this chat's item, in this project; a
-    /// reopening's notes (`note`) then go to the chat.
+    /// The review's `item.accept` or `item.reopen` for this chat's item, in this project (the
+    /// hub sends a reopening's comment to the item's chat).
     ReviewDecide {
         chat: String,
         project: String,
-        note: Option<String>,
     },
 }
 
 /// The most projects the review reads for the open chats' work items.
 pub const REVIEW_PROJECTS_MAX: usize = 10;
-/// What a reopened item's agent is told before the review's notes.
-pub const REOPENED: &str = "İş yeniden açıldı. İnceleme notlarım:";
 
 /// The most `chat.page`s (of 200 items) read for a chat's changed files.
 pub const CHANGES_PAGES_MAX: u32 = 50;
@@ -1394,20 +1391,16 @@ impl ShellPane {
                 if let Some(rev) = item["rev"].as_i64() {
                     args["expectRev"] = json!(rev);
                 }
-                let (op, note) = if accept {
-                    ("item.accept", None)
+                let op = if accept {
+                    "item.accept"
                 } else {
                     args["comment"] = json!(text);
-                    ("item.reopen", Some(text))
+                    "item.reopen"
                 };
                 self.shell.review.deciding = Some(chat.clone());
                 self.shell.review.note = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
-                let why = Waiting::ReviewDecide {
-                    chat,
-                    project,
-                    note,
-                };
+                let why = Waiting::ReviewDecide { chat, project };
                 out.push(self.call(op, args, why));
                 out
             }
@@ -2001,35 +1994,19 @@ impl ShellPane {
                         }
                         self.state().into_iter().collect()
                     }
-                    // Written: a reopened item's agent is told what must change. Not written:
-                    // why, above the buttons. The item is read again either way (its status, or
-                    // its revision changed meanwhile).
-                    (
-                        Waiting::ReviewDecide {
-                            chat,
-                            project,
-                            note,
-                        },
-                        result,
-                    ) => {
+                    // Written: the hub told a reopened item's agent what must change; said above
+                    // the buttons when it could not. Not written: why, there. The item is read
+                    // again either way (its status, its revision changed meanwhile, or the chat
+                    // that took its session up).
+                    (Waiting::ReviewDecide { chat, project }, result) => {
                         self.shell.review.deciding = None;
-                        let mut out = Vec::new();
-                        match result {
-                            Ok(_) => {
-                                if let Some(note) = note {
-                                    out.push(self.call(
-                                        "chat.send",
-                                        json!({ "chat": chat, "text": format!("{REOPENED}\n{note}") }),
-                                        Waiting::Continue(chat.clone()),
-                                    ));
-                                }
-                            }
-                            Err(text) => {
-                                self.shell.review.note =
-                                    Some(json!({ "chat": chat, "text": text }));
-                            }
-                        }
-                        out.extend(self.state());
+                        let said = match result {
+                            Ok(v) => state::reopen_unsent(&v),
+                            Err(text) => Some(text),
+                        };
+                        self.shell.review.note =
+                            said.map(|text| json!({ "chat": chat, "text": text }));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
                         out.extend(self.read_review_snapshot(project));
                         out
                     }
@@ -2207,7 +2184,12 @@ impl ShellPane {
                         if pj.pick.as_deref() != Some(project.as_str()) {
                             return vec![];
                         }
-                        pj.note = result.err().map(|text| json!({"item": item, "text": text}));
+                        // Reopened, its comment that reached no agent is said too.
+                        let said = match result {
+                            Ok(v) => state::reopen_unsent(&v),
+                            Err(text) => Some(text),
+                        };
+                        pj.note = said.map(|text| json!({"item": item, "text": text}));
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         out.push(self.read_snapshot(project));
                         out

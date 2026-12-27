@@ -4431,6 +4431,82 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
     assert!(state_of(&out)["areaData"]["projects"]["note"].is_null());
 }
 
+/// A reopened item's comment goes to its agent's chat by the hub (#853), not by the pane: the
+/// projects view's "Yeniden aç" says nothing when it went, and says so when it reached no agent
+/// (no chat worked on the item; or it could not be sent, why in the page's words). The item's
+/// status is written either way, and the project read again.
+#[test]
+fn a_reopened_items_comment_that_reached_no_agent_is_said_by_the_item() {
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1},
+            {"id": "k1", "parent": "r", "status": "toReview", "rev": 4}]})),
+    });
+    let reopened = |p: &mut ShellPane, answer: Value| -> Value {
+        let out = p.on_page(&area(
+            json!({"op": "itemStatus", "item": "k1", "to": "reopened",
+            "comment": "testleri ekle"}),
+        ));
+        let c = calls(&out)[0];
+        assert_eq!(
+            (c.op, &c.args["comment"]),
+            ("item.reopen", &json!("testleri ekle"))
+        );
+        let out = p.on_hub(HubIn::Reply {
+            tag: c.tag.unwrap(),
+            result: Ok(answer),
+        });
+        let ops: Vec<&str> = calls(&out).iter().map(|c| c.op).collect();
+        assert_eq!(ops, ["project.snapshot"], "nothing sent by the pane");
+        state_of(&out)["areaData"]["projects"]["note"].clone()
+    };
+    let brief = |extra: Value| {
+        let mut b = json!({"project": "p2", "id": "k1", "status": "reopened", "rev": 5});
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    assert_eq!(
+        reopened(
+            &mut p,
+            brief(json!({"sent": {"chat": "w:c9", "resumed": "open"}}))
+        ),
+        Value::Null
+    );
+    assert_eq!(
+        reopened(&mut p, brief(json!({"sent": null}))),
+        json!({"item": "k1", "text": "Madde yeniden açıldı; üzerinde çalışmış bir sohbet olmadığı \
+            için yorum hiçbir ajana gitmedi."})
+    );
+    assert_eq!(
+        reopened(
+            &mut p,
+            brief(
+                json!({"sent": null, "notSent": {"message": "which account? give account",
+                "detail": {"code": "account_missing", "args": {}}}})
+            )
+        ),
+        json!({"item": "k1", "text": "Madde yeniden açıldı ama yorum ajanına gidemedi: Maddenin \
+            hangi hesapla çalıştığı bilinmiyor; sohbeti sürdürülemez. Ajanı yeniden başlat."})
+    );
+    // No code: the hub's words.
+    assert_eq!(
+        reopened(
+            &mut p,
+            brief(json!({"sent": null, "notSent": {"message": "disk full", "detail": null}}))
+        )["text"],
+        "Madde yeniden açıldı ama yorum ajanına gidemedi: disk full"
+    );
+}
+
 /// The projects view's "Ajan başlat" (`itemStart`): `item.start` with the project's folders,
 /// the revision the page showed and the account picked (none: the one the item used last). One
 /// at a time, with the item's buttons waiting. Started: its chat is shown in the chats' view, and
@@ -5452,24 +5528,22 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
                 "comment": "a.rs:3 — boş kalmasın"})
         )
     );
+    // The hub sent the comment to the item's chat (#853): the pane sends nothing, says nothing.
     let out = p.on_hub(HubIn::Reply {
         tag: c[0].tag.unwrap(),
-        result: Ok(json!({"project": "p1", "id": "ab12cd", "status": "reopened", "rev": 6})),
+        result: Ok(
+            json!({"project": "p1", "id": "ab12cd", "status": "reopened", "rev": 6,
+            "sent": {"chat": "hub:4", "resumed": "open"}}),
+        ),
     });
     assert!(state_of(&out)["areaData"]["review"]["note"].is_null());
     let c = calls(&out);
-    assert_eq!(c.len(), 2);
     assert_eq!(
-        (c[0].op, &c[0].args),
-        (
-            "chat.send",
-            &json!({"chat": "hub:4",
-                "text": "İş yeniden açıldı. İnceleme notlarım:\na.rs:3 — boş kalmasın"})
-        )
+        c.iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["project.snapshot"]
     );
-    assert_eq!(c[1].op, "project.snapshot");
     let out = p.on_hub(HubIn::Reply {
-        tag: c[1].tag.unwrap(),
+        tag: c[0].tag.unwrap(),
         result: Ok(snapshot("reopened", 6)),
     });
     let item = &state_of(&out)["areaData"]["review"]["item"];
