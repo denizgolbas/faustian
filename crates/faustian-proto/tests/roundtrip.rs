@@ -524,7 +524,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!((row.tool, row.grant, row.agents), (None, "ui", false));
     let setting = serde_json::json!({"reach": "linked"});
     assert_eq!(check_args("reach.set", Some(&setting)), "");
-    assert_eq!(check_data("reach.get", Some(&setting)), "");
+    // With the pairs the user let reach each other for good.
+    let saved = serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]]});
+    assert_eq!(check_data("reach.get", Some(&saved)), "");
+    assert_ne!(
+        check_data("reach.get", Some(&setting)),
+        "",
+        "always is said"
+    );
     assert_ne!(
         check_args(
             "reach.set",
@@ -666,6 +673,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(stopped.code.as_deref(), Some("stopped_by"));
     assert_eq!(stopped.args.unwrap()["name"], "Chat 3");
+    // The hub's card asking whether an agent may reach the chat: a permission question with a
+    // code and its words' values.
+    let card: faustian_proto::generated::types::PermissionItem =
+        serde_json::from_value(serde_json::json!({"kind": "permission", "id": "i-6",
+            "title": "Chat 1 wants to read this chat's messages.", "code": "reach_ask",
+            "args": {"from": "hub:1", "fromName": "Chat 1", "op": "read"},
+            "options": [{"id": "allow_hour", "kind": "allow_once"},
+                {"id": "allow_always", "kind": "allow_always"}, {"id": "reject", "kind": "reject_once"}],
+            "state": "expired", "decision": "reject_once", "decidedBy": "timeout"}))
+        .unwrap();
+    assert_eq!(card.code.as_deref(), Some("reach_ask"));
+    assert_eq!(card.args.unwrap()["op"], "read");
     // A turn failed because the account's sign-in ended: how to sign in again.
     let again: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-4",

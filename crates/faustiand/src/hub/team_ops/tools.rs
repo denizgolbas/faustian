@@ -153,14 +153,14 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-        let reach = self.setting();
+        let seen = self.seen();
         let (key, running, by) = {
             let chats = self.chats.lock().unwrap();
             let by = chats
                 .get(me)
                 .map(|e| e.chat.nickname.clone())
                 .ok_or_else(team_off)?;
-            let target = target(&chats, me, reach, name)?;
+            let target = target(&chats, me, &seen, name)?;
             if target.chat.key == me {
                 return Err(Notice::new(
                     "team_own_chat",
@@ -213,10 +213,10 @@ impl Hub {
             .and_then(Value::as_bool)
             .ok_or_else(|| bad("on", "on is true (set the mark) or false (clear it)."))?;
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-        let reach = self.setting();
+        let seen = self.seen();
         let key = {
             let chats = self.chats.lock().unwrap();
-            let target = target(&chats, me, reach, name)?;
+            let target = target(&chats, me, &seen, name)?;
             if target.chat.closed {
                 return Err(closed(&target.chat.key));
             }
@@ -262,10 +262,10 @@ impl Hub {
             ));
         }
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-        let reach = self.setting();
+        let seen = self.seen();
         let (key, agent, sid, rows) = {
             let chats = self.chats.lock().unwrap();
-            let target = target(&chats, me, reach, name)?;
+            let target = target(&chats, me, &seen, name)?;
             let key = target.chat.key.clone();
             if target.chat.closed {
                 return Err(closed(&key));

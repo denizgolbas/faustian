@@ -372,8 +372,9 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The team messages waiting for their answers (locked after `chats`, never before).
     team: Mutex<team_ops::State>,
-    /// The user's reach setting ([`crate::reach_file`]; locked alone, or after `chats`).
-    reach: Mutex<crate::reach::Reach>,
+    /// The user's reach setting and what the user said on cards ([`crate::reach_file`],
+    /// [`team_ops::ask`]; locked alone, or after `chats`).
+    reach: Mutex<team_ops::ask::ReachNow>,
     /// The connections that made a call, by `welcome.client` (only with `test_ops`).
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
@@ -593,6 +594,17 @@ fn tool_detail(tool_call: &Value) -> String {
         .find_map(|k| tool_call["rawInput"][*k].as_str())
         .unwrap_or("")
         .to_string()
+}
+
+/// Whether the chat's state says its agent is at work: starting, in a turn, or asking a question
+/// of its own. A chat that only shows a card asking the user whether another agent may reach it
+/// ([`team_ops::ask`]) is not: its agent is idle.
+fn at_work_state(e: &Entry) -> bool {
+    match e.chat.state.as_str() {
+        "starting" | "running" => true,
+        "permission" => e.session.busy || !e.session.perms.is_empty(),
+        _ => false,
+    }
 }
 
 /// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
@@ -1223,7 +1235,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             team: Mutex::new(team_ops::State::default()),
-            reach: Mutex::new(crate::reach_file::load(root)),
+            reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             terms: {
@@ -1346,6 +1358,7 @@ impl Hub {
             session.saved_session = s.session_id.clone();
             session.real_folder = real_folder;
             let mut chat = Chat::from_saved(s, self.epoch);
+            team_ops::ask::expire_on_load(&mut chat);
             chat.saver = Some(self.save_wanted.clone());
             chats.insert(chat.key.clone(), Entry { chat, session });
         }
@@ -1686,8 +1699,7 @@ impl Hub {
             if transcript.is_empty() {
                 return Err(bad("the chat has nothing to hand over yet"));
             }
-            let busy = matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
-                || !e.session.queue.is_empty();
+            let busy = at_work_state(e) || !e.session.queue.is_empty();
             if summary && busy {
                 return Err(refused(
                     ErrorCode::BadArgs,
@@ -1825,10 +1837,7 @@ impl Hub {
                     .as_ref()
                     .and_then(|h| h.summary)
                     .unwrap_or(0);
-                let waiting =
-                    matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
-                        || e.session.busy
-                        || !e.session.queue.is_empty();
+                let waiting = at_work_state(e) || e.session.busy || !e.session.queue.is_empty();
                 if waiting {
                     continue;
                 }
@@ -2380,6 +2389,7 @@ impl Hub {
                 .remove(n)
                 .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
         }
+        self.cancel_cards(&mut chats, &key);
         let mut e = chats.remove(&key).expect("found above");
         self.team_cut(&mut chats, &key, true);
         team_ops::starter_closed(&mut chats, &key, true);
@@ -2636,10 +2646,7 @@ impl Hub {
         if e.chat.closed {
             return Ok(json!({"chat": e.chat.key, "closed": true}));
         }
-        let s = &e.session;
-        let at_work = s.busy
-            || has_waiting(s)
-            || matches!(e.chat.state.as_str(), "starting" | "running" | "permission");
+        let at_work = e.session.busy || has_waiting(&e.session) || at_work_state(e);
         if at_work && !stop {
             return Err(HubError::new(
                 ErrorCode::NeedsConfirm,
@@ -2648,6 +2655,7 @@ impl Hub {
         }
         let key = e.chat.key.clone();
         self.team_cut(&mut chats, &key, true);
+        self.cancel_cards(&mut chats, &key);
         let e = chats.get_mut(&key).expect("found above");
         cancel_perms(e);
         let agent = e.session.agent.take();
@@ -3242,7 +3250,9 @@ impl Hub {
     }
 
     /// `permission.answer`: the user's choice for an open permission question.
-    fn answer_permission(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+    /// A card asking whether an agent may reach the chat ([`team_ops::ask`]) is answered there:
+    /// by the app's own connection only.
+    fn answer_permission(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| {
             args.get(k)
                 .and_then(Value::as_str)
@@ -3252,6 +3262,9 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::find(&mut chats, name)
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no chat {name:?}")))?;
+        if !e.session.perms.contains_key(item) {
+            return self.answer_reach(conn, e, item, option);
+        }
         let &(perm, n) = e.session.perms.get(item).ok_or_else(|| {
             HubError::new(
                 ErrorCode::NotFound,
@@ -3395,7 +3408,7 @@ impl Handler for Hub {
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
-            "permission.answer" => self.answer_permission(&args),
+            "permission.answer" => self.answer_permission(conn, &args),
             "usage.history" => Ok(tokio::task::block_in_place(|| {
                 crate::usage::history(
                     &self.root,
@@ -3452,7 +3465,14 @@ impl Handler for Hub {
 impl Hub {
     /// `reach.get`: the user's reach setting ([`crate::reach`]).
     fn reach_now(&self) -> Value {
-        json!({"reach": self.reach.lock().unwrap().word()})
+        let r = self.reach.lock().unwrap();
+        let always: Vec<[&str; 2]> = r
+            .saved
+            .always
+            .iter()
+            .map(|(a, b)| [a.as_str(), b.as_str()])
+            .collect();
+        json!({"reach": r.saved.reach.word(), "always": always})
     }
 
     /// `reach.set`: the user's only. Refused to any connection but the app's own (role `ui`):
@@ -3479,7 +3499,15 @@ impl Hub {
                 ),
             )
         })?;
-        crate::reach_file::save(&self.root, reach).map_err(|e| match e {
+        // One write at a time; the file gets the pairs the user allowed for good as they are.
+        let _saving = team_ops::ask::SAVING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let saved = crate::reach_file::Saved {
+            reach,
+            ..self.reach.lock().unwrap().saved.clone()
+        };
+        crate::reach_file::save(&self.root, &saved).map_err(|e| match e {
             crate::reach_file::SaveError::Unreadable(why) => refused(
                 ErrorCode::Failed,
                 Notice::new(
@@ -3499,7 +3527,7 @@ impl Hub {
                 ),
             ),
         })?;
-        *self.reach.lock().unwrap() = reach;
+        self.reach.lock().unwrap().saved.reach = reach;
         (self.say)("reach.set", json!({"reach": word}));
         Ok(self.reach_now())
     }
@@ -3571,7 +3599,7 @@ impl Hub {
             let running = chats
                 .values()
                 .filter(|e| e.chat.account == id && !e.chat.closed)
-                .filter(|e| matches!(e.chat.state.as_str(), "starting" | "running" | "permission"))
+                .filter(|e| at_work_state(e))
                 .count();
             let seen = latest(Some(&id)).unwrap_or_else(|| any.clone());
             let model = seen.iter().find(|o| is_model_option(o));

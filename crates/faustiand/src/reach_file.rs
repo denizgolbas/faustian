@@ -1,36 +1,70 @@
 //! The user's reach setting ([`crate::reach::Reach`]) on disk: `<root>/reach.json`, a 0600 file
 //! written through a temporary file and a rename ([`crate::private_file`]),
-//! `{"v": 1, "reach": "ask" | "linked" | "all"}`. Only the app's own connection (role `ui`)
-//! changes it (`reach.set`): no agent, no MCP tool and no CLI does. A file that is missing,
-//! unreadable or says something else is the default (`ask`): a broken file never lets an agent
-//! reach more. One that is there but cannot be read is not written over ([`SaveError::Unreadable`]):
-//! it stays as it is for the user to see.
+//! `{"v": 1, "reach": "ask" | "linked" | "all", "always": [["hub:1", "hub:3"], …]}`: the setting,
+//! and the pairs of chats the user let reach each other for good ("Always allow" on a card:
+//! the file is the user's to read and change). Only the app's own connection (role `ui`) changes
+//! it (`reach.set`, a card's answer): no agent, no MCP tool and no CLI does. A file that is
+//! missing, unreadable or says something else is the default (`ask`, no pairs): a broken file
+//! never lets an agent reach more. One that is there but cannot be read is not written over
+//! ([`SaveError::Unreadable`]): it stays as it is for the user to see.
 
 use crate::reach::Reach;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
 pub const FILE: &str = "reach.json";
 
+/// Two chats' keys, the smaller first: a pair is the same whichever asked.
+pub type Pair = (String, String);
+
+/// The pair of `a` and `b`.
+pub fn pair(a: &str, b: &str) -> Pair {
+    if a <= b {
+        (a.to_string(), b.to_string())
+    } else {
+        (b.to_string(), a.to_string())
+    }
+}
+
+/// What the file says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Saved {
+    pub reach: Reach,
+    pub always: BTreeSet<Pair>,
+}
+
 /// What the file says: none when it is not there; an error when it is there but cannot be read
-/// or says no setting.
-fn read(root: &Path) -> Result<Option<Reach>, String> {
+/// or says no setting. A pair that is not two different keys is left out.
+fn read(root: &Path) -> Result<Option<Saved>, String> {
     let bytes = match std::fs::read(root.join(FILE)) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
     let v: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    v["reach"]
+    let reach = v["reach"]
         .as_str()
         .and_then(Reach::from_word)
-        .map(Some)
-        .ok_or_else(|| "it says no setting (ask, linked or all)".to_string())
+        .ok_or_else(|| "it says no setting (ask, linked or all)".to_string())?;
+    let always = v["always"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| match p.as_array()?.as_slice() {
+            [a, b] => {
+                let (a, b) = (a.as_str()?, b.as_str()?);
+                (!a.is_empty() && !b.is_empty() && a != b).then(|| pair(a, b))
+            }
+            _ => None,
+        })
+        .collect();
+    Ok(Some(Saved { reach, always }))
 }
 
-/// The setting the file says; the default when it says none.
-pub fn load(root: &Path) -> Reach {
+/// What the file says; the default when it says nothing.
+pub fn load(root: &Path) -> Saved {
     read(root).ok().flatten().unwrap_or_default()
 }
 
@@ -41,11 +75,17 @@ pub enum SaveError {
     Io(io::Error),
 }
 
-/// Writes `reach` to the file, unless one is there that cannot be read.
-pub fn save(root: &Path, reach: Reach) -> Result<(), SaveError> {
+/// Writes `saved` to the file, unless one is there that cannot be read.
+pub fn save(root: &Path, saved: &Saved) -> Result<(), SaveError> {
     read(root).map_err(SaveError::Unreadable)?;
-    let body = serde_json::to_vec_pretty(&json!({"v": 1, "reach": reach.word()}))
-        .map_err(|e| SaveError::Io(e.into()))?;
+    let always: Vec<[&str; 2]> = saved
+        .always
+        .iter()
+        .map(|(a, b)| [a.as_str(), b.as_str()])
+        .collect();
+    let body =
+        serde_json::to_vec_pretty(&json!({"v": 1, "reach": saved.reach.word(), "always": always}))
+            .map_err(|e| SaveError::Io(e.into()))?;
     crate::private_file::write_private(&root.join(FILE), &body).map_err(SaveError::Io)
 }
 
@@ -53,13 +93,21 @@ pub fn save(root: &Path, reach: Reach) -> Result<(), SaveError> {
 mod tests {
     use super::*;
 
+    fn with(reach: Reach, always: &[(&str, &str)]) -> Saved {
+        Saved {
+            reach,
+            always: always.iter().map(|(a, b)| pair(a, b)).collect(),
+        }
+    }
+
     #[test]
     fn the_setting_is_kept_and_a_broken_file_is_the_default() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
-        assert_eq!(load(&root), Reach::Ask);
-        save(&root, Reach::All).unwrap();
-        assert_eq!(load(&root), Reach::All);
+        assert_eq!(load(&root), Saved::default());
+        assert_eq!(load(&root).reach, Reach::Ask);
+        save(&root, &with(Reach::All, &[])).unwrap();
+        assert_eq!(load(&root), with(Reach::All, &[]));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -69,14 +117,27 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
-        save(&root, Reach::Linked).unwrap();
-        assert_eq!(load(&root), Reach::Linked);
+        // The pairs the user let reach each other for good, whichever asked.
+        save(&root, &with(Reach::Linked, &[("hub:3", "hub:1")])).unwrap();
+        assert_eq!(load(&root), with(Reach::Linked, &[("hub:1", "hub:3")]));
+        let v: Value = serde_json::from_slice(&std::fs::read(root.join(FILE)).unwrap()).unwrap();
+        assert_eq!(v["always"], json!([["hub:1", "hub:3"]]));
+        // A pair that is not two different keys is left out.
+        std::fs::write(
+            root.join(FILE),
+            r#"{"reach": "ask", "always": [["hub:1"], ["hub:2", "hub:2"], ["hub:4", 5], ["hub:5", "hub:4"]]}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&root), with(Reach::Ask, &[("hub:4", "hub:5")]));
         for broken in ["", "{", r#"{"reach": "everything"}"#, r#"{"reach": 1}"#] {
             std::fs::write(root.join(FILE), broken).unwrap();
-            assert_eq!(load(&root), Reach::Ask, "{broken:?}");
+            assert_eq!(load(&root), Saved::default(), "{broken:?}");
             // Not written over: it stays for the user to see.
             assert!(
-                matches!(save(&root, Reach::All), Err(SaveError::Unreadable(_))),
+                matches!(
+                    save(&root, &with(Reach::All, &[])),
+                    Err(SaveError::Unreadable(_))
+                ),
                 "{broken:?}"
             );
             assert_eq!(std::fs::read_to_string(root.join(FILE)).unwrap(), broken);
