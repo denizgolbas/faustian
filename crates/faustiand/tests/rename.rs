@@ -145,12 +145,32 @@ async fn a_chat_is_renamed_and_keeps_its_name() {
         Some(ErrorCode::NotFound)
     );
 
-    // Saved with the chat: a new hub has the new name.
+    // The title its agent gives it is said beside its name, which stays.
+    c.call_raw("chat.send", json!({"chat": "hub:1", "text": "titled"}))
+        .await
+        .unwrap();
+    let titled = list_until(&mut events, |l| {
+        l.iter()
+            .any(|r| r["key"] == "hub:1" && r["agentTitle"] == "Fix the login page")
+    })
+    .await;
+    assert_eq!(titled[0]["nickname"], "Notes", "{titled:?}");
+    let page = c
+        .call_raw("chat.page", json!({"chat": "hub:1"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&page["meta"]["nickname"], &page["meta"]["agentTitle"]),
+        (&json!("Notes"), &json!("Fix the login page"))
+    );
+
+    // Saved with the chat: a new hub has the new name, and the agent's title.
     drop(events);
     stop(c, &root).await;
     let c = HubClient::connect(opts(&root)).await.unwrap();
     let list = c.call_raw("chats.list", json!({})).await.unwrap();
     assert_eq!(list[0]["nickname"], "Notes");
+    assert_eq!(list[0]["agentTitle"], "Fix the login page");
     stop(c, &root).await;
 }
 

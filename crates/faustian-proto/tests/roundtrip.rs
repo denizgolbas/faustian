@@ -268,6 +268,16 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "folder": "/w/app-2/src", "project": "app", "projectPath": "/code/app",
         "branch": "faustian/app-2"});
     same::<ChatSummary>(&project, "a row with its project");
+    // The title its agent gave it, beside its name, in its row and its meta.
+    let titled = serde_json::json!({"key": "hub:3", "nickname": "Sohbet 3", "state": "idle",
+        "agentTitle": "Fix the login page"});
+    same::<ChatSummary>(&titled, "a row with its agent's title");
+    let typed: ChatSummary = serde_json::from_value(titled).unwrap();
+    assert_eq!(typed.agent_title.as_deref(), Some("Fix the login page"));
+    same::<ChatMeta>(
+        &serde_json::json!({"nickname": "Sohbet 3", "state": "idle", "agentTitle": "Fix it"}),
+        "a meta with its agent's title",
+    );
     let typed: ChatSummary = serde_json::from_value(project).unwrap();
     assert_eq!(
         (typed.project_path.as_deref(), typed.branch.as_deref()),

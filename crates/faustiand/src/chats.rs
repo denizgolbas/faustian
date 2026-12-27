@@ -162,6 +162,9 @@ pub struct Chat {
     /// comes back from disk, and again each time a turn ends (its agent may have switched the
     /// branch); not saved.
     pub project: Option<crate::places::Project>,
+    /// The title its agent gave it (Claude's adapter's `session_info_update`): said beside its
+    /// name (`agentTitle`), never in place of it; saved.
+    pub agent_title: Option<String>,
 }
 
 impl Chat {
@@ -208,6 +211,7 @@ impl Chat {
             team_depth: 0,
             saver: None,
             project,
+            agent_title: None,
         }
     }
 
@@ -242,6 +246,7 @@ impl Chat {
             _ => None,
         };
         c.resets_at = s.resets_at.filter(|_| c.stop == Some("limit"));
+        c.agent_title = s.agent_title;
         c
     }
 
@@ -272,6 +277,7 @@ impl Chat {
                 self.stop.map(str::to_string)
             },
             resets_at: self.resets_at.filter(|_| !self.at_work()),
+            agent_title: self.agent_title.clone(),
         }
     }
 
@@ -293,6 +299,9 @@ impl Chat {
             "canSteer": self.can_steer,
             "outcome": self.outcome(),
         });
+        if let Some(t) = &self.agent_title {
+            m["agentTitle"] = json!(t);
+        }
         if self.queued_attachments.iter().any(|a| !a.is_empty()) {
             let counts: Vec<usize> = (0..self.queued.len())
                 .map(|i| self.queued_attachments.get(i).map_or(0, Vec::len))
@@ -489,6 +498,9 @@ impl Chat {
         }
         if let Some(t) = self.title() {
             row["title"] = json!(t);
+        }
+        if let Some(t) = &self.agent_title {
+            row["agentTitle"] = json!(t);
         }
         if let Some(p) = self.open_permission() {
             row["permission"] = p;
@@ -995,6 +1007,17 @@ impl Chat {
     }
 
     /// Another nickname: a delta with the meta (a name is no activity, so `lastActivity` stays).
+    /// The title its agent gave it now (cut to [`TITLE_MAX`] characters; an empty one is none):
+    /// a delta with the meta when it changed. Its name stays as it is.
+    pub fn set_agent_title(&mut self, title: &str) {
+        let t: String = title.trim().chars().take(TITLE_MAX).collect();
+        let t = (!t.is_empty()).then_some(t);
+        if self.agent_title != t {
+            self.agent_title = t;
+            self.meta_changed();
+        }
+    }
+
     pub fn rename(&mut self, nickname: &str) {
         if self.nickname == nickname {
             return;
@@ -1094,6 +1117,30 @@ mod tests {
             act(&mut c);
             assert!(c.last_activity > 5, "activity");
         }
+    }
+
+    #[test]
+    fn the_agents_title_is_said_beside_the_name() {
+        let mut c = chat();
+        let name = c.nickname.clone();
+        assert!(c.summary().get("agentTitle").is_none() && c.meta().get("agentTitle").is_none());
+        let seq = c.seq;
+        c.set_agent_title("  Fix the login page ");
+        assert_eq!(
+            (&c.summary()["agentTitle"], &c.meta()["agentTitle"]),
+            (&json!("Fix the login page"), &json!("Fix the login page"))
+        );
+        assert_eq!(c.nickname, name, "the name stays");
+        assert_eq!(c.seq, seq + 1, "a delta with the meta");
+        c.set_agent_title("Fix the login page");
+        assert_eq!(c.seq, seq + 1, "the same again is no delta");
+        c.set_agent_title(&"x".repeat(300));
+        assert_eq!(c.agent_title.as_ref().unwrap().len(), TITLE_MAX);
+        c.set_agent_title("  ");
+        assert_eq!(c.agent_title, None, "an empty one is none");
+        c.set_agent_title("Again");
+        let back = Chat::from_saved(c.to_saved(None), 1);
+        assert_eq!(back.agent_title.as_deref(), Some("Again"), "saved");
     }
 
     #[test]
