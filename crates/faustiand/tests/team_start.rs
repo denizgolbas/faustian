@@ -413,3 +413,116 @@ async fn the_user_turns_a_team_off_and_stops_a_team_down_its_chain() {
     }
     stop(c, &root).await;
 }
+
+/// Faustian 2's account groups (`mcp-agents.test.js`, "an agent starts agents only with
+/// accounts of its own group"): `start_agent`'s `account` (an id or a name) is taken only when
+/// it is of the starter's own group, the groups' names compared as v2 does (no case, no outer
+/// spaces, Turkish letters); the refusal names both groups and the accounts it may use. With
+/// no groups set, any account. The groups are read when it asks, as the user changes them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_starts_agents_only_with_accounts_of_its_own_group() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+    std::fs::create_dir_all(root.path().join("accounts").join("claude-home")).unwrap();
+    let cards = |mine: Option<&str>, home: Option<&str>| {
+        let card = |id: &str, label: &str, group: Option<&str>| {
+            let mut c = json!({"id": id, "tool": "claude", "label": label});
+            if let Some(g) = group {
+                c["group"] = json!(g);
+            }
+            c
+        };
+        std::fs::write(
+            root.path().join("accounts.json"),
+            json!([
+                card("claude", "Work", mine),
+                card("claude-home", "Home", home)
+            ])
+            .to_string(),
+        )
+        .unwrap();
+    };
+    cards(Some("İş"), Some("Şahsi"));
+
+    // The agent sees each account's group.
+    let r = said(&c, &a, "team-call list_accounts {}").await;
+    assert!(
+        r.contains(r#""group":"İş""#) && r.contains(r#""group":"Şahsi""#),
+        "{r}"
+    );
+
+    // Another group's account: refused, in v2's words.
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "x", "account": "claude-home"})),
+    )
+    .await;
+    assert!(refused(&r, "team_account_group"), "{r}");
+    assert!(
+        r.contains(r#"Home is in the group "Şahsi" and your account is in the group "İş""#)
+            && r.contains("you can still message agents of other groups")
+            && r.contains("Accounts you may use: Work."),
+        "{r}"
+    );
+    // One not there.
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "x", "account": "nobody"})),
+    )
+    .await;
+    assert!(refused(&r, "team_no_account"), "{r}");
+
+    // Its own group's account, by its name in any case: started with it.
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello own", "account": "work"})),
+    )
+    .await;
+    assert_eq!(meta(&c, &started(&r)).await["account"], json!("claude"));
+    // The same group written with other spaces and case ("İş" and " iş "): its account.
+    cards(Some("İş"), Some(" iş "));
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello home", "account": "Home"})),
+    )
+    .await;
+    assert_eq!(
+        meta(&c, &started(&r)).await["account"],
+        json!("claude-home")
+    );
+
+    // A starter in no group is in a group of its own.
+    cards(None, Some("Şahsi"));
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "x", "account": "claude-home"})),
+    )
+    .await;
+    assert!(
+        refused(&r, "team_account_group")
+            && r.contains(r#"Home is in the group "Şahsi" and your account is in no group"#),
+        "{r}"
+    );
+
+    // No groups at all: any account.
+    cards(None, None);
+    let r = said(
+        &c,
+        &a,
+        &start_agent(json!({"prompt": "hello any", "account": "claude-home"})),
+    )
+    .await;
+    assert_eq!(
+        meta(&c, &started(&r)).await["account"],
+        json!("claude-home")
+    );
+    stop(c, &root).await;
+}

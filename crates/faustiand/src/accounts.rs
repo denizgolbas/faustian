@@ -190,7 +190,7 @@ pub enum UpdateError {
 
 /// A group's name as two are compared, as v2's `accountgroups.js` `key` does (Turkish lower case:
 /// "İş" is "iş", "I" is "ı").
-fn group_key(name: &str) -> String {
+pub(crate) fn group_key(name: &str) -> String {
     name.chars()
         .flat_map(|c| match c {
             'I' => "ı".chars().collect::<Vec<_>>(),
