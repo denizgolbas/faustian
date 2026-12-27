@@ -172,6 +172,11 @@ again. v2 itself (`main`) is not touched.
   (`.fa-effort`, `effortWord`), still one button for its one menu; `shell/chat-skin.js` puts the
   mode after it (v2's skin: before). `chat-pane.css` draws the clip, the picks with their marks
   and the square send button. Not drawn: "@" (nothing mentions a file yet).
+- An answer that grows is drawn again only from its first block that changed: `md.js` gives its
+  blocks (`blocks(src)`, one element each; `markdown` is their join, as before) and `chat.js`'s
+  `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
+  changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
+  with every drawing.
 - `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
   A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
   a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc

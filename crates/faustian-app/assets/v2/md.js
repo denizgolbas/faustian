@@ -37,12 +37,14 @@
     return out;
   }
 
-  /** Converts blocks: heading, list, code block, table, quote, paragraph. */
-  function markdown(src) {
+  /** Converts blocks: heading, list, code block, table, quote, paragraph. Each block's HTML is one
+   * element, in order: a streaming answer's blocks before its last stay the same strings, so the
+   * chat draws again only those that changed (chat.js `paintMd`). */
+  function blocks(src) {
     const out = [];
-    let para = [], list = null, code = null, codeLang = '', table = [];
+    let para = [], list = null, items = '', code = null, codeLang = '', table = [];
     const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } };
-    const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    const closeList = () => { if (list) { out.push(`<${list}>${items}</${list}>`); list = null; items = ''; } };
     const flushTable = () => {
       if (!table.length) { return; }
       const rows = table.filter((r) => !r.every((c) => /^[-: ]*$/.test(c)));
@@ -61,15 +63,17 @@
       if (!line) { closeAll(); }
       else if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { closeAll(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); }
       else if (line.startsWith('|')) { flushPara(); closeList(); table.push(line.replace(/^\||\|$/g, '').split('|').map((c) => c.trim())); }
-      else if ((m = line.match(/^[-*]\s+(.*)$/))) { flushPara(); flushTable(); if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); }
-      else if ((m = line.match(/^\d+\.\s+(.*)$/))) { flushPara(); flushTable(); if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); }
+      else if ((m = line.match(/^[-*]\s+(.*)$/))) { flushPara(); flushTable(); if (list !== 'ul') { closeList(); list = 'ul'; } items += `<li>${inline(m[1])}</li>`; }
+      else if ((m = line.match(/^\d+\.\s+(.*)$/))) { flushPara(); flushTable(); if (list !== 'ol') { closeList(); list = 'ol'; } items += `<li>${inline(m[1])}</li>`; }
       else if (line.startsWith('>')) { closeAll(); out.push(`<blockquote>${inline(line.replace(/^>\s?/, ''))}</blockquote>`); }
       else { closeList(); flushTable(); para.push(line); }
     }
     closeAll();
     if (code) { out.push(`<pre><code data-lang="${esc(codeLang)}">${esc(code.join('\n'))}</code></pre>`); }
-    return out.join('');
+    return out;
   }
 
-  window.FaustianMarkdown = { esc, inline, linkify, markdown };
+  const markdown = (src) => blocks(src).join('');
+
+  window.FaustianMarkdown = { esc, inline, linkify, markdown, blocks };
 })();

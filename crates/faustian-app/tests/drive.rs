@@ -7372,6 +7372,68 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
     r.end(steps, "quit");
 }
 
+/// An answer that grows is drawn again only from its first block that changed (a streaming
+/// answer changes its last): the blocks before it keep their elements, a code block among them
+/// its one copy button; a change in an earlier block draws again from there.
+#[test]
+fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The chat's last update, and its answer, as they reached v2.
+        r.call(
+            "island.eval",
+            json!({"js": "window.addEventListener('message', (e) => { const m = e.data; \
+                if (!m || m.type !== 'update') return; window.faLast = m; \
+                const a = (m.items || []).find((i) => i.kind === 'agent'); if (a) window.faAnswer = a; }); \
+                return true;"}),
+        )?;
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
+        )?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const u = window.faLast, a = window.faAnswer; \
+                const say = (text) => window.dispatchEvent(new MessageEvent('message', \
+                  { data: { ...u, full: false, items: [{ ...a, text }] } })); \
+                const md = () => document.querySelector(`#log > [data-id=\"${a.id}\"] > .md`); \
+                const marked = () => [...md().children].map((n) => !!n.faMark); \
+                const mark = () => { for (const n of md().children) n.faMark = true; }; \
+                say('bir\\n\\n```\\nx\\n```\\n\\niki'); mark(); \
+                say('bir\\n\\n```\\nx\\n```\\n\\niki üç\\n\\n- dört'); \
+                const grown = { marked: marked(), copies: md().querySelectorAll('pre > button.copy').length, \
+                  text: [...md().children].map((n) => n.tagName + ':' + n.textContent) }; \
+                mark(); say('BİR\\n\\n```\\nx\\n```\\n\\niki üç\\n\\n- dört'); \
+                return JSON.stringify({ grown, first: marked() });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(
+            seen["grown"]["marked"],
+            json!([true, true, false, false]),
+            "only the changed block and the new one are drawn again: {seen}"
+        );
+        assert_eq!(seen["grown"]["copies"], 1, "{seen}");
+        assert_eq!(
+            seen["grown"]["text"],
+            json!(["P:bir", "PRE:Kopyalax", "P:iki üç", "UL:dört"]),
+            "{seen}"
+        );
+        assert_eq!(
+            seen["first"],
+            json!([false, false, false, false]),
+            "a change in the first block draws again from there: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Updates that come together (a loaded machine hands the page several at once): a change of the
 /// chat's state is not joined away. A turn that ran is drawn at work before its end, however fast
 /// it ended, so its end is said ("Yarım kaldı" was not, under load: a11y.js tells a turn's end
