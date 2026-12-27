@@ -2222,6 +2222,13 @@ async fn a_move_with_no_room_numbers_the_siblings_again() {
         )
         .await
         .unwrap();
+    // The second change names no item: the first stays written, and the refusal says so.
+    let half = c
+        .call_raw(
+            "items.update",
+            json!({"items": [{"item": "a1b2c3", "flags": ["half"]}, {"item": "nothing here"}]}),
+        )
+        .await;
     let mut o = opts(&root, &base.join("home"));
     o.link.role = Role::Cli;
     let cli = HubClient::connect(o).await.unwrap();
@@ -2304,6 +2311,33 @@ async fn a_move_with_no_room_numbers_the_siblings_again() {
         }
     }
     assert_eq!(key("h7j8k9").0, "nb", "the CLI moved nothing");
+    match half {
+        Err(LinkError::Hub {
+            code,
+            message,
+            detail,
+            ..
+        }) => {
+            let d = detail.unwrap();
+            assert_eq!(
+                (code, message.as_str(), &d["what"]),
+                (
+                    Some(faustian_proto::ErrorCode::NotFound),
+                    "no item nothing here",
+                    &json!("item")
+                )
+            );
+            assert_eq!(
+                (&d["written"][0]["id"], &d["written"][0]["flags"]),
+                (&json!("a1b2c3"), &json!(["half"]))
+            );
+        }
+        other => panic!("a half-done list is not refused: {other:?}"),
+    }
+    assert!(
+        read("a1b2c3").contains("\nflags: [half]\n"),
+        "the first change is written"
+    );
 }
 
 /// A reopened item's comment goes to its agent, as v2 delivers it: `item.reopen` (trimmed) and

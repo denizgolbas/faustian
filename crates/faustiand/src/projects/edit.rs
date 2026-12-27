@@ -421,13 +421,30 @@ fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> 
 }
 
 /// v2's `updateItems`: a list of changes, each to one item, each written (its revision counted)
-/// and logged with the keys it gave. An empty title is no change.
+/// and logged with the keys it gave. An empty title is no change. A change refused after others
+/// were written leaves them written, as v2 does, and says which.
 fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
     let Some(Value::Array(specs)) = args.get("items") else {
         return Err(bad("items must be a list"));
     };
-    let mut items = p.items.clone();
     let mut out = Vec::new();
+    match update_each(p, specs, &mut out) {
+        Ok(()) => Ok(json!({"items": out})),
+        // v2 keeps what was written before a change it refuses: the refusal says which
+        // (`written`, their briefs), for the page to say what was not.
+        Err(mut e) if !out.is_empty() => {
+            e.detail
+                .get_or_insert_with(Map::new)
+                .insert("written".into(), Value::Array(out));
+            Err(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Each change of [`update`] in turn, its brief in `out` once written.
+fn update_each(p: &Project, specs: &[Value], out: &mut Vec<Value>) -> Result<(), HubError> {
+    let mut items = p.items.clone();
     for spec in specs {
         let Value::Object(spec) = spec else {
             return Err(bad("every change must be an object"));
@@ -500,7 +517,7 @@ fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
         items.insert(it.id.clone(), Entry::Item(Box::new(it.clone())));
         out.push(brief_in(p, &items, &it));
     }
-    Ok(json!({"items": out}))
+    Ok(())
 }
 
 /// The project as it is with `items` instead of its own.
