@@ -52,13 +52,6 @@ const PRESS_F6_JS: &str = "const e = new KeyboardEvent('keydown', \
 
 #[test]
 fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
-    /// The focused element of the shell page, as a tab of the context panel.
-    const TAB_JS: &str = "const a = document.activeElement; \
-         return { role: a.getAttribute('role'), selected: a.getAttribute('aria-selected'), \
-           stop: a.tabIndex, text: a.textContent, \
-           tabs: [...document.querySelectorAll('#root .ctxp .aj-tabs > a[role=\"tab\"]')] \
-             .filter((t) => t.getClientRects().length > 0).length, \
-           list: document.querySelector('#root .ctxp .aj-tabs').getAttribute('role') };";
     driven(|d| {
         // Before a chat, the island is the shell's; its page has the focus script started.
         d.call(
@@ -80,54 +73,13 @@ fn a_chat_opens_with_its_composer_focused_and_f6_walks_on_to_the_top_bar() {
         assert_eq!(d.chat(FOCUSED_JS)?, "input", "the composer is not focused");
 
         // F6 in the page: reserved, so the page keeps its hands off and sends it back. The
-        // next region is the shell's context panel while the page shows it (the app may hide
-        // it: a part with nothing to focus is no stop of the ring), else the top bar.
-        let panel = d.shell(
-            "const p = document.querySelector('#root aside.panel.ctxp'); \
-             return !!p && p.getClientRects().length > 0;",
-        )? == true;
-        if panel {
-            d.there(
-                "shell",
-                "#root .ctxp .aj-tabs > a[role=\"tab\"][tabindex=\"0\"]",
-            )?;
-        }
+        // next region is the shell's context panel when it has something to focus (a changed
+        // file, a subagent: none in a new chat), else the top bar.
         assert_eq!(
             d.chat(PRESS_F6_JS)?,
             true,
             "the page did not take F6 as a reserved chord"
         );
-        if panel {
-            // Its one Tab stop is the shown tab.
-            d.owner(t, "shell:ctx")?;
-            let tab = d.shell(TAB_JS)?;
-            assert!(
-                tab["role"] == "tab" && tab["selected"] == "true" && tab["list"] == "tablist",
-                "focus is not on the shown tab: {tab}"
-            );
-            // The two with something behind them ("Değişiklikler", "Alt ajanlar"; app.css).
-            assert_eq!(tab["tabs"], 2, "{tab}");
-            // Right shows the next tab; v2 draws the panel anew and focus is on that tab.
-            assert_eq!(d.shell(&press("ArrowRight", "ArrowRight", ""))?, true);
-            let next = d.shell(TAB_JS)?;
-            assert!(
-                next["role"] == "tab" && next["selected"] == "true" && next["stop"] == 0,
-                "focus is not on the tab that is shown now: {next}"
-            );
-            assert_ne!(next["text"], tab["text"], "Right did not show another tab");
-            // Right on the last shown tab goes round to the first, not to a hidden one.
-            assert_eq!(d.shell(&press("ArrowRight", "ArrowRight", ""))?, true);
-            let round = d.shell(TAB_JS)?;
-            assert!(
-                round["selected"] == "true" && round["text"] == tab["text"],
-                "Right on the last tab did not go round to the first: {round}"
-            );
-            // Home shows the first again.
-            assert_eq!(d.shell(&press("Home", "Home", ""))?, true);
-            assert_eq!(d.shell(TAB_JS)?["text"], tab["text"]);
-            // F6 from there goes on.
-            assert_eq!(d.shell(&press("F6", "F6", ""))?, true);
-        }
 
         // The top bar. Its account buttons stay with a chat open, so focus goes back to the stop
         // it last had there (the button that started the chat), or to the title.

@@ -15,7 +15,7 @@
 //!   - `1-empty.png`: the shell before any chat: design/'s one empty state;
 //!   - `2-chat.png`: a chat opened from the top bar and answered, in the shell's middle column;
 //!   - `2-changes.png`: the chat's edit of a file in its folder, in the right panel's
-//!     "Değişiklikler" by its path within that folder;
+//!     "Değişen dosyalar" by its path within that folder;
 //!   - `2-subagent.png`: a subagent the chat ran, in the right panel's "Alt ajanlar" and in the
 //!     chat;
 //!   - `3-new-agent.png`: the new agent dialog as design/ draws it, on the folder the chat works
@@ -603,12 +603,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             "island.wait_for",
             json!({"selector": "#log .sub-head", "text": "Find the start", "timeout_ms": 20000}),
         )?;
-        let tab = l.shell(
-            "const a = [...document.querySelectorAll('#root .ctxp .aj-tabs a')]\
-               .find(a => a.textContent.startsWith('Alt ajanlar')); \
-             if (a) a.click(); return !!a;",
-        )?;
-        assert_eq!(tab, true, "no \"Alt ajanlar\" tab");
+        l.in_shell("#root .ctxp .fa-subs .fa-sec", "Alt ajanlar")?;
         l.in_shell("#root .ctxp .fa-sub", "Find the start")?;
         l.look("2-subagent.png")?;
         // The chat's box: "A", "Explore", "1 araç"; the panel's row says the same.

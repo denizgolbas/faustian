@@ -53,7 +53,6 @@
   const OLD = "#root .hs-list .items > .hc"; // the history's chats
   const ROWS = `${CHATS}, #root .inbox .list > button.fold, ${OLD}`;
   const LISTS = "#root .inbox .list, #root .hs-list .items";
-  const TABS = "#root .ctxp .aj-tabs > a";
   const MENU = "#root .rowmenu";
   // The menu of a team chat's "Ekip açık" (the app's team.js puts it on the body, opens it
   // with focus on its first option and closes it on Escape): Tab stays in it and the arrows
@@ -64,6 +63,9 @@
   const LAYERS = [".st-dialog", ".na-modal", MENU, TEAM_MENU];
   const CHOICES = ".na-modal .nacc, .na-modal .proj, .na-modal .seg > a, .na-modal .menu .o, #root .hs .seg > a, #root .hs-list .flt > span";
   const LINKS = "#root .hs .wy > span.ell";
+  // The right panel's rows (a changed file, a subagent): v2 draws them as plain elements with a
+  // click; each is a button to the keyboard.
+  const SIDE = "#root .ctxp .file";
 
   const shown = (el) => el.getClientRects().length > 0;
   const stops = (scope) =>
@@ -170,14 +172,6 @@
       if (row.matches(CHATS)) set(row, "aria-haspopup", "menu");
       for (const b of row.querySelectorAll("button")) set(b, "tabindex", here ? "0" : "-1");
     });
-    // The context panel's tabs: the shown one is the Tab stop.
-    for (const tabs of document.querySelectorAll("#root .ctxp .aj-tabs")) set(tabs, "role", "tablist");
-    for (const tab of document.querySelectorAll(TABS)) {
-      const on = tab.classList.contains("on");
-      set(tab, "role", "tab");
-      set(tab, "aria-selected", on ? "true" : "false");
-      set(tab, "tabindex", on ? "0" : "-1");
-    }
     return all;
   }
 
@@ -193,6 +187,10 @@
     for (const el of document.querySelectorAll(LINKS)) {
       set(el, "tabindex", "0");
       set(el, "role", "link");
+    }
+    for (const el of document.querySelectorAll(SIDE)) {
+      set(el, "tabindex", "0");
+      set(el, "role", "button");
     }
     for (const el of document.querySelectorAll(".na-modal")) set(el, "aria-modal", "true");
     for (const el of document.querySelectorAll(MENU)) {
@@ -387,22 +385,9 @@
       return;
     }
     // A choice or a link that v2 draws as a plain element with a click.
-    if ((chord === "enter" || chord === "space") && e.target.matches(`${CHOICES}, ${LINKS}`) && e.target.tagName !== "BUTTON") {
+    if ((chord === "enter" || chord === "space") && e.target.matches(`${CHOICES}, ${LINKS}, ${SIDE}`) && e.target.tagName !== "BUTTON") {
       e.preventDefault();
       e.target.click();
-      return;
-    }
-    const tab = e.target.closest ? e.target.closest(TABS) : null;
-    if (tab) {
-      // Showing a tab draws the panel anew; focus comes back to the panel's Tab stop, the
-      // tab that is shown then. Only the tabs on screen: the app hides those with nothing
-      // behind them (app.css).
-      const tabs = Array.from(document.querySelectorAll(TABS)).filter((t) => t.getClientRects().length > 0);
-      const i = tabs.indexOf(tab);
-      const to = { left: i - 1, right: i + 1, home: 0, end: tabs.length - 1, enter: i, space: i };
-      if (!Object.prototype.hasOwnProperty.call(to, chord)) return;
-      e.preventDefault();
-      tabs[(to[chord] + tabs.length) % tabs.length].click();
       return;
     }
     const all = rows();
