@@ -84,6 +84,10 @@
   let moving = null;
   /** The item made last that the page has picked (`made`, from the pane). */
   let madeSeen = null;
+  /** "Yeni proje" open (v2's questions, `project.create`): {title, goal, base, personal,
+   * sent: '' | 'posted', answers (the pane's `createAnswers` when it was sent)}; its folder
+   * is the pane's (`newFolder`, "Klasör seç…"). */
+  let making = null;
   /** The account "Ajan başlat" starts with, per item ('' : the one the item used last). */
   const startWith = new Map();
 
@@ -828,6 +832,108 @@
     return e;
   };
 
+  /** "Yeni proje": v2's questions in one place ("Proje hangi klasörde?", "Projenin başlığı",
+   * "Hedef, bir iki cümleyle (kök iş olur)", "İşlerin başlayacağı dal", "Projenin dosyaları
+   * nerede tutulsun?"). "Oluştur" sends them (`projectCreate`); "İptal" or Esc makes nothing.
+   * Refused, it stays open with why. */
+  function maker(pj, post) {
+    // The hub's answer to what was sent: made (closed), or why not (open again).
+    if (making.sent && (pj.createAnswers || 0) > making.answers) {
+      if (pj.createNote) { making.sent = ''; } else { making = null; Promise.resolve().then(() => FS.redraw()); return null; }
+    }
+    const folder = pj.newFolder || '';
+    const busy = !!making.sent;
+    const box = el('div', 'fa-pj-ask fa-pj-maker');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', 'fa-pj-mk-h');
+    const h = el('h2', null, 'Yeni proje');
+    h.id = 'fa-pj-mk-h';
+    const field = (id, words, input) => {
+      const f = el('div', 'fa-pj-mkf');
+      const l = el('label', null, words);
+      l.htmlFor = id;
+      input.id = id;
+      f.append(l, input);
+      return f;
+    };
+    // The folder: the window's picker, what it gave shown.
+    const where = el('div', 'fa-pj-mkf');
+    const wl = el('span', 'fa-pj-mkl', 'Proje hangi klasörde?');
+    wl.id = 'fa-pj-mk-dirl';
+    const dir = el('div', 'row fa-pj-mkdir');
+    const path = el('span', folder ? 'fa-pj-path ell' : 'fa-pj-path meta', folder || 'Henüz klasör seçilmedi');
+    path.id = 'fa-pj-mk-dir';
+    if (folder) { path.title = folder; }
+    const pick = button('fa-pj-btn fa-pj-mkpick', 'Klasör seç…', () => post({ op: 'projectFolder' }));
+    pick.setAttribute('aria-describedby', 'fa-pj-mk-dirl fa-pj-mk-dir');
+    pick.disabled = busy;
+    dir.append(path, pick);
+    where.append(wl, dir);
+    const title = el('input');
+    title.maxLength = 200;
+    title.value = making.title;
+    title.disabled = busy;
+    const goal = el('textarea');
+    goal.rows = 3;
+    goal.value = making.goal;
+    goal.disabled = busy;
+    const base = el('input');
+    base.maxLength = 200;
+    base.value = making.base;
+    base.placeholder = 'main';
+    base.disabled = busy;
+    // Where its files are kept: v2's "Depoda" or "Kişisel", each with its word.
+    const keep = el('fieldset', 'fa-pj-waits fa-pj-mkkeep');
+    keep.append(el('legend', null, 'Projenin dosyaları nerede tutulsun?'));
+    for (const [personal, words, hint] of [[false, 'Depoda', 'Farkları görülür, klonlarla paylaşılır; Proje Değişikliklerini İşle ile sen işlersin'], [true, 'Kişisel', 'Yalnızca bu bilgisayarda; depoda hiçbir şey olmaz']]) {
+      const row = el('label', 'fa-pj-wait');
+      const r = el('input');
+      r.type = 'radio';
+      r.name = 'fa-pj-mkkeep';
+      r.value = personal ? 'personal' : 'repo';
+      r.checked = making.personal === personal;
+      r.disabled = busy;
+      r.addEventListener('change', () => { if (r.checked) { making.personal = personal; } });
+      const t = el('span', 'grow');
+      t.append(el('span', null, words), el('span', 'meta fa-pj-mkhint', hint));
+      row.append(r, t);
+      keep.append(row);
+    }
+    const ok = () => !busy && !!folder && !!making.title.trim();
+    const go = button('fa-pj-btn primary fa-pj-go', busy ? 'Oluşturuluyor…' : 'Oluştur', () => {
+      if (!ok()) { return; }
+      making.sent = 'posted';
+      making.answers = pj.createAnswers || 0;
+      post({ op: 'projectCreate', folder, title: making.title.trim(), goal: making.goal.trim(), baseBranch: making.base.trim(), personal: making.personal });
+      FS.redraw();
+    });
+    const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { making = null; FS.redraw(); });
+    go.disabled = !ok();
+    no.disabled = busy;
+    title.addEventListener('input', () => { making.title = title.value; go.disabled = !ok(); });
+    goal.addEventListener('input', () => { making.goal = goal.value; });
+    base.addEventListener('input', () => { making.base = base.value; });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !making.sent) { e.preventDefault(); e.stopPropagation(); making = null; FS.redraw(); }
+      else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'radio' && !e.isComposing) { e.preventDefault(); go.click(); }
+    });
+    box.append(h, where, field('fa-pj-mk-title', 'Projenin başlığı', title), field('fa-pj-mk-goal', 'Hedef, bir iki cümleyle (kök iş olur)', goal), field('fa-pj-mk-base', 'İşlerin başlayacağı dal', base), keep);
+    if (pj.createNote && !making.sent) { const n = el('p', 'fa-pj-note', pj.createNote); n.setAttribute('role', 'alert'); box.append(n); }
+    const acts = el('div', 'row fa-pj-askacts');
+    acts.append(no, go);
+    box.append(acts);
+    if (busy) { box.setAttribute('aria-busy', 'true'); }
+    const was = making;
+    setTimeout(() => { if (making === was && !making.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); (folder ? title : pick).focus({ preventScroll: true }); } }, 0);
+    return box;
+  }
+
+  /** The project made last, said once it is shown (v2's "… projesi hazır.", or its words for
+   * one taken off the list before and back as it was). */
+  const madeWords = (c) => c.restored
+    ? `Bu klasörde daha önce listeden kaldırılan ${c.title || c.id} projesi vardı: olduğu gibi geri geldi.`
+    : `${c.title || c.id} projesi hazır.`;
+
   function screen(pj, post) {
     pj = pj || {};
     const col = el('section', 'panel fa-pj');
@@ -835,9 +941,25 @@
     const bar = el('div', 'fa-pj-bar');
     const h = el('h1', null, 'Projeler');
     const meta = el('span', 'meta ell');
-    bar.append(h, meta);
+    // design/'s "+" by the title: "Yeni proje".
+    const np = button('fa-pj-btn ghost fa-pj-newp', '', () => { making = { title: '', goal: '', base: 'main', personal: false, sent: '' }; FS.redraw(); });
+    np.append(icon('plus', 13));
+    np.setAttribute('aria-label', 'Yeni proje');
+    np.title = 'Yeni proje';
+    np.disabled = !!making;
+    bar.append(h, np, meta);
     col.append(bar);
     const list = Array.isArray(pj.list) ? pj.list : null;
+    if (making) {
+      const box = maker(pj, post);
+      if (box) { meta.textContent = 'Yeni proje'; col.append(box); return col; }
+      np.disabled = false;
+    }
+    if (pj.created && pj.created.id === pj.pick) {
+      const n = el('p', 'fa-pj-made', madeWords(pj.created));
+      n.setAttribute('role', 'status');
+      col.append(n);
+    }
     if (list && list.length > 1) {
       const sel = el('select', 'fa-pj-pick');
       sel.setAttribute('aria-label', 'Proje');
@@ -851,7 +973,9 @@
     }
     if (!list) { meta.textContent = 'Projeler okunuyor…'; col.append(empty('Projeler okunuyor…', '', true)); return col; }
     if (!list.length) {
-      col.append(empty('Bu bilgisayarda proje yok', 'Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur.'));
+      const e = empty('Bu bilgisayarda proje yok', 'Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur.');
+      e.append(button('fa-pj-btn primary fa-pj-first', 'Yeni proje', () => { making = { title: '', goal: '', base: 'main', personal: false, sent: '' }; FS.redraw(); }));
+      col.append(e);
       return col;
     }
     const snap = pj.snap;
@@ -931,7 +1055,8 @@
   /** The page's own choices: the projects are drawn again when they change (an editor's text
    * is not one: it is not drawn again as it is typed). */
   const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
-    adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent]]);
+    adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent],
+    making && making.sent]);
 
   window.FaustianProjects = { screen, key };
 })();

@@ -527,6 +527,19 @@ pub struct Projects {
     /// The id of the item made last (`items.create`'s answer): the page picks it once the
     /// project read again has it.
     pub made: Option<String>,
+    /// The folder picked for a new project ("Klasör seç…"), until it is made.
+    pub folder: Option<String>,
+    /// A new project is being made (`project.create` sent, not answered).
+    pub creating: bool,
+    /// How many `project.create` answers came: the page knows its own was answered (made or
+    /// not) though the state said in between was drawn with the answer's.
+    pub create_answers: u32,
+    /// Why the last new project was not made, in the user's language where the pane has
+    /// words for it.
+    pub create_note: Option<String>,
+    /// The project made last: `{id, title, restored}` (v2's "… projesi hazır.", or its
+    /// "olduğu gibi geri geldi" for one taken off the list before).
+    pub created: Option<Value>,
 }
 
 impl Projects {
@@ -541,6 +554,11 @@ impl Projects {
             "writing": self.writing,
             "note": self.note,
             "made": self.made,
+            "newFolder": self.folder,
+            "creating": self.creating,
+            "createAnswers": self.create_answers,
+            "createNote": self.create_note,
+            "created": self.created,
         })
     }
 
@@ -1778,6 +1796,20 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// The new project's "Klasör seç…" (`projectFolder`): the window's folder picker, its
+    /// answer the new project's folder ([`Projects::folder`]), not a new agent's.
+    ProjectFolder,
+    /// The new project's "Oluştur" (`projectCreate {folder, title, goal, baseBranch,
+    /// personal}`, v2's questions): the hub's `project.create`. The folder and the title
+    /// trimmed, not empty; the goal and the branch cut where the hub cuts them, the branch
+    /// none when empty (the hub's `main` then).
+    ProjectCreate {
+        folder: String,
+        title: String,
+        goal: String,
+        base_branch: Option<String>,
+        personal: bool,
+    },
     /// The settings' "Ajanlar arası erişim": whom agents may reach (`reachSet {reach}`: ask,
     /// linked or all).
     ReachSet(String),
@@ -2010,6 +2042,29 @@ pub fn ask(m: &Value) -> Ask {
                     }),
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
+                Some("projectFolder") => Ask::ProjectFolder,
+                Some("projectCreate") => match (text(&a["folder"]), text(&a["title"])) {
+                    (Some(folder), Some(title)) => Ask::ProjectCreate {
+                        folder,
+                        title: title
+                            .chars()
+                            .take(PROJECT_TITLE_MAX)
+                            .collect::<String>()
+                            .trim_end()
+                            .to_string(),
+                        goal: a["goal"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .trim()
+                            .chars()
+                            .take(ITEM_TEXT_MAX)
+                            .collect(),
+                        base_branch: text(&a["baseBranch"])
+                            .map(|b| b.chars().take(PROJECT_BRANCH_MAX).collect()),
+                        personal: a["personal"] == true,
+                    },
+                    _ => Ask::Nothing,
+                },
                 Some("reachSet") => match a["reach"].as_str() {
                     Some(r @ ("ask" | "linked" | "all")) => Ask::ReachSet(r.to_string()),
                     _ => Ask::Nothing,
@@ -2496,6 +2551,46 @@ pub const ITEM_CRITERIA_MAX: usize = 50;
 pub const ITEM_CRITERION_MAX: usize = 1000;
 /// The most flags of an item, as the hub keeps them.
 pub const ITEM_FLAGS_MAX: usize = 20;
+/// The most characters of a project's title, as the hub keeps it.
+pub const PROJECT_TITLE_MAX: usize = 200;
+/// The most characters of the branch a project's items start from, as the hub keeps it.
+pub const PROJECT_BRANCH_MAX: usize = 200;
+
+/// Why `project.create` was refused, in the user's language: no such folder, no title, a
+/// project there already (v2's English words, which the hub gives; their codes when it gives
+/// them). `None` for the rest ([`refusal`] then, else the hub's words).
+pub fn project_create_refusal(detail: &Value, text: &str) -> Option<String> {
+    project_create_refusal_in(language(), detail, text)
+}
+
+/// [`project_create_refusal`] in `lang`.
+pub fn project_create_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let by_code = match detail["code"].as_str() {
+        Some("project_folder_missing") => Some("folder"),
+        Some("project_title_needed") => Some("title"),
+        Some("project_exists") => Some("exists"),
+        Some("project_create_ui_only") => Some("ui"),
+        _ => None,
+    };
+    let by_text = match text.trim() {
+        "the folder does not exist" => Some("folder"),
+        "a project needs a title" => Some("title"),
+        "this folder already has a project" => Some("exists"),
+        _ => None,
+    };
+    Some(
+        match by_code.or(by_text)? {
+            "folder" => "Bu klasör yok. Başka bir klasör seç.",
+            "title" => "Bir başlık gerekli.",
+            "exists" => "Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç.",
+            _ => "Proje yalnız Faustian uygulamasından açılabilir.",
+        }
+        .to_string(),
+    )
+}
 
 /// The fields of an item the page writes (`itemEdit`'s `fields`), as `item.edit` takes them:
 /// the title trimmed (none when empty: the hub refuses it), the description as written, the

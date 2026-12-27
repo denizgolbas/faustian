@@ -12403,6 +12403,141 @@ fn the_projects_detail_moves_an_item_in_its_file() {
     r.end(steps, "quit");
 }
 
+/// "Yeni proje" through the real hub (`project.create`), as files: with no project yet the
+/// empty view offers it; v2's questions ("Proje hangi klasörde?" with the window's picker,
+/// "Projenin başlığı", the goal, the branch, where its files are kept) make the project in
+/// the folder picked, shown at once with v2's "… projesi hazır.". The same folder again is
+/// refused, said under the questions still open. A picture goes to `FAUSTIAN_LOOK_DIR` when it
+/// is set (`projects-new.png`).
+#[test]
+fn the_projects_view_makes_a_project_in_a_folder() {
+    let s = Scratch::new();
+    let folder = s.work().join("deneme");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(&folder).unwrap();
+    let path = folder.to_string_lossy().to_string();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let mk = format!("{pj} .fa-pj-maker");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{sel} with {text:?}: {e}"))
+        };
+        // A click where a user scrolls to first.
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let pick = || -> Result<(), String> {
+            let after = r.seq()?;
+            click(format!("{mk} .fa-pj-mkpick"))?;
+            r.event("pick_folder", after)?;
+            r.call("folder.pick", json!({"path": path}))?;
+            wait(format!("{mk} .fa-pj-path"), &path)?;
+            Ok(())
+        };
+        let go_off = || {
+            shell(&format!(
+                "return document.querySelector('{mk} .fa-pj-go').disabled;"
+            ))
+        };
+
+        // No project yet: the empty view's "Yeni proje".
+        wait(format!("{pj} .fa-pj-empty .fa-pj-first"), "Yeni proje")?;
+        click(format!("{pj} .fa-pj-empty .fa-pj-first"))?;
+        wait(format!("{mk} h2"), "Yeni proje")?;
+        let words = shell(&format!(
+            "return [...document.querySelectorAll('{mk} label, {mk} .fa-pj-mkl, {mk} legend')].map(l => (l.querySelector('.grow > span') || l).firstChild.textContent);"
+        ))?;
+        assert_eq!(
+            words,
+            json!([
+                "Proje hangi klasörde?",
+                "Projenin başlığı",
+                "Hedef, bir iki cümleyle (kök iş olur)",
+                "İşlerin başlayacağı dal",
+                "Projenin dosyaları nerede tutulsun?",
+                "Depoda",
+                "Kişisel"
+            ])
+        );
+        assert_eq!(go_off()?, true, "no folder, no title");
+        pick()?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "Deneme"}),
+        )?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-goal", "text": "Bir iki cümlelik hedef."}),
+        )?;
+        assert_eq!(go_off()?, false);
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-new.png")}),
+        )?;
+        click(format!("{mk} .fa-pj-go"))?;
+        wait(format!("{pj} .fa-pj-made"), "Deneme projesi hazır.")?;
+        wait(format!("{pj} .fa-pj-bar .meta"), "Deneme")?;
+        wait(format!("{pj} .fa-pj-empty .fa-pj-first"), "Madde ekle")?;
+        let made = folder.join(".faustian/project");
+        assert!(made.join("project.json").exists(), "the project's file");
+        let goal = std::fs::read_dir(made.join("items"))
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".md"))
+            .map(|e| std::fs::read_to_string(e.path()).unwrap_or_default())
+            .collect::<Vec<_>>();
+        assert_eq!(goal.len(), 1, "the goal, its root item: {goal:?}");
+        assert!(
+            goal[0].contains("Deneme") && goal[0].contains("Bir iki cümlelik hedef."),
+            "{}",
+            goal[0]
+        );
+
+        // The same folder again: refused, why under the questions still open; "İptal" closes.
+        click(format!("{pj} .fa-pj-bar .fa-pj-newp"))?;
+        wait(format!("{mk} h2"), "Yeni proje")?;
+        pick()?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-pj-mk-title", "text": "İkinci"}),
+        )?;
+        click(format!("{mk} .fa-pj-go"))?;
+        wait(
+            format!("{mk} .fa-pj-note"),
+            "Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç.",
+        )?;
+        let kept = shell("return document.querySelector('#fa-pj-mk-title').value;")?;
+        assert_eq!(kept, "İkinci");
+        click(format!("{mk} .fa-pj-no"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelector({}) ? null : true;", json!(mk))}),
+        )?;
+        wait(format!("{pj} .fa-pj-bar .meta"), "Deneme")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each
