@@ -371,6 +371,8 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
     events: Mutex<crate::events::Events>,
+    /// The terminals (`term.*`, [`crate::term`]).
+    terms: crate::term::Terms,
     /// Held while chats are written or deleted (before `chats`), so a save does not bring back
     /// the file of a chat deleted meanwhile.
     saving: Mutex<()>,
@@ -1184,6 +1186,18 @@ impl Hub {
             team: Mutex::new(team_ops::State::default()),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
+            terms: {
+                let me = me.clone();
+                crate::term::Terms::new(
+                    faustian_agent::program_path(),
+                    faustian_link::discover::home_from_env(),
+                    Arc::new(move || {
+                        if let Some(hub) = me.upgrade() {
+                            hub.poke();
+                        }
+                    }),
+                )
+            },
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             changed: tokio::sync::Notify::new(),
@@ -1360,6 +1374,11 @@ impl Hub {
     /// Chats whose agent is at work: starting, in a turn, or with messages waiting. A hub with
     /// no client and none of these may exit (its idle chats and their agents end with it: they
     /// are not kept across a restart yet).
+    /// Terminals whose program still runs ([`crate::term::Terms::running`]).
+    pub fn terminals_running(&self) -> usize {
+        self.terms.running()
+    }
+
     pub fn working_count(&self) -> usize {
         self.chats
             .lock()
@@ -3263,8 +3282,14 @@ impl Handler for Hub {
                 // The caller is one of the clients.
                 let others = self.clients().saturating_sub(1);
                 let working = self.working_count();
-                if if_idle && (others > 0 || working > 0) {
-                    Ok(json!({"stopping": false, "clients": others, "working": working}))
+                let terminals = self.terminals_running();
+                if if_idle && (others > 0 || working > 0 || terminals > 0) {
+                    let mut r = json!({"stopping": false, "clients": others, "working": working});
+                    // Said only when one runs: a shell open in the drawer keeps the hub.
+                    if terminals > 0 {
+                        r["terminals"] = json!(terminals);
+                    }
+                    Ok(r)
                 } else {
                     let _ = self.stop.send(true);
                     // Answered once the hub takes no new connection: a client that comes after
@@ -3328,6 +3353,7 @@ impl Handler for Hub {
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
+            op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -3345,6 +3371,7 @@ impl Handler for Hub {
             e.chat.subs.retain(|s| s.conn.id() != conn.id());
         }
         self.events.lock().unwrap().closed(conn);
+        self.terms.closed(conn);
     }
 }
 

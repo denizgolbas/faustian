@@ -1245,6 +1245,37 @@ pub struct AccountsChanged {
     pub accounts: Vec<serde_json::Map<String, serde_json::Value>>,
 }
 
+/// Event `term.output`.
+/// event term.output (term.subscribe): output bytes from offset at. On a framed connection a binary frame whose header has t: term.output, sub, seq, term and at, and whose body is the bytes; on NDJSON an event with data in base64. seq is at plus the bytes' length.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermOutput {
+    pub term: String,
+    pub at: u64,
+    /// Base64 (NDJSON only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+}
+
+/// Event `term.gap`.
+/// event term.gap (term.subscribe): the watcher fell behind; the bytes from from up to snapshot.at were not sent. Redraw from the snapshot; term.output goes on after it. seq is snapshot.at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermGap {
+    pub term: String,
+    pub from: u64,
+    pub snapshot: TermSnapshot,
+}
+
+/// Event `term.exit`.
+/// event term.exit (term.subscribe): the program ended; nothing follows. seq is one past the last output offset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermExit {
+    pub term: String,
+    pub code: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
+    pub closed: bool,
+}
+
 // ---- schema/review-ledger.json
 
 /// One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \n. v, seq, t and type are on every record. Only the hub writes; it gives seq.
@@ -2209,6 +2240,72 @@ pub struct ChangesUpdated {
     pub records: Vec<LedgerRecord>,
 }
 
+// ---- schema/hub/ops/term.json
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermInfo {
+    pub term: String,
+    pub title: String,
+    pub purpose: TermInfoPurpose,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+    pub cols: u64,
+    pub rows: u64,
+    /// Bytes printed so far.
+    pub offset: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<TermExitInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TermInfoPurpose {
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "signin")]
+    Signin,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl TermInfoPurpose {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TermInfoPurpose::User => "user",
+            TermInfoPurpose::Signin => "signin",
+            TermInfoPurpose::Unknown => "",
+        }
+    }
+}
+
+/// What the screen shows (a first subscribe, or bytes that left the ring).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermSnapshot {
+    /// The output offset it covers: the bytes after it come as term.output.
+    pub at: u64,
+    pub cols: u64,
+    pub rows: u64,
+    /// The visible rows as text, trailing blanks trimmed.
+    pub lines: Vec<String>,
+    /// Row and column, from 0.
+    pub cursor: Vec<u64>,
+    /// A program uses the alternate screen (a TUI).
+    pub alt: bool,
+    /// Base64 bytes that draw the kept scrollback and the screen, with colours, cursor and modes, in a fresh emulator of cols x rows.
+    pub ansi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermExitInfo {
+    pub code: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
+    /// term.close ended it, rather than the program itself.
+    pub closed: bool,
+}
+
 /// The events this schema describes, with their field types.
 pub const EVENTS: &[(&str, &str)] = &[
     ("chat.delta", "ChatDelta"),
@@ -2216,5 +2313,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("chat.update", "ChatUpdate"),
     ("chat.gone", "ChatGone"),
     ("accounts.changed", "AccountsChanged"),
+    ("term.output", "TermOutput"),
+    ("term.gap", "TermGap"),
+    ("term.exit", "TermExit"),
     ("changes.updated", "ChangesUpdated"),
 ];

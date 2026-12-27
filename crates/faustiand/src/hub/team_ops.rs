@@ -1,7 +1,8 @@
 //! The hub's side of the team socket ([`crate::team`]): a team chat's token for each session,
 //! and the ops its agent calls through `faustiand mcp`.
 //!
-//! - `team.list {}` → `{chats: [{chat, nickname, state, account, folder, closed, you}]}`: the
+//! - `team.list {}` → `{chats: [{chat, nickname, state, account, folder, closed, you, starred,
+//!   important}]}`: the
 //!   team chats (started with the team on); a chat without it is not there.
 //! - `team.send {chat, text, wait?, timeoutSeconds?}` → `{messageId, chat, nickname, status}`:
 //!   the text goes to another open team chat as a message, its user item saying whose
@@ -33,7 +34,8 @@
 //!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
 //!   the caller is closed or deleted), `team_start_failed {error}`.
 //!
-//! - `team.wait` (`wait_reply`) and `team.stopTurn` (`stop`): see [`tools`].
+//! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`) and `team.flag` (`set_chat_flag`):
+//!   see [`tools`].
 //!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
@@ -332,7 +334,8 @@ fn list(chats: &BTreeMap<String, Entry>, me: &str) -> Value {
         .map(|e| {
             let c = &e.chat;
             let mut row = json!({"chat": c.key, "nickname": c.nickname, "state": c.state,
-                "account": c.account, "folder": c.folder, "closed": c.closed, "you": c.key == me});
+                "account": c.account, "folder": c.folder, "closed": c.closed, "you": c.key == me,
+                "starred": c.starred, "important": c.important});
             if let Some(by) = &c.started_by {
                 row["startedBy"] = by.clone();
             }
@@ -515,6 +518,7 @@ impl Hub {
             "team.start" => self.team_start(&me, args),
             "team.wait" => self.team_wait(&me, args),
             "team.stopTurn" => self.team_stop_turn(&me, args),
+            "team.flag" => self.team_flag(args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),

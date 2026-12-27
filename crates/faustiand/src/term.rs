@@ -1,0 +1,536 @@
+//! Terminals in the hub (HUB-33, fpbz85): the `term.*` ops over [`faustian_term`].
+//!
+//! A terminal lives in the hub process, so it outlives the app's window: the app closes and
+//! opens again and finds it (`term.list`, `term.subscribe` with a snapshot). Moving the PTYs to a
+//! sidecar that also outlives the hub (plan/05-deep §6.2) comes later.
+//!
+//! - Only the app's own connection (role `ui`) may call these ops: no agent, no MCP tool and no
+//!   other client reaches a terminal.
+//! - A watcher gets `term.output` in order (a binary frame on a framed connection, base64 on
+//!   NDJSON); each event's `seq` is the output offset it reaches, so a reconnect resumes with
+//!   `since: <last seq>` from the terminal's 8 MB ring. A watcher whose connection's queue stays
+//!   over [`HIGH`] is not read on, falls behind in faustian-term and gets a `term.gap` with a
+//!   snapshot instead of the bytes it missed (§6.4), so a flood never ends the app's connection.
+//! - The program's environment is the hub's, with the user's program folders on `PATH`
+//!   ([`faustian_agent::program_path`]: an app started from the desktop has a short one) and
+//!   without Faustian's own variables, plus what `term.open` gives.
+//! - A terminal whose program runs keeps the hub: it does not stop when idle with no window
+//!   ([`Terms::running`]), so closing the app does not end the user's shells.
+//! - A terminal's input and output are never written to the hub's log.
+
+use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine;
+use faustian_hub_wire::{Conn, HubError, Lane};
+use faustian_proto::{ErrorCode, Event, Framing, Msg, Role};
+use faustian_term::{Closer, Exit, Output, Size, Snapshot, Spawn, Start, Terminal, Viewer};
+use serde_json::{Map, Value, json};
+
+/// A watcher's connection with more than this queued is not sent more output until it drains
+/// to [`LOW`]; meanwhile faustian-term skips it to a snapshot once it is 2 MB behind.
+pub const HIGH: usize = 1024 * 1024;
+const LOW: usize = 256 * 1024;
+/// How often a held-back watcher looks whether its connection drained.
+const DRAIN_LOOK: Duration = Duration::from_millis(20);
+
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn bad(msg: impl Into<String>) -> HubError {
+    HubError::new(ErrorCode::BadArgs, msg)
+}
+
+struct Entry {
+    terminal: Arc<Terminal>,
+    title: String,
+    purpose: String,
+}
+
+struct Watch {
+    conn: u64,
+    closer: Closer,
+}
+
+#[derive(Default)]
+struct Inner {
+    terms: BTreeMap<String, Entry>,
+    subs: HashMap<String, Watch>,
+    next_term: u64,
+    next_sub: u64,
+}
+
+/// The hub's terminals.
+pub struct Terms {
+    inner: Arc<Mutex<Inner>>,
+    /// `PATH` for the programs terminals run; `None`: the hub's own.
+    path: Option<OsString>,
+    home: Option<PathBuf>,
+    /// Called when a terminal's program ends: the hub looks again whether it may stop.
+    ended: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Terms {
+    pub fn new(
+        path: Option<OsString>,
+        home: Option<PathBuf>,
+        ended: Arc<dyn Fn() + Send + Sync>,
+    ) -> Terms {
+        Terms {
+            inner: Arc::default(),
+            path,
+            home,
+            ended,
+        }
+    }
+
+    /// Terminals whose program still runs: they keep the hub (it does not stop when idle, nor on
+    /// `hub.stop {ifIdle}`), as an agent at work does.
+    pub fn running(&self) -> usize {
+        self.lock()
+            .terms
+            .values()
+            .filter(|e| e.terminal.exit().is_none())
+            .count()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Answers a `term.*` call.
+    pub fn call(&self, conn: &Conn, id: u64, op: &str, args: &Map<String, Value>) {
+        if conn.role() != Role::Ui {
+            let e = HubError::new(
+                ErrorCode::Refused,
+                format!("{op}: only the Faustian app reaches terminals"),
+            );
+            return conn.reply(id, Err(e));
+        }
+        let r = match op {
+            "term.open" => self.open(args),
+            "term.list" => Ok(self.list()),
+            "term.subscribe" => return self.subscribe(conn, id, args),
+            "term.unsubscribe" => self.unsubscribe(conn, args),
+            "term.input" => self.input(args),
+            "term.resize" => self.resize(args),
+            "term.close" => self.close(args),
+            other => Err(HubError::new(
+                ErrorCode::UnknownOp,
+                format!("unknown operation: {other}"),
+            )),
+        };
+        conn.reply(id, r);
+    }
+
+    /// A connection ended: its watchers stop; the terminals go on.
+    pub fn closed(&self, conn: &Conn) {
+        let mut inner = self.lock();
+        inner.subs.retain(|_, w| {
+            if w.conn == conn.id() {
+                w.closer.close();
+                return false;
+            }
+            true
+        });
+    }
+
+    fn terminal(&self, args: &Map<String, Value>) -> Result<(String, Arc<Terminal>), HubError> {
+        let term = str_arg(args, "term")?.ok_or_else(|| bad("term is required"))?;
+        let t = self.lock().terms.get(&term).map(|e| e.terminal.clone());
+        t.map(|t| (term.clone(), t))
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no terminal {term}")))
+    }
+
+    fn open(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let size = size_arg(args)?;
+        let program = str_arg(args, "cmd")?;
+        let list = match args.get("args") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| bad("args must be strings"))?,
+            Some(_) => return Err(bad("args must be a list")),
+        };
+        let cwd = match str_arg(args, "cwd")? {
+            Some(c) => {
+                let p = PathBuf::from(c);
+                if !p.is_absolute() || !p.is_dir() {
+                    return Err(bad("cwd must be an existing folder, as a full path"));
+                }
+                Some(p)
+            }
+            None => self.home.clone().filter(|h| h.is_dir()),
+        };
+        let mut env = Vec::new();
+        if let Some(path) = &self.path {
+            env.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+        }
+        match args.get("env") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(m)) => {
+                for (k, v) in m {
+                    let v = v
+                        .as_str()
+                        .ok_or_else(|| bad("env values must be strings"))?;
+                    env.push((k.clone(), v.to_string()));
+                }
+            }
+            Some(_) => return Err(bad("env must be an object")),
+        }
+        let purpose = str_arg(args, "purpose")?.unwrap_or_else(|| "user".into());
+        let title = str_arg(args, "title")?.unwrap_or_else(|| default_title(program.as_deref()));
+        let spawn = Spawn {
+            program,
+            args: list,
+            cwd,
+            env,
+            size,
+            ..Spawn::shell()
+        };
+        let terminal = Terminal::open(spawn).map_err(|e| {
+            HubError::new(
+                ErrorCode::Refused,
+                format!("the terminal did not start: {e}"),
+            )
+        })?;
+        let pid = terminal.pid();
+        let ended = self.ended.clone();
+        terminal.on_exit(move || ended());
+        let mut inner = self.lock();
+        inner.next_term += 1;
+        let term = format!("t{}", inner.next_term);
+        inner.terms.insert(
+            term.clone(),
+            Entry {
+                terminal: Arc::new(terminal),
+                title,
+                purpose,
+            },
+        );
+        let mut data = json!({ "term": term });
+        if let Some(pid) = pid {
+            data["pid"] = json!(pid);
+        }
+        Ok(data)
+    }
+
+    fn list(&self) -> Value {
+        let inner = self.lock();
+        let terms: Vec<Value> = inner
+            .terms
+            .iter()
+            .map(|(term, e)| {
+                let t = &e.terminal;
+                let size = t.size();
+                let mut row = json!({
+                    "term": term,
+                    "title": e.title,
+                    "purpose": e.purpose,
+                    "cols": size.cols,
+                    "rows": size.rows,
+                    "offset": t.offset(),
+                });
+                if let Some(pid) = t.pid() {
+                    row["pid"] = json!(pid);
+                }
+                if let Some(exit) = t.exit() {
+                    row["exit"] = exit_json(&exit);
+                }
+                row
+            })
+            .collect();
+        json!({ "terms": terms })
+    }
+
+    fn subscribe(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let (term, t) = match self.terminal(args) {
+            Ok(x) => x,
+            Err(e) => return conn.reply(id, Err(e)),
+        };
+        let since = match args.get("since") {
+            None | Some(Value::Null) => None,
+            Some(v) => match v.as_u64() {
+                Some(n) => Some(n),
+                None => return conn.reply(id, Err(bad("since must be an offset"))),
+            },
+        };
+        let (start, viewer) = t.attach(since);
+        let sub = {
+            let mut inner = self.lock();
+            inner.next_sub += 1;
+            let sub = format!("ts{}", inner.next_sub);
+            inner.subs.insert(
+                sub.clone(),
+                Watch {
+                    conn: conn.id(),
+                    closer: viewer.closer(),
+                },
+            );
+            sub
+        };
+        let seq = start.end();
+        let mut data = json!({ "sub": sub, "seq": seq, "term": term });
+        match &start {
+            Start::Replay { data: bytes, .. } => data["replay"] = json!(b64(bytes)),
+            Start::Snapshot(s) => data["snapshot"] = snapshot_json(s),
+        }
+        if let Some(exit) = t.exit() {
+            data["exit"] = exit_json(&exit);
+        }
+        // In the events' lane: a large first answer must not be overtaken by the output after it.
+        conn.reply_in(Lane::Chat, id, Ok(data));
+        let fwd = Forward {
+            conn: conn.clone(),
+            sub: sub.clone(),
+            term,
+            seq,
+            framed: conn.framing() == Framing::Framed,
+        };
+        let inner = self.inner.clone();
+        let spawned = std::thread::Builder::new()
+            .name("term-watch".into())
+            .spawn(move || {
+                fwd.run(viewer);
+                inner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .subs
+                    .remove(&sub);
+            });
+        if spawned.is_err() {
+            crate::errln!("faustiand: a terminal watcher could not start");
+        }
+    }
+
+    fn unsubscribe(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let sub = str_arg(args, "sub")?.ok_or_else(|| bad("sub is required"))?;
+        let mut inner = self.lock();
+        match inner.subs.get(&sub) {
+            Some(w) if w.conn == conn.id() => {
+                if let Some(w) = inner.subs.remove(&sub) {
+                    w.closer.close();
+                }
+                Ok(json!({ "sub": sub }))
+            }
+            _ => Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no subscription {sub}"),
+            )),
+        }
+    }
+
+    fn input(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let (term, t) = self.terminal(args)?;
+        let data = str_arg(args, "data")?.ok_or_else(|| bad("data is required"))?;
+        t.write(data.as_bytes()).map_err(|e| {
+            HubError::new(
+                ErrorCode::Refused,
+                format!("the terminal takes no input: {e}"),
+            )
+        })?;
+        Ok(json!({ "term": term }))
+    }
+
+    fn resize(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let (term, t) = self.terminal(args)?;
+        t.resize(size_arg(args)?).map_err(|e| {
+            HubError::new(
+                ErrorCode::Refused,
+                format!("the terminal was not resized: {e}"),
+            )
+        })?;
+        Ok(json!({ "term": term }))
+    }
+
+    fn close(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let (term, t) = self.terminal(args)?;
+        self.lock().terms.remove(&term);
+        // Its watchers keep their end of it until the exit reaches them.
+        t.close();
+        Ok(json!({ "term": term }))
+    }
+}
+
+/// One watcher: reads its viewer and sends what it gets to its connection.
+struct Forward {
+    conn: Conn,
+    sub: String,
+    term: String,
+    /// The output offset sent up to.
+    seq: u64,
+    framed: bool,
+}
+
+impl Forward {
+    fn run(mut self, viewer: Viewer) {
+        loop {
+            let out = match viewer.recv_timeout(Duration::from_secs(3600)) {
+                Ok(out) => out,
+                Err(RecvTimeoutError::Timeout) if !self.conn.is_closed() => continue,
+                Err(_) => return,
+            };
+            let ended = matches!(out, Output::Exit(_));
+            if self.send(out).is_err() || ended {
+                return;
+            }
+            // Held back while the connection is full: faustian-term then skips this watcher to
+            // a snapshot instead of the hub queueing the flood for it.
+            if self.conn.queued() > HIGH {
+                while self.conn.queued() > LOW {
+                    if self.conn.is_closed() {
+                        return;
+                    }
+                    std::thread::sleep(DRAIN_LOOK);
+                }
+            }
+        }
+    }
+
+    fn event(&self, event: &str, seq: u64, mut data: Map<String, Value>) -> Msg {
+        data.insert("term".into(), json!(self.term));
+        Msg::Event(Event {
+            event: event.into(),
+            sub: Some(self.sub.clone()),
+            seq: Some(seq),
+            data,
+        })
+    }
+
+    fn send(&mut self, out: Output) -> Result<(), faustian_hub_wire::SendError> {
+        match out {
+            Output::Bytes { at, data } => {
+                self.seq = at + data.len() as u64;
+                if self.framed {
+                    let mut header = Map::new();
+                    header.insert("t".into(), json!("term.output"));
+                    header.insert("sub".into(), json!(self.sub));
+                    header.insert("seq".into(), json!(self.seq));
+                    header.insert("term".into(), json!(self.term));
+                    header.insert("at".into(), json!(at));
+                    return self.conn.send_bin(Lane::Chat, header, data);
+                }
+                let mut m = Map::new();
+                m.insert("at".into(), json!(at));
+                m.insert("data".into(), json!(b64(&data)));
+                let msg = self.event("term.output", self.seq, m);
+                self.conn.send_in(Lane::Chat, &msg)
+            }
+            Output::Gap { from, snapshot } => {
+                self.seq = snapshot.at;
+                let mut m = Map::new();
+                m.insert("from".into(), json!(from));
+                m.insert("snapshot".into(), snapshot_json(&snapshot));
+                let msg = self.event("term.gap", self.seq, m);
+                self.conn.send_in(Lane::Chat, &msg)
+            }
+            Output::Exit(exit) => {
+                let Value::Object(m) = exit_json(&exit) else {
+                    unreachable!("exit_json gives an object")
+                };
+                let msg = self.event("term.exit", self.seq + 1, m);
+                self.conn.send_in(Lane::Chat, &msg)
+            }
+        }
+    }
+}
+
+fn str_arg(args: &Map<String, Value>, key: &str) -> Result<Option<String>, HubError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(bad(format!("{key} must be a string"))),
+    }
+}
+
+fn size_arg(args: &Map<String, Value>) -> Result<Size, HubError> {
+    let n = |k: &str| {
+        args.get(k)
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=1000).contains(n))
+            .map(|n| n as u16)
+            .ok_or_else(|| bad(format!("{k} must be a whole number from 1 to 1000")))
+    };
+    Ok(Size {
+        cols: n("cols")?,
+        rows: n("rows")?,
+    })
+}
+
+/// The program's name, or the login shell's.
+fn default_title(program: Option<&str>) -> String {
+    let shell = std::env::var("SHELL").ok();
+    let name = program.or(shell.as_deref()).unwrap_or("shell");
+    std::path::Path::new(name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_string())
+}
+
+fn snapshot_json(s: &Snapshot) -> Value {
+    json!({
+        "at": s.at,
+        "cols": s.size.cols,
+        "rows": s.size.rows,
+        "lines": s.lines,
+        "cursor": [s.cursor.0, s.cursor.1],
+        "alt": s.alt_screen,
+        "ansi": b64(&s.ansi),
+    })
+}
+
+fn exit_json(e: &Exit) -> Value {
+    let mut v = json!({ "code": e.code, "closed": e.closed });
+    if let Some(sig) = &e.signal {
+        v["signal"] = json!(sig);
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_are_checked() {
+        let args = |v: Value| v.as_object().unwrap().clone();
+        assert_eq!(
+            size_arg(&args(json!({"cols": 80, "rows": 24}))).unwrap(),
+            Size { cols: 80, rows: 24 }
+        );
+        for bad in [
+            json!({"cols": 0, "rows": 24}),
+            json!({"cols": 80, "rows": 1001}),
+            json!({"cols": "80", "rows": 24}),
+            json!({"rows": 24}),
+        ] {
+            assert!(size_arg(&args(bad.clone())).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_default_title_is_the_program_name() {
+        assert_eq!(default_title(Some("/usr/bin/vim")), "vim");
+        assert_eq!(default_title(Some("claude.exe")), "claude");
+    }
+
+    #[test]
+    fn an_exit_says_whether_it_was_closed() {
+        let e = Exit {
+            code: 1,
+            signal: Some("Hangup".into()),
+            closed: true,
+        };
+        assert_eq!(
+            exit_json(&e),
+            json!({"code": 1, "closed": true, "signal": "Hangup"})
+        );
+    }
+}

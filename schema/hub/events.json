@@ -49,6 +49,40 @@
       "x-event": "accounts.changed",
       "properties": { "accounts": { "type": "array", "items": { "type": "object" } } },
       "required": ["accounts"]
+    },
+    "TermOutput": {
+      "description": "event term.output (term.subscribe): output bytes from offset at. On a framed connection a binary frame whose header has t: term.output, sub, seq, term and at, and whose body is the bytes; on NDJSON an event with data in base64. seq is at plus the bytes' length.",
+      "type": "object",
+      "x-event": "term.output",
+      "properties": {
+        "term": { "type": "string" },
+        "at": { "type": "integer", "minimum": 0 },
+        "data": { "type": "string", "description": "Base64 (NDJSON only)." }
+      },
+      "required": ["term", "at"]
+    },
+    "TermGap": {
+      "description": "event term.gap (term.subscribe): the watcher fell behind; the bytes from from up to snapshot.at were not sent. Redraw from the snapshot; term.output goes on after it. seq is snapshot.at.",
+      "type": "object",
+      "x-event": "term.gap",
+      "properties": {
+        "term": { "type": "string" },
+        "from": { "type": "integer", "minimum": 0 },
+        "snapshot": { "$ref": "ops/term.json#/$defs/TermSnapshot" }
+      },
+      "required": ["term", "from", "snapshot"]
+    },
+    "TermExit": {
+      "description": "event term.exit (term.subscribe): the program ended; nothing follows. seq is one past the last output offset.",
+      "type": "object",
+      "x-event": "term.exit",
+      "properties": {
+        "term": { "type": "string" },
+        "code": { "type": "integer", "minimum": 0 },
+        "signal": { "type": "string" },
+        "closed": { "type": "boolean" }
+      },
+      "required": ["term", "code", "closed"]
     }
   }
 }

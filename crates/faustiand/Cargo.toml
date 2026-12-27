@@ -23,6 +23,7 @@ faustian-hub-wire = { path = "../faustian-hub-wire" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-link = { path = "../faustian-link" }
 faustian-proto = { path = "../faustian-proto" }
+faustian-term = { path = "../faustian-term" }
 jiff = "0.2"
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

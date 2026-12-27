@@ -693,6 +693,14 @@ pub const LOOKED_IN: &str = if cfg!(windows) {
      /usr/bin, /bin"
 };
 
+/// `PATH` for the programs the hub's terminals run (fpbz85): the folders `node` and `claude` are
+/// looked for in ([`program_dirs`]), so a terminal finds what the user's own shell finds even when
+/// the app was started from the desktop with a short `PATH`.
+pub fn program_path() -> Option<OsString> {
+    let home = faustian_link::discover::home_from_env();
+    std::env::join_paths(program_dirs(&|k| std::env::var_os(k), home.as_deref())).ok()
+}
+
 /// A program on `PATH` or in the usual install folders. On Windows `name.exe` and `name.cmd`
 /// are tried (a `.cmd` cannot yet be the adapter's `claude`: v2 reads the script it wraps;
 /// Ü0 is macOS first).
@@ -729,6 +737,23 @@ fn is_program(p: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A terminal's `PATH` has the hub's own folders and the usual install folders, as the
+    /// search for `node` and `claude` does.
+    #[test]
+    fn a_terminal_path_has_the_folders_programs_are_looked_for_in() {
+        let path = super::program_path().expect("a PATH");
+        let dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
+        if std::env::var_os(super::TEST_PROGRAM_DIRS_ENV).is_none() {
+            for d in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
+                if !d.as_os_str().is_empty() {
+                    assert!(dirs.contains(&d), "{d:?} missing from {dirs:?}");
+                }
+            }
+            #[cfg(unix)]
+            assert!(dirs.contains(&std::path::PathBuf::from("/usr/bin")));
+        }
+    }
+
     /// A plain account folder is `<root>/accounts/<id>`; a link there gives the folder it names,
     /// as written (an absolute one) or under `accounts` (a relative one), and so do the sign-in
     /// command and the agent's `CLAUDE_CONFIG_DIR`.

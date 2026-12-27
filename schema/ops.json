@@ -1822,26 +1822,27 @@
     {
       "area": "chats",
       "name": "chat.flag",
-      "grant": "control",
-      "agents": false,
+      "grant": "message",
+      "tool": "set_chat_flag",
+      "agents": true,
       "since": "v3",
       "cli": {
         "path": [
           "flag"
         ]
       },
-      "description": "Sets or clears one of a chat's marks: starred (followed) or important. Saved with the chat; its row (ChatSummary starred, important) says so.",
+      "description": "Marks a chat for the user, or clears the mark: starred (followed: it stays in the Takipte group at the top of the user's chat list) or important (a flag: it comes first in its group). list_chats gives both as starred and important. Mark a chat when the user asks for it, or when it plainly needs their attention. Saved with the chat; its row (ChatSummary starred, important) says so.",
       "args": {
         "type": "object",
         "properties": {
           "chat": {
             "type": "string",
-            "description": "The chat: its key or its nickname.",
+            "description": "The chat: its nickname or its key.",
             "maxLength": 10000
           },
           "flag": {
             "type": "string",
-            "description": "The mark.",
+            "description": "starred or important.",
             "enum": [
               "starred",
               "important"
@@ -1849,7 +1850,7 @@
           },
           "on": {
             "type": "boolean",
-            "description": "Set (true) or clear (false)."
+            "description": "Set the mark (true) or clear it (false)."
           }
         },
         "required": [
@@ -6780,6 +6781,349 @@
           }
         },
         "required": []
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.open",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": false,
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The program; the user's login shell when absent."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 32768
+            },
+            "maxItems": 256
+          },
+          "cwd": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "A full path."
+          },
+          "env": {
+            "type": "object",
+            "description": "Variables set on top (string values)."
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Shown on its tab; the program's name by default."
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "user",
+              "signin"
+            ],
+            "x-open-enum": true,
+            "maxLength": 20,
+            "description": "user (default) or signin (an account's sign-in card)."
+          }
+        },
+        "required": [
+          "cols",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.list",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "readOnly": true,
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "The hub's terminals, open or ended (an ended one stays until term.close).",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "terms": {
+            "type": "array",
+            "items": {
+              "$ref": "hub/ops/term.json#/$defs/TermInfo"
+            }
+          }
+        },
+        "required": [
+          "terms"
+        ]
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.subscribe",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          },
+          "since": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Resume from this output offset."
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "term": {
+            "type": "string"
+          },
+          "snapshot": {
+            "$ref": "hub/ops/term.json#/$defs/TermSnapshot"
+          },
+          "replay": {
+            "type": "string",
+            "description": "Base64: the bytes from since on (instead of a snapshot)."
+          },
+          "exit": {
+            "$ref": "hub/ops/term.json#/$defs/TermExitInfo"
+          }
+        },
+        "required": [
+          "sub",
+          "seq",
+          "term"
+        ]
+      },
+      "events": [
+        "term.output",
+        "term.gap",
+        "term.exit"
+      ]
+    },
+    {
+      "area": "term",
+      "name": "term.unsubscribe",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "Stop watching (term.subscribe); the terminal goes on.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "sub"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub"
+        ]
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.input",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "Type into a terminal: keys or pasted text, as the emulator gives them.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 1048576
+          }
+        },
+        "required": [
+          "term",
+          "data"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term"
+        ]
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.resize",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "Change a terminal's size; with several watchers the last one wins.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "term",
+          "cols",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term"
+        ]
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.close",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": true,
+      "cli": {
+        "none": "the app's terminal panel; the CLI's term commands come with HUB-36"
+      },
+      "description": "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term"
+        ]
       }
     }
   ]

@@ -415,6 +415,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     same::<ChatResumeData>(&resumed, "chat.resume");
     let flag = serde_json::json!({"chat": "hub:1", "flag": "important", "on": true});
     same::<ChatFlagData>(&flag, "chat.flag");
+    // v2's set_chat_flag: an agent's tool, with the message grant.
+    let row = op("chat.flag").unwrap();
+    assert_eq!(
+        (row.tool, row.grant, row.agents),
+        (Some("set_chat_flag"), "message", true)
+    );
     assert_eq!(check_args("chat.flag", Some(&flag)), "");
     assert_ne!(
         check_args(
@@ -933,4 +939,47 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "",
         "a need says what"
     );
+}
+
+#[test]
+fn term_ops_are_the_apps_alone_and_typed() {
+    for name in [
+        "term.open",
+        "term.list",
+        "term.subscribe",
+        "term.unsubscribe",
+        "term.input",
+        "term.resize",
+        "term.close",
+    ] {
+        let o = op(name).unwrap_or_else(|| panic!("{name} in the table"));
+        assert_eq!((o.area, o.grant, o.since), ("term", "ui", "v3"), "{name}");
+        assert!(
+            !o.agents && o.tool.is_none(),
+            "{name}: no agent, no MCP tool"
+        );
+    }
+    let open = serde_json::json!({"cmd": "/bin/zsh", "args": ["-l"], "cols": 80, "rows": 24,
+        "env": {"A": "1"}, "purpose": "signin"});
+    same::<faustian_proto::generated::ops::TermOpenArgs>(&open, "term.open args");
+    assert_eq!(check_args("term.open", Some(&open)), "");
+    assert_ne!(
+        check_args(
+            "term.open",
+            Some(&serde_json::json!({"cols": 0, "rows": 24}))
+        ),
+        "",
+        "a size is at least 1"
+    );
+    let snapshot = serde_json::json!({"at": 12, "cols": 80, "rows": 2, "lines": ["$ ls", ""],
+        "cursor": [0, 4], "alt": false, "ansi": "JCBscw=="});
+    let answer = serde_json::json!({"sub": "ts1", "seq": 12, "term": "t1", "snapshot": snapshot});
+    same::<faustian_proto::generated::ops::TermSubscribeData>(&answer, "term.subscribe");
+    assert_eq!(check_data("term.subscribe", Some(&answer)), "");
+    let gap = serde_json::json!({"term": "t1", "from": 3, "snapshot": snapshot});
+    same::<faustian_proto::generated::types::TermGap>(&gap, "term.gap");
+    let exit = serde_json::json!({"term": "t1", "code": 1, "signal": "Hangup", "closed": true});
+    same::<faustian_proto::generated::types::TermExit>(&exit, "term.exit");
+    let output = serde_json::json!({"term": "t1", "at": 0, "data": "aGk="});
+    same::<faustian_proto::generated::types::TermOutput>(&output, "term.output");
 }

@@ -30,6 +30,7 @@ pub use agent::{
 pub use spec::{
     ADAPTER_PACKAGE, ADAPTER_VERSION, ADAPTERS_ENV, AdapterFallback, AgentSpec, ClaudeOpts,
     KEEP_ENV, LOOKED_IN, Need, TEST_ACP_ENV, TEST_PROGRAM_DIRS_ENV, VersionNote, account_dir,
-    adapter_entry, check_account, claude_spec, claude_spec_in, install_hint, list_accounts, setup,
-    setup_in, sign_in_command, sign_in_hint, sign_in_then, signed_in, used, version_note, which,
+    adapter_entry, check_account, claude_spec, claude_spec_in, install_hint, list_accounts,
+    program_path, setup, setup_in, sign_in_command, sign_in_hint, sign_in_then, signed_in, used,
+    version_note, which,
 };

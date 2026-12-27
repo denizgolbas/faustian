@@ -218,6 +218,23 @@ fn output_reaches_a_viewer_and_the_exit_code_comes_after() {
 }
 
 #[test]
+fn on_exit_is_called_when_the_program_ends_and_at_once_after() {
+    let home = tempfile::tempdir().unwrap();
+    let t = Terminal::open(probe_spawn("hello", home.path())).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let first = tx.clone();
+    t.on_exit(move || first.send("first").unwrap());
+    assert_eq!(rx.recv_timeout(WAIT).unwrap(), "first");
+    assert!(t.exit().is_some(), "called once the exit is known");
+    t.on_exit(move || tx.send("after").unwrap());
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        "after",
+        "an ended terminal calls at once"
+    );
+}
+
+#[test]
 fn input_reaches_the_program() {
     let home = tempfile::tempdir().unwrap();
     let t = Terminal::open(probe_spawn("echo", home.path())).unwrap();
@@ -347,6 +364,33 @@ fn the_program_gets_only_the_environment_it_is_given() {
     );
     assert!(text.contains("term=xterm-256color"), "{text:?}");
     assert!(text.contains("faustian=none"), "{text:?}");
+}
+
+#[test]
+fn a_closed_viewer_gets_what_was_sent_then_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let t = Terminal::open(probe_spawn("echo", home.path())).unwrap();
+    let (start, v) = t.attach(Some(0));
+    read_until(&v, start, |s| s.contains("ready"));
+    let closer = v.closer();
+    let waiting = std::thread::spawn(move || {
+        // Blocks until the closer ends it, from the test's thread.
+        loop {
+            match v.recv_timeout(WAIT) {
+                Ok(_) => continue,
+                Err(e) => return e,
+            }
+        }
+    });
+    closer.close();
+    assert_eq!(
+        waiting.join().unwrap(),
+        std::sync::mpsc::RecvTimeoutError::Disconnected
+    );
+    // The terminal goes on for others.
+    let (start, other) = t.attach(None);
+    t.write(b"still\r").unwrap();
+    read_until(&other, start, |s| s.contains("got:still"));
 }
 
 #[test]
