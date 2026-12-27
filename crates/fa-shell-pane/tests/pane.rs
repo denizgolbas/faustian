@@ -199,14 +199,27 @@ fn the_accounts_are_read_again_when_a_turn_ends_for_the_use_its_agent_said() {
             .filter(|c| c.op == "accounts.list")
             .count()
     };
-    // The first read is still waited for: not asked twice.
+    // The first read is still waited for: not asked twice at a time, but once it is answered
+    // (it went before the turn's use was said).
     pane.on_hub(HubIn::List(vec![row.clone()]));
     row["state"] = json!("idle");
     assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
-    pane.on_hub(HubIn::Reply {
+    let out = pane.on_hub(HubIn::Reply {
         tag,
         result: Ok(json!({"accounts": []})),
     });
+    assert_eq!(reads(&out), 1, "read again once answered");
+    let again = calls(&out)
+        .iter()
+        .find(|c| c.op == "accounts.list")
+        .unwrap()
+        .tag
+        .unwrap();
+    let out = pane.on_hub(HubIn::Reply {
+        tag: again,
+        result: Ok(json!({"accounts": []})),
+    });
+    assert_eq!(reads(&out), 0, "and no more");
     // A turn at work, then another list while it works: nothing read.
     row["state"] = json!("running");
     assert_eq!(reads(&pane.on_hub(HubIn::List(vec![row.clone()]))), 0);
@@ -619,12 +632,17 @@ fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
     let first = pane.start();
     let accounts = calls(&first)[1].tag.unwrap();
     pane.on_page_ready();
-    // Read before any agent said its models.
-    pane.on_hub(HubIn::Reply {
+    // The settings open while the first read is out: it went before any agent said its
+    // models, so the accounts are read again once it is answered (not twice at a time).
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    assert!(
+        !calls(&out).iter().any(|c| c.op == "accounts.list"),
+        "one read at a time"
+    );
+    let out = pane.on_hub(HubIn::Reply {
         tag: accounts,
         result: Ok(json!({"accounts": [{"id": "work", "label": "İş", "tool": "claude"}]})),
     });
-    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
     let again = calls(&out)
         .into_iter()
         .find(|c| c.op == "accounts.list")
