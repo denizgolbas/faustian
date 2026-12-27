@@ -479,7 +479,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review'), place('review', 'İnceleme', 'file', data.route === 'review'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -1129,11 +1129,11 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     return col;
   }
 
-  function reviewPage() {
+  function reviewPage(s) {
     const r = data.review;
     const queue = data.queue || [];
-    const keys = [JSON.stringify([queue, r && r.id, r && r.item, data.chat]), JSON.stringify([r, reviewTab, [...(comments.get(r && r.id) || [])].length, commentAt, reviewTab === 'preview' ? [shownPreview, [...previews.values()].map((x) => x.at)] : 0]), JSON.stringify([r && [r.id, r.tests, r.files.map((x) => [x.path, x.add, x.del]), r.more], data.detail && data.detail.files, [...previews.values()].map((x) => x.at)])];
-    return columns('review', 'rv', [() => reviewList(queue, r), () => reviewCenter(r), () => reviewRight(r)], keys);
+    const keys = [railKey(s), JSON.stringify([queue, r && r.id, r && r.item, data.chat]), JSON.stringify([r, reviewTab, [...(comments.get(r && r.id) || [])].length, commentAt, reviewTab === 'preview' ? [shownPreview, [...previews.values()].map((x) => x.at)] : 0])];
+    return columns('review', 'ajan rv fa-rvpage', [() => inbox(s), () => reviewList(queue, r), () => reviewCenter(r)], keys);
   }
 
   document.addEventListener('keydown', (e) => {
@@ -1929,7 +1929,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     state = s;
     data = areaData || {};
     let page;
-    if (data.route === 'review') { page = reviewPage(); }
+    if (data.route === 'review') { page = reviewPage(s); }
     else if (data.route === 'history') { page = historyPage(); }
     else if (data.route === 'projects') { page = projectsPage(s); }
     else if (data.route === 'accounts') { page = accountsPage(s); }

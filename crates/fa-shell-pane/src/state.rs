@@ -280,6 +280,8 @@ pub struct Shell {
     pub projects: Projects,
     /// The settings' ([`Route::Settings`]).
     pub settings: SettingsView,
+    /// The review's ([`Route::Review`]).
+    pub review: ReviewView,
     /// Chats in panes (the window's ⌘\\, two to [`MAX_PANES`]): in their order, the one at work
     /// and how they are laid out (`areaData.panes`); none with one chat.
     pub panes: Option<Panes>,
@@ -320,6 +322,7 @@ impl Default for Shell {
             accounts_view: AccountsView::default(),
             projects: Projects::default(),
             settings: SettingsView::default(),
+            review: ReviewView::default(),
             panes: None,
             git_picked: Vec::new(),
             real_paths: Vec::new(),
@@ -387,6 +390,20 @@ pub enum Route {
     /// The settings (design/'s `ayarlar`), beside the rail, opened from the rail's gear or ⌘,:
     /// so far "Ajanlar arası erişim", whom agents may reach and the chats allowed for good.
     Settings,
+    /// The review (v2's `review`): the open chats whose agents changed files, one of them with
+    /// its changes line by line, its test commands and the notes left on its lines.
+    Review,
+}
+
+/// The review's own ([`Route::Review`]): the chat picked in its queue, and what each open chat
+/// changed as last read (`chat.page`'s diffs and commands, [`review_of`]) with the
+/// `lastActivity` it was read at: a chat is read again when it did something since.
+#[derive(Debug, Clone, Default)]
+pub struct ReviewView {
+    /// The chat picked (`route: "review", chat`); the queue's first when none, or when it left.
+    pub pick: Option<String>,
+    /// `(chat, lastActivity, review_of)` for each open chat read.
+    pub read: Vec<(String, u64, Value)>,
 }
 
 /// The settings' own (`areaData.settings`): the hub's reach setting as `reach.get` gives it
@@ -855,6 +872,7 @@ impl Shell {
                     Route::Projects => "projects",
                     Route::Accounts => "accounts",
                     Route::Settings => "settings",
+                    Route::Review => "review",
                 },
                 "chat": self.shown,
                 "held": [],
@@ -890,6 +908,15 @@ impl Shell {
                 },
                 "settings": match self.route {
                     Route::Settings => self.settings.data(&self.accounts),
+                    _ => Value::Null,
+                },
+                // v2's review: its queue and the chat picked in it, with what it changed.
+                "queue": match self.route {
+                    Route::Review => Value::Array(self.review_queue()),
+                    _ => Value::Null,
+                },
+                "review": match self.route {
+                    Route::Review => self.review_data(),
                     _ => Value::Null,
                 },
                 // The page lays the chats in panes out, each under its own head.
@@ -1112,6 +1139,63 @@ impl Shell {
     /// folder the app works in as the one place.
     pub fn new_agent(&self, folder: &str) -> Value {
         self.new_agent_with(folder, &[], None)
+    }
+
+    /// The review's queue (v2's `areaData.queue`): the open chats whose agents changed files, as
+    /// their rows with `files` (how many) and no `criteria` yet, the one that did something last
+    /// first.
+    pub fn review_queue(&self) -> Vec<Value> {
+        let mut queue: Vec<(u64, Value)> = self
+            .chats
+            .iter()
+            .filter_map(|c| {
+                let key = c["key"].as_str()?;
+                let (_, _, r) = self.review.read.iter().find(|(k, _, _)| k == key)?;
+                let files = r["count"].as_u64().filter(|n| *n > 0)?;
+                let mut row = self.row_of(c);
+                row["files"] = json!(files);
+                row["criteria"] = Value::Null;
+                Some((c["lastActivity"].as_u64().unwrap_or(0), row))
+            })
+            .collect();
+        queue.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        queue.into_iter().map(|(_, row)| row).collect()
+    }
+
+    /// The chat the review shows (v2's `areaData.review`): the one picked when it is in the
+    /// queue, else the queue's first; its row, its branch, and what it changed ([`review_of`]).
+    /// No work item yet (`item` null): the page offers "Ajana gönder", not accept or reopen.
+    pub fn review_data(&self) -> Value {
+        let queue = self.review_queue();
+        let picked = self
+            .review
+            .pick
+            .as_deref()
+            .and_then(|p| queue.iter().find(|q| q["id"] == p))
+            .or_else(|| queue.first());
+        let Some(row) = picked else {
+            return Value::Null;
+        };
+        let key = row["id"].as_str().unwrap_or("");
+        let Some((_, _, r)) = self.review.read.iter().find(|(k, _, _)| k == key) else {
+            return Value::Null;
+        };
+        let mut out = row.clone();
+        let folder = self
+            .chats
+            .iter()
+            .find(|c| c["key"] == key)
+            .and_then(|c| c["folder"].as_str())
+            .unwrap_or("");
+        out["branch"] = self
+            .worktree_of(folder)
+            .map_or(Value::Null, |w| w["branch"].clone());
+        for k in ["files", "more", "add", "del", "count", "tests"] {
+            out[k] = r[k].clone();
+        }
+        out["item"] = Value::Null;
+        out["previews"] = json!(0);
+        out
     }
 
     /// A chat's row ([`chat_row`]); working in a worktree the hub made, its card's chip names the
@@ -1530,6 +1614,10 @@ pub enum PaneOp {
 pub enum Ask {
     /// Show this chat (a row clicked; the pano's "go to chat").
     Show(String),
+    /// The review, with this chat picked in its queue (`route: "review", chat?`).
+    ReviewPick(Option<String>),
+    /// The review's notes on a chat's lines, sent to its agent as one message (`reviewSend`).
+    ReviewSend { chat: String, text: String },
     /// Open the new agent dialog.
     NewAgent,
     /// Start an agent.
@@ -1750,6 +1838,14 @@ pub fn ask(m: &Value) -> Ask {
                     Some("projects") => Ask::Route(Route::Projects),
                     Some("accounts") => Ask::Route(Route::Accounts),
                     Some("settings") => Ask::Route(Route::Settings),
+                    Some("review") => Ask::ReviewPick(text(&a["chat"])),
+                    _ => Ask::Nothing,
+                },
+                Some("reviewSend") => match (text(&a["chat"]), a["text"].as_str()) {
+                    (Some(chat), Some(t)) if !t.trim().is_empty() => Ask::ReviewSend {
+                        chat,
+                        text: t.chars().take(REVIEW_NOTE_MAX).collect(),
+                    },
                     _ => Ask::Nothing,
                 },
                 Some("accountAdd") => a["label"]
@@ -2195,6 +2291,147 @@ pub fn changes(items: &[Value], cwds: &[&str]) -> Vec<Value> {
             json!({ "path": path, "dir": dir, "name": name, "add": add, "del": del, "item": item })
         })
         .collect()
+}
+
+/// The most files the review shows of one chat (the rest: "ve N dosya daha"), the most edits of
+/// one file, and the most lines one edit is drawn with (a longer one: "Kodda aç").
+pub const REVIEW_FILES_MAX: usize = 40;
+pub const REVIEW_EDITS_MAX: usize = 12;
+pub const REVIEW_LINES_MAX: usize = 400;
+/// The longest review note sent to an agent, in characters.
+pub const REVIEW_NOTE_MAX: usize = 20_000;
+
+/// What a chat's agent changed, as v2's review draws it (`areaData.review`'s own fields):
+/// `files` ([`changes`]' rows, the file changed last first, each with its `edits`: `{item,
+/// index, lines: [{m, n, t}], long, more}`), `more` (files past [`REVIEW_FILES_MAX`]), `add` and
+/// `del` (lines, all files), `count` (files) and `tests` (`{cmd, status}`, the test commands its
+/// agent ran, [`test_command`], in order).
+pub fn review_of(items: &[Value], cwds: &[&str]) -> Value {
+    let rows = changes(items, cwds);
+    let (add, del) = rows.iter().fold((0, 0), |(a, d), f| {
+        (
+            a + f["add"].as_u64().unwrap_or(0),
+            d + f["del"].as_u64().unwrap_or(0),
+        )
+    });
+    let files: Vec<Value> = rows
+        .iter()
+        .take(REVIEW_FILES_MAX)
+        .map(|f| {
+            let path = f["path"].as_str().unwrap_or("");
+            let mut edits: Vec<Value> = Vec::new();
+            for (i, item) in items.iter().enumerate() {
+                let id = item["id"].as_str().map_or_else(|| json!(i), |s| json!(s));
+                for (k, d) in item["diffs"].as_array().into_iter().flatten().enumerate() {
+                    if d["path"] != path {
+                        continue;
+                    }
+                    let start = item["locations"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|l| l["path"] == path)
+                        .and_then(|l| l["line"].as_u64());
+                    let mut e = edit_lines(
+                        d["oldText"].as_str().unwrap_or(""),
+                        d["newText"].as_str().unwrap_or(""),
+                        start,
+                    );
+                    e["item"] = id.clone();
+                    e["index"] = json!(k);
+                    edits.push(e);
+                }
+            }
+            let over = edits.len() > REVIEW_EDITS_MAX;
+            edits.truncate(REVIEW_EDITS_MAX);
+            if over && let Some(last) = edits.last_mut() {
+                last["more"] = json!(true);
+            }
+            let mut f = f.clone();
+            f["edits"] = Value::Array(edits);
+            f
+        })
+        .collect();
+    let tests: Vec<Value> = items
+        .iter()
+        .filter(|i| i["toolKind"] == "execute")
+        .filter_map(|i| {
+            let cmd = [
+                &i["input"]["command"],
+                &i["rawInput"]["command"],
+                &i["title"],
+            ]
+            .into_iter()
+            .filter_map(Value::as_str)
+            .map(|c| c.trim().trim_matches('`').trim())
+            .find(|c| !c.is_empty())?;
+            test_command(cmd).then(|| {
+                let first: String = cmd.lines().next().unwrap_or("").chars().take(200).collect();
+                json!({ "cmd": first, "status": i["status"].as_str().unwrap_or("pending") })
+            })
+        })
+        .collect();
+    json!({
+        "files": files,
+        "more": rows.len().saturating_sub(REVIEW_FILES_MAX),
+        "add": add,
+        "del": del,
+        "count": rows.len(),
+        "tests": tests,
+    })
+}
+
+/// One edit's lines as v2's review draws them: `{m, n, t}`, `m` "-" (gone), "+" (new) or ""
+/// (kept), `n` its line number in the file (from `start`, the line the agent said the edit is
+/// at; a new file's from 1; none when not known) and `t` its text; `long` with no lines when
+/// the edit is longer than [`REVIEW_LINES_MAX`] lines, `more` false.
+pub fn edit_lines(old_text: &str, new_text: &str, start: Option<u64>) -> Value {
+    let old: Vec<&str> = old_text.lines().collect();
+    let new: Vec<&str> = new_text.lines().collect();
+    if old.len() + new.len() > REVIEW_LINES_MAX {
+        return json!({ "lines": [], "long": true, "more": false });
+    }
+    // The longest common subsequence, from the end: kept[i][j] for old[i..] and new[j..].
+    let mut kept = vec![vec![0u16; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            kept[i][j] = if old[i] == new[j] {
+                kept[i + 1][j + 1] + 1
+            } else {
+                kept[i + 1][j].max(kept[i][j + 1])
+            };
+        }
+    }
+    let first = start.or(old.is_empty().then_some(1));
+    let at = |k: usize| first.map_or(Value::Null, |f| json!(f + k as u64));
+    let (mut i, mut j) = (0, 0);
+    let mut lines = Vec::new();
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] {
+            lines.push(json!({ "m": "", "n": at(j), "t": new[j] }));
+            i += 1;
+            j += 1;
+        } else if i < old.len() && (j == new.len() || kept[i + 1][j] >= kept[i][j + 1]) {
+            lines.push(json!({ "m": "-", "n": at(i), "t": old[i] }));
+            i += 1;
+        } else {
+            lines.push(json!({ "m": "+", "n": at(j), "t": new[j] }));
+            j += 1;
+        }
+    }
+    json!({ "lines": lines, "long": false, "more": false })
+}
+
+/// Whether a command an agent ran is a test run (the review's "Testler"): one of its words is
+/// `test` (`cargo test`, `npm test`, `go test`), `--test` (`node --test`), a `test:` script
+/// (`npm run test:unit`) or a test runner's own name.
+pub fn test_command(cmd: &str) -> bool {
+    const RUNNERS: [&str; 9] = [
+        "pytest", "jest", "vitest", "mocha", "rspec", "phpunit", "ctest", "nextest", "tox",
+    ];
+    cmd.split(|c: char| c.is_whitespace() || ";&|()".contains(c))
+        .map(|w| w.rsplit('/').next().unwrap_or(w))
+        .any(|w| w == "test" || w == "--test" || w.starts_with("test:") || RUNNERS.contains(&w))
 }
 
 /// A chat's subagents as v2's right panel lists them ("Alt ajanlar"): `{title, type, steps,

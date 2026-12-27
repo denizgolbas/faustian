@@ -9692,7 +9692,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
 }
 
 /// The rail (design/'s `rail()`): "+ Yeni ajan" and the search on top, the places "Ajanlar"
-/// (here), "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
+/// (here), "İnceleme", "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
 /// account's use at the foot ("—" before its agents said it), and the hub's line once the
 /// window said where it is (`shell.pageMsg {page: "hub"}`): ready, or lost with the window's
 /// words.
@@ -9723,7 +9723,12 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
         assert_eq!(rail["top"], "+ Yeni ajan", "{rail}");
         assert_eq!(
             rail["places"],
-            json!([["Ajanlar", "page"], ["Projeler", null], ["Geçmiş", null]]),
+            json!([
+                ["Ajanlar", "page"],
+                ["İnceleme", null],
+                ["Projeler", null],
+                ["Geçmiş", null]
+            ]),
             "{rail}"
         );
         // The chat is under its project, with the project's count.
@@ -10100,7 +10105,12 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
         )?;
         assert_eq!(
             places,
-            json!([["Ajanlar", null], ["Projeler", "page"], ["Geçmiş", null]])
+            json!([
+                ["Ajanlar", null],
+                ["İnceleme", null],
+                ["Projeler", "page"],
+                ["Geçmiş", null]
+            ])
         );
 
         // A project's items, drawn where the view is.
@@ -11017,6 +11027,112 @@ fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
     r.end(steps, "quit");
 }
 
+/// The rail's "İnceleme" (v2's review page; the shell pane's `areaData.queue` and `review` from
+/// the open chats' `chat.page`): a chat whose agent edited a file in its folder is in the
+/// queue, its changes drawn line by line within its folder; a note left on a line goes to its
+/// agent with "Ajana gönder" (`chat.send`), and "Sohbete dön" shows the chat again, the note in
+/// its transcript. A picture of the review goes to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`review.png`).
+#[test]
+fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
+    let s = Scratch::new();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "edit-here")?;
+        drawn(&r, "topla.py")?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} with {text:?}: {e}"))
+        };
+        let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
+                "timeout_ms": 20000}),
+        )?;
+        let page = "#root .ajan.rv.fa-rvpage";
+        // The queue: the chat, its one file; the review: the file within the chat's folder,
+        // its new lines.
+        wait(&format!("{page} .rv-list .qi.on"), "1 dosya")?;
+        wait(&format!("{page} .rv-cen .aj-dh .f"), "src/topla.py")?;
+        wait(
+            &format!("{page} .rv-cen .diff .code .add"),
+            "def topla(a, b):",
+        )?;
+        let marked = shell(&format!(
+            "return document.querySelector('{}').getAttribute('aria-current');",
+            place("chat").replace('"', "\\\"")
+        ))?;
+        assert!(marked.is_null(), "\"Ajanlar\" is not marked: {marked}");
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("review.png")}),
+        )?;
+
+        // A note on its first line, then "Ajana gönder": the agent gets it.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{page} .rv-cen .diff .code .add")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{page} .thread.edit textarea"),
+                "timeout_ms": 20000}),
+        )?;
+        let added = shell(&format!(
+            "const t = document.querySelector('{page} .thread.edit textarea'); \
+             t.value = 'Türünü de yaz'; \
+             const b = [...document.querySelectorAll('{page} .thread.edit button')] \
+               .find(b => b.textContent === 'Yorum ekle'); \
+             if (!b) return 'none'; b.click(); return 'added';"
+        ))?;
+        assert_eq!(added, "added");
+        wait(&format!("{page} .rv-cen .thread"), "Türünü de yaz")?;
+        let after = r.seq()?;
+        let sent = shell(&format!(
+            "const b = [...document.querySelectorAll('{page} .decide button')] \
+               .find(b => b.textContent.startsWith('Ajana gönder')); \
+             if (!b || b.disabled) return b ? 'disabled' : 'none'; \
+             const said = b.textContent; b.click(); return said;"
+        ))?;
+        assert_eq!(sent, "Ajana gönder · 1 yorum");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(call["method"], "chat.send", "{call}");
+        assert_eq!(call["chat"], chat.as_str(), "{call}");
+        assert!(call["error"].is_null(), "{call}");
+
+        // "Sohbete dön": the chats' view, the chat shown with the note.
+        let back = shell(&format!(
+            "const b = [...document.querySelectorAll('{page} .decide button')] \
+               .find(b => b.textContent === 'Sohbete dön'); \
+             if (!b) return 'none'; b.click(); return 'back';"
+        ))?;
+        assert_eq!(back, "back");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("chat")),
+                "timeout_ms": 20000}),
+        )?;
+        drawn(&r, "topla.py:1 — Türünü de yaz")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
 /// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
 /// as its avatar with its state's dot, and the chat beside it. A click in its search widens it
@@ -11082,10 +11198,14 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
             }
             at = got["event"]["seq"].as_u64().ok_or("no seq")?;
         }
-        assert_eq!(narrow["words"], json!([false, false, false]), "{narrow}");
+        assert_eq!(
+            narrow["words"],
+            json!([false, false, false, false]),
+            "{narrow}"
+        );
         assert_eq!(
             narrow["names"],
-            json!(["Ajanlar", "Projeler", "Geçmiş"]),
+            json!(["Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
             "{narrow}"
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
@@ -11103,7 +11223,7 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         assert_eq!(back, 56, "the rail once its search is left");
         let wide = rail(1000.0)?;
         assert_eq!(wide["w"], 240, "{wide}");
-        assert_eq!(wide["words"], json!([true, true, true]), "{wide}");
+        assert_eq!(wide["words"], json!([true, true, true, true]), "{wide}");
         assert_eq!(wide["dot"], "none fa-rdot dot done", "{wide}");
         assert_eq!(wide["row"], Value::Null, "{wide}");
         r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
