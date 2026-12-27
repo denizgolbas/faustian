@@ -388,6 +388,9 @@ pub struct Hub {
     /// The accounts `accounts.changed` last said ([`Hub::accounts_seen`]): the same again is not
     /// said again.
     accounts_told: Mutex<Option<Vec<Value>>>,
+    /// When `accounts.changed` last went for what agents said of rate limits, and whether one
+    /// waits to go ([`Hub::rate_heard`]).
+    rate_told: Mutex<RateTold>,
     /// What each account's agents last said it is signed in as ([`AgentEvent::Auth`]), by
     /// account; locked alone, never with another lock held.
     auth: Mutex<BTreeMap<String, AuthSeen>>,
@@ -886,15 +889,43 @@ fn at_the_limit(chat: &Chat, n: Notice, error: &str) -> Notice {
     Notice::new("usage_limit", args, text)
 }
 
+/// The least time between two `accounts.changed` for what agents said of rate limits: a turn's
+/// usage updates come one after another.
+const RATE_TELL_GAP: Duration = Duration::from_secs(2);
+
+/// [`Hub::rate_heard`]'s clock.
+#[derive(Default)]
+struct RateTold {
+    last: Option<Instant>,
+    due: bool,
+}
+
+/// Keeps what the chat's agent said of its account's rate limit; whether it says something new
+/// (anything but when it was said).
+fn said_rate(e: &mut Entry, rl: Value) -> bool {
+    let bare = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("seenAt");
+        }
+        v
+    };
+    let new = e
+        .chat
+        .rate_limit
+        .as_ref()
+        .is_none_or(|old| bare(old) != bare(&rl));
+    e.chat.rate_limit = Some(rl);
+    new
+}
+
 /// A turn ended on `error` (or its agent's last words; `data`, its error's data): on the usage
 /// limit, or cut off. The limit's reset from what Claude Code said of it when it says one, else
-/// from the words.
-fn stopped_by(e: &mut Entry, error: &str, data: &Value) {
+/// from the words. Whether it said something new of the account's rate limit.
+fn stopped_by(e: &mut Entry, error: &str, data: &Value) -> bool {
     let now = Timestamp::now();
     let said = limit::rate_limit(&data["rateLimit"], now);
-    if let Some(rl) = &said {
-        e.chat.rate_limit = Some(rl.clone());
-    }
+    let new = said.clone().is_some_and(|rl| said_rate(e, rl));
     if data["errorKind"] == "rate_limit" || limit::is_limit_error(error) {
         let at = said
             .and_then(|rl| rl["resetsAt"].as_i64())
@@ -903,6 +934,7 @@ fn stopped_by(e: &mut Entry, error: &str, data: &Value) {
     } else {
         e.chat.set_stop("interrupted", None);
     }
+    new
 }
 
 /// A turn is over: the chat is idle again (unless it failed); `true`: send the next message.
@@ -1204,6 +1236,7 @@ impl Hub {
             wakes: AtomicU64::new(0),
             signed_in: Mutex::new(signed_in(root)),
             accounts_told: Mutex::new(None),
+            rate_told: Mutex::new(RateTold::default()),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
         })
@@ -2681,6 +2714,9 @@ impl Hub {
         }
         // A finished turn, to write in the token log once the chat is let go.
         let mut spent: Option<crate::usage::Turn> = None;
+        // Something new said of the account's rate limit: accounts.changed, once the chat is let
+        // go (its row reads every chat).
+        let rate_new = std::cell::Cell::new(false);
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -2863,7 +2899,7 @@ impl Hub {
                     } => {
                         cancel_perms(e);
                         e.chat.close_open();
-                        stopped_by(e, &error, &data);
+                        rate_new.set(stopped_by(e, &error, &data));
                         end_tools(e);
                         if sign_in {
                             // The account's sign-in ended (expired, or signed out): how to sign
@@ -2885,7 +2921,7 @@ impl Hub {
                     AgentEvent::Exited { .. } if e.session.agent.is_none() => false,
                     AgentEvent::Exited { code, stderr_tail } => {
                         if e.session.busy || limit::is_limit_error(&stderr_tail) {
-                            stopped_by(e, &stderr_tail, &Value::Null);
+                            rate_new.set(stopped_by(e, &stderr_tail, &Value::Null));
                         }
                         if e.session.busy {
                             team_ops::answer_out(e, "(its agent stopped during the turn)".into());
@@ -2937,7 +2973,7 @@ impl Hub {
                             &update["_meta"]["_claude/rateLimit"],
                             Timestamp::now(),
                         ) {
-                            e.chat.rate_limit = Some(rl);
+                            rate_new.set(said_rate(e, rl));
                         }
                         false
                     }
@@ -3019,6 +3055,9 @@ impl Hub {
                 }
             })
             .unwrap_or(false);
+        if rate_new.get() {
+            self.rate_heard();
+        }
         if let Some(turn) = spent
             && let Err(e) = crate::usage::record(&self.root, &turn, &jiff::Zoned::now())
         {
@@ -3803,6 +3842,42 @@ impl Hub {
             || self
                 .auth_said(account)
                 .map_or_else(|| agent::used(&dir), |a| a.signed_in())
+    }
+
+    /// An agent said something new of its account's rate limit: `accounts.changed` says it (its
+    /// rows carry `rateLimit`), at once, or, when one went less than [`RATE_TELL_GAP`] ago, once
+    /// that time is up, with what was said last by then.
+    fn rate_heard(self: &Arc<Self>) {
+        let now = Instant::now();
+        let later = {
+            let mut t = self.rate_told.lock().unwrap();
+            match t.last {
+                Some(last) if now < last + RATE_TELL_GAP => {
+                    if t.due {
+                        return;
+                    }
+                    t.due = true;
+                    Some(last + RATE_TELL_GAP)
+                }
+                _ => {
+                    t.last = Some(now);
+                    None
+                }
+            }
+        };
+        let Some(at) = later else {
+            return self.accounts_looked(true);
+        };
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(at.into()).await;
+            {
+                let mut t = me.rate_told.lock().unwrap();
+                t.due = false;
+                t.last = Some(Instant::now());
+            }
+            me.accounts_looked(true);
+        });
     }
 
     /// A chat's agent said who it is signed in as ([`AgentEvent::Auth`]): kept for its account,
