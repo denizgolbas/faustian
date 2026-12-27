@@ -1,7 +1,7 @@
 //! "Does the app really work?", answered by the test driver (`t01-driver`, feature
 //! `automation`). The app opens hidden on a scratch root, against the real hub and faustiand's
 //! stand-in agent (it echoes):
-//! - the runner presses the account button in the native top bar, types a message into the
+//! - the runner starts a chat with the defaults (`chat.start`, as ⌘J), types a message into the
 //!   chat page's composer, presses send, and waits until the agent's streamed answer is on the
 //!   page;
 //! - after that, it closes the window (as its close button would: the hub and its agent end),
@@ -277,7 +277,8 @@ fn new_agent(r: &Run) -> Result<u64, String> {
     Ok(after)
 }
 
-/// Starts a chat from the top bar's account button; the chat's key once its page is ready.
+/// Starts a chat with the defaults on the first account (the driver's `chat.start`, as ⌘J);
+/// the chat's key once its page is ready.
 fn open_chat(r: &Run) -> Result<String, String> {
     // The hub is there and its accounts are drawn as buttons in the native top bar.
     let ready = r.event("hub_ready", 0)?;
@@ -285,13 +286,8 @@ fn open_chat(r: &Run) -> Result<String, String> {
         .as_str()
         .unwrap_or("claude")
         .to_string();
-    let button = format!("app.button.account-{account}");
-    r.call(
-        "wait_for",
-        json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
-    )?;
     let after = r.seq()?;
-    r.call("click", json!({"test_id": button}))?;
+    r.call("chat.start", json!({"account": account}))?;
     let started = r.event("chat_started", after)?;
     r.event("chat_ready", after)?;
     Ok(started["chat"].as_str().unwrap_or_default().to_string())
@@ -316,7 +312,7 @@ fn drawn(r: &Run, text: &str) -> Result<String, String> {
     Ok(drawn["text"].as_str().unwrap_or_default().to_string())
 }
 
-/// A chat from the top bar, `text` sent from the chat page, and the agent's streamed echo
+/// A chat with the defaults, `text` sent from the chat page, and the agent's streamed echo
 /// drawn; the chat's key.
 fn chat(r: &Run, text: &str) -> Result<String, String> {
     let key = open_chat(r)?;
@@ -1500,7 +1496,7 @@ fn a_compaction_is_one_line_whose_summary_opens_and_a_failed_one_says_why() {
     r.end(steps, "quit");
 }
 
-/// Three chats at work at once, from the top bar: the shell's list says how each one stands
+/// Three chats at work at once, with the defaults: the shell's list says how each one stands
 /// (writing, waiting on a permission: "İzin: …", done), and follows one that is not shown: stopped, it is
 /// "Yarım kaldı"; its row's "Devam et" sends it on while another chat is shown, and its row
 /// says "Bitti" once it has answered.
@@ -2657,9 +2653,7 @@ fn a_changed_files_row_shows_the_card_of_its_last_change_in_the_chat() {
             json!({"js": "(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', \
                 { key: 'F6', code: 'F6', bubbles: true, cancelable: true })); return true;"}),
         )?;
-        focus_owner(&r, t, |o| {
-            o.starts_with("shell") || o == "title" || o.starts_with("account:")
-        })?;
+        focus_owner(&r, t, |o| o.starts_with("shell") || o == "title")?;
         trace_focus(&r)?;
         let after = r.seq()?;
         // Clicked where a person would: the row is what a click on its middle hits (the driver's
@@ -2971,7 +2965,7 @@ fn the_panes_wiring_works_in_the_window() {
             )
             .map_err(|e| format!("shell {selector} {text:?}: {e}"))
         };
-        // A chat from the top bar: its account's folder is made, with no sign-in in it.
+        // A chat with the defaults: its account's folder is made, with no sign-in in it.
         chat(&r, "merhaba")?;
         in_shell("#root .ajan .list", "Sohbet 1")?;
 
@@ -4013,7 +4007,7 @@ fn the_new_agent_dialog_opens_on_ev_klasoru() {
 
 /// A chat with no folder picked works in the home folder, wherever the app was started: the
 /// app here runs in another folder (`s.work()`); the new agent dialog's "Ev klasörü" (no
-/// folder: `cwd` null) and the top bar's account button both start the agent in the home (the test's,
+/// folder: `cwd` null) and a chat with the defaults (`chat.start`) both start the agent in the home (the test's,
 /// `s.user()`), as the hub keeps the chat and as the agent writes its `stub.pid`.
 #[test]
 fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
@@ -4053,7 +4047,7 @@ fn a_chat_with_no_folder_picked_works_in_the_home_folder() {
             s.user().join("stub.pid").is_file() && !s.work().join("stub.pid").exists(),
             "the agent works in the home, not where the app was started"
         );
-        // The top bar's account button: the home too.
+        // A chat with the defaults: the home too.
         open_chat(&r)?;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -4674,11 +4668,9 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
             "return document.querySelector('.na-modal').textContent.includes('Oturum kapalı');",
         )?;
         assert_eq!(off, false, "the account is still said to be signed out");
-        // The top bar has the account's button.
-        r.call(
-            "wait_for",
-            json!({"cond": {"test_id": "app.button.account-claude", "exists": true}, "timeout_ms": 10000}),
-        )?;
+        // The top bar has no account buttons: the dialog and the rail have the accounts.
+        let buttons = r.call("query", json!({"test_id": "app.button.account-claude"}))?;
+        assert_eq!(buttons, json!([]), "an account button in the top bar");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -7147,13 +7139,8 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        let button = format!("app.button.account-{account}");
-        r.call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
-        )?;
         let after = r.seq()?;
-        r.call("click", json!({"test_id": button}))?;
+        r.call("chat.start", json!({"account": account}))?;
         let chat = r.event("chat_started", after)?["chat"].clone();
         let gave_up = r.event("island_gave_up", after)?;
         assert_eq!(gave_up["island"], "chat", "{gave_up}");
@@ -7202,13 +7189,8 @@ fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        let button = format!("app.button.account-{account}");
-        r.call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": 10000}),
-        )?;
         let after = r.seq()?;
-        r.call("click", json!({"test_id": button}))?;
+        r.call("chat.start", json!({"account": account}))?;
         let chat = r.event("chat_started", after)?["chat"].clone();
         let remade = r.event("island_remade", after)?;
         assert_eq!(

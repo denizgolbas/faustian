@@ -1129,10 +1129,22 @@ impl AppWindow {
         split_slot([r.x, r.y, right - r.x, r.h])
     }
 
-    /// A top bar account button: the pane starts an agent in the app's folder.
+    /// A chat with the defaults on `account` (the smoke run's): the pane starts an agent in
+    /// the app's folder.
     fn start_chat(&mut self, account: String, cx: &mut Context<Self>) {
         self.ask_start_chat(account);
         cx.notify();
+    }
+
+    /// The driver's `chat.start`: a new chat with the defaults on `account`, else on the first
+    /// account (`claude` before the hub listed any); the account it starts on.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn drive_start_chat(&mut self, account: Option<String>) -> String {
+        let account = account
+            .or_else(|| self.accounts.first().map(|a| a.id.clone()))
+            .unwrap_or_else(|| "claude".into());
+        self.ask_start_chat(account.clone());
+        account
     }
 
     /// [`Self::start_chat`] without drawing the window again (a key's action: the next tick
@@ -1945,29 +1957,6 @@ pub fn ms(since: Instant) -> f64 {
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.area_w = Some(f64::from(window.viewport_size().width));
-        // One button per account (a new root has none: `claude`, the folder
-        // agent.start makes; sign it in with `CLAUDE_CONFIG_DIR=<root>/accounts/claude claude`).
-        let mut ids: Vec<(String, String)> = self
-            .accounts
-            .iter()
-            .map(|a| {
-                (
-                    a.id.clone(),
-                    a.label.clone().unwrap_or_else(|| a.id.clone()),
-                )
-            })
-            .collect();
-        if ids.is_empty() && matches!(self.hub_state, Some(FromHub::Ready { .. })) {
-            ids.push(("claude".into(), "claude".into()));
-        }
-        // Every button is a stop of the focus ring (Tab, then Enter or Space).
-        let stops: Vec<gpui::FocusHandle> = ids
-            .iter()
-            .map(|(id, _)| {
-                self.focus_state
-                    .handle(&faustian_app::focus::account_stop(id), cx)
-            })
-            .collect();
         let title = self.focus_state.handle(faustian_app::focus::TITLE, cx);
         // The ring on a stop of the top bar once the keyboard moved focus, not before (the
         // window starts on the title) and not after a click.
@@ -1993,42 +1982,6 @@ impl Render for AppWindow {
                 .child(faustian_app::crumb::mark(&s.project))
         });
         let branch = self.shown.as_ref().and_then(|s| s.branch.clone());
-        // Drawn with a chat open too: each starts a new chat with its account, at the bar's
-        // right (the design's buttons there, `.btn ghost sm`).
-        let buttons: Vec<_> = ids
-            .into_iter()
-            .zip(stops)
-            .map(|((id, label), stop)| {
-                let text = format!("＋ {label}");
-                let test_id = format!("app.button.account-{id}");
-                drive::tag(div(), test_id, &text)
-                    .track_focus(&stop)
-                    .h(px(24.0))
-                    .flex()
-                    .items_center()
-                    .px_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(tok(T.line_2))
-                    .focus(move |style| style.border_color(ring(tok(T.line_2))))
-                    .bg(tok(T.bg_3))
-                    .hover(|style| style.bg(tok(T.bg_4)))
-                    .text_xs()
-                    .text_color(tok(T.tx_1))
-                    .cursor_pointer()
-                    .child(text)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            // Not a drag of the window (the top bar's own press); a click,
-                            // so no ring.
-                            cx.stop_propagation();
-                            this.focus_state.keyed = false;
-                            this.start_chat(id.clone(), cx)
-                        }),
-                    )
-            })
-            .collect();
         // The hub could not be reached: what happened, what to do, and the detail (with the
         // hub log's last lines), under the top bar.
         let failure = match &self.hub_state {
@@ -2263,8 +2216,7 @@ impl Render for AppWindow {
                                 (!self.status.is_empty()).then(|| {
                                     div().text_color(tok(T.tx_2)).child(self.status.clone())
                                 }),
-                            )
-                            .child(div().flex().gap_1().children(buttons)),
+                            ),
                     ),
             )
             .children(failure)
