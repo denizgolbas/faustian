@@ -31,12 +31,23 @@ pub struct Place {
 /// The branch checked out in `dir`'s git repository (a worktree's too): "" when it is detached,
 /// `None` when `dir` is not a repository's top folder.
 pub fn branch_of(dir: &Path) -> Option<String> {
-    let mut git = dir.join(".git");
+    head_branch(&git_dir(dir)?)
+}
+
+/// The git folder of the repository whose top folder is `dir`: its `.git` folder, or the one its
+/// `.git` file names (a worktree's, a submodule's).
+fn git_dir(dir: &Path) -> Option<PathBuf> {
+    let git = dir.join(".git");
     if git.is_file() {
         let text = std::fs::read_to_string(&git).ok()?;
         let to = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
-        git = dir.join(to);
+        return Some(tidy(&dir.join(to)));
     }
+    git.is_dir().then_some(git)
+}
+
+/// The branch `git`'s HEAD names: "" when it is detached.
+fn head_branch(git: &Path) -> Option<String> {
     let head = std::fs::read_to_string(git.join("HEAD")).ok()?;
     Some(
         head.lines()
@@ -44,6 +55,108 @@ pub fn branch_of(dir: &Path) -> Option<String> {
             .map(|b| cut(b.trim(), 80))
             .unwrap_or_default(),
     )
+}
+
+/// `p` with its `.` and `..` parts taken away, as written (no link followed).
+fn tidy(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// `p` as the same folder is said whichever way it was reached: on Unix its real path (git
+/// writes a worktree's link to its repository so, `/private/tmp` for `/tmp` on a Mac), else
+/// tidied; as it was when it cannot be read.
+pub fn real(p: &Path) -> PathBuf {
+    #[cfg(unix)]
+    if let Ok(r) = std::fs::canonicalize(p) {
+        return r;
+    }
+    tidy(p)
+}
+
+/// The project a chat's folder is in, as `chats.list` says it (`project`): the git repository
+/// it is in, the main one for a worktree (so a chat in a worktree the hub made is with the
+/// others of its repository), else the folder itself; `branch`: the one checked out where the
+/// chat works (none when detached or not in a repository). Read from files, no git run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Project {
+    pub path: String,
+    pub name: String,
+    pub branch: Option<String>,
+    /// It is the user's home folder (v2 named no project then).
+    pub home: bool,
+}
+
+impl Project {
+    pub fn of(folder: &str) -> Option<Project> {
+        Project::of_with(folder, home().as_deref())
+    }
+
+    /// [`Project::of`] with `home` as the user's home folder.
+    pub fn of_with(folder: &str, home: Option<&Path>) -> Option<Project> {
+        if folder.is_empty() {
+            return None;
+        }
+        let folder = Path::new(folder);
+        let named = |path: &Path, branch: Option<String>| {
+            let path = real(path);
+            let at_home = home.is_some_and(|h| real(h) == path);
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            Project {
+                path: path.to_string_lossy().into_owned(),
+                name: cut(&name, 40),
+                branch: branch.filter(|b| !b.is_empty()),
+                home: at_home,
+            }
+        };
+        // Its repository's top folder: the nearest folder up with a `.git` (at most 40 up).
+        let Some((top, git)) = folder
+            .ancestors()
+            .take(40)
+            .find_map(|d| Some((d, git_dir(d)?)))
+        else {
+            return Some(named(folder, None));
+        };
+        let branch = head_branch(&git);
+        // A worktree's git folder names the repository's own (`commondir`): the project is the
+        // folder that holds that one.
+        let main = std::fs::read_to_string(git.join("commondir"))
+            .ok()
+            .map(|c| tidy(&git.join(c.trim())))
+            .filter(|common| common.file_name().is_some_and(|n| n == ".git"))
+            .and_then(|common| common.parent().map(Path::to_path_buf));
+        Some(named(main.as_deref().unwrap_or(top), branch))
+    }
+
+    /// Its fields in a `chats.list` row: `project` (its name, as v2 said it: "" for the home
+    /// folder), `projectPath`, and `branch` when there is one.
+    pub fn fields(&self, row: &mut Value) {
+        row["project"] = json!(if self.home { "" } else { self.name.as_str() });
+        row["projectPath"] = json!(self.path);
+        if let Some(b) = &self.branch {
+            row["branch"] = json!(b);
+        }
+    }
+}
+
+/// The user's home folder, as the hub was started with it.
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Git repositories one or two levels under `home`'s code folders, sorted. Worktrees (where
@@ -168,6 +281,66 @@ mod tests {
         std::fs::write(main.join(".git/HEAD"), "0123456789abcdef\n").unwrap();
         assert_eq!(branch_of(&main).as_deref(), Some(""));
         assert_eq!(branch_of(t.path()), None, "not a repository");
+    }
+
+    #[test]
+    fn a_chats_project_is_its_repository_the_main_one_for_a_worktree() {
+        let t = tempfile::tempdir().unwrap();
+        let base = real(t.path());
+        let main = base.join("app");
+        repo(&main, "main");
+        std::fs::create_dir_all(main.join("src/ui")).unwrap();
+        let at = |f: &Path| Project::of_with(&f.to_string_lossy(), None).unwrap();
+        let p = at(&main.join("src/ui"));
+        assert_eq!(
+            (p.path.as_str(), p.name.as_str(), p.branch.as_deref()),
+            (main.to_string_lossy().as_ref(), "app", Some("main")),
+            "a folder in it"
+        );
+        let mut row = json!({});
+        p.fields(&mut row);
+        assert_eq!(
+            row,
+            json!({"project": "app", "projectPath": main.to_string_lossy(), "branch": "main"})
+        );
+        let mut row = json!({});
+        Project::of_with(&main.to_string_lossy(), Some(&main))
+            .unwrap()
+            .fields(&mut row);
+        assert_eq!(row["project"], "", "the home folder, as v2 said it");
+        // A worktree elsewhere (as the hub makes them), its git folder saying the main one with
+        // a relative `commondir`: the main repository, the worktree's own branch.
+        let wt = base.join("root/worktrees/app-3");
+        let gitdir = main.join(".git/worktrees/app-3");
+        std::fs::create_dir_all(&gitdir).unwrap();
+        std::fs::write(gitdir.join("HEAD"), "ref: refs/heads/faustian/app-3\n").unwrap();
+        std::fs::write(gitdir.join("commondir"), "../..\n").unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+        let p = at(&wt);
+        assert_eq!(
+            (p.path.as_str(), p.name.as_str(), p.branch.as_deref()),
+            (
+                main.to_string_lossy().as_ref(),
+                "app",
+                Some("faustian/app-3")
+            )
+        );
+        // Detached: no branch.
+        std::fs::write(main.join(".git/HEAD"), "0123456789abcdef\n").unwrap();
+        assert_eq!(at(&main).branch, None);
+        let mut row = json!({});
+        at(&main).fields(&mut row);
+        assert!(row.get("branch").is_none(), "{row}");
+        // Not in a repository: the folder itself.
+        let plain = base.join("notes");
+        std::fs::create_dir_all(&plain).unwrap();
+        let p = at(&plain);
+        assert_eq!(
+            (p.path.as_str(), p.name.as_str(), p.branch),
+            (plain.to_string_lossy().as_ref(), "notes", None)
+        );
+        assert_eq!(Project::of_with("", None), None, "no folder");
     }
 
     #[test]
