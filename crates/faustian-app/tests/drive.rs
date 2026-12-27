@@ -4148,16 +4148,14 @@ fn the_dialog_offers_the_folders_chats_work_in_with_their_agents() {
              return wt ? [...wt.querySelectorAll('.opt')].map(o => o.textContent).join(' | ') : 'not drawn';",
         )?;
         // A git folder offers a new worktree (agent.start makes it, #426); with a chat open
-        // in it, "Otomatik" makes one.
+        // in it, "Otomatik" makes one. No worktree of it stands yet: no "Var olan worktree".
         // ("Aynı klasör" shows the folder's path.)
         let picked = picked.as_str().unwrap_or_default();
         assert!(
             picked.starts_with(
                 "Otomatikvarsayılan→ yeni worktree (bu klasörde 1 açık sohbet var) | Aynı klasör"
-            ) && picked.ends_with(
-                "placed | Yeni worktreefeat/x'den yeni dal; adını Faustian verir \
-                 | Var olan worktreehenüz yok"
-            ),
+            ) && picked
+                .ends_with("placed | Yeni worktreefeat/x'den yeni dal; adını Faustian verir"),
             "a git folder offers a new worktree: {picked}"
         );
         Ok(())

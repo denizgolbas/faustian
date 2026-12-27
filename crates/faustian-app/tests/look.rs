@@ -662,12 +662,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         );
         assert_eq!(
             words["wt"],
-            json!([
-                "Otomatikvarsayılan",
-                "Aynı klasör",
-                "Yeni worktree",
-                "Var olan worktree"
-            ]),
+            json!(["Otomatikvarsayılan", "Aynı klasör", "Yeni worktree"]),
             "{words}"
         );
         assert_eq!(words["here"], "Bu bilgisayarda", "{words}");

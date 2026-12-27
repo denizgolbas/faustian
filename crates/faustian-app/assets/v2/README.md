@@ -96,7 +96,8 @@ again. v2 itself (`main`) is not touched.
   "Çalıştığı yer" ("Bu bilgisayarda", this computer's name in its title), v2's "Ekip", and for a
   git folder the four worktree cards ("Otomatik": a new worktree when the folder has open
   chats, else the folder; "Aynı klasör"; "Yeni worktree", the hub naming its branch; "Var olan
-  worktree", the hub's worktrees of the repository, one picked to work in). The foot says what
+  worktree", the hub's worktrees of the repository, one picked to work in, drawn only when one
+  stands). The foot says what
   will be used ("Kullanılacak: …") or what stands in the way; "İptal Esc", "Başlat ⌘↵". v2's
   account cards are the "Hesap" list's choices, with their bars. Not drawn, as nothing does them:
   design's container, "@"/"#" in the task, naming the new branch; "Düzenlemeleri onayla" and
