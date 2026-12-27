@@ -861,6 +861,16 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     bar.append(el('h2', null, 'Ajanlar'), el('span', 'meta ell', meta), el('span', 'grow'), seg, split);
     const grid = el('div', 'fa-pn-grid');
     grid.dataset.n = String(list.length);
+    // Seven or more in the grid (`ui.maxPanes` raised): three columns up to nine, four up to
+    // twelve, then ⌈√n⌉; two in a window under 1120 px (app.css).
+    if (p.layout === 'grid' && list.length > 6) {
+      const n = list.length;
+      const cols = n <= 9 ? 3 : n <= 12 ? 4 : Math.ceil(Math.sqrt(n));
+      grid.classList.add('fa-many');
+      grid.style.setProperty('--cols', String(cols));
+      grid.style.setProperty('--rows', String(Math.ceil(n / cols)));
+      grid.style.setProperty('--rows2', String(Math.ceil(n / 2)));
+    }
     if (p.layout === 'focus') {
       const one = chatColumn(s, list[at], null);
       const slot = one.querySelector('.slot');

@@ -63,7 +63,9 @@
 //! in its words). One containing "rate-passed" sends a `usage_update` whose `_claude/rateLimit`
 //! is rejected (seven_day, utilization 1) with a reset long past (1767225600). One containing
 //! "rate-windows" sends one as Claude Code 2 does, the use only in `unifiedWindows` (allowed,
-//! seven_day; seven_day 0.23 and five_hour 0.5, each with its reset).
+//! seven_day; seven_day 0.23 and five_hour 0.5, each with its reset). A word
+//! "rate-use:<type>:<utilization>[:<resetsAt>]" sends one of that type and use (allowed_warning,
+//! resets at 1830297600 unless given).
 //!
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
@@ -459,6 +461,24 @@ fn main() {
                                 "unifiedWindows": {
                                     "seven_day": {"utilization": 0.23, "resetsAt": 1830297600, "status": "allowed"},
                                     "five_hour": {"utilization": 0.5, "resetsAt": 1830297600, "status": "allowed"}}}}}}}),
+                    );
+                }
+                for word in cue.split_whitespace() {
+                    let Some(rest) = word.strip_prefix("rate-use:") else {
+                        continue;
+                    };
+                    let mut part = rest.split(':');
+                    let kind = part.next().unwrap_or("five_hour");
+                    let used: f64 = part.next().and_then(|u| u.parse().ok()).unwrap_or(0.0);
+                    let resets: i64 = part
+                        .next()
+                        .and_then(|r| r.parse().ok())
+                        .unwrap_or(1830297600);
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "usage_update", "used": 1000, "size": 200000,
+                            "_meta": {"_claude/rateLimit": {"status": "allowed_warning",
+                                "rateLimitType": kind, "utilization": used, "resetsAt": resets}}}}}),
                     );
                 }
                 if cue.contains("rate-passed") {

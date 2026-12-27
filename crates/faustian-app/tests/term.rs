@@ -792,8 +792,10 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
 /// on a tab shows that terminal again, as it was. A tab's × closes its terminal in the hub,
 /// asking first while a program runs in it (the hub's `busy`), naming it; at a prompt, or once
 /// its program ended, it asks nothing. The shown one closed, the tab left is shown. A tab whose
-/// program ended with an error says so, on its tab and in a band over it whose Run again (⌘R;
-/// Ctrl+R, the band's while it shows) starts the same program in the same tab.
+/// program ended with an error says so, on its tab and in a band over it (the code, or the
+/// signal) whose Run again (⌘R; Ctrl+R, the band's while it shows) starts the same program in
+/// the same tab; its error given to an agent with no chat open goes to none, and the window
+/// says so.
 #[test]
 fn the_drawers_tabs_open_terminals_and_switch_between_them() {
     let s = Scratch::new();
@@ -930,6 +932,45 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
             in_term(d, band)?,
             json!([false, "Süreç 3 koduyla çıktı.", "Yeniden çalıştır"])
         );
+        // Ended by a signal, the band names it, as the hub does; with no name, "a signal". (The
+        // window's word, given to the page as the window gives it; then the real one again.)
+        let ended = |b: Value| {
+            let env = json!({"v": 1, "t": "term.state", "b": b});
+            format!("window.__faustian.receive({env}); return true;")
+        };
+        let text = "return document.getElementById('err-text').textContent;";
+        in_term(
+            d,
+            &ended(json!({"state": "exited", "title": "sh", "signal": "Terminated"})),
+        )?;
+        assert_eq!(
+            in_term(d, text)?,
+            json!("Süreç Terminated sinyaliyle durdu.")
+        );
+        in_term(
+            d,
+            &ended(json!({"state": "exited", "title": "sh", "signal": ""})),
+        )?;
+        assert_eq!(in_term(d, text)?, json!("Süreç bir sinyalle durdu."));
+        in_term(
+            d,
+            &ended(json!({"state": "exited", "title": "sh", "code": 3})),
+        )?;
+        assert_eq!(in_term(d, text)?, json!("Süreç 3 koduyla çıktı."));
+        // Its error to an agent (⌘L), with no chat open: none gets it, and the window says so.
+        let l = if cfg!(target_os = "macos") {
+            "metaKey: true,"
+        } else {
+            "ctrlKey: true, shiftKey: true,"
+        };
+        let t = d.last_seq()?;
+        in_term(d, &press("l", "KeyL", l))?;
+        let to = d.call(
+            "wait_for",
+            json!({"cond": {"event": "term_to_chat", "after": t}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(to["event"]["data"]["chat"], Value::Null, "{to}");
+        assert_eq!(to["event"]["data"]["said"], "Önde açık bir sohbet yok");
         look(d, &dir, "term-12-tab-failed.png", true)?;
         // Run again, by its key (⌘R; Ctrl+R): the same program in the same tab (its id),
         // running; the band goes.

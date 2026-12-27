@@ -95,6 +95,9 @@ again. v2 itself (`main`) is not touched.
   `compat.js` says each pane's place (`layout`'s `slots`, in the panes' order, null for one not
   shown), where the window lays each chat island. `expand` and `split` icons are added. v2 had
   one chat at a time.
+  Seven or more in "Izgara" (`ui.maxPanes` raised): the grid gets `fa-many` and its counts as CSS
+  variables (`--cols`: three up to nine, four up to twelve, then ⌈√n⌉; `--rows`; `--rows2` for
+  the two columns of a window under 1120 px), laid out by `app.css`.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
   Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps

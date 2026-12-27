@@ -4,6 +4,7 @@
 //! as "in transit"). See `testing/oracle/README.md`.
 
 pub mod exclude;
+pub mod local;
 pub mod manifest;
 pub mod parity;
 pub mod pinned;

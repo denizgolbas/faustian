@@ -35,6 +35,7 @@
       tabFailed: "hata ile çıktı",
       exitedWith: (c) => `Süreç ${c} koduyla çıktı.`,
       stoppedBy: (g) => `Süreç ${g} sinyaliyle durdu.`,
+      stoppedAny: "Süreç bir sinyalle durdu.",
       rerun: "Yeniden çalıştır",
       toAgent: "Hatayı ajana ver",
       lastLines: (t) => `${t} terminalinin son satırları:`,
@@ -63,6 +64,7 @@
       tabFailed: "exited with an error",
       exitedWith: (c) => `The process exited with code ${c}.`,
       stoppedBy: (g) => `The process was stopped by ${g}.`,
+      stoppedAny: "The process was stopped by a signal.",
       rerun: "Run again",
       toAgent: "Give the error to an agent",
       lastLines: (t) => `Last lines of the ${t} terminal:`,
@@ -373,11 +375,15 @@
     const block = `${heading}\n${fence}\n${text}\n${fence}\n`;
     B.send("term.toChat", { text: block });
   });
+  // A signal's name, as the hub says it; with none (or nothing but marks) the band says "a signal".
   function band(b) {
-    const signal = typeof b.signal === "string" ? b.signal.replace(/[^\w-]/g, "") : "";
+    const stopped = typeof b.signal === "string";
+    const signal = stopped ? b.signal.replace(/[^\w-]/g, "") : "";
     const code = typeof b.code === "number" ? b.code : 0;
-    err.hidden = !(signal || code !== 0);
-    if (!err.hidden) $("err-text").textContent = signal ? W.stoppedBy(signal) : W.exitedWith(code);
+    err.hidden = !(stopped || code !== 0);
+    if (!err.hidden) {
+      $("err-text").textContent = signal ? W.stoppedBy(signal) : stopped ? W.stoppedAny : W.exitedWith(code);
+    }
   }
   B.on("term.state", (env) => {
     const b = env.b;
