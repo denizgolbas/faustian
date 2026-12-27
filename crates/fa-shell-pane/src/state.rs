@@ -1803,6 +1803,18 @@ pub enum Ask {
         account: Option<String>,
         rev: Option<u64>,
     },
+    /// The projects view's detail: an item's title, description or acceptance criteria written
+    /// (`itemEdit {item, fields, rev}`): the hub's `item.edit` with those fields. `fields` holds
+    /// only what the page may change, as the hub keeps it: a title (not empty, at most
+    /// [`ITEM_TITLE_MAX`] characters), a description (at most [`ITEM_TEXT_MAX`]), the criteria
+    /// (`{text, done}`, the empty ones left out, at most [`ITEM_CRITERIA_MAX`] of at most
+    /// [`ITEM_CRITERION_MAX`] characters). `rev`: the revision the page showed; another one is
+    /// refused by the hub.
+    ItemEdit {
+        item: String,
+        fields: Map<String, Value>,
+        rev: Option<u64>,
+    },
     /// The projects view's detail: "Sürdür" or "Sohbete git" (`itemContinue {item}`): the hub's
     /// `item.continue` gives the chat that worked on the item last, opened again when closed, or
     /// a new one taking its session up; that chat is shown.
@@ -2026,6 +2038,14 @@ pub fn ask(m: &Value) -> Ask {
                         rev: a["rev"].as_u64(),
                     },
                     None => Ask::Nothing,
+                },
+                Some("itemEdit") => match (text(&a["item"]), item_fields(&a["fields"])) {
+                    (Some(item), Some(fields)) => Ask::ItemEdit {
+                        item,
+                        fields,
+                        rev: a["rev"].as_u64(),
+                    },
+                    _ => Ask::Nothing,
                 },
                 Some("itemContinue") => match text(&a["item"]) {
                     Some(item) => Ask::ItemContinue { item },
@@ -2342,6 +2362,72 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
         }
         _ => return None,
     })
+}
+
+/// The most characters of an item's title, as the hub keeps it.
+pub const ITEM_TITLE_MAX: usize = 200;
+/// The most characters of an item's description, as the hub keeps it.
+pub const ITEM_TEXT_MAX: usize = 50_000;
+/// The most acceptance criteria of an item, as the hub keeps them.
+pub const ITEM_CRITERIA_MAX: usize = 50;
+/// The most characters of one acceptance criterion, as the hub keeps it.
+pub const ITEM_CRITERION_MAX: usize = 1000;
+
+/// The fields of an item the page writes (`itemEdit`'s `fields`), as `item.edit` takes them:
+/// the title trimmed (none when empty: the hub refuses it), the description as written, the
+/// criteria trimmed with the empty ones left out; each cut where the hub cuts it. `None` when
+/// it holds none of them.
+fn item_fields(f: &Value) -> Option<Map<String, Value>> {
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let mut out = Map::new();
+    if let Some(t) = f["title"].as_str() {
+        let t = cut(t.trim(), ITEM_TITLE_MAX);
+        if t.is_empty() {
+            return None;
+        }
+        out.insert("title".into(), json!(t));
+    }
+    if let Some(d) = f["description"].as_str() {
+        out.insert("description".into(), json!(cut(d, ITEM_TEXT_MAX)));
+    }
+    if let Some(list) = f["criteria"].as_array() {
+        let c: Vec<Value> = list
+            .iter()
+            .filter_map(|c| {
+                let t = cut(c["text"].as_str()?.trim(), ITEM_CRITERION_MAX);
+                (!t.is_empty()).then(|| json!({"text": t, "done": c["done"] == true}))
+            })
+            .take(ITEM_CRITERIA_MAX)
+            .collect();
+        out.insert("criteria".into(), json!(c));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Why `item.edit` was refused, in the user's language: no title, or the item would wait for
+/// itself or for an item that waits for it. `None` for the rest ([`refusal`] then, else the
+/// hub's words).
+pub fn item_edit_refusal(detail: &Value) -> Option<String> {
+    item_edit_refusal_in(language(), detail)
+}
+
+/// [`item_edit_refusal`] in `lang`.
+pub fn item_edit_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(
+        match detail["code"].as_str()? {
+            "item_title_needed" => "Bir başlık gerekli.",
+            "item_waits_for_itself" => "Bir iş kendini bekleyemez.",
+            "item_dependency_cycle" => {
+                "Bu bekleyişler bir döngü oluşturur: işlerden biri \
+                                        kendini beklemiş olur."
+            }
+            _ => return None,
+        }
+        .to_string(),
+    )
 }
 
 /// Why `item.continue` ("Sürdür") was refused, in the user's language: no chat worked on the

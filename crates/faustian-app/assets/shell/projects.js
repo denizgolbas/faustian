@@ -9,6 +9,8 @@
 // marks it running; its chat is shown); "Sohbete git" (on a running item) or "Sürdür" (on
 // another) shows the chat that worked on it last (`itemContinue`: the hub's `item.continue`
 // opens it again when closed, or starts a new one taking its session up).
+// The item's title, description and acceptance criteria are written in the detail too
+// (`itemEdit`: the hub's `item.edit`), each by its pencil or a click on it.
 // Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
@@ -29,6 +31,8 @@
     checks: [['polyline', { points: '2 12 7 17 16 7' }], ['polyline', { points: '10 15 12 17 21 7' }]],
     refresh: [['path', { d: 'M20 11a8 8 0 0 0-14.9-3.5L3 10' }], ['polyline', { points: '3 4 3 10 9 10' }], ['path', { d: 'M4 13a8 8 0 0 0 14.9 3.5L21 14' }], ['polyline', { points: '21 20 21 14 15 14' }]],
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
+    // Lucide's pencil (ISC).
+    pencil: [['path', { d: 'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z' }], ['path', { d: 'm15 5 4 4' }]],
     alert: [['path', { d: 'M12 3l10 18H2z' }], ['line', { x1: 12, y1: 10, x2: 12, y2: 14 }], ['line', { x1: 12, y1: 17.5, x2: 12, y2: 17.6 }]],
     pr: [['circle', { cx: 6, cy: 6, r: 2.5 }], ['circle', { cx: 6, cy: 18, r: 2.5 }], ['circle', { cx: 18, cy: 18, r: 2.5 }], ['line', { x1: 6, y1: 8.5, x2: 6, y2: 15.5 }], ['path', { d: 'M18 15.5V9a3 3 0 0 0-3-3h-4' }], ['polyline', { points: '13 3.5 10.5 6 13 8.5' }]],
     branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
@@ -65,6 +69,10 @@
   /** The detail's question open: `{item, to}` ("Yeniden aç" asks what must change, "Bırak" why). */
   let asking = null;
   let reason = '';
+  /** The item's part being written in the detail (`item.edit`): {item, field: 'title' |
+   * 'description' | 'criteria', value, sent: '' | 'posted' | 'writing'}. It stays open with its
+   * text until the hub wrote it; refused, it is open again with the hub's words. */
+  let editing = null;
   /** The account "Ajan başlat" starts with, per item ('' : the one the item used last). */
   const startWith = new Map();
 
@@ -178,7 +186,7 @@
     const ttl = el('td', 'ttl');
     const name = el('button', `ell nm${s === 'dropped' ? ' strike' : ''}`, it.error ? it.id : (it.title || it.id));
     name.type = 'button';
-    name.addEventListener('click', () => { if (picked !== it.id) { asking = null; } picked = it.id; FS.redraw(); });
+    name.addEventListener('click', () => { if (picked !== it.id) { asking = null; if (editing && !editing.sent) { editing = null; } } picked = it.id; FS.redraw(); });
     const sub = el('span', 'fa-pj-sub');
     sub.append(el('span', 'mono', it.error ? whereBad(it) : it.id));
     if (it.error) { sub.append(el('span', 'ell err', whyBad(it))); }
@@ -228,6 +236,100 @@
     return t;
   }
 
+  const FIELDS = {
+    title: { label: 'Başlık', edit: 'Başlığı düzenle', max: 200 },
+    description: { label: 'Açıklama', edit: 'Açıklamayı düzenle', max: 50000, none: 'Henüz açıklama yok. Yazmak için tıkla.' },
+    criteria: { label: 'Kabul ölçütleri', edit: 'Kabul ölçütlerini düzenle', max: 50 * 1001, none: 'Henüz ölçüt yok. Eklemek için tıkla, her satıra bir tane.' },
+  };
+  /** What the editor starts with: the title, the description, the criteria one per line. */
+  const textOf = (it, field) => field === 'criteria' ? (Array.isArray(it.criteria) ? it.criteria : []).map((x) => x.text || '').join('\n') : (it[field] || '');
+  /** The editor's text as `item.edit` takes it: the criteria one per line, a criterion kept done
+   * when its text is one that was done. */
+  const fieldsOf = (it, field, value) => {
+    if (field !== 'criteria') { return { [field]: field === 'title' ? value.trim() : value }; }
+    const was = (Array.isArray(it.criteria) ? it.criteria : []).slice();
+    const list = value.split('\n').map((x) => x.trim()).filter(Boolean).map((text) => {
+      const at = was.findIndex((x) => x && x.text === text);
+      const done = at >= 0 && !!was[at].done;
+      if (at >= 0) { was.splice(at, 1); }
+      return { text, done };
+    });
+    return { criteria: list };
+  };
+  /** Whether the part of `it` being written is done with: written (the hub answered and said
+   * nothing), so the editor closes; refused, it stays open with its text. */
+  const settle = (it, pj) => {
+    if (!editing || editing.item !== it.id) { return; }
+    if (editing.sent === 'posted' && pj.writing === it.id) { editing.sent = 'writing'; }
+    if (editing.sent === 'writing' && pj.writing !== it.id) {
+      if (pj.note && pj.note.item === it.id) { editing.sent = ''; } else { editing = null; }
+    }
+  };
+  /** A part of the item that can be written: shown with a pencil ("Başlığı düzenle"…) and opened
+   * by a click on it too; or, while it is written, its editor (v2's "Kaydet" and "İptal"). */
+  function editable(it, field, shown, pj, post) {
+    const f = FIELDS[field];
+    const busy = !!pj.writing;
+    if (editing && editing.item === it.id && editing.field === field) {
+      const box = el('div', 'fa-pj-ask fa-pj-editor');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', f.edit);
+      const id = `fa-pj-edit-${field}`;
+      const label = el('label', null, f.label);
+      label.htmlFor = id;
+      const input = el(field === 'title' ? 'input' : 'textarea');
+      input.id = id;
+      if (field !== 'title') { input.rows = field === 'criteria' ? 4 : 5; }
+      input.maxLength = f.max;
+      input.value = editing.value;
+      const note = pj.note && pj.note.item === it.id && !editing.sent ? pj.note.text : '';
+      const save = button('fa-pj-btn primary fa-pj-save', editing.sent ? 'Kaydediliyor…' : 'Kaydet', () => {
+        if (pj.writing || !editing) { return; }
+        editing.sent = 'posted';
+        post({ op: 'itemEdit', item: it.id, fields: fieldsOf(it, field, editing.value), rev: Number.isInteger(it.rev) ? it.rev : null });
+        FS.redraw();
+      });
+      const cancel = button('fa-pj-btn fa-pj-no', 'İptal', () => { editing = null; FS.redraw(); });
+      const ok = () => !busy && !editing.sent && (field !== 'title' || !!editing.value.trim());
+      save.disabled = !ok();
+      cancel.disabled = !!editing.sent;
+      input.addEventListener('input', () => { editing.value = input.value; save.disabled = !ok(); });
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !editing.sent) { e.preventDefault(); e.stopPropagation(); editing = null; FS.redraw(); }
+        else if (e.key === 'Enter' && (field === 'title' || e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); if (ok()) { save.click(); } }
+      });
+      const acts = el('div', 'row fa-pj-askacts');
+      acts.append(cancel, save);
+      box.append(label, input);
+      if (note) { const n = el('p', 'fa-pj-note', note); n.setAttribute('role', 'alert'); box.append(n); }
+      box.append(acts);
+      if (editing.sent) { box.setAttribute('aria-busy', 'true'); }
+      setTimeout(() => { if (editing && editing.item === it.id && editing.field === field && !editing.sent && !box.contains(document.activeElement)) { input.focus(); } }, 0);
+      return box;
+    }
+    const open = () => {
+      if (pj.writing) { return; }
+      editing = { item: it.id, field, value: textOf(it, field), sent: '' };
+      asking = null;
+      FS.redraw();
+    };
+    const wrap = el('div', `fa-pj-editable fa-pj-ed-${field}`);
+    wrap.dataset.field = field;
+    const body = shown || button('fa-pj-none', f.none, open);
+    if (shown) {
+      shown.title = 'Düzenlemek için tıkla';
+      shown.addEventListener('click', (e) => { if (!e.target.closest('a, button') && !String(getSelection())) { open(); } });
+    }
+    const pen = button('fa-pj-pen', '', open);
+    pen.setAttribute('aria-label', f.edit);
+    pen.title = f.edit;
+    pen.append(icon('pencil', 13));
+    pen.disabled = busy;
+    if (!shown) { body.disabled = busy; }
+    wrap.append(body, pen);
+    return wrap;
+  }
+
   function detail(it, sh, pj, post) {
     const a = el('aside', 'fa-pj-det');
     a.setAttribute('aria-label', 'Madde ayrıntısı');
@@ -235,7 +337,7 @@
     const inner = el('div', 'in');
     const top = el('div', 'row');
     top.append(el('span', 'mono meta', it.id), pill(statusOf(it)));
-    inner.append(top, el('h2', null, it.error ? it.id : (it.title || it.id)));
+    if (it.error) { inner.append(top, el('h2', null, it.id)); } else { settle(it, pj); inner.append(top, editable(it, 'title', el('h2', null, it.title || it.id), pj, post)); }
     if (it.error) {
       const box = el('div', 'fa-pj-err');
       box.setAttribute('role', 'alert');
@@ -244,10 +346,12 @@
       a.append(inner);
       return a;
     }
-    if (it.description) { inner.append(el('p', 'desc', it.description)); }
+    inner.append(editable(it, 'description', it.description ? el('p', 'desc', it.description) : null, pj, post));
     const c = Array.isArray(it.criteria) ? it.criteria : [];
+    let crits = null;
     if (c.length) {
       const col = el('div', 'col');
+      crits = col;
       const h = el('div', 'row');
       const [d, n] = criteria(it);
       h.append(el('span', 'fa-pj-label', 'Kabul ölçütleri'), el('span', 'meta end', `${d}/${n}`));
@@ -263,8 +367,8 @@
         r.append(box, el('span', x.done ? 'tx2' : '', x.text || ''));
         col.append(r);
       }
-      inner.append(col);
     }
+    inner.append(editable(it, 'criteria', crits, pj, post));
     if (it.result) { const col = el('div', 'col'); col.append(el('span', 'fa-pj-label', 'Sonuç'), el('p', 'desc', it.result)); inner.append(col); }
     const w = worker(it);
     const had = lastWorker(it);
@@ -378,7 +482,8 @@
       reason = '';
       post({ op: 'itemStatus', item: it.id, to, comment: comment || '', rev: Number.isInteger(it.rev) ? it.rev : null });
     };
-    const note = pj.note && pj.note.item === it.id ? pj.note.text : '';
+    // Said in the editor while one is open on the item.
+    const note = pj.note && pj.note.item === it.id && !(editing && editing.item === it.id) ? pj.note.text : '';
     if (note) {
       const n = el('p', 'fa-pj-note', note);
       n.setAttribute('role', 'alert');
@@ -465,7 +570,7 @@
     const snap = pj.snap;
     const shown = list.find((p) => p.id === pj.pick) || list[0];
     if (!snap) { meta.textContent = `${shown.title || shown.id} · maddeler okunuyor…`; col.append(empty('Maddeler okunuyor…', '', true)); return col; }
-    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; }
+    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; editing = null; }
     const sh = shape(snap);
     const all = sh.phases.flatMap((p) => p.rows).concat(sh.loose, sh.bad);
     const working = all.filter((it) => !it.error && it.status === 'running').length;
@@ -503,8 +608,9 @@
     return col;
   }
 
-  /** The page's own choices: the projects are drawn again when they change. */
-  const key = () => JSON.stringify([view, picked, asking]);
+  /** The page's own choices: the projects are drawn again when they change (an editor's text
+   * is not one: it is not drawn again as it is typed). */
+  const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent]]);
 
   window.FaustianProjects = { screen, key };
 })();
