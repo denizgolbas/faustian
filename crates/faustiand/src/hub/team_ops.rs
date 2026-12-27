@@ -34,9 +34,10 @@
 //! `reach_no_answer`, `reach_asking` ([`ask`]); one that does not exist `team_unknown_chat
 //! {chat}`.
 //!
-//! - `team.start {prompt, folder?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
-//!   status}` as `team.send`: a new chat with the caller's account (on the team when the caller
-//!   is), in its folder or one inside it, or in a known project (a folder the hub's chats work
+//! - `team.start {prompt, folder?, account?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
+//!   status}` as `team.send`: a new chat with the caller's account, or `account` (its id or
+//!   name) when it is of the caller's own account group (v2's rule), on the team when the caller
+//!   is, in its folder or one inside it, or in a known project (a folder the hub's chats work
 //!   in) itself (`folder`: a full path, or one inside the caller's folder; checked on the real
 //!   paths), never in Faustian's data, nor in the computer's root or the home unless it works
 //!   there itself ([`Never`]), started by it (`startedBy {chat, name}`, a `started_by {name, chat}` notice);
@@ -44,7 +45,9 @@
 //!   `team_too_long`, `team_hops`, `team_rate`), and `team_folder_outside {folder}`, the folder
 //!   refusals of `agent.start` (`folder_missing {folder}`, …), `team_children {max}`,
 //!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
-//!   the caller is closed or deleted), `team_start_failed {error}`.
+//!   the caller is closed or deleted), `team_start_failed {error}`, `team_no_account {account}`,
+//!   `team_account_group {account, group, yours, may}` (an account of another group: v2's words,
+//!   naming both groups and the accounts it may use).
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
 //!   `team.accounts` (`list_accounts`) and `team.option` (`set_chat_option`): see [`tools`].
@@ -857,6 +860,10 @@ impl Hub {
         };
         let never = Never::new(crate::places::home().as_deref(), &self.root);
         let folder = inside(&base, asked, &known, &never)?;
+        let account = match args.get("account").and_then(Value::as_str).map(str::trim) {
+            Some(asked) if !asked.is_empty() => self.account_to_start(&account, asked)?,
+            _ => account,
+        };
         count_sent(
             self.chats
                 .lock()
@@ -897,6 +904,71 @@ impl Hub {
             ));
         });
         self.deliver(me, &key, text, hops, wait_of(args))
+    }
+
+    /// The account `asked` (its id, its name, or "<tool> · <name>", any case), as an agent of
+    /// account `mine` may start one with: only of its own group, as v2's account groups have it
+    /// (`accountgroups.js`: a group's name compared without case or outer spaces; accounts with
+    /// no group are a group of their own; the groups read now, from the cards). The refusal says
+    /// both groups and the accounts it may use, in v2's words.
+    fn account_to_start(&self, mine: &str, asked: &str) -> Result<String, Notice> {
+        let rows = self.accounts();
+        let wanted = asked.to_lowercase();
+        let named = |r: &Value| {
+            let label = r["label"].as_str().unwrap_or("");
+            let tool = r["toolName"].as_str().unwrap_or("");
+            r["id"] == asked
+                || label.to_lowercase() == wanted
+                || format!("{tool} · {label}").to_lowercase() == wanted
+        };
+        let Some(account) = rows.iter().find(|r| named(r)) else {
+            return Err(Notice::new(
+                "team_no_account",
+                json!({"account": asked}),
+                format!("There is no account {asked:?} (list_accounts gives them)."),
+            ));
+        };
+        let group = |r: &Value| r["group"].as_str().unwrap_or("").to_string();
+        let own = rows
+            .iter()
+            .find(|r| r["id"] == mine)
+            .map(group)
+            .unwrap_or_default();
+        let theirs = group(account);
+        let key = crate::accounts::group_key;
+        let id = account["id"].as_str().unwrap_or(asked).to_string();
+        if key(&own) == key(&theirs) {
+            return Ok(id);
+        }
+        let said = |g: &str| {
+            if g.is_empty() {
+                "no group".to_string()
+            } else {
+                format!("the group \"{g}\"")
+            }
+        };
+        let may: Vec<String> = rows
+            .iter()
+            .filter(|r| key(&group(r)) == key(&own))
+            .filter_map(|r| r["label"].as_str().map(str::to_string))
+            .collect();
+        let label = account["label"].as_str().unwrap_or("That account");
+        let mut text = format!(
+            "{label} is in {} and your account is in {}. An agent starts agents only with \
+             accounts of its own group, which the user set to keep their use apart; you can \
+             still message agents of other groups.",
+            said(&theirs),
+            said(&own)
+        );
+        if !may.is_empty() {
+            text.push_str(&format!(" Accounts you may use: {}.", may.join(", ")));
+        }
+        text.push_str(" Ask the user if the work needs another group's account.");
+        Err(Notice::new(
+            "team_account_group",
+            json!({"account": id, "group": theirs, "yours": own, "may": may}),
+            text,
+        ))
     }
 
     /// `text` goes from `me` to the chat `to` as a team message, `hops` in its chain: it
