@@ -1338,13 +1338,15 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "panes": chats, "layout": layout.as_str()}),
                 );
             }
+            // Said every time (a test waits for it), and the smoke run that waits for a
+            // reopened chat ends with it.
             FromHub::NothingToReopen => {
+                report("nothing_to_reopen", json!({"ms": ms(self.started)}));
                 if self
                     .smoke_chat
                     .as_ref()
                     .is_some_and(|sc| sc.event == "chat_reopened")
                 {
-                    report("nothing_to_reopen", json!({"ms": ms(self.started)}));
                     self.close(window);
                 }
             }
