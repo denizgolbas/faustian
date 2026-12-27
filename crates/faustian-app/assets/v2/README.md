@@ -108,7 +108,8 @@ again. v2 itself (`main`) is not touched.
   menu's heading: design/'s word "Kip" (v2: "Çalışma şekli").
 - `areas/ajanlar.js`, the new agent dialog's account card when its use was never said (no
   `rateLimit` from its agents; a real agent does not say it in short turns): its bars say "—"
-  and its line "Boşta" or "N ajan çalışıyor", not "kullanımı okunamıyor".
+  and its line "Boşta" or "N ajan çalışıyor", not "kullanımı okunamıyor"; `shell/shell.js`'s
+  "Hesaplar" list says its plan alone there.
 - `areas/ajanlar.js`, a row stopped at its limit: its line ("Limit doldu · yarın 18:00'de
   açılır") goes on a second line rather than end in "…".
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's

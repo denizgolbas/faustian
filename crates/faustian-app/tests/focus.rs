@@ -791,9 +791,9 @@ fn cmd_j_starts_a_chat_with_the_defaults() {
         assert_eq!(d.chat(&press("j", "KeyJ", "metaKey: true,"))?, true);
         let started = said(d, "chat_started", t)?;
         d.event("chat_ready", t)?;
-        // The keyboard goes back to the chat, before or after it is ready.
-        let at = d.event("chat_started", t)?;
-        d.owner(at, "chat")?;
+        // The keyboard goes back to the chat, before or after the new one started or is ready
+        // (or never leaves it): what counts is its owner now.
+        back_to(d, t, "chat")?;
         let since = d.call("events", json!({"after": t}))?;
         assert!(
             !since.to_string().contains("new_agent_dialog"),
@@ -806,8 +806,27 @@ fn cmd_j_starts_a_chat_with_the_defaults() {
                 "return document.querySelectorAll('#root .inbox .list > .it').length === 2 || null;",
                 "timeout_ms": WAIT_MS}),
         )?;
+        back_to(d, t, "chat")?;
         Ok(())
     });
+}
+
+/// Waits until the keyboard's owner is `want` again, as it was at event `after`: the last owner
+/// said since then is `want` (or none was: it never left), else a later one is. The owner is
+/// said only when it changes, so one that came back before a later event is not missed.
+fn back_to(d: &Driven, after: u64, want: &str) -> Result<(), String> {
+    let last = d
+        .call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|e| e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "focus")
+        .map(|e| (e["seq"].as_u64().unwrap_or(0), e["data"]["owner"] == want));
+    match last {
+        None | Some((_, true)) => Ok(()),
+        Some((seq, false)) => d.owner(seq, want).map(|_| ()),
+    }
 }
 
 /// An event after `after`, with what it says.

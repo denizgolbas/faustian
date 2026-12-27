@@ -377,21 +377,19 @@ fn command_words(lang: Lang, code: &str, args: &Value) -> Option<String> {
                 ),
             }
         }
-        // The adapter is v2's install (`path`, read only, never written): said once a start, with
-        // the command that installs v3's own. Not an error; the agent starts.
+        // The adapter is v2's install (read only, never written): said once a start, with the
+        // command that installs v3's own. Not an error; the agent starts. Its folder (`path`, in
+        // the owner's home) is not in the line: "v2'nin kurulumu" says which one.
         "adapter_from_v2" => {
             command()?;
-            let path = s("path").filter(|p| !p.trim().is_empty())?;
             if tr {
-                format!(
-                    "Bağdaştırıcı v2'nin kurulumundan kullanılıyor ({path}, yalnız okunuyor). \
-                     v3'e kendi bağdaştırıcısını kurmak için aşağıdaki komutu çalıştır."
-                )
+                "Bağdaştırıcı v2'nin kurulumundan kullanılıyor (yalnız okunuyor). v3'e kendi \
+                 bağdaştırıcısını kurmak için aşağıdaki komutu çalıştır."
+                    .to_string()
             } else {
-                format!(
-                    "Using v2's adapter install at {path} (read only). To install one for v3, \
-                     run the command below."
-                )
+                "Using v2's adapter install (read only). To install one for v3, run the command \
+                 below."
+                    .to_string()
             }
         }
         "agent_too_slow" => {
@@ -1512,20 +1510,24 @@ mod tests {
         let tr = words_in(Lang::Tr, "adapter_from_v2", &it["args"]).unwrap();
         assert_eq!(
             tr,
-            "Bağdaştırıcı v2'nin kurulumundan kullanılıyor (/v2/adapters, yalnız okunuyor). \
-             v3'e kendi bağdaştırıcısını kurmak için aşağıdaki komutu çalıştır."
+            "Bağdaştırıcı v2'nin kurulumundan kullanılıyor (yalnız okunuyor). v3'e kendi \
+             bağdaştırıcısını kurmak için aşağıdaki komutu çalıştır."
         );
         let en = words_in(Lang::En, "adapter_from_v2", &it["args"]).unwrap();
         assert!(en.ends_with("run the command below."), "{en}");
-        // Not the command in the line: it is drawn under it, to copy as it is.
+        // Not the command in the line: it is drawn under it, to copy as it is; nor the folder,
+        // which is in the owner's home.
         for line in [&tr, &en] {
-            assert!(!line.contains("npm i"), "{line}");
+            assert!(
+                !line.contains("npm i") && !line.contains("/v2/adapters"),
+                "{line}"
+            );
         }
         assert_eq!(for_page(&it)["command"], "npm i x");
-        // Without the command or the path, the hub's line stays.
+        // Without the command, the hub's line stays.
         for args in [
             json!({"path": "/v2/adapters"}),
-            json!({"command": "c", "path": ""}),
+            json!({"command": " ", "path": "/v2/adapters"}),
         ] {
             assert_eq!(words_in(Lang::Tr, "adapter_from_v2", &args), None);
         }
