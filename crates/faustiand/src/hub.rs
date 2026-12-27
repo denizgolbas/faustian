@@ -1411,7 +1411,7 @@ impl Hub {
     /// Ends every terminal (the hub is stopping): a hang-up, at most a second, then a kill of
     /// what is left of their process groups ([`crate::term::Terms::close_all`]).
     pub async fn close_terminals(&self) {
-        tokio::task::block_in_place(|| self.terms.close_all(Duration::from_secs(1)));
+        self.terms.close_all_async(Duration::from_secs(1)).await;
     }
 
     fn find<'a>(chats: &'a mut BTreeMap<String, Entry>, name: &str) -> Option<&'a mut Entry> {
