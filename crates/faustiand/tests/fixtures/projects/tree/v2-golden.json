@@ -1,0 +1,1533 @@
+[
+  {
+    "op": "project.snapshot",
+    "args": {},
+    "data": {
+      "id": "tree01",
+      "title": "Roll-up tree",
+      "folder": "@ROOT@/repo",
+      "personal": false,
+      "dir": "@ROOT@/repo/.faustian/project",
+      "config": {
+        "v": 1,
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "root": "rt0000",
+        "baseBranch": "main",
+        "review": "always",
+        "depsNeed": "accepted",
+        "branching": "nested"
+      },
+      "rootId": "rt0000",
+      "seq": 1,
+      "items": [
+        {
+          "id": "aa0000",
+          "parent": "rt0000",
+          "order": "c",
+          "title": "All accepted, one dropped",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1",
+          "progress": {
+            "complete": true,
+            "done": 2,
+            "total": 2,
+            "bar": {
+              "accepted": 2,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 2,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "aa0001",
+          "parent": "aa0000",
+          "order": "d",
+          "title": "First of a",
+          "status": "accepted",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.1",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "aa0002",
+          "parent": "aa0000",
+          "order": "e",
+          "title": "Second of a",
+          "status": "accepted",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.2",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "aa0003",
+          "parent": "aa0000",
+          "order": "f",
+          "title": "Third of a",
+          "status": "dropped",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bb0000",
+          "parent": "rt0000",
+          "order": "g",
+          "title": "Three of five",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2",
+          "progress": {
+            "complete": false,
+            "done": 3,
+            "total": 5,
+            "bar": {
+              "accepted": 3,
+              "review": 1,
+              "running": 1,
+              "todo": 0
+            },
+            "leaves": 5,
+            "needYou": 1,
+            "toReview": 1
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bb0001",
+          "parent": "bb0000",
+          "order": "h",
+          "title": "First of b",
+          "status": "accepted",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.1",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bb0002",
+          "parent": "bb0000",
+          "order": "i",
+          "title": "Second of b",
+          "status": "accepted",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.2",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bb0003",
+          "parent": "bb0000",
+          "order": "j",
+          "title": "Third of b",
+          "status": "accepted",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.3",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bb0004",
+          "parent": "bb0000",
+          "order": "k",
+          "title": "Fourth of b",
+          "status": "done",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.4",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "bb0005",
+          "parent": "bb0000",
+          "order": "l",
+          "title": "Fifth of b",
+          "status": "running",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "2.5",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 1,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": true,
+          "runtime": {
+            "account": "",
+            "worktree": "",
+            "base": "",
+            "question": {
+              "text": "Which way?",
+              "at": "2026-12-27T12:00:00Z"
+            },
+            "chats": []
+          }
+        },
+        {
+          "id": "cc0000",
+          "parent": "rt0000",
+          "order": "m",
+          "title": "Work of its own",
+          "status": "running",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "3",
+          "progress": {
+            "complete": false,
+            "done": 1,
+            "total": 1,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": {
+            "account": "example-account",
+            "worktree": "",
+            "base": "",
+            "question": null,
+            "chats": [
+              {
+                "sessionId": "s-c",
+                "account": "example-account",
+                "nickname": "Worker",
+                "role": "worker",
+                "started": "2026-12-27T11:00:00Z",
+                "ended": null,
+                "closed": null,
+                "mayAccept": false,
+                "live": null
+              }
+            ]
+          }
+        },
+        {
+          "id": "cc0001",
+          "parent": "cc0000",
+          "order": "n",
+          "title": "First of c",
+          "status": "accepted",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "3.1",
+          "progress": {
+            "complete": true,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 1,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "cc0002",
+          "parent": "cc0000",
+          "order": "o",
+          "title": "A draft under c",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": true,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "3.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 0,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "dd0000",
+          "parent": "rt0000",
+          "order": "p",
+          "title": "In review",
+          "status": "toReview",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "4",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "ee0000",
+          "parent": "rt0000",
+          "order": "q",
+          "title": "Waits in a chain",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "5",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 3,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 2
+            },
+            "leaves": 3,
+            "needYou": 0,
+            "toReview": 1
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "ee0001",
+          "parent": "ee0000",
+          "order": "r",
+          "title": "Done, not accepted",
+          "status": "done",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "5.1",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 1,
+              "running": 0,
+              "todo": 0
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "ee0002",
+          "parent": "ee0000",
+          "order": "s",
+          "title": "Waits for the done one",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [
+            "ee0001"
+          ],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "5.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [
+            "ee0001"
+          ],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "ee0003",
+          "parent": "ee0000",
+          "order": "t",
+          "title": "Waits for the waiting one",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [
+            "ee0002"
+          ],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "5.3",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [
+            "ee0002"
+          ],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
+          "id": "rt0000",
+          "parent": null,
+          "order": "b",
+          "title": "Roll-up as v2 counts it",
+          "status": "todo",
+          "flags": [],
+          "owner": "",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-27T10:00:00Z",
+          "updated": "2026-12-27T10:00:00Z",
+          "rev": 1,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "",
+          "progress": {
+            "complete": false,
+            "done": 1,
+            "total": 5,
+            "bar": {
+              "accepted": 6,
+              "review": 3,
+              "running": 1,
+              "todo": 2
+            },
+            "leaves": 12,
+            "needYou": 1,
+            "toReview": 3
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        }
+      ]
+    }
+  },
+  {
+    "op": "project.list",
+    "args": {},
+    "data": [
+      {
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "folder": "@ROOT@/repo",
+        "personal": false,
+        "items": 19,
+        "progress": "1/5 ▰▱▱▱▱",
+        "complete": false
+      }
+    ]
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "depth": 1
+    },
+    "data": {
+      "project": {
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "rt0000",
+        "number": "",
+        "title": "Roll-up as v2 counts it",
+        "status": "todo",
+        "progress": "1/5 ▰▱▱▱▱",
+        "complete": false,
+        "children": [
+          {
+            "id": "aa0000",
+            "number": "1",
+            "title": "All accepted, one dropped",
+            "status": "todo",
+            "progress": "2/2 ▰▰▰▰▰",
+            "complete": true,
+            "children": "3 more"
+          },
+          {
+            "id": "bb0000",
+            "number": "2",
+            "title": "Three of five",
+            "status": "todo",
+            "progress": "3/5 ▰▰▰▱▱",
+            "complete": false,
+            "children": "5 more"
+          },
+          {
+            "id": "cc0000",
+            "number": "3",
+            "title": "Work of its own",
+            "status": "running",
+            "progress": "1/1 ▰▰▰▰▰",
+            "complete": false,
+            "children": "2 more"
+          },
+          {
+            "id": "dd0000",
+            "number": "4",
+            "title": "In review",
+            "status": "toReview",
+            "complete": false
+          },
+          {
+            "id": "ee0000",
+            "number": "5",
+            "title": "Waits in a chain",
+            "status": "todo",
+            "progress": "0/3 ▱▱▱▱▱",
+            "complete": false,
+            "children": "3 more"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "item": "2",
+      "depth": 1
+    },
+    "data": {
+      "project": {
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "bb0000",
+        "number": "2",
+        "title": "Three of five",
+        "status": "todo",
+        "progress": "3/5 ▰▰▰▱▱",
+        "complete": false,
+        "children": [
+          {
+            "id": "bb0001",
+            "number": "2.1",
+            "title": "First of b",
+            "status": "accepted",
+            "complete": true
+          },
+          {
+            "id": "bb0002",
+            "number": "2.2",
+            "title": "Second of b",
+            "status": "accepted",
+            "complete": true
+          },
+          {
+            "id": "bb0003",
+            "number": "2.3",
+            "title": "Third of b",
+            "status": "accepted",
+            "complete": true
+          },
+          {
+            "id": "bb0004",
+            "number": "2.4",
+            "title": "Fourth of b",
+            "status": "done",
+            "complete": false
+          },
+          {
+            "id": "bb0005",
+            "number": "2.5",
+            "title": "Fifth of b",
+            "status": "running",
+            "complete": false,
+            "needsYou": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "2.3"
+    },
+    "data": {
+      "id": "bb0003",
+      "parent": "bb0000",
+      "order": "j",
+      "title": "Third of b",
+      "status": "accepted",
+      "flags": [],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "user",
+      "draft": false,
+      "created": "2026-12-27T10:00:00Z",
+      "updated": "2026-12-27T10:00:00Z",
+      "rev": 1,
+      "description": "",
+      "criteria": [],
+      "result": "",
+      "number": "2.3",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "bb0001",
+          "number": "2.1",
+          "title": "First of b",
+          "status": "accepted"
+        },
+        {
+          "id": "bb0002",
+          "number": "2.2",
+          "title": "Second of b",
+          "status": "accepted"
+        },
+        {
+          "id": "bb0004",
+          "number": "2.4",
+          "title": "Fourth of b",
+          "status": "done"
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "rt0000",
+          "number": "",
+          "title": "Roll-up as v2 counts it",
+          "status": "todo"
+        },
+        {
+          "id": "bb0000",
+          "number": "2",
+          "title": "Three of five",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "6.2"
+    },
+    "error": "no item 6.2"
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "in rev"
+    },
+    "data": {
+      "id": "dd0000",
+      "parent": "rt0000",
+      "order": "p",
+      "title": "In review",
+      "status": "toReview",
+      "flags": [],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "user",
+      "draft": false,
+      "created": "2026-12-27T10:00:00Z",
+      "updated": "2026-12-27T10:00:00Z",
+      "rev": 1,
+      "description": "",
+      "criteria": [],
+      "result": "",
+      "number": "4",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "rt0000",
+          "number": "",
+          "title": "Roll-up as v2 counts it",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "Waits for the"
+    },
+    "error": "Waits for the names 2 items: Waits for the done one (ee0002), Waits for the waiting one (ee0003)"
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "first of"
+    },
+    "error": "first of names 3 items: First of a (aa0001), First of b (bb0001), First of c (cc0001)"
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "waits in a chain"
+    },
+    "data": {
+      "id": "ee0000",
+      "parent": "rt0000",
+      "order": "q",
+      "title": "Waits in a chain",
+      "status": "todo",
+      "flags": [],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [],
+      "pr": "",
+      "size": "",
+      "createdBy": "user",
+      "draft": false,
+      "created": "2026-12-27T10:00:00Z",
+      "updated": "2026-12-27T10:00:00Z",
+      "rev": 1,
+      "description": "",
+      "criteria": [],
+      "result": "",
+      "number": "5",
+      "blocked": [],
+      "dependencies": [],
+      "siblings": [
+        {
+          "id": "dd0000",
+          "number": "4",
+          "title": "In review",
+          "status": "toReview"
+        }
+      ],
+      "children": [
+        {
+          "id": "ee0001",
+          "number": "5.1",
+          "title": "Done, not accepted",
+          "status": "done"
+        },
+        {
+          "id": "ee0002",
+          "number": "5.2",
+          "title": "Waits for the done one",
+          "status": "todo"
+        },
+        {
+          "id": "ee0003",
+          "number": "5.3",
+          "title": "Waits for the waiting one",
+          "status": "todo"
+        }
+      ],
+      "ancestors": [
+        {
+          "id": "rt0000",
+          "number": "",
+          "title": "Roll-up as v2 counts it",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "ee0001",
+      "status": "accepted"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "ee0001",
+      "number": "5.1",
+      "title": "Done, not accepted",
+      "status": "accepted",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "item.get",
+    "args": {
+      "item": "ee0002"
+    },
+    "data": {
+      "id": "ee0002",
+      "parent": "ee0000",
+      "order": "s",
+      "title": "Waits for the done one",
+      "status": "todo",
+      "flags": [],
+      "owner": "",
+      "folder": "",
+      "branch": "",
+      "blockedBy": [
+        "ee0001"
+      ],
+      "pr": "",
+      "size": "",
+      "createdBy": "user",
+      "draft": false,
+      "created": "2026-12-27T10:00:00Z",
+      "updated": "2026-12-27T10:00:00Z",
+      "rev": 1,
+      "description": "",
+      "criteria": [],
+      "result": "",
+      "number": "5.2",
+      "blocked": [],
+      "dependencies": [
+        {
+          "id": "ee0001",
+          "number": "5.1",
+          "title": "Done, not accepted",
+          "status": "accepted"
+        }
+      ],
+      "siblings": [
+        {
+          "id": "ee0001",
+          "number": "5.1",
+          "title": "Done, not accepted",
+          "status": "accepted"
+        }
+      ],
+      "children": [],
+      "ancestors": [
+        {
+          "id": "rt0000",
+          "number": "",
+          "title": "Roll-up as v2 counts it",
+          "status": "todo"
+        },
+        {
+          "id": "ee0000",
+          "number": "5",
+          "title": "Waits in a chain",
+          "status": "todo"
+        }
+      ],
+      "question": null,
+      "log": []
+    }
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "cc0000",
+      "status": "accepted"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "cc0000",
+      "number": "3",
+      "title": "Work of its own",
+      "status": "accepted",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "bb0004",
+      "status": "accepted"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "bb0004",
+      "number": "2.4",
+      "title": "Fourth of b",
+      "status": "accepted",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "bb0005",
+      "status": "dropped"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "bb0005",
+      "number": "2.5",
+      "title": "Fifth of b",
+      "status": "dropped",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "dd0000",
+      "status": "accepted"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "dd0000",
+      "number": "4",
+      "title": "In review",
+      "status": "accepted",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "project.list",
+    "args": {},
+    "data": [
+      {
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "folder": "@ROOT@/repo",
+        "personal": false,
+        "items": 19,
+        "progress": "4/5 ▰▰▰▰▱",
+        "complete": false
+      }
+    ]
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "ee0002",
+      "status": "accepted"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "ee0002",
+      "number": "5.2",
+      "title": "Waits for the done one",
+      "status": "accepted",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "item.setStatus",
+    "args": {
+      "item": "ee0003",
+      "status": "accepted"
+    },
+    "data": {
+      "project": "tree01",
+      "id": "ee0003",
+      "number": "5.3",
+      "title": "Waits for the waiting one",
+      "status": "accepted",
+      "flags": [],
+      "rev": 2
+    }
+  },
+  {
+    "op": "project.list",
+    "args": {},
+    "data": [
+      {
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "folder": "@ROOT@/repo",
+        "personal": false,
+        "items": 19,
+        "progress": "5/5 ▰▰▰▰▰",
+        "complete": true
+      }
+    ]
+  },
+  {
+    "op": "project.overview",
+    "args": {
+      "depth": 2
+    },
+    "data": {
+      "project": {
+        "id": "tree01",
+        "title": "Roll-up tree",
+        "folder": "@ROOT@/repo"
+      },
+      "tree": {
+        "id": "rt0000",
+        "number": "",
+        "title": "Roll-up as v2 counts it",
+        "status": "todo",
+        "progress": "5/5 ▰▰▰▰▰",
+        "complete": true,
+        "children": [
+          {
+            "id": "aa0000",
+            "number": "1",
+            "title": "All accepted, one dropped",
+            "status": "todo",
+            "progress": "2/2 ▰▰▰▰▰",
+            "complete": true,
+            "children": [
+              {
+                "id": "aa0001",
+                "number": "1.1",
+                "title": "First of a",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "aa0002",
+                "number": "1.2",
+                "title": "Second of a",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "aa0003",
+                "number": "1.3",
+                "title": "Third of a",
+                "status": "dropped",
+                "complete": false
+              }
+            ]
+          },
+          {
+            "id": "bb0000",
+            "number": "2",
+            "title": "Three of five",
+            "status": "todo",
+            "progress": "4/4 ▰▰▰▰▰",
+            "complete": true,
+            "children": [
+              {
+                "id": "bb0001",
+                "number": "2.1",
+                "title": "First of b",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "bb0002",
+                "number": "2.2",
+                "title": "Second of b",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "bb0003",
+                "number": "2.3",
+                "title": "Third of b",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "bb0004",
+                "number": "2.4",
+                "title": "Fourth of b",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "bb0005",
+                "number": "2.5",
+                "title": "Fifth of b",
+                "status": "dropped",
+                "complete": false
+              }
+            ]
+          },
+          {
+            "id": "cc0000",
+            "number": "3",
+            "title": "Work of its own",
+            "status": "accepted",
+            "progress": "1/1 ▰▰▰▰▰",
+            "complete": true,
+            "children": [
+              {
+                "id": "cc0001",
+                "number": "3.1",
+                "title": "First of c",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "cc0002",
+                "number": "3.2",
+                "title": "A draft under c",
+                "status": "todo",
+                "draft": true,
+                "complete": false
+              }
+            ]
+          },
+          {
+            "id": "dd0000",
+            "number": "4",
+            "title": "In review",
+            "status": "accepted",
+            "complete": true
+          },
+          {
+            "id": "ee0000",
+            "number": "5",
+            "title": "Waits in a chain",
+            "status": "todo",
+            "progress": "3/3 ▰▰▰▰▰",
+            "complete": true,
+            "children": [
+              {
+                "id": "ee0001",
+                "number": "5.1",
+                "title": "Done, not accepted",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "ee0002",
+                "number": "5.2",
+                "title": "Waits for the done one",
+                "status": "accepted",
+                "complete": true
+              },
+              {
+                "id": "ee0003",
+                "number": "5.3",
+                "title": "Waits for the waiting one",
+                "status": "accepted",
+                "complete": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+]

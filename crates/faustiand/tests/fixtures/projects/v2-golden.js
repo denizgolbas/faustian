@@ -1,10 +1,11 @@
-// The answers v2's own projects service gives on this fixture, which faustiand must give too
-// (crates/faustiand/tests/projects.rs). Run it with a v2 checkout's extension folder:
+// The answers v2's own projects service gives on this fixture and on tree/ (v2's roll-up test's
+// tree, as files), which faustiand must give too (crates/faustiand/tests/projects.rs). Run it
+// with a v2 checkout's extension folder:
 //
 //   FAUSTIAN_V2=<v2>/extension node crates/faustiand/tests/fixtures/projects/v2-golden.js [--check]
 //
-// It copies the fixture to a temporary folder (the service writes runtime.json as it loads), asks
-// each case and writes v2-golden.json beside this file; --check fails when the file differs. A
+// It copies each set to a temporary folder (the service writes runtime.json as it loads), asks
+// its cases.json and writes v2-golden.json beside it; --check fails when one differs. A
 // case that names a `file` (an item id, or a list of them) records those files after the call
 // too, their `updated:` line as @NOW@ (the cases run in order, on the same files). An item a case makes has
 // a random id: each is @ID1@, @ID2@, ... in the order the answers first give them, and a case
@@ -18,7 +19,6 @@ const here = __dirname;
 const v2 = process.env.FAUSTIAN_V2;
 if (!v2) { console.error('set FAUSTIAN_V2 to a v2 checkout\'s extension folder'); process.exit(2); }
 const { ProjectsService } = require(path.join(path.resolve(v2), 'workitems', 'service.js'));
-const cases = require('./cases.json');
 
 function copy(from, to) {
   fs.mkdirSync(to, { recursive: true });
@@ -49,10 +49,12 @@ function normal(v, root, made) {
 /** A path as it goes inside a JSON string: Windows' backslashes escaped. */
 const inJson = (p) => JSON.stringify(p).slice(1, -1);
 
-(async () => {
+/** One set: `home` and `repo` under `dir`, its cases.json asked in order, v2-golden.json beside. */
+async function answer(dir) {
+  const cases = require(path.join(dir, 'cases.json'));
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dvvkc0-')));
-  copy(path.join(here, 'home'), path.join(root, 'home'));
-  copy(path.join(here, 'repo'), path.join(root, 'repo'));
+  copy(path.join(dir, 'home'), path.join(root, 'home'));
+  copy(path.join(dir, 'repo'), path.join(root, 'repo'));
   for (const id of fs.readdirSync(path.join(root, 'home', '.faustian', 'projects'))) {
     const f = path.join(root, 'home', '.faustian', 'projects', id, 'runtime.json');
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split('@REPO@').join(inJson(path.join(root, 'repo'))));
@@ -87,12 +89,18 @@ const inJson = (p) => JSON.stringify(p).slice(1, -1);
     fs.rmSync(root, { recursive: true, force: true });
   }
   const text = JSON.stringify(out, null, 2) + '\n';
-  const file = path.join(here, 'v2-golden.json');
+  const file = path.join(dir, 'v2-golden.json');
+  const name = path.relative(here, file);
   if (process.argv.includes('--check')) {
-    if (fs.readFileSync(file, 'utf8') !== text) { console.error('v2-golden.json differs from what v2 answers'); process.exit(1); }
-    console.log('v2-golden.json is what v2 answers');
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) { console.error(`${name} differs from what v2 answers`); process.exitCode = 1; return; }
+    console.log(`${name} is what v2 answers`);
   } else {
     fs.writeFileSync(file, text);
-    console.log(`wrote ${out.length} cases`);
+    console.log(`${name}: wrote ${out.length} cases`);
   }
+}
+
+(async () => {
+  // The fixture, and the tree of v2's roll-up test (tree/).
+  for (const dir of [here, path.join(here, 'tree')]) { await answer(dir); }
 })();

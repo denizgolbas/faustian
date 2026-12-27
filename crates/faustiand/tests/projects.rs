@@ -49,8 +49,13 @@ fn in_json(p: &Path) -> String {
 
 /// The fixture under `root`: `home` (the runtime files) and `repo` (the project).
 fn lay_out(root: &Path) {
-    copy(&fixture().join("home"), &root.join("home"));
-    copy(&fixture().join("repo"), &root.join("repo"));
+    lay_out_set(&fixture(), root);
+}
+
+/// A set of fixture files under `root`: its `home` and `repo`.
+fn lay_out_set(set: &Path, root: &Path) {
+    copy(&set.join("home"), &root.join("home"));
+    copy(&set.join("repo"), &root.join("repo"));
     let repo = in_json(&root.join("repo"));
     let projects = root.join("home/.faustian/projects");
     for e in std::fs::read_dir(&projects).unwrap() {
@@ -204,16 +209,31 @@ fn first_difference(path: &str, a: &Value, b: &Value) -> Option<String> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_hub_answers_as_v2_does_on_the_same_files() {
+    answers_as_v2(&fixture(), 18).await;
+}
+
+/// v2's roll-up test's tree as files (tree/): progress and its bar ("3/5"), what needs the user
+/// and what waits for review bubbling up, drafts left out, a parent with work of its own, outline
+/// numbers, what an item waits for, and items found by number and by title, before and after the
+/// last children are accepted: as v2 answers on the same files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tree_rolls_up_as_v2_rolls_it_up() {
+    answers_as_v2(&fixture().join("tree"), 21).await;
+}
+
+/// Each case of a set's v2-golden.json (at least `cases`) asked of the hub on the set's files:
+/// the same answer, the same error, the same files after it.
+async fn answers_as_v2(set: &Path, cases: usize) {
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
-    lay_out(&base);
+    lay_out_set(set, &base);
     let root = Root::from_flag(base.join("data"));
     let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
         .unwrap();
     let golden: Vec<Value> =
-        serde_json::from_slice(&std::fs::read(fixture().join("v2-golden.json")).unwrap()).unwrap();
-    assert!(golden.len() >= 18, "the golden cases are there");
+        serde_json::from_slice(&std::fs::read(set.join("v2-golden.json")).unwrap()).unwrap();
+    assert!(golden.len() >= cases, "the golden cases are there");
     let repo = in_json(&base.join("repo"));
     let mut wrong = Vec::new();
     // The ids batches made (random), each with its name in the golden file: @ID1@, @ID2@, ...
