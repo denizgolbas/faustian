@@ -158,6 +158,19 @@ impl FocusState {
         self.pending.extend(effects);
     }
 
+    /// The terminal drawer opened or closed: its island is a stop of the ring while it is open,
+    /// and has the keyboard as it opens (`Focus::set_term`). Carried out with this tick.
+    pub(super) fn set_term(&mut self, open: bool) {
+        let effects = self.focus.set_term(open);
+        self.pending.extend(effects);
+    }
+
+    /// The keyboard to the terminal (its page got ready after the drawer opened).
+    pub(super) fn focus_term(&mut self) {
+        let effects = self.focus.focus_term();
+        self.pending.extend(effects);
+    }
+
     /// The keyboard to whoever has it by the handover's count, once more: for the window
     /// after something outside the ring had GPUI's focus and gave it up (the close question,
     /// left with "Vazgeç"). A stop of the top bar is focused again; a page is entered where
@@ -205,11 +218,16 @@ impl AppWindow {
                 .as_ref()
                 .and_then(|c| c.page.as_ref())
                 .map(|p| &p.island),
+            focus::TERM => self
+                .term
+                .as_ref()
+                .filter(|t| t.open)
+                .map(|t| &t.page.island),
             _ => None,
         }
     }
 
-    /// The island a driver call names with `"island": "shell" | "chat" | "side"` (the chat
+    /// The island a driver call names with `"island": "shell" | "chat" | "side" | "term"` (the chat
     /// beside the shown one); without a name the one [`AppWindow::island`] gives.
     #[cfg_attr(not(feature = "automation"), allow(dead_code))]
     pub(crate) fn island_named(&self, name: Option<&str>) -> Option<&Island> {
@@ -382,6 +400,9 @@ impl AppWindow {
             // The chat shown before beside the one shown now, or no longer (with the next
             // tick: opening an island wants the window's context).
             Some(AppAction::Split) => self.split_wanted = true,
+            // The terminal drawer opens or closes (with the next tick: making its island
+            // wants the window's context).
+            Some(AppAction::ToggleDrawer) => self.drawer_wanted = true,
             // Carried out with the next tick, like what a page asks for.
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();

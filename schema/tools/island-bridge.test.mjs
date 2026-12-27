@@ -17,7 +17,7 @@ const C = require(CATALOGUE_PATH.pathname);
 const GOLDEN = JSON.parse(readFileSync(new URL("schema/tests/island-bridge.golden.json", root), "utf8"));
 const V0_PAGE = readFileSync(new URL("crates/s1-bridge/assets/bridge.js", root), "utf8");
 
-const kindFor = (area) => ["chat", "shell", "viewer"].find((k) => C.KINDS[k].includes(area)) || "chat";
+const kindFor = (area) => ["chat", "shell", "viewer", "term"].find((k) => C.KINDS[k].includes(area)) || "chat";
 const area = (t) => t.split(".")[0];
 
 test("every message type has a golden sample, and every sample a type", () => {

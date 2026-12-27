@@ -23,7 +23,7 @@ use fa_shell_pane::{App as PaneApp, Slot, Start};
 use faustian_app::hub::{self, FromHub, HubThread, ToHub};
 use faustian_app::place;
 use faustian_app::seen::Seen;
-use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell};
+use faustian_app::{Args, TOP_BAR_HEIGHT, chat, event_line, lang, shell, term};
 use faustian_hub_client::Account;
 use gpui::{
     Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
@@ -285,6 +285,21 @@ impl Pane {
     }
 }
 
+/// The terminal drawer (⌃`, `drawer.toggle`; fpbz85): its island, drawn under the island area
+/// while it is open, and the channels to its pane on the hub thread ([`term::run`]). Closed, it
+/// is not drawn but stays: the terminal goes on in the hub, and the next ⌃` shows it as it is.
+struct TermIsland {
+    page: Page,
+    open: bool,
+    /// What the island said, to the pane (closing it ends the pane).
+    to_pane: tmpsc::UnboundedSender<term::PageIn>,
+    /// The pane's envelopes, to post to the island.
+    posts: tmpsc::UnboundedReceiver<Envelope>,
+}
+
+/// The terminal drawer's height (logical px; the design's drawer under the editor).
+const DRAWER_H: f32 = 280.0;
+
 /// The narrowest a chat pane is drawn (design/'s `.panes`: each pane ≥ 360 px).
 const MIN_PANE: f64 = 360.0;
 /// Between two panes side by side: the shell page shows through.
@@ -408,6 +423,11 @@ pub struct AppWindow {
     close_wanted: bool,
     /// ⌘\ pressed (or its menu item): the split, with the next tick ([`AppWindow::split`]).
     split_wanted: bool,
+    /// The terminal drawer, once it was first opened.
+    term: Option<TermIsland>,
+    /// ⌃` pressed (or its menu item, or the drawer's close button): the drawer opens or
+    /// closes with the next tick ([`AppWindow::toggle_drawer`]).
+    drawer_wanted: bool,
     /// "Durdur ve çık" was picked: the close stops the hub now ([`ToHub::CloseStopping`]).
     stop_all: bool,
 }
@@ -547,6 +567,19 @@ fn chat_spec() -> Spec {
     )
 }
 
+/// The terminal drawer's page as the window hands it to the island host: under its own CSP,
+/// which lets xterm.js draw with inline styles ([`term::CSP`]).
+fn term_spec() -> Spec {
+    Spec {
+        csp: term::CSP,
+        ..Spec::new(
+            term::start(Platform::current()),
+            |url| term::serve(url, Platform::current()),
+            |url| term::allow(url, Platform::current()),
+        )
+    }
+}
+
 impl AppWindow {
     pub fn new(args: &Args, started: Instant, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let shell = match Page::open(shell::KIND, shell_spec(), window, cx) {
@@ -660,6 +693,8 @@ impl AppWindow {
             leave_stops: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             close_wanted: false,
             split_wanted: false,
+            term: None,
+            drawer_wanted: false,
             stop_all: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
@@ -700,6 +735,7 @@ impl AppWindow {
             || self.shell.as_ref().is_some_and(|p| !p.ready)
             || chat
                 .is_some_and(|c| c.freezing.is_some() || c.page.as_ref().is_some_and(|p| !p.ready))
+            || self.term.as_ref().is_some_and(|t| !t.page.ready)
             || self.leaving.is_some()
             || self.close_wanted
             || self.smoke
@@ -720,6 +756,9 @@ impl AppWindow {
         self.leave_tick(window, cx);
         if std::mem::take(&mut self.split_wanted) {
             self.split(window, cx);
+        }
+        if std::mem::take(&mut self.drawer_wanted) {
+            self.toggle_drawer(window, cx);
         }
         let said = self.shell.as_mut().map(Page::take).unwrap_or_default();
         for inbound in said {
@@ -776,6 +815,7 @@ impl AppWindow {
         self.chat_step(false, cx);
         self.chat_step(true, cx);
         self.tell_panes();
+        self.term_step(cx);
         self.smoke_shell_tick();
         // While the close question is asked, its buttons have the keyboard.
         if self.leaving.is_none() {
@@ -899,6 +939,102 @@ impl AppWindow {
             true if self.side.is_none() => self.side = Some(Pane::Chat(c)),
             false if self.chat.is_none() => self.chat = Some(c),
             _ => {}
+        }
+    }
+
+    /// ⌃` (`drawer.toggle`, carried out with the tick after it): the terminal drawer opens,
+    /// its terminal with the keyboard, or closes, the keyboard back where it was. The first
+    /// time its island is made and its pane started; after that it only shows or hides.
+    fn toggle_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = !self.term.as_ref().is_some_and(|t| t.open);
+        if open && self.term.is_none() {
+            match Page::open(term::KIND, term_spec(), window, cx) {
+                Ok(page) => {
+                    focus_glue::reserve(&page.island);
+                    let (to_pane, page_rx) = tmpsc::unbounded_channel();
+                    let (post, posts) = tmpsc::unbounded_channel();
+                    self.hub.ask(ToHub::Term {
+                        folder: app_folder().display().to_string(),
+                        page: page_rx,
+                        post,
+                    });
+                    self.term = Some(TermIsland {
+                        page,
+                        open: false,
+                        to_pane,
+                        posts,
+                    });
+                }
+                Err(e) => {
+                    report(
+                        "error",
+                        json!({"stage": "island", "island": term::KIND, "msg": e.to_string()}),
+                    );
+                    self.status =
+                        lang::say("terminal açılamadı", "the terminal did not open").into();
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        if let Some(t) = self.term.as_mut() {
+            t.open = open;
+        }
+        report("drawer", json!({"ms": ms(self.started), "open": open}));
+        self.focus_state.set_term(open);
+        cx.notify();
+    }
+
+    /// One tick of the terminal drawer: what its page said, what its pane posts. A page the
+    /// host gave up closes the drawer, said in the status line; the next ⌃` makes it anew.
+    fn term_step(&mut self, cx: &mut Context<Self>) {
+        let Some(t) = self.term.as_mut() else {
+            return;
+        };
+        if t.page.watch(self.started) {
+            report(
+                "island_gave_up",
+                json!({"ms": ms(self.started), "island": term::KIND}),
+            );
+            let open = t.open;
+            self.term = None;
+            if open {
+                self.focus_state.set_term(false);
+            }
+            self.status = lang::say("terminal açılamadı", "the terminal did not open").into();
+            cx.notify();
+            return;
+        }
+        for inbound in t.page.take() {
+            match inbound {
+                Inbound::Ready(_) => {
+                    report("term_ready", json!({"ms": ms(self.started)}));
+                    let _ = t.to_pane.send(term::PageIn::Ready);
+                    let reserved = self.focus_state.page_ready(false);
+                    t.page.island.post(&reserved.to_page_script());
+                    // Opened with ⌃`: the keyboard is the terminal's once its page can take it.
+                    if t.open {
+                        self.focus_state.focus_term();
+                    }
+                }
+                Inbound::App(env) if drive::on_page(&env) => {}
+                // The drawer's close button.
+                Inbound::App(env) if env.t == "ui.action" => {
+                    let id = env.b.as_ref().and_then(|b| b["id"].as_str());
+                    if id == Some("drawer.toggle") {
+                        self.drawer_wanted = true;
+                    }
+                }
+                Inbound::App(env) if self.focus_state.on_page(faustian_app::focus::TERM, &env) => {}
+                Inbound::App(env) => {
+                    let _ = t.to_pane.send(term::PageIn::App(env));
+                }
+                Inbound::Dropped(why) => report("dropped", json!({"why": format!("{why:?}")})),
+                _ => {}
+            }
+        }
+        while let Ok(env) = t.posts.try_recv() {
+            t.page.island.post(&env.to_page_script());
         }
     }
 
@@ -2193,6 +2329,20 @@ impl Render for AppWindow {
             let view = self.side.as_ref()?.page()?.island.view.clone();
             Some(at(h.1, view))
         });
+        // The terminal drawer, under the island area, while it is open.
+        let drawer = self.term.as_ref().filter(|t| t.open).map(|t| {
+            div()
+                .h(px(DRAWER_H))
+                .flex_none()
+                .relative()
+                .bg(island_bg())
+                .child(
+                    div()
+                        .absolute()
+                        .size_full()
+                        .child(t.page.island.view.clone()),
+                )
+        });
         div()
             .size_full()
             .flex()
@@ -2295,6 +2445,7 @@ impl Render for AppWindow {
                     .children(chat_view)
                     .children(side_view),
             )
+            .children(drawer)
             .children(drive::frame_end())
     }
 }
@@ -2364,15 +2515,20 @@ mod tests {
     /// the page connect nowhere, and navigates only inside its own origin.
     #[test]
     fn each_island_serves_its_own_page_under_a_csp_that_does_not_connect() {
-        for (kind, spec, other) in [
-            (shell::KIND, shell_spec(), chat::KIND),
-            (chat::KIND, chat_spec(), shell::KIND),
+        // The terminal's CSP is the island CSP with inline styles (xterm.js); the others' is
+        // the island CSP as it is.
+        for (kind, spec, other, own) in [
+            (shell::KIND, shell_spec(), chat::KIND, origin::CSP),
+            (chat::KIND, chat_spec(), shell::KIND, origin::CSP),
+            (term::KIND, term_spec(), chat::KIND, term::CSP),
         ] {
             let page = fa_island_host::respond(&spec, &spec.start);
             assert_eq!(page.status().as_u16(), 200, "{}", spec.start);
             let csp = page.headers()["content-security-policy"].to_str().unwrap();
             assert!(csp.contains("connect-src 'none'"), "{kind}: {csp}");
-            assert_eq!(fa_island_host::csp_of(&spec), origin::CSP, "{kind}");
+            assert!(csp.contains("script-src 'self';"), "{kind}: {csp}");
+            assert_eq!(csp, own, "{kind}");
+            assert_eq!(fa_island_host::csp_of(&spec), own, "{kind}");
             let theirs = origin::start_url(other, "/index.html");
             assert_eq!(
                 fa_island_host::respond(&spec, &theirs).status().as_u16(),

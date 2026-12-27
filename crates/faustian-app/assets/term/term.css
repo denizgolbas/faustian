@@ -1,0 +1,89 @@
+/* The terminal drawer (fpbz85; design/app/screens/terminal.js, its `drawer` and `term`): a
+   header with the terminal's title and the close button, the terminal under it. Dark values
+   of the design's tokens, as the chat page's theme.css. */
+:root {
+  --bg-1: #111114;
+  --bg-2: #17171b;
+  --bg-3: #1e1e23;
+  --line: #27272d;
+  --tx-1: #ededf2;
+  --tx-2: #a3a3ad;
+  --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  color-scheme: dark;
+}
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg-1);
+  color: var(--tx-1);
+  font: 12px/1.4 var(--sans);
+}
+#drawer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-top: 1px solid var(--line);
+}
+.dr-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 30px;
+  padding: 0 6px 0 12px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+}
+.dr-h .ic {
+  color: var(--tx-2);
+  font: 600 11px ui-monospace, "Cascadia Mono", monospace;
+}
+.dr-h b {
+  font-weight: 600;
+}
+.st {
+  color: var(--tx-2);
+}
+.ell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grow {
+  flex: 1;
+}
+.ib {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tx-2);
+  font: 12px var(--sans);
+  cursor: pointer;
+}
+.ib:hover {
+  background: var(--bg-3);
+  color: var(--tx-1);
+}
+.ib:focus-visible {
+  outline: 2px solid #6ea8fe;
+  outline-offset: -2px;
+}
+#term {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 0 10px;
+}
+#term .xterm {
+  height: 100%;
+}
+/* xterm.css paints the area under the last row black; the drawer's ground instead. */
+#term .xterm-viewport {
+  background-color: var(--bg-1);
+}

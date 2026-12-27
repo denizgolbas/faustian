@@ -18,6 +18,7 @@
     "chat": ["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "chat", "test"],
     "shell": ["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "shell", "test"],
     "viewer": ["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "viewer", "test"],
+    "term": ["sys", "focus", "key", "ui", "theme", "locale", "term", "test"],
     "web": []
   },
   "x-automationAreas": {
@@ -112,6 +113,12 @@
     { "t": "viewer.load", "dir": "h2p", "body": "ViewerLoad" },
     { "t": "viewer.find", "dir": "h2p", "body": "ViewerFind" },
     { "t": "viewer.page", "dir": "h2p", "body": "ViewerPage" },
+    { "t": "term.output", "dir": "h2p", "body": "TermBytes", "description": "What the terminal's program printed next, in order (the host keeps each under 512 KiB of bytes)." },
+    { "t": "term.reset", "dir": "h2p", "body": "TermReset", "maxBytes": 4194304, "description": "The screen anew: the page clears its emulator, sizes it, and writes data (the hub's snapshot, or the bytes from the start). After a reconnect the hub could not replay from where the page was." },
+    { "t": "term.state", "dir": "h2p", "body": "TermState", "description": "The terminal's title and whether its program runs; the page says it in its language." },
+    { "t": "term.input", "dir": "p2h", "body": "TermInput", "description": "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
+    { "t": "term.resize", "dir": "p2h", "body": "TermSize", "description": "The page's emulator fits a new size (cells)." },
+    { "t": "term.restart", "dir": "p2h", "body": "Empty", "description": "The program ended and the user asked for a new terminal." },
     { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.type", "dir": "h2p", "req": true, "body": "TestType", "replyBody": "Any" },
@@ -545,6 +552,39 @@
       "type": "object",
       "required": ["n"],
       "properties": { "n": { "type": "integer", "minimum": 1 } }
+    },
+    "TermBytes": {
+      "type": "object",
+      "required": ["data"],
+      "properties": { "data": { "type": "string", "maxLength": 699052, "description": "Base64 bytes." } }
+    },
+    "TermReset": {
+      "type": "object",
+      "required": ["data", "cols", "rows"],
+      "properties": {
+        "data": { "type": "string", "maxLength": 4000000, "description": "Base64 bytes, written to a cleared emulator of cols x rows." },
+        "cols": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "rows": { "type": "integer", "minimum": 1, "maximum": 1000 }
+      }
+    },
+    "TermState": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "type": "string", "enum": ["opening", "running", "exited", "failed"], "x-open-enum": true },
+        "title": { "type": "string", "maxLength": 200 },
+        "code": { "type": "integer", "description": "exited: the program's exit code (absent when a signal ended it)." }
+      }
+    },
+    "TermInput": {
+      "type": "object",
+      "required": ["data"],
+      "properties": { "data": { "type": "string", "maxLength": 65536 } }
+    },
+    "TermSize": {
+      "type": "object",
+      "required": ["cols", "rows"],
+      "properties": { "cols": { "type": "integer", "minimum": 1, "maximum": 1000 }, "rows": { "type": "integer", "minimum": 1, "maximum": 1000 } }
     },
     "TestSelector": {
       "type": "object",

@@ -574,3 +574,15 @@ yalnız bu kimlikle, gerekçesiyle yok sayılır.
 - Koşul (a): accesskit_unix zbus 6'ya geçince yok sayma silinir.
 - Koşul (b): herkese açık bir Linux derlemesi dağıtılmadan önce bu satır yeniden ele alınır; o güne kadar çözülmediyse
   sahibe sorulur.
+
+## Karar: terminal web adasında gömülü xterm.js ile çizilir (27 Aralık 2026)
+
+Koordinatör kararı (Düdüklü Vahit). Terminal, uygulamada alacritty ile yerel olarak çizilmez; web adasında gömülü
+xterm.js çizer. Gerekçe: ada altyapısı hazır, yerel çizim ayrı ve büyük bir iş. plan/05-deep §6.2'deki "The app
+draws" maddesinin yerine geçer (fpbz85).
+
+- xterm.js depoda yayımlandığı gibi durur (`crates/faustian-app/assets/term/vendor`): yama yok. Sürüm, lisans (MIT) ve
+  npm integrity değeri dosyaların yanında yazar.
+- Yalnız terminal adasının CSP'si `style-src` için `'unsafe-inline'`a izin verir (xterm.js stilini `<style>` ile
+  yazar). `script-src 'self'` ve `connect-src 'none'` aynen kalır. Bağlantı eklentisi ve istek atan eklenti yüklenmez.
+- Programın terminal sorgularını yalnız hub cevaplar; xterm.js'in kendi cevapları kapalıdır.
