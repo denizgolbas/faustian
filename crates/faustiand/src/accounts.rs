@@ -15,6 +15,9 @@
 //! nothing of the user's own Claude Code folder (its settings and skills) is linked into the new
 //! one: the hub does not touch the home's `~/.claude`.
 //!
+//! `accounts.update` ([`update`]) changes a card's name, colour, group or default model as v2's
+//! accounts page does, every other field as it was.
+//!
 //! `accounts.remove` ([`remove`]) takes an account away as v2's Kaldır does: its folder goes to a
 //! trash, then its card. v2 put the folder in the system's trash; here it is moved to the data
 //! root's own `trash/accounts/<id>-<when>` (its sign-in and Claude Code's transcripts of that
@@ -46,7 +49,7 @@ const COLOURS: [&str; 9] = [
     "#5fb0d9",
 ];
 
-/// One `accounts.add` at a time writes the file.
+/// One `accounts.add`, `accounts.update` or `accounts.remove` at a time writes the file.
 static WRITING: Mutex<()> = Mutex::new(());
 
 /// The entries of `<root>/accounts.json`, as v2 wrote them; none when it is not there or not a
@@ -132,6 +135,16 @@ pub fn add(root: &Path, label: &str) -> Result<String, AddError> {
     if dir.symlink_metadata().is_ok() || cards.iter().any(|c| c["id"].as_str() == Some(&id)) {
         return Err(AddError::Taken(id));
     }
+    cards.push(card(&id, &label, &dir, &cards));
+    let body = serde_json::to_vec_pretty(&cards).map_err(|e| AddError::Io(e.into()))?;
+    write(root, &body).map_err(AddError::Io)?;
+    faustian_hub_life::paths::ensure_private_dir(&root.join("accounts")).map_err(AddError::Io)?;
+    faustian_hub_life::paths::ensure_private_dir(&dir).map_err(AddError::Io)?;
+    Ok(id)
+}
+
+/// A new Claude card as v2 writes one, with the first colour none of `cards` has.
+fn card(id: &str, label: &str, dir: &Path, cards: &[Value]) -> Value {
     let taken: Vec<String> = cards
         .iter()
         .filter_map(|c| c["color"].as_str().map(str::to_ascii_lowercase))
@@ -140,19 +153,127 @@ pub fn add(root: &Path, label: &str) -> Result<String, AddError> {
         .iter()
         .find(|c| !taken.iter().any(|t| t == *c))
         .unwrap_or(&COLOURS[0]);
-    cards.push(json!({
+    json!({
         "id": id,
         "tool": "claude",
         "label": label,
         "directory": dir.to_string_lossy(),
         "isDefault": false,
         "color": colour,
-    }));
-    let body = serde_json::to_vec_pretty(&cards).map_err(|e| AddError::Io(e.into()))?;
-    write(root, &body).map_err(AddError::Io)?;
-    faustian_hub_life::paths::ensure_private_dir(&root.join("accounts")).map_err(AddError::Io)?;
-    faustian_hub_life::paths::ensure_private_dir(&dir).map_err(AddError::Io)?;
-    Ok(id)
+    })
+}
+
+/// What `accounts.update` changes: each one given. An empty group or model takes it away.
+#[derive(Debug, Default)]
+pub struct Change<'a> {
+    pub label: Option<&'a str>,
+    pub color: Option<&'a str>,
+    pub group: Option<&'a str>,
+    pub default_model: Option<&'a str>,
+}
+
+/// Why `accounts.update` did not change.
+#[derive(Debug)]
+pub enum UpdateError {
+    /// Not a plain folder name.
+    BadId,
+    /// No folder and no Claude card has the id.
+    NotFound,
+    /// The name is empty once trimmed.
+    NoName,
+    /// Not `#` and six hex digits.
+    BadColour,
+    /// `accounts.json` is there but is not a list one can read.
+    Unreadable,
+    Io(io::Error),
+}
+
+/// A group's name as two are compared, as v2's `accountgroups.js` `key` does (Turkish lower case:
+/// "İş" is "iş", "I" is "ı").
+fn group_key(name: &str) -> String {
+    name.chars()
+        .flat_map(|c| match c {
+            'I' => "ı".chars().collect::<Vec<_>>(),
+            'İ' => vec!['i'],
+            c => c.to_lowercase().collect(),
+        })
+        .collect()
+}
+
+/// Changes account `id`'s card as v2's rename, colour, group and default model do
+/// (`extension.js` `renameAccount`, `setAccountColor`, `putAccountInGroup`,
+/// `setAccountDefaultModel`): its name (trimmed, one line, at most 40 characters, not empty), its
+/// colour (`#rrggbb`, lower case), its group (a group another card is in, written another way, is
+/// that group, as v2 has it; empty: none) and the model its new chats start on (empty: the
+/// tool's own). Every other field and card is kept as it was. An account with a folder and no card
+/// gets one first, as `accounts.add` writes it. Nothing is checked or written until every change
+/// given is good. Returns whether the file changed.
+pub fn update(root: &Path, id: &str, change: &Change) -> Result<bool, UpdateError> {
+    if faustian_agent::check_account(id).is_err() || id.starts_with('.') {
+        return Err(UpdateError::BadId);
+    }
+    let label = match change.label {
+        Some(l) => Some(clean(&json!(l), NAME_MAX).ok_or(UpdateError::NoName)?),
+        None => None,
+    };
+    let color = match change.color {
+        Some(c) => Some(colour(&json!(c)).ok_or(UpdateError::BadColour)?),
+        None => None,
+    };
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cards = read(root).map_err(|()| UpdateError::Unreadable)?;
+    let before = serde_json::to_vec_pretty(&cards).map_err(|e| UpdateError::Io(e.into()))?;
+    let mut at = cards.iter().position(|c| c["id"].as_str() == Some(id));
+    if at.is_some_and(|i| cards[i]["tool"].as_str().is_some_and(|t| t != "claude")) {
+        return Err(UpdateError::NotFound);
+    }
+    if at.is_none() {
+        let dir = root.join("accounts").join(id);
+        if !dir.is_dir() {
+            return Err(UpdateError::NotFound);
+        }
+        cards.push(card(id, id, &dir, &cards));
+        at = Some(cards.len() - 1);
+    }
+    let at = at.unwrap_or_default();
+    let group = change.group.map(|g| {
+        let g = clean(&json!(g), NAME_MAX).unwrap_or_default();
+        let key = group_key(&g);
+        cards
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != at)
+            .filter_map(|(_, c)| clean(&c["group"], NAME_MAX))
+            .find(|other| !g.is_empty() && group_key(other) == key)
+            .unwrap_or(g)
+    });
+    let model = change
+        .default_model
+        .map(|m| clean(&json!(m), ID_MAX).unwrap_or_default());
+    let c = &mut cards[at];
+    if let Some(l) = label {
+        c["label"] = json!(l);
+    }
+    if let Some(col) = color {
+        c["color"] = json!(col);
+    }
+    for (key, v) in [("group", group), ("defaultModel", model)] {
+        match (v, c.as_object_mut()) {
+            (Some(v), Some(o)) if v.is_empty() => {
+                o.remove(key);
+            }
+            (Some(v), Some(o)) => {
+                o.insert(key.into(), json!(v));
+            }
+            _ => {}
+        }
+    }
+    let body = serde_json::to_vec_pretty(&cards).map_err(|e| UpdateError::Io(e.into()))?;
+    if body == before {
+        return Ok(false);
+    }
+    write(root, &body).map_err(UpdateError::Io)?;
+    Ok(true)
 }
 
 /// Why `accounts.remove` did not remove.
@@ -490,6 +611,130 @@ mod tests {
             Err(RemoveError::Unreadable)
         ));
         assert!(root.join("accounts/claude-home").is_dir(), "nothing moved");
+    }
+
+    /// A card's name, colour, group and default model change as v2 changes them, every other
+    /// field and card as it was; a group written another way is the one in use; an empty group or
+    /// model goes; a folder with no card gets one; a bad change writes nothing.
+    #[test]
+    fn an_accounts_card_changes_as_v2_changes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("h");
+        let kept = json!({"id": "codex-default", "tool": "codex", "label": "Codex",
+            "group": "İş Yeri"});
+        faustian_hub_life::paths::ensure_private_dir(&root).unwrap();
+        std::fs::write(root.join(FILE), serde_json::to_vec(&json!([kept])).unwrap()).unwrap();
+        add(&root, "Work").unwrap();
+        let mine = |root: &Path| {
+            entries(root)
+                .into_iter()
+                .find(|c| c["id"] == "claude-work")
+                .unwrap()
+        };
+        let mut old = mine(&root);
+        old["extra"] = json!([1]);
+        std::fs::write(
+            root.join(FILE),
+            serde_json::to_vec(&json!([kept, old])).unwrap(),
+        )
+        .unwrap();
+
+        let change = Change {
+            label: Some("  Day   job "),
+            color: Some("#ABCDEF"),
+            group: Some(" iş yeri "),
+            default_model: Some("opus"),
+        };
+        assert!(update(&root, "claude-work", &change).unwrap());
+        let c = mine(&root);
+        assert_eq!(
+            (&c["label"], &c["color"], &c["group"], &c["defaultModel"]),
+            (
+                &json!("Day job"),
+                &json!("#abcdef"),
+                &json!("İş Yeri"),
+                &json!("opus")
+            ),
+            "the group as the other card writes it"
+        );
+        assert_eq!(c["extra"], json!([1]), "its other fields kept");
+        assert_eq!(entries(&root)[0], kept, "the other card as it was");
+        assert!(
+            !update(&root, "claude-work", &Change::default()).unwrap(),
+            "nothing to change"
+        );
+
+        let gone = Change {
+            group: Some("  "),
+            default_model: Some(""),
+            ..Change::default()
+        };
+        assert!(update(&root, "claude-work", &gone).unwrap());
+        let c = mine(&root);
+        assert!(
+            c.get("group").is_none() && c.get("defaultModel").is_none(),
+            "{c}"
+        );
+        assert_eq!(c["label"], "Day job");
+
+        let before = std::fs::read(root.join(FILE)).unwrap();
+        let name = Change {
+            label: Some(" "),
+            group: Some("Other"),
+            ..Change::default()
+        };
+        assert!(matches!(
+            update(&root, "claude-work", &name),
+            Err(UpdateError::NoName)
+        ));
+        let odd = Change {
+            color: Some("red"),
+            ..Change::default()
+        };
+        assert!(matches!(
+            update(&root, "claude-work", &odd),
+            Err(UpdateError::BadColour)
+        ));
+        assert!(matches!(
+            update(&root, "codex-default", &gone),
+            Err(UpdateError::NotFound)
+        ));
+        assert!(matches!(
+            update(&root, "claude-none", &gone),
+            Err(UpdateError::NotFound)
+        ));
+        assert!(matches!(
+            update(&root, "..", &gone),
+            Err(UpdateError::BadId)
+        ));
+        assert_eq!(
+            std::fs::read(root.join(FILE)).unwrap(),
+            before,
+            "not written"
+        );
+
+        // A folder with no card: its card is written, as Hesap ekle writes one.
+        std::fs::create_dir_all(root.join("accounts/claude-plain")).unwrap();
+        let group = Change {
+            group: Some("Home"),
+            ..Change::default()
+        };
+        assert!(update(&root, "claude-plain", &group).unwrap());
+        let p = entries(&root)
+            .into_iter()
+            .find(|c| c["id"] == "claude-plain")
+            .unwrap();
+        assert_eq!(
+            (&p["tool"], &p["label"], &p["group"]),
+            (&json!("claude"), &json!("claude-plain"), &json!("Home"))
+        );
+        assert!(p["color"].as_str().is_some_and(|c| c != "#abcdef"), "{p}");
+
+        std::fs::write(root.join(FILE), "{not a list").unwrap();
+        assert!(matches!(
+            update(&root, "claude-work", &group),
+            Err(UpdateError::Unreadable)
+        ));
     }
 
     #[test]

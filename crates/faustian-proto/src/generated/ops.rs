@@ -1141,6 +1141,33 @@ pub struct AccountsAddData {
     pub account: serde_json::Map<String, serde_json::Value>,
 }
 
+/// `accounts.update` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsUpdateArgs {
+    /// The account's id (accounts.list id).
+    pub id: String,
+    /// Its name (trimmed, one line, at most 40 characters; not empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Its colour, #rrggbb (kept in lower case).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Its group (trimmed, one line, at most 40 characters); empty: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The model its new chats start on (at most 100 characters); empty: the tool's own.
+    #[serde(rename = "defaultModel")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_model: Option<String>,
+}
+
+/// `accounts.update` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsUpdateData {
+    /// Its accounts.list row.
+    pub account: serde_json::Map<String, serde_json::Value>,
+}
+
 /// `accounts.remove` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccountsRemoveArgs {
@@ -4321,6 +4348,31 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "label", kind: "string", required: true, cli: false, description: "Its name (trimmed, one line, at most 40 characters; not empty)." },
             ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "Its tool: claude (the only one so far; claude when not given)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "accounts.update",
+        area: "accounts",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the accounts page's card only"),
+        description: "Changes an account's card in accounts.json in the data root, as Faustian 2's accounts page renames it, colours it, puts it in a group or sets the model its new chats start on: each field given, every other field and card as it was (the file 0600), then accounts.changed when it changed. An account with a folder and no card gets one first, as accounts.add writes it. A group another card is in, written another way (İş, iş), is that group, as Faustian 2 has it; an empty group or defaultModel takes it away. The answer is its accounts.list row. Nothing is written unless every change given is good: an empty name, a colour that is not #rrggbb, an id that is not a plain folder name, or no field to change, is BAD_ARGS; an account none has (or another tool's card) is NOT_FOUND. A refusal carries detail {code, args}: accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts, so it is not written over).",
+        args: &[
+            ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
+            ArgInfo { name: "label", kind: "string", required: false, cli: false, description: "Its name (trimmed, one line, at most 40 characters; not empty)." },
+            ArgInfo { name: "color", kind: "string", required: false, cli: false, description: "Its colour, #rrggbb (kept in lower case)." },
+            ArgInfo { name: "group", kind: "string", required: false, cli: false, description: "Its group (trimmed, one line, at most 40 characters); empty: none." },
+            ArgInfo { name: "defaultModel", kind: "string", required: false, cli: false, description: "The model its new chats start on (at most 100 characters); empty: the tool's own." },
         ],
         has_data: true,
     },

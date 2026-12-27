@@ -232,7 +232,15 @@ impl AppWindow {
     #[cfg_attr(not(feature = "automation"), allow(dead_code))]
     pub(crate) fn island_named(&self, name: Option<&str>) -> Option<&Island> {
         match name {
-            Some("side") => self.side.as_ref()?.page().map(|p| &p.island),
+            // The first pane beside the shown chat; `side:N`, the N-th (from 1).
+            Some("side") => self.beside.first()?.page().map(|p| &p.island),
+            Some(name) if name.starts_with("side:") => {
+                let n: usize = name["side:".len()..].parse().ok()?;
+                self.beside
+                    .get(n.checked_sub(1)?)?
+                    .page()
+                    .map(|p| &p.island)
+            }
             Some(name) => self.focus_island(name),
             None => self.island(),
         }
@@ -397,6 +405,12 @@ impl AppWindow {
             // After the close question when an agent is at work (with the next tick:
             // `AppWindow::request_close` wants the window's context).
             Some(AppAction::CloseWindow) => self.close_wanted = true,
+            // Split, the shown chat's pane goes; else the window closes as ⌘Q does.
+            Some(AppAction::ClosePane) => {
+                if !self.close_pane() {
+                    self.close_wanted = true;
+                }
+            }
             // The chat shown before beside the one shown now, or no longer (with the next
             // tick: opening an island wants the window's context).
             Some(AppAction::Split) => self.split_wanted = true,
@@ -405,7 +419,9 @@ impl AppWindow {
             Some(AppAction::ToggleDrawer) => self.drawer_wanted = true,
             // With the window split, the chat beside the shown one is shown: the keyboard goes
             // to it, the two change places (the shown one is the left one).
-            Some(AppAction::OtherPane) => self.focus_side(),
+            Some(AppAction::OtherPane { back }) => self.focus_pane(back),
+            // The panes' layout: a grid, a stack, one in focus.
+            Some(AppAction::Layout(layout)) => self.set_layout(layout),
             // Carried out with the next tick, like what a page asks for.
             Some(AppAction::FocusComposer) => {
                 let effects = self.focus_state.focus.focus_composer();

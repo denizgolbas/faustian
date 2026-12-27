@@ -3399,6 +3399,7 @@ impl Handler for Hub {
                 )
             })),
             "accounts.add" => me.add_account(&args),
+            "accounts.update" => me.update_account(&args),
             "accounts.remove" => me.remove_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
@@ -3661,6 +3662,71 @@ impl Hub {
             .find(|r| r["id"] == id.as_str())
             .unwrap_or_else(|| json!({"id": id}));
         self.accounts_looked(true);
+        Ok(json!({"account": row}))
+    }
+
+    /// `accounts.update {id, label?, color?, group?, defaultModel?}`: an account's card changed as
+    /// v2's accounts page changes it ([`crate::accounts::update`]); the answer is its
+    /// `accounts.list` row, and `accounts.changed` says it when it changed.
+    fn update_account(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let id = args
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("accounts.update needs id"))?;
+        let said = |k: &str| args.get(k).and_then(Value::as_str);
+        let change = crate::accounts::Change {
+            label: said("label"),
+            color: said("color"),
+            group: said("group"),
+            default_model: said("defaultModel"),
+        };
+        if [
+            change.label,
+            change.color,
+            change.group,
+            change.default_model,
+        ]
+        .iter()
+        .all(Option::is_none)
+        {
+            return Err(bad(
+                "accounts.update needs label, color, group or defaultModel",
+            ));
+        }
+        let changed = crate::accounts::update(&self.root, id, &change).map_err(|e| match e {
+            crate::accounts::UpdateError::BadId => bad(format!(
+                "accounts.update: {id:?} is not an account (a plain folder name in accounts)"
+            )),
+            crate::accounts::UpdateError::NotFound => {
+                HubError::new(ErrorCode::NotFound, format!("no account {id:?}"))
+            }
+            crate::accounts::UpdateError::NoName => {
+                bad("accounts.update needs a label that is not empty")
+            }
+            crate::accounts::UpdateError::BadColour => {
+                bad("accounts.update: color is # and six hex digits")
+            }
+            crate::accounts::UpdateError::Unreadable => refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "accounts_file_unreadable",
+                    json!({"file": crate::accounts::FILE}),
+                    "accounts.json is there but is not a list of accounts; it is not written over",
+                ),
+            ),
+            crate::accounts::UpdateError::Io(e) => HubError::new(
+                ErrorCode::Internal,
+                format!("the account could not be written: {e}"),
+            ),
+        })?;
+        if changed {
+            self.accounts_looked(true);
+        }
+        let row = self
+            .accounts()
+            .into_iter()
+            .find(|r| r["id"] == id)
+            .unwrap_or_else(|| json!({"id": id}));
         Ok(json!({"account": row}))
     }
 

@@ -119,6 +119,62 @@
       }
     },
     {
+      "name": "accounts.update",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the accounts page's card only"
+      },
+      "description": "Changes an account's card in accounts.json in the data root, as Faustian 2's accounts page renames it, colours it, puts it in a group or sets the model its new chats start on: each field given, every other field and card as it was (the file 0600), then accounts.changed when it changed. An account with a folder and no card gets one first, as accounts.add writes it. A group another card is in, written another way (İş, iş), is that group, as Faustian 2 has it; an empty group or defaultModel takes it away. The answer is its accounts.list row. Nothing is written unless every change given is good: an empty name, a colour that is not #rrggbb, an id that is not a plain folder name, or no field to change, is BAD_ARGS; an account none has (or another tool's card) is NOT_FOUND. A refusal carries detail {code, args}: accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts, so it is not written over).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The account's id (accounts.list id).",
+            "maxLength": 200
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name (trimmed, one line, at most 40 characters; not empty).",
+            "maxLength": 200
+          },
+          "color": {
+            "type": "string",
+            "description": "Its colour, #rrggbb (kept in lower case).",
+            "maxLength": 7
+          },
+          "group": {
+            "type": "string",
+            "description": "Its group (trimmed, one line, at most 40 characters); empty: none.",
+            "maxLength": 200
+          },
+          "defaultModel": {
+            "type": "string",
+            "description": "The model its new chats start on (at most 100 characters); empty: the tool's own.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "object",
+            "description": "Its accounts.list row."
+          }
+        },
+        "required": [
+          "account"
+        ]
+      }
+    },
+    {
       "name": "accounts.remove",
       "grant": "control",
       "agents": false,
