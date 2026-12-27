@@ -326,6 +326,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
 
   function inboxItem(c, on, kid) {
     const it = el('div', `it${on ? ' on' : ''}${kid ? ' kid' : ''}`);
+    // What it is drawn from (`railRows`): a row with the same is kept as it is.
+    it.faRow = JSON.stringify(['it', c, on, !!kid, narrow(), ago(c.last || c.since)]);
     const g = el('div', 'grow');
     const l1 = el('div', 'l1');
     l1.append(el('span', 'nm ell', c.name), ...(c.important ? [flagMark()] : []), el('span', 'tm', ago(c.last || c.since)));
@@ -381,6 +383,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const open = unfolded.has(id);
     const r = el('button', `fold${own ? ' own' : ''}${open ? ' open' : ''}`);
     r.type = 'button';
+    r.faRow = JSON.stringify(['fold', id, label, n, waiting, running, !!own, open, narrow()]);
     r.setAttribute('aria-expanded', open ? 'true' : 'false');
     r.append(el('span', 'chev', open ? '▾' : '▸'), el('span', 'fl ell', label));
     if (n !== '') { r.append(el('span', 'cnt', String(n))); }
@@ -556,6 +559,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const menuFor = rowMenu && (s.chats || []).find((c) => c.id === rowMenu.id);
     if (menuFor) { col.append(rowMenuOf(menuFor)); }
     if (data.words && typeof data.words.lang === 'string') { list.querySelectorAll('.h-label.star').forEach((x) => { x.lang = data.words.lang; }); }
+    // What each part and line was drawn as, before a11y.js adds to them (`railRows`).
+    for (const x of [...col.children, ...list.children]) { if (x !== list && x.faRow === undefined) { x.faHtml = x.outerHTML; } }
     return col;
   }
 
@@ -790,12 +795,60 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const was = old.classList.contains('inbox') ? old.querySelector('.list') : null;
       const top = was ? was.scrollTop : 0;
       const fresh = makers[i]();
+      if (was && railRows(old, fresh)) { return; }
       old.replaceWith(fresh);
       const list = top ? fresh.querySelector('.list') : null;
       if (list) { list.scrollTop = top; }
     });
     p.keys = keys;
     return p.main;
+  }
+
+  /**
+   * The rail drawn anew where only its list changed (a row's state, with fifty agents many times
+   * a minute): the rail stays, and in its list each row (`faRow`) or line the same as before
+   * stays as it is; the others go in their places. One row's change puts one row in the page to
+   * be styled and laid out, not the fifty (v2's new rail took longer than a frame then, under
+   * load), and the list keeps its scroll. False when more than the list changed: the new rail
+   * goes in instead, and while a row's menu is open (the app's rowmenu.js adds to the one drawn).
+   */
+  function railRows(old, fresh) {
+    if (rowMenu || old.children.length !== fresh.children.length) { return false; }
+    const list = old.querySelector(':scope > .list');
+    const next = fresh.querySelector(':scope > .list');
+    const drawnAs = (x) => (x.faRow !== undefined ? x.faRow : x.faHtml);
+    const same = (a, b) => drawnAs(a) !== undefined && drawnAs(a) === drawnAs(b);
+    if (!list || !next || [...old.children].some((a, i) => a !== list && !same(a, fresh.children[i]))) { return false; }
+    const free = [...list.children];
+    const want = [...next.children].map((b) => {
+      const at = free.findIndex((a) => a && same(a, b));
+      if (at < 0) { return b; }
+      const a = free[at];
+      free[at] = null;
+      return a;
+    });
+    for (const a of free) { if (a) { a.remove(); } }
+    // Those already in order (the longest such run) stay; the others are put before the next.
+    const pos = new Map([...list.children].map((a, i) => [a, i]));
+    const tails = [];
+    const prev = new Map();
+    for (const a of want) {
+      if (!pos.has(a)) { continue; }
+      let lo = 0;
+      let hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (pos.get(tails[mid]) < pos.get(a)) { lo = mid + 1; } else { hi = mid; } }
+      prev.set(a, lo ? tails[lo - 1] : null);
+      tails[lo] = a;
+    }
+    const stay = new Set();
+    for (let a = tails[tails.length - 1]; a; a = prev.get(a)) { stay.add(a); }
+    let after = null;
+    for (let i = want.length - 1; i >= 0; i -= 1) {
+      if (!stay.has(want[i])) { list.insertBefore(want[i], after); }
+      after = want[i];
+    }
+    old.className = fresh.className;
+    return true;
   }
 
   function chatPage(s) {

@@ -244,7 +244,11 @@ again. v2 itself (`main`) is not touched.
   chat under 900 px.
 - `areas/ajanlar.js`, `columns`: the rail drawn anew (any chat's state changes its key) keeps its
   list where it was scrolled to; v2's new list started at its top, so with many agents the list
-  jumped back up whenever one of them started or finished.
+  jumped back up whenever one of them started or finished. Where only its list changed, the rail
+  stays (`railRows`): each row and line drawn as before (a row's `faRow`, a line's `faHtml`, what
+  it was drawn as before a11y.js added to it) stays as it is, and the others go in their places;
+  one row's change is one row put in, not the fifty drawn and laid out again (which, under load,
+  took longer than a frame after the hub's word came).
 - `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
   it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
   part of a streamed answer: v2 drew the column again every 150 ms then (726 nodes for 60 lines).
