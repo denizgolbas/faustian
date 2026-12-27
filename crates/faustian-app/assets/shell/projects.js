@@ -84,6 +84,9 @@
   let moving = null;
   /** The item made last that the page has picked (`made`, from the pane). */
   let madeSeen = null;
+  /** The drafts under an item being taken or asked about (v2's "Planı kabul et", "Taslakları
+   * sil"): {item, ask (the question "… silinsin mi?" open), sent: '' | 'posted' | 'writing'}. */
+  let planning = null;
   /** "Yeni proje" open (v2's questions, `project.create`): {title, goal, base, personal,
    * sent: '' | 'posted', answers (the pane's `createAnswers` when it was sent)}; its folder
    * is the pane's (`newFolder`, "Klasör seç…"). */
@@ -496,6 +499,8 @@
     inner.append(editable(it, 'blockedBy', waits.length ? named(waits, 'Bunu bekliyor') : named(arr(it.blockedBy), 'Bekledikleri'), pj, post, sh));
     const waited = named(it.blocked || [], 'Bunu bekleyen');
     if (waited) { inner.append(waited); }
+    const plan = planner(it, sh, pj, post);
+    if (plan) { inner.append(plan); }
     inner.append(actions(it, sh, pj, post));
     a.append(inner);
     return a;
@@ -568,6 +573,73 @@
   }
 
   /** How many items are under `id`, at any depth (what "Sil" deletes with it). */
+  /** How many drafts are under `id` (not `id` itself), as the hub's `plan.accept` takes them. */
+  const draftsUnder = (sh, id) => {
+    let n = 0;
+    for (const x of sh.byId.values()) {
+      if (!x.draft || x.id === id) { continue; }
+      for (let p = x.parent, hops = 0; p && hops < 64; p = (sh.byId.get(p) || {}).parent, hops++) { if (p === id) { n++; break; } }
+    }
+    return n;
+  };
+  /** A planner's drafts under `it` (v2's): how many, "Planı kabul et" (`planAccept`: each to
+   * do) and "Taslakları sil", which asks first (v2's "… altındaki bütün taslaklar silinsin
+   * mi?"; "İptal" or Esc deletes nothing). None when there are none. Refused, why under it. */
+  function planner(it, sh, pj, post) {
+    const n = draftsUnder(sh, it.id);
+    if (planning && planning.item === it.id && settled(planning, it.id, pj)) { planning = null; }
+    if (!n) { return null; }
+    const mine = planning && planning.item === it.id ? planning : null;
+    const busy = !!pj.writing;
+    const box = el('div', 'fa-pj-ask fa-pj-plan');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Taslaklar');
+    const head = el('div', 'row');
+    const tag = el('span', 'fa-pj-draftn');
+    tag.append(icon('spark', 12), document.createTextNode(`${n} taslak iş`));
+    head.append(el('span', 'fa-pj-label', 'Alt işler'), tag);
+    box.append(head);
+    const note = pj.note && pj.note.item === it.id && !(mine && mine.sent) ? pj.note.text : '';
+    if (note) { const t = el('p', 'fa-pj-note', note); t.setAttribute('role', 'alert'); box.append(t); }
+    const acts = el('div', 'row wrap fa-pj-askacts');
+    const name = it.title || it.id;
+    if (mine && mine.ask) {
+      const q = el('p', 'fa-pj-q', `${name} altındaki bütün taslaklar silinsin mi?`);
+      q.id = 'fa-pj-plan-q';
+      box.setAttribute('role', 'alertdialog');
+      box.setAttribute('aria-describedby', q.id);
+      const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { planning = null; FS.redraw(); });
+      const go = button('fa-pj-btn danger fa-pj-go', mine.sent ? 'Siliniyor…' : 'Taslakları sil', () => {
+        if (busy || mine.sent) { return; }
+        mine.sent = 'posted';
+        post({ op: 'planDiscard', item: it.id });
+        FS.redraw();
+      });
+      no.disabled = !!mine.sent;
+      go.disabled = busy || !!mine.sent;
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !mine.sent) { e.preventDefault(); e.stopPropagation(); planning = null; FS.redraw(); }
+      });
+      acts.append(no, go);
+      box.append(q, acts);
+      const was = mine;
+      setTimeout(() => { if (planning === was && !was.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); no.focus({ preventScroll: true }); } }, 0);
+      return box;
+    }
+    const taking = mine && mine.sent;
+    const yes = button('fa-pj-btn primary fa-pj-accept', taking ? 'Kabul ediliyor…' : 'Planı kabul et', () => {
+      if (busy) { return; }
+      planning = { item: it.id, ask: false, sent: 'posted' };
+      post({ op: 'planAccept', item: it.id });
+      FS.redraw();
+    });
+    const drop = button('fa-pj-btn ghost danger fa-pj-discard', 'Taslakları sil', () => { planning = { item: it.id, ask: true, sent: '' }; FS.redraw(); });
+    yes.disabled = busy;
+    drop.disabled = busy;
+    acts.append(drop, yes);
+    box.append(acts);
+    return box;
+  }
   const underCount = (sh, id) => {
     let n = 0;
     for (const x of sh.byId.values()) {
@@ -1044,6 +1116,11 @@
       main.append(b);
     }
     if (listAdd) { main.append(listAdd); }
+    // The drafts under the phase in view (a phase is no row, so its detail is here), or in
+    // "Hepsi" under the goal (a plan of the whole project), over the list.
+    const planned = phase ? phase.item : (view === 'all' && sh.rootId ? sh.byId.get(sh.rootId) : null);
+    const listPlan = planned ? planner(planned, sh, pj, post) : null;
+    if (listPlan) { listPlan.classList.add('fa-pj-goalplan'); main.append(listPlan); }
     const scroll = el('div', 'fa-pj-scroll');
     scroll.append(rows.length ? table(groups, sh, sel && sel.id) : empty('Bu görünümde madde yok', ''));
     main.append(scroll);
@@ -1056,7 +1133,7 @@
    * is not one: it is not drawn again as it is typed). */
   const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
     adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent],
-    making && making.sent]);
+    making && making.sent, planning && [planning.item, planning.ask, planning.sent]]);
 
   window.FaustianProjects = { screen, key };
 })();

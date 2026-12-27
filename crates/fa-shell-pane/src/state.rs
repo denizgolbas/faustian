@@ -1888,6 +1888,10 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// The detail's v2 "Planı kabul et" (`planAccept {item}`: the hub's `plan.accept`, every
+    /// draft under the item to do) or "Taslakları sil", once asked (`planDiscard {item}`:
+    /// `plan.discard`, each draft under it with what is under it).
+    Plan { item: String, accept: bool },
     /// The new project's "Klasör seç…" (`projectFolder`): the window's folder picker, its
     /// answer the new project's folder ([`Projects::folder`]), not a new agent's.
     ProjectFolder,
@@ -2145,6 +2149,13 @@ pub fn ask(m: &Value) -> Ask {
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
                 Some("projectFolder") => Ask::ProjectFolder,
+                Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
+                    Some(item) => Ask::Plan {
+                        item,
+                        accept: op == "planAccept",
+                    },
+                    None => Ask::Nothing,
+                },
                 Some("projectCreate") => match (text(&a["folder"]), text(&a["title"])) {
                     (Some(folder), Some(title)) => Ask::ProjectCreate {
                         folder,

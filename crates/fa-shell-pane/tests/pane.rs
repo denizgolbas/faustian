@@ -6159,6 +6159,96 @@ fn the_projects_view_makes_a_project() {
     assert_eq!(tr(json!({}), "the disk is full"), None);
 }
 
+/// A planner's drafts (v2's "Planı kabul et", "Taslakları sil": `planAccept`, `planDiscard`)
+/// are the hub's `plan.accept` and `plan.discard` of the item they are under (the goal too),
+/// one write at a time; then the project is read again. Refused: why, by the item.
+#[test]
+fn the_projects_view_accepts_or_discards_a_plans_drafts() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "planAccept", "item": " r "})),
+        Ask::Plan {
+            item: "r".into(),
+            accept: true
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "planDiscard", "item": "k1"})),
+        Ask::Plan {
+            item: "k1".into(),
+            accept: false
+        }
+    );
+    assert_eq!(a(json!({"op": "planAccept", "item": " "})), Ask::Nothing);
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = json!({"id": "p2", "rootId": "r", "items": [
+        {"id": "r", "title": "Goal"},
+        {"id": "k1", "title": "Phase", "parent": "r"},
+        {"id": "d1", "title": "Draft", "parent": "k1", "draft": true},
+        {"id": "bad", "error": "no front matter"}]});
+    let again = calls(&out)[0];
+    p.on_hub(HubIn::Reply {
+        tag: again.tag.unwrap(),
+        result: Ok(snap.clone()),
+    });
+    // Not an item it has, nor one that could not be read.
+    for item in ["nope", "bad"] {
+        assert!(
+            p.on_page(&area(json!({"op": "planAccept", "item": item})))
+                .is_empty()
+        );
+    }
+    let out = p.on_page(&area(json!({"op": "planAccept", "item": "k1"})));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "plan.accept",
+            &json!({"project": "p2", "item": "k1", "folders": ["/w"]})
+        )
+    );
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    // One write at a time.
+    assert!(
+        p.on_page(&area(json!({"op": "planDiscard", "item": "r"})))
+            .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"items": 1})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["projects"]["writing"],
+        Value::Null
+    );
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+
+    // The goal's: every draft of the project, deleted; refused, why by it.
+    let out = p.on_page(&area(json!({"op": "planDiscard", "item": "r"})));
+    let c = calls(&out)[0];
+    assert_eq!(c.op, "plan.discard");
+    assert_eq!(c.args["item"], "r");
+    let out = p.on_hub(HubIn::Refused {
+        tag: c.tag.unwrap(),
+        text: "no item r".into(),
+        detail: json!({"code": "item_unknown", "args": {"ref": "r"}}),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "no item r"
+    } else {
+        "\"r\" diye bir madde bu projede yok; bu arada silinmiş olabilir."
+    };
+    assert_eq!(pj["note"], json!({"item": "r", "text": text}));
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+}
+
 /// The detail moves an item ("Şunun altına taşı…", "Yukarı", "Aşağı": `itemMove`) with the
 /// hub's `item.move`: under another item, before or after one beside it; never the goal, nor
 /// to an item the project has not. Then the project is read again. Refused: why, by the item,
