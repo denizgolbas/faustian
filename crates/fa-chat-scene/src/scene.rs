@@ -220,7 +220,7 @@ fn scene() -> Result<bool, String> {
     let shared = Arc::new(Mutex::new(Shared::default()));
     let (page_tx, page_rx) = mpsc::unbounded_channel();
     let (post_tx, mut post_rx) = mpsc::unbounded_channel::<Envelope>();
-    rt.spawn(run(app.clone(), chat.clone(), page_rx, post_tx));
+    rt.spawn(run(app.clone(), chat.clone(), page_rx, post_tx, None));
     let fwd = shared.clone();
     rt.spawn(async move {
         while let Some(env) = post_rx.recv().await {

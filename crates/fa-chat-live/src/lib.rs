@@ -6,7 +6,7 @@
 //! ```text
 //! let (page_tx, page_rx) = mpsc::unbounded_channel();     // island → pane
 //! let (post_tx, post_rx) = mpsc::unbounded_channel();     // pane → island
-//! tokio::spawn(fa_chat_live::run(app.clone(), chat, page_rx, post_tx));
+//! tokio::spawn(fa_chat_live::run(app.clone(), chat, page_rx, post_tx, Some(Drafts::under(root))));
 //! // the island bridge's Inbound::Ready → page_tx.send(PageIn::Ready)
 //! // its Inbound::App(env)              → page_tx.send(PageIn::App(env))
 //! // the island destroyed (frozen)      → page_tx.send(PageIn::Gone); a new island's Ready
@@ -16,7 +16,9 @@
 //!
 //! Runs on the app's background executor, never on the UI thread. Hub calls run as their own
 //! tasks, so a slow one does not hold up the chat's deltas. It ends when the page side closes.
+//! With [`Drafts`], the chat's half-typed message is kept on disk ([`fa_chat_pane::drafts`]).
 
+pub use fa_chat_pane::drafts::Drafts;
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
@@ -51,14 +53,15 @@ enum Done {
     Hub(HubIn),
 }
 
-/// Runs the pane of `chat` until `page` closes.
+/// Runs the pane of `chat` until `page` closes, its draft kept in `drafts`.
 pub async fn run(
     app: AppHub,
     chat: String,
     mut page: mpsc::UnboundedReceiver<PageIn>,
     post: mpsc::UnboundedSender<Envelope>,
+    drafts: Option<Drafts>,
 ) {
-    let mut pane = ChatPane::new(&chat);
+    let mut pane = ChatPane::new(&chat).keeping_drafts(drafts);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
     let mut events: Option<EventStream> = None;
     let mut outs = pane.start();
