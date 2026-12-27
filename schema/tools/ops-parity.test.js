@@ -32,6 +32,11 @@ const V3_ADDS = {
   'agent.start': { description: true, args: ['nickname', 'worktree', 'attachments', 'team'] },
   'chat.option': { description: true }, // on the running agent; NEEDS_CONFIRM for a mode that does not ask
   'chat.close': { args: ['stop'] },
+  // dvvkc0: refused when the item's revision is another (CONFLICT), as v2's item edit does.
+  'item.setStatus': { args: ['expectRev'] },
+  'item.accept': { args: ['expectRev'] },
+  'item.reopen': { args: ['expectRev'] },
+  'item.drop': { args: ['expectRev'] },
 };
 // Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
 const V3_CHANGES = {

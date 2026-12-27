@@ -4,12 +4,14 @@
 //! - personal: `~/.faustian/projects/<id>/{project.json, items/...}`;
 //! - per computer: `~/.faustian/projects/<id>/runtime.json` (the item's chats, account, worktree).
 //!
-//! This slice only reads: `project.list`, `project.overview`, `item.get` answer as v2's projects
+//! Reading: `project.list`, `project.overview`, `item.get` answer as v2's projects
 //! service does (`extension/workitems/service.js`), and `project.snapshot` (v3) gives a window the
-//! whole project as v2 sent it to its windows. Nothing is written, not even `runtime.json`.
+//! whole project as v2 sent it to its windows; reading writes nothing. [`write`] sets an item's
+//! status, touching only its status, updated and rev lines and adding to its log.
 
 pub mod frontmatter;
 pub mod model;
+pub mod write;
 
 use faustian_hub_wire::HubError;
 use faustian_proto::ErrorCode;
@@ -17,12 +19,16 @@ use model::{Entry, Item, Items};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
-/// The ops this module answers.
-pub const OPS: [&str; 4] = [
+/// The ops this module answers: reading, then [`write`]'s.
+pub const OPS: [&str; 8] = [
     "project.list",
     "project.overview",
     "project.snapshot",
     "item.get",
+    "item.setStatus",
+    "item.accept",
+    "item.reopen",
+    "item.drop",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -734,6 +740,7 @@ pub fn call(op: &str, args: &Map<String, Value>, home: Option<&Path>) -> Result<
             let p = all.project_for_item(args)?;
             Ok(p.detail(p.item_of(s("item"))?))
         }
+        op if write::OPS.contains(&op) => write::call(&all, op, args),
         other => Err(HubError::new(
             ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),

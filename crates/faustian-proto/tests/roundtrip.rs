@@ -255,6 +255,30 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
     );
 }
 
+/// The status ops (dvvkc0) take v3's `expectRev`: the revision the caller read, a count.
+#[test]
+fn the_status_ops_take_the_revision_the_caller_read() {
+    for op_name in ["item.setStatus", "item.accept", "item.reopen", "item.drop"] {
+        let args =
+            serde_json::json!({"item": "a1b2c3", "status": "done", "comment": "c", "expectRev": 4});
+        let mut args = args.as_object().unwrap().clone();
+        if op_name != "item.setStatus" {
+            args.remove("status");
+        }
+        assert_eq!(
+            check_args(op_name, Some(&Value::Object(args.clone()))),
+            "",
+            "{op_name}"
+        );
+        args.insert("expectRev".into(), serde_json::json!(-1));
+        assert_ne!(
+            check_args(op_name, Some(&Value::Object(args))),
+            "",
+            "{op_name}: a revision is not negative"
+        );
+    }
+}
+
 #[test]
 fn usage_history_is_typed_and_checked() {
     let h = op("usage.history").unwrap();
