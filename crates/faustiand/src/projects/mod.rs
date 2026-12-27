@@ -16,6 +16,7 @@
 pub mod frontmatter;
 pub mod model;
 pub mod plain;
+pub mod watch;
 pub mod write;
 
 use faustian_hub_wire::HubError;
@@ -100,6 +101,11 @@ pub struct Projects {
 impl Projects {
     /// `home`: the user's home; projects are kept under `~/.faustian/projects`, as v2 keeps them.
     pub fn discover(home: Option<&Path>, folders: &[String]) -> Projects {
+        Self::discover_with(home, folders, true)
+    }
+
+    /// [`Projects::discover`]; `items`: whether their items are read too.
+    fn discover_with(home: Option<&Path>, folders: &[String], items: bool) -> Projects {
         let base = home
             .map(|h| h.join(".faustian").join("projects"))
             .unwrap_or_default();
@@ -129,21 +135,21 @@ impl Projects {
             }
             let personal = me.base.join(&id);
             if plain::is_dir(&personal) && plain::is_file(&personal.join("project.json")) {
-                me.load(&personal, &folder, true);
+                me.load(&personal, &folder, true, items);
             } else if let Some(dir) = repo_project(&folder) {
-                me.load(&dir, &folder, false);
+                me.load(&dir, &folder, false, items);
             }
         }
         for folder in folders.iter().filter(|f| !f.is_empty()) {
             let folder = resolve(Path::new(folder));
             if let Some(dir) = repo_project(&folder) {
-                me.load(&dir, &folder, false);
+                me.load(&dir, &folder, false, items);
             }
         }
         me
     }
 
-    fn load(&mut self, dir: &Path, folder: &Path, personal: bool) {
+    fn load(&mut self, dir: &Path, folder: &Path, personal: bool, items: bool) {
         let config = plain::read(&dir.join("project.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
@@ -172,7 +178,11 @@ impl Projects {
             runtime.insert("items".into(), json!({}));
         }
         runtime.insert("folder".into(), json!(folder.to_string_lossy()));
-        let items = read_items(&dir.join("items"));
+        let items = if items {
+            read_items(&dir.join("items"))
+        } else {
+            Items::new()
+        };
         self.list.push(Project {
             id: id.to_string(),
             dir: dir.to_path_buf(),
@@ -236,6 +246,16 @@ impl Projects {
         }
         self.project_of(project)
     }
+}
+
+/// Each project the hub would read now, by id, with its folder (`.faustian/project`, or the
+/// personal one under the home): what [`watch`] watches. Its items are not read.
+pub fn dirs(home: Option<&Path>, folders: &[String]) -> Vec<(String, PathBuf)> {
+    Projects::discover_with(home, folders, false)
+        .list
+        .into_iter()
+        .map(|p| (p.id, p.dir))
+        .collect()
 }
 
 /// A repository's project, `<folder>/.faustian/project`, when it is there: folders themselves
@@ -729,6 +749,18 @@ impl Project {
     }
 }
 
+/// The `folders` a call gives (none when it gives none).
+pub fn folders_of(args: &Map<String, Value>) -> Vec<String> {
+    match args.get("folders") {
+        Some(Value::Array(l)) => l
+            .iter()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Answers one of [`OPS`]. `home` is the user's home (projects are under `~/.faustian/projects`);
 /// `ui`: the call came from the Faustian app, the only one that may give `folders`.
 pub fn call(
@@ -747,15 +779,7 @@ pub fn call(
             .cloned();
         return Err(e);
     }
-    let folders: Vec<String> = match args.get("folders") {
-        Some(Value::Array(l)) => l
-            .iter()
-            .filter_map(Value::as_str)
-            .map(String::from)
-            .collect(),
-        _ => Vec::new(),
-    };
-    let all = Projects::discover(home, &folders);
+    let all = Projects::discover(home, &folders_of(args));
     let s = |k: &str| args.get(k).and_then(Value::as_str);
     match op {
         "project.list" => Ok(Value::Array(

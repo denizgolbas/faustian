@@ -71,7 +71,8 @@
 //!   signed in), so the sign-in command is there from the first start
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
-//!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
+//!   when the list changes ([`crate::events`]), and `projects.changed {project, items}` when a
+//!   project's files change ([`crate::projects::watch`]); `events.unsubscribe {sub}`
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
 //! A failed chat says why in a notice, with what to do (sign in, install the adapter or
@@ -405,6 +406,18 @@ pub struct Hub {
     /// Whether the hub still takes new connections ([`Hub::not_listening`]): `hub.stop` is
     /// answered once it does not.
     listening: watch::Sender<bool>,
+    /// The watch of the projects' files ([`crate::projects::watch`]; none: the system gave
+    /// none), and the folders the app last gave to look in; locked alone.
+    projects_watch: Mutex<ProjectsWatch>,
+}
+
+/// [`Hub::projects_watch`].
+#[derive(Default)]
+struct ProjectsWatch {
+    watch: Option<crate::projects::watch::Watch>,
+    folders: Vec<String>,
+    /// Whether the hub's log said the system would not watch.
+    told: bool,
 }
 
 /// What an account's agent last said it is signed in as (Claude's adapter's
@@ -1259,7 +1272,61 @@ impl Hub {
             rate_told: Mutex::new(RateTold::default()),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
+            projects_watch: Mutex::new(ProjectsWatch::default()),
         })
+    }
+
+    /// The watch of the projects' files ([`crate::projects::watch`]): the daemon gives it once,
+    /// then the home's projects are watched.
+    pub fn set_projects_watch(&self, watch: crate::projects::watch::Watch) {
+        self.projects_watch.lock().unwrap().watch = Some(watch);
+        self.projects_follow(None);
+    }
+
+    /// Watches the projects the hub would read now: the home's, and those in `folders` (the
+    /// app's, when it gives them; else the ones it gave last). The first folder the system would
+    /// not watch is said once in the hub's log.
+    pub fn projects_follow(&self, folders: Option<Vec<String>>) {
+        let mut w = self.projects_watch.lock().unwrap();
+        if let Some(f) = folders {
+            w.folders = f;
+        }
+        if w.watch.is_none() {
+            return;
+        }
+        let dirs = crate::projects::dirs(places::home().as_deref(), &w.folders);
+        let failed = w.watch.as_mut().and_then(|watch| watch.follow(&dirs));
+        if let Some(e) = failed
+            && !std::mem::replace(&mut w.told, true)
+        {
+            (self.say)("projects.unwatched", json!({"error": e}));
+        }
+    }
+
+    /// A burst of changes to the projects' files ([`crate::projects::watch::gather`]):
+    /// `projects.changed` to events subscribers, one for each project (every one watched, when
+    /// the system lost events).
+    pub fn projects_seen(&self, burst: crate::projects::watch::Burst) {
+        let mut projects = burst.projects;
+        {
+            let mut w = self.projects_watch.lock().unwrap();
+            if burst.lost
+                && let Some(watch) = &w.watch
+            {
+                for p in watch.projects() {
+                    projects.insert(p, None);
+                }
+            }
+            if let Some(e) = burst.failed
+                && !std::mem::replace(&mut w.told, true)
+            {
+                (self.say)("projects.unwatched", json!({"error": e}));
+            }
+        }
+        let mut events = self.events.lock().unwrap();
+        for (project, items) in projects {
+            events.projects(&project, items.into_iter().flatten().collect());
+        }
     }
 
     /// The hub takes no new connection any more (it is stopping): the daemon says so once its
@@ -3391,12 +3458,17 @@ impl Handler for Hub {
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
-                crate::projects::call(
-                    op,
-                    &args,
-                    places::home().as_deref(),
-                    conn.role() == Role::Ui,
-                )
+                let ui = conn.role() == Role::Ui;
+                let r = crate::projects::call(op, &args, places::home().as_deref(), ui);
+                // The projects the page shows are the ones watched: the app's folders, and the
+                // home's again each time it lists them (one added there meanwhile).
+                if ui && r.is_ok() {
+                    self.projects_follow(
+                        (op == "project.list" || args.contains_key("folders"))
+                            .then(|| crate::projects::folders_of(&args)),
+                    );
+                }
+                r
             }),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
