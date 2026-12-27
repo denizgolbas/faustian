@@ -378,9 +378,43 @@ pub fn start_defaults(entries: &[Value], id: &str) -> Vec<(&'static str, String)
         .collect()
 }
 
+/// The tool of account `id` as its entry names it ([`faustian_agent::TOOLS`]): Claude Code for
+/// one with no entry, no tool, or a tool Faustian does not know.
+pub fn tool_of(entries: &[Value], id: &str) -> &'static faustian_agent::Tool {
+    entries
+        .iter()
+        .find(|e| e["id"].as_str() == Some(id))
+        .and_then(|e| e["tool"].as_str())
+        .and_then(faustian_agent::tool)
+        .unwrap_or(&faustian_agent::CLAUDE)
+}
+
+/// The `accounts.list` rows of the entries of a tool with one sign-in for the whole computer
+/// (Antigravity), which has no folder: `{id, label, tool, toolName, signIn}`, with no
+/// `signedIn` (the keyring says it, which the hub does not read). One whose id is not a plain
+/// folder name, or which has a folder in `<root>/accounts` (listed as a folder), is left out.
+pub fn single_rows(root: &Path, entries: &[Value]) -> Vec<Value> {
+    entries
+        .iter()
+        .filter_map(|e| {
+            let id = e["id"].as_str()?;
+            let tool = faustian_agent::tool(e["tool"].as_str()?)?;
+            let ok = tool.single()
+                && faustian_agent::check_account(id).is_ok()
+                && !id.starts_with('.')
+                && root.join("accounts").join(id).symlink_metadata().is_err();
+            let dir = root.join("accounts").join(id);
+            ok.then(|| {
+                json!({"id": id, "label": id, "tool": tool.id, "toolName": tool.name,
+                       "signIn": {"command": tool.sign_in_command(&dir)}})
+            })
+        })
+        .collect()
+}
+
 /// Puts each account's entry on its `accounts.list` row: `label` (its name, in place of its
 /// folder's), `color`, `group`, `defaultModel` and `defaultEffort`, each only when the entry says
-/// it well. A row with no entry is as it was.
+/// it well. A row with no entry, or whose entry is another tool's than the row's, is as it was.
 pub fn dress(rows: &mut [Value], entries: &[Value]) {
     for row in rows {
         let Some(id) = row["id"].as_str() else {
@@ -389,7 +423,7 @@ pub fn dress(rows: &mut [Value], entries: &[Value]) {
         let Some(e) = entries.iter().find(|e| e["id"].as_str() == Some(id)) else {
             continue;
         };
-        if e["tool"].as_str().is_some_and(|t| t != "claude") {
+        if e["tool"].as_str().unwrap_or("claude") != row["tool"].as_str().unwrap_or("claude") {
             continue;
         }
         let said = [

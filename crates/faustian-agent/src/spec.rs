@@ -185,8 +185,19 @@ pub fn account_dir(root: &Path, id: &str) -> PathBuf {
 /// has an `oauthAccount` (what `/login` writes); of it only `planDisplayName` is returned, as
 /// `plan` (at most 30 characters; v2's usage.js reads the same). One not signed in says how:
 /// `signIn: {command, then?}`, the command to paste in a terminal ([`sign_in_command`]) and what
-/// to type in it after (`/login`; none in a fresh folder, [`sign_in_then`]).
+/// to type in it after (`/login`; none in a fresh folder, [`sign_in_then`]). Every folder is
+/// Claude Code's; [`list_accounts_of`] says another tool's.
 pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
+    list_accounts_of(root, &|_| &crate::tools::CLAUDE)
+}
+
+/// [`list_accounts`] with each folder's tool as `tool_of` says it: `tool` and `toolName` are
+/// its, and so are `signedIn` and the sign-in command ([`crate::Tool`]). A tool whose folder
+/// does not say whether it is signed in has no `signedIn`, and its sign-in command all the same.
+pub fn list_accounts_of(
+    root: &Path,
+    tool_of: &dyn Fn(&str) -> &'static crate::Tool,
+) -> Vec<serde_json::Value> {
     let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
         .into_iter()
         .flatten()
@@ -199,16 +210,22 @@ pub fn list_accounts(root: &Path) -> Vec<serde_json::Value> {
     ids.into_iter()
         .map(|id| {
             let dir = account_dir(root, &id);
-            let signed_in = signed_in(&dir);
-            let mut row = serde_json::json!({"id": id, "label": id, "tool": "claude", "toolName": "Claude Code", "signedIn": signed_in});
-            if !signed_in {
-                let mut how = serde_json::json!({"command": sign_in_command(&dir)});
-                if let Some(then) = sign_in_then(&dir) {
+            let tool = tool_of(&id);
+            let claude = tool.seen == crate::tools::Seen::Claude;
+            let signed_in = tool.signed_in(&dir);
+            let mut row =
+                serde_json::json!({"id": id, "label": id, "tool": tool.id, "toolName": tool.name});
+            if let Some(yes) = signed_in {
+                row["signedIn"] = serde_json::json!(yes);
+            }
+            if signed_in != Some(true) {
+                let mut how = serde_json::json!({"command": tool.sign_in_command(&dir)});
+                if let Some(then) = sign_in_then(&dir).filter(|_| claude) {
                     how["then"] = serde_json::json!(then);
                 }
                 row["signIn"] = how;
             }
-            if let Some(plan) = plan(&dir) {
+            if let Some(plan) = plan(&dir).filter(|_| claude) {
                 row["plan"] = serde_json::json!(plan);
             }
             row
