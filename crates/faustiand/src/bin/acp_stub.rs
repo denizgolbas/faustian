@@ -7,7 +7,7 @@
 //! its old chat could not write, only the first paragraph is read for these cues, not the old
 //! chat's words after it); one containing "refuse" ends its turn
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
-//! folder; in a folder whose name contains "no-session" it then fails. `session/load` replays a
+//! folder (on Unix its parent's to `stub.ppid`); in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
 //! What comes beside a prompt's text is said after the echo: " [image <type>, <n> bytes]", " [link
 //! <name> <uri>]" (" [link <name> <uri> <type>]" with a type); it takes images (`promptCapabilities.image`) but in a folder whose name
@@ -204,6 +204,13 @@ fn main() {
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
                 write_in_scratch(cwd, "stub.pid", &std::process::id().to_string());
+                // Who started it: the hub, never the app (a Unix process's parent).
+                #[cfg(unix)]
+                write_in_scratch(
+                    cwd,
+                    "stub.ppid",
+                    &std::os::unix::process::parent_id().to_string(),
+                );
                 servers = m["params"]["mcpServers"]
                     .as_array()
                     .cloned()
