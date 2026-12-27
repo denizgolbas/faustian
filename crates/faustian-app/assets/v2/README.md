@@ -118,6 +118,9 @@ again. v2 itself (`main`) is not touched.
   week) and the hub's line once the window says where the hub is (`shell.pageMsg {page:
   "hub"}`). Not drawn, as nothing does them yet: design's other places, a project's "+", the
   computers' count.
+- `areas/ajanlar.js`, the new agent dialog's `newPlace` for the folder already picked (the hub's
+  answer after the pick) keeps the worktree card and the worktree the owner chose; v2 put
+  "Otomatik" back on every one.
 - `areas/ajanlar.js`, a row stopped at its limit: its line ("Limit doldu · yarın 18:00'de
   açılır") goes on a second line rather than end in "…".
 - `chat.js`, a permission question's card says its tool's kind (`data-kind`, the hub's

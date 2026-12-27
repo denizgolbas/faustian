@@ -296,6 +296,8 @@ pub struct AppWindow {
     shown: Option<faustian_app::crumb::Shown>,
     hub: HubThread,
     hub_state: Option<FromHub>,
+    /// What the shell page was last told of the hub ([`hub::hub_status`]): the rail draws it.
+    hub_said: Option<serde_json::Value>,
     accounts: Vec<Account>,
     /// `--smoke-chat` / `--smoke-reopen`: the text to send, whether it was, and the page's drawn
     /// text as last read.
@@ -565,6 +567,7 @@ impl AppWindow {
             chat: None,
             hub,
             hub_state: None,
+            hub_said: None,
             accounts: Vec::new(),
             closed: false,
             place: None,
@@ -631,6 +634,8 @@ impl AppWindow {
         }
         while let Some(msg) = self.hub.try_recv() {
             self.on_hub(msg, window, cx);
+            // After each: a drop and the return in one tick are both told.
+            self.say_hub_state();
         }
         self.watch_pages(window, cx);
         self.leave_tick(window, cx);
@@ -650,6 +655,9 @@ impl AppWindow {
                     if let Some(shell) = &self.shell {
                         shell.island.post(&reserved.to_page_script());
                     }
+                    // A new page knows nothing of the hub yet.
+                    self.hub_said = None;
+                    self.say_hub_state();
                     self.smoke_done(cx);
                 }
                 // The driver's `island.wait_for` answers from either page.
@@ -1364,6 +1372,26 @@ impl AppWindow {
             shell::KIND => self.shell.as_mut(),
             _ => self.chat.as_mut().and_then(|c| c.page.as_mut()),
         }
+    }
+
+    /// Tells the shell page where the hub is ([`hub::hub_status_msg`]) once it is ready, and
+    /// again each time that changes: the rail draws it.
+    fn say_hub_state(&mut self) {
+        let status = hub::hub_status(self.hub_state.as_ref());
+        if self.hub_said.as_ref() == Some(&status) {
+            return;
+        }
+        let Some(shell) = self.shell.as_ref().filter(|p| p.ready) else {
+            return;
+        };
+        shell
+            .island
+            .post(&hub::hub_status_msg(&status).to_page_script());
+        report(
+            "hub_status_said",
+            json!({"ms": ms(self.started), "status": status}),
+        );
+        self.hub_said = Some(status);
     }
 
     /// The line under the top bar, said to a screen reader as it appears: the window's own
