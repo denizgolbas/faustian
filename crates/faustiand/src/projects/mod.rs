@@ -8,9 +8,14 @@
 //! service does (`extension/workitems/service.js`), and `project.snapshot` (v3) gives a window the
 //! whole project as v2 sent it to its windows; reading writes nothing. [`write`] sets an item's
 //! status, touching only its status, updated and rev lines and adding to its log.
+//!
+//! What the hub reads is only a project's own files: a link (symlink) from `.faustian` down is
+//! not followed ([`plain`]), and only the Faustian app (the `ui` connection) may give `folders`
+//! to look in, so an agent cannot have the hub read a folder of its choosing.
 
 pub mod frontmatter;
 pub mod model;
+pub mod plain;
 pub mod write;
 
 use faustian_hub_wire::HubError;
@@ -44,6 +49,7 @@ pub struct Project {
     pub items: Items,
 }
 
+/// A JSON file of the home's (`runtime.json`): the user's own, read as it is.
 fn read_json(file: &Path) -> Option<Value> {
     let text = std::fs::read(file).ok()?;
     serde_json::from_slice(&text).ok()
@@ -122,16 +128,15 @@ impl Projects {
                 continue;
             }
             let personal = me.base.join(&id);
-            if personal.join("project.json").exists() {
+            if plain::is_dir(&personal) && plain::is_file(&personal.join("project.json")) {
                 me.load(&personal, &folder, true);
-            } else {
-                me.load(&folder.join(".faustian").join("project"), &folder, false);
+            } else if let Some(dir) = repo_project(&folder) {
+                me.load(&dir, &folder, false);
             }
         }
         for folder in folders.iter().filter(|f| !f.is_empty()) {
             let folder = resolve(Path::new(folder));
-            let dir = folder.join(".faustian").join("project");
-            if dir.join("project.json").exists() {
+            if let Some(dir) = repo_project(&folder) {
                 me.load(&dir, &folder, false);
             }
         }
@@ -139,7 +144,10 @@ impl Projects {
     }
 
     fn load(&mut self, dir: &Path, folder: &Path, personal: bool) {
-        let Some(Value::Object(config)) = read_json(&dir.join("project.json")) else {
+        let config = plain::read(&dir.join("project.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        let Some(Value::Object(config)) = config else {
             return;
         };
         let Some(id) = config
@@ -230,6 +238,15 @@ impl Projects {
     }
 }
 
+/// A repository's project, `<folder>/.faustian/project`, when it is there: folders themselves
+/// (not links to elsewhere) and a `project.json` that is a file itself.
+fn repo_project(folder: &Path) -> Option<PathBuf> {
+    let faustian = folder.join(".faustian");
+    let dir = faustian.join("project");
+    (plain::is_dir(&faustian) && plain::is_dir(&dir) && plain::is_file(&dir.join("project.json")))
+        .then_some(dir)
+}
+
 fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -246,9 +263,12 @@ fn not_found(what: &str, msg: impl Into<String>) -> HubError {
     e
 }
 
-/// Every `*.md` in `dir`, by id.
+/// Every `*.md` in `dir`, by id; a link, or what is not a plain file, is left out.
 fn read_items(dir: &Path) -> Items {
     let mut items = Items::new();
+    if !plain::is_dir(dir) {
+        return items;
+    }
     let Ok(rd) = std::fs::read_dir(dir) else {
         return items;
     };
@@ -258,7 +278,7 @@ fn read_items(dir: &Path) -> Items {
             continue;
         };
         let full = e.path();
-        let Ok(bytes) = std::fs::read(&full) else {
+        let Ok(bytes) = plain::read(&full) else {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -696,8 +716,7 @@ impl Project {
 
     /// The last lines of an item's log; a line that is not JSON is left out.
     fn read_log(&self, id: &str) -> Vec<Value> {
-        let Ok(bytes) = std::fs::read(self.dir.join("items").join(format!("{id}.log.jsonl")))
-        else {
+        let Ok(bytes) = plain::read(&self.dir.join("items").join(format!("{id}.log.jsonl"))) else {
             return Vec::new();
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -710,8 +729,24 @@ impl Project {
     }
 }
 
-/// Answers one of [`OPS`]. `home` is the user's home (projects are under `~/.faustian/projects`).
-pub fn call(op: &str, args: &Map<String, Value>, home: Option<&Path>) -> Result<Value, HubError> {
+/// Answers one of [`OPS`]. `home` is the user's home (projects are under `~/.faustian/projects`);
+/// `ui`: the call came from the Faustian app, the only one that may give `folders`.
+pub fn call(
+    op: &str,
+    args: &Map<String, Value>,
+    home: Option<&Path>,
+    ui: bool,
+) -> Result<Value, HubError> {
+    if !ui && args.get("folders").is_some_and(|f| !f.is_null()) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            format!("{op}: only the Faustian app gives folders to look in"),
+        );
+        e.detail = json!({"code": "folders_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
     let folders: Vec<String> = match args.get("folders") {
         Some(Value::Array(l)) => l
             .iter()
