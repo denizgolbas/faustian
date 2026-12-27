@@ -13118,8 +13118,16 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         assert_eq!(reopen, "Yeniden aç · 1 yorumla");
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
         // The hub sent the comment to the item's chat (#853; the pane sends nothing, its test
-        // says): its agent answered it, and the review says nothing of it.
+        // says): its agent answered it, and the review says nothing of it. The chat's page is
+        // read where it is shown: under the review it is hidden, and a hidden page on Windows
+        // does not answer. Then the review again.
+        go_to(&r, "chat")?;
         drawn(&r, "echo: topla.py:1 — Türünü de yaz")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
         let note = shell(&format!(
             "const n = document.querySelector('{page} .fa-rv-note'); return n ? n.textContent : null;"
         ))?;
