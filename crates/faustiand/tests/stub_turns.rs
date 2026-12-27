@@ -242,6 +242,33 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
     assert_eq!(kept.meta["outcome"], "done");
     same_as_page(&c, &chat, &kept).await;
 
+    // A notice of the adapter's ("Model fallback"): its own item, not words of the answer (the
+    // hub says it takes notices), its words as they came for the window to say.
+    let from = kept.items.len();
+    c.call_raw("chat.send", json!({"chat": chat, "text": "say-notice"}))
+        .await
+        .unwrap();
+    kept.until(&mut events, |k| k.meta["state"] == "running")
+        .await;
+    kept.until(&mut events, idle).await;
+    assert_eq!(kept.turn(from), ["user", "notice", "agent"]);
+    let notice = &kept.items[from + 1];
+    assert_eq!(
+        (&notice["code"], &notice["args"], &notice["text"]),
+        (
+            &json!("agent_notice"),
+            &json!({"severity": "warning", "title": "Model fallback",
+                "description": "Opus is busy, so Sonnet answers."}),
+            &json!("Model fallback: Opus is busy, so Sonnet answers.")
+        )
+    );
+    assert_eq!(
+        kept.items[from + 2]["text"],
+        "echo: say-notice",
+        "the answer is its own"
+    );
+    same_as_page(&c, &chat, &kept).await;
+
     // A turn that fails midway: what came before stays, its tool call is over, a notice says why.
     let from = kept.items.len();
     c.call_raw("chat.send", json!({"chat": chat, "text": "fail-midway"}))

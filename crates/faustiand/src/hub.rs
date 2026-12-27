@@ -2958,6 +2958,15 @@ impl Hub {
                         }
                         false
                     }
+                    // What the adapter tells the user (it sends these as notices, not as
+                    // the agent's words, since the hub says it takes them).
+                    AgentEvent::Other { update, .. } if update["sessionUpdate"] == "notice" => {
+                        if let Some(n) = Notice::from_agent(&update) {
+                            e.chat.close_open();
+                            e.chat.notice(&n);
+                        }
+                        false
+                    }
                     AgentEvent::Other { update, .. }
                         if update["sessionUpdate"] == "config_option_update"
                             || update["sessionUpdate"] == "current_mode_update" =>
