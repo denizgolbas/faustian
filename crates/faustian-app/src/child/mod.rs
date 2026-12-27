@@ -31,7 +31,9 @@ pub fn run(args: Args) -> i32 {
     let exit_after = args.effective_exit_after();
     let smoke =
         args.smoke || args.smoke_chat.is_some() || args.smoke_reopen || args.smoke_shell.is_some();
-    gpui_platform::application().run(move |cx: &mut App| {
+    // The top bar's icons (`window::icons`).
+    let app = gpui_platform::application().with_assets(crate::window::icons::Icons);
+    app.run(move |cx: &mut App| {
         // The last window closed: the app ends (the window has told the hub by then).
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

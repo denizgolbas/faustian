@@ -269,6 +269,10 @@ pub fn stop_account(stop: &str) -> Option<&str> {
     stop.strip_prefix("account:")
 }
 
+/// The top bar's settings button, the design's gear at its right end (`settings.open`, as ⌘,
+/// and Faustian > "Ayarlar…"): after the title and the account buttons.
+pub const GEAR: &str = "settings";
+
 /// The stop of "Yeniden dene", under the top bar while the window says that a page did not
 /// open: the bar's last stop.
 pub const RETRY: &str = "page-retry";
@@ -276,6 +280,7 @@ pub const RETRY: &str = "page-retry";
 fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, retry: bool) -> Ring {
     let mut bar = vec![Stop::Native(TITLE.into())];
     bar.extend(accounts.iter().map(|a| Stop::Native(account_stop(a))));
+    bar.push(Stop::Native(GEAR.into()));
     if retry {
         bar.push(Stop::Native(RETRY.into()));
     }
@@ -759,8 +764,9 @@ mod tests {
     fn tab_and_f6_go_between_the_top_bar_and_the_shell_page() {
         let mut f = Focus::new(Platform::Mac);
         assert_eq!(f.start(), native(TITLE));
-        assert_eq!(f.stops(), [TITLE]);
-        // Before the shell page drew it is one stop.
+        assert_eq!(f.stops(), [TITLE, GEAR]);
+        // The bar's gear, then the shell page: before it drew it is one stop.
+        assert_eq!(key(&mut f, "tab"), native(GEAR));
         assert_eq!(key(&mut f, "tab"), [at(SHELL, None, Entry::First)]);
         assert_eq!(f.owner_name(), "shell");
         assert_eq!(
@@ -770,8 +776,9 @@ mod tests {
         assert_eq!(key(&mut f, "shift-tab"), [at(SHELL, None, Entry::Last)]);
         assert_eq!(
             page(&mut f, SHELL, msg::LEAVE, json!({"dir": "prev"})),
-            native(TITLE)
+            native(GEAR)
         );
+        assert_eq!(key(&mut f, "shift-tab"), native(TITLE));
         // F6 from the bar: the page, focus where it was; F6 in the page (it sends the
         // reserved chord back, or GPUI takes it first): the bar again.
         assert_eq!(key(&mut f, "f6")[1], at(SHELL, None, Entry::Restore));
@@ -793,6 +800,7 @@ mod tests {
         let mut f = Focus::new(Platform::Mac);
         // The list is drawn while the keyboard is in the page: it stays there.
         key(&mut f, "tab");
+        key(&mut f, "tab");
         assert_eq!(shell_parts(&mut f, &["inbox"]), vec![]);
         assert_eq!(f.owner_name(), "shell:inbox");
         assert_eq!(
@@ -802,7 +810,7 @@ mod tests {
                 msg::LEAVE,
                 json!({"dir": "prev", "part": "inbox"})
             ),
-            native(TITLE)
+            native(GEAR)
         );
         // A chat opens: its header and panel are drawn, its page gets the keyboard.
         assert_eq!(
@@ -813,11 +821,12 @@ mod tests {
         let (_, effects) = f.page_ready(true);
         assert_eq!(effects, [at(CHAT, None, Entry::Composer)]);
         assert_eq!(f.owner_name(), "chat");
-        // F6 from the chat (GPUI's hook): the panel, the bar, the list, the chat again.
+        // F6 from the chat (GPUI's hook): the panel, the bar (its stop the keyboard left it
+        // from, the gear), the list, the chat again.
         assert_eq!(key(&mut f, "f6")[1], at(SHELL, Some("ctx"), Entry::Restore));
         assert_eq!(
             page(&mut f, SHELL, msg::CHORD, json!({"chord": "f6"}))[1],
-            Effect::FocusNative { stop: TITLE.into() }
+            Effect::FocusNative { stop: GEAR.into() }
         );
         assert_eq!(
             key(&mut f, "f6")[1],
@@ -1162,7 +1171,7 @@ mod tests {
             "claude".to_string(),
         ];
         assert_eq!(f.set_accounts(&ids), vec![]);
-        assert_eq!(f.stops(), [TITLE, "account:claude", "account:work"]);
+        assert_eq!(f.stops(), [TITLE, "account:claude", "account:work", GEAR]);
         assert_eq!(key(&mut f, "tab"), native("account:claude"));
         assert_eq!(stop_account("account:claude"), Some("claude"));
         assert_eq!(stop_account(TITLE), None);
@@ -1170,7 +1179,7 @@ mod tests {
         assert_eq!(f.set_accounts(&ids), vec![]);
         // A chat opens: the buttons go; the stop that had focus is gone, the title takes it.
         assert_eq!(f.set_accounts(&[]), native(TITLE));
-        assert_eq!(f.stops(), [TITLE]);
+        assert_eq!(f.stops(), [TITLE, GEAR]);
     }
 
     #[test]
@@ -1180,14 +1189,14 @@ mod tests {
         let mut f = Focus::new(Platform::Mac);
         f.start();
         assert_eq!(f.set_failed(Some(SHELL)), native(RETRY));
-        assert_eq!(f.stops(), [TITLE, RETRY]);
+        assert_eq!(f.stops(), [TITLE, GEAR, RETRY]);
         assert_eq!(f.owner_name(), RETRY);
         assert_eq!(f.set_failed(Some(SHELL)), vec![]);
-        assert_eq!(key(&mut f, "shift-tab"), native(TITLE));
+        assert_eq!(key(&mut f, "shift-tab"), native(GEAR));
         assert_eq!(key(&mut f, "tab"), native(RETRY));
         // Tried again: the stop is gone, the title has the keyboard.
         assert_eq!(f.set_failed(None), native(TITLE));
-        assert_eq!(f.stops(), [TITLE]);
+        assert_eq!(f.stops(), [TITLE, GEAR]);
 
         // A chat's page did not open while the keyboard is in the shell's list: it stays
         // there, and F6 walks on to the bar, where Tab reaches the button.
@@ -1198,7 +1207,7 @@ mod tests {
         assert_eq!(f.owner_name(), "shell:inbox");
         assert_eq!(f.set_failed(Some(CHAT)), vec![]);
         assert_eq!(f.owner_name(), "shell:inbox");
-        assert_eq!(f.stops(), [TITLE, RETRY]);
+        assert_eq!(f.stops(), [TITLE, GEAR, RETRY]);
         // The keyboard on the page that did not open: the button takes it.
         let mut f = Focus::new(Platform::Mac);
         f.start();

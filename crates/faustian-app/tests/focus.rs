@@ -886,11 +886,11 @@ fn a_shell_page_that_did_not_open_is_tried_again_from_the_keyboard() {
                 "by": "system"})
         );
 
-        // It is the bar's last stop: Shift+Tab goes to the stop before it (the title), and
-        // Tab from the title comes back to it.
+        // It is the bar's last stop: Shift+Tab goes to the stop before it (the gear), and
+        // Tab from there comes back to it.
         let mut t = d.last_seq()?;
         assert_eq!(d.key("shift-tab")?, true);
-        assert_eq!(next_owner(d, &mut t)?, "title");
+        assert_eq!(next_owner(d, &mut t)?, "settings");
         assert_eq!(d.key("tab")?, true);
         assert_eq!(next_owner(d, &mut t)?, "page-retry");
 
@@ -1398,8 +1398,8 @@ fn the_chat_pages_menus_are_walked_with_the_keyboard() {
     });
 }
 
-/// The ring on a stop of the top bar is drawn once the keyboard moved focus (Tab into the
-/// shell page and Shift+Tab back to the title: the bar has no other stop), and not after a
+/// The ring on a stop of the top bar is drawn once the keyboard moved focus (Tab from the
+/// title to the gear, on into the shell page and Shift+Tab back to the gear), and not after a
 /// click, as a page's `:focus-visible`: the window starts on the title, and a ring there before
 /// any key was pressed was only noise.
 #[test]
@@ -1421,14 +1421,14 @@ fn the_focus_ring_is_drawn_once_the_keyboard_moves_focus() {
         assert_eq!(ring_pixels(d, "start")?, 0, "a ring before any key");
         let t = d.last_seq()?;
         d.key("tab")?;
+        let t = d.owner(t, "settings")?;
+        assert!(ring_pixels(d, "tab")? > 0, "no ring after Tab");
+        d.key("tab")?;
         let t = d.owner(t, "shell:inbox")?;
         // (Pressed in the page, which has the keyboard: its first stop's Shift+Tab leaves it.)
         assert_eq!(d.shell(&press("Tab", "Tab", "shiftKey: true,"))?, true);
-        d.owner(t, "title")?;
-        assert!(ring_pixels(d, "tab")? > 0, "no ring after Shift+Tab");
-        let t = d.last_seq()?;
-        d.key("tab")?;
-        let t = d.owner(t, "shell:inbox")?;
+        let t = d.owner(t, "settings")?;
+        assert!(ring_pixels(d, "shift-tab")? > 0, "no ring after Shift+Tab");
         d.call("click", json!({"test_id": "app.label.title"}))?;
         d.owner(t, "title")?;
         assert_eq!(ring_pixels(d, "click")?, 0, "a ring after a click");

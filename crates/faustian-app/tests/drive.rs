@@ -10603,3 +10603,78 @@ fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
     })();
     r.end(steps, "quit");
 }
+
+/// The top bar's gear, at its right end (the design's `ib('gear', 'Ayarlar', {kbd: '⌘,'})`),
+/// asks the shell pane for its settings page as ⌘, does, clicked or from the keyboard: it is a
+/// stop of the bar after the title and the account buttons, and Enter on it asks too. The
+/// keyboard goes to the shell after it. While the page has no settings (no `settings.js`),
+/// the ask comes to nothing and the page answers the next one; once it has them, they show
+/// beside the rail (`.fa-sxpage .fa-sx`).
+#[test]
+fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+        let known = || -> Result<bool, String> {
+            Ok(r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "return !!document.querySelector('script[src=\"/shell/settings.js\"]');"}),
+            )? == true)
+        };
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.settings", "exists": true}, "timeout_ms": 20000}),
+        )?;
+        // From the keyboard: Tab along the bar to the gear, then Enter.
+        let mut t = r.seq()?;
+        let mut owner = String::new();
+        for _ in 0..6 {
+            r.call("key", json!({"keys": "tab"}))?;
+            owner = focus_owner(&r, t, |_| true)?;
+            t = r.seq()?;
+            if owner == "settings" || !owner.starts_with("account:") && owner != "title" {
+                break;
+            }
+        }
+        assert_eq!(
+            owner, "settings",
+            "Tab along the bar did not reach the gear"
+        );
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "enter"}))?;
+        r.event("settings_asked", after)?;
+        focus_owner(&r, after, |o| o.starts_with("shell"))?;
+        // Clicked, with a chat open.
+        open_chat(&r)?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.settings"}))?;
+        r.event("settings_asked", after)?;
+        focus_owner(&r, after, |o| o.starts_with("shell"))?;
+        let current = |route: &str| -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place(route)),
+                    "timeout_ms": 20000}),
+            )
+            .map(drop)
+            .map_err(|e| format!("not on {route}: {e}"))
+        };
+        if known()? {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan.fa-sxpage .fa-sx", "timeout_ms": 20000}),
+            )?;
+        } else {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": place("projects")}),
+            )?;
+            current("projects")?;
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
