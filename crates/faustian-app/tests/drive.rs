@@ -336,6 +336,11 @@ fn chat(r: &Run, text: &str) -> Result<String, String> {
 /// The window at the size it opens at on a large screen, 1280 × 800, once the shell page has it:
 /// on a smaller screen it opens smaller (the CI's macOS: about 1000 px wide), and the panes'
 /// grid has room for fewer columns of 360 px.
+/// Whether GPUI draws the window into an image here (`window.render`): on macOS and Windows,
+/// not on Linux, where its `render_to_image` is not implemented. A test takes no picture of the
+/// whole window there.
+const RENDERS: bool = !cfg!(target_os = "linux");
+
 fn opening_size(r: &Run) -> Result<(), String> {
     r.event("ready", 0)?;
     r.call("window.resize", json!({"w": 1280.0, "h": 800.0}))?;
@@ -8961,10 +8966,12 @@ fn two_chats_are_shown_side_by_side() {
         .map_err(|e| format!("the chat beside has not its own: {e}"))?;
         let (left, right) = (place("chat", "2")?, place("side", "2")?);
         picture("shell", "2")?;
-        r.call(
-            "window.render",
-            json!({"path": look.join("split-2-window.png")}),
-        )?;
+        if RENDERS {
+            r.call(
+                "window.render",
+                json!({"path": look.join("split-2-window.png")}),
+            )?;
+        }
         assert_eq!(
             left[0], alone[0],
             "the shown one starts where it did: {left:?}"
@@ -9470,10 +9477,12 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             place("side:2", "1")?.ok_or("the third has no place")?,
         );
         if let Some(l) = look.as_ref() {
-            r.call(
-                "window.render",
-                json!({"path": l.join("panes-1-window.png")}),
-            )?;
+            if RENDERS {
+                r.call(
+                    "window.render",
+                    json!({"path": l.join("panes-1-window.png")}),
+                )?;
+            }
             place("shell", "1")?;
             std::fs::write(
                 l.join("panes-1-places.json"),
@@ -9722,43 +9731,48 @@ fn panes_over_the_live_islands_sleep_and_wake_when_shown() {
             json!({"island": "side:2", "selector": "#log", "text": "echo: üç", "timeout_ms": 20000}),
         )?;
         // Its place keeps its picture: the window's layer is drawn there, not a bare ground.
-        let place = r.call(
-            "island.snapshot",
-            json!({"island": "side:2", "path": s.dir.path().join("c.png")}),
-        )?["place"]
-            .clone();
-        let shot = look
-            .clone()
-            .unwrap_or_else(|| s.dir.path().to_path_buf())
-            .join("sleep-1-window.png");
-        if let Some(l) = look.as_ref() {
-            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
-        }
-        r.call("window.render", json!({"path": shot}))?;
-        let pic = image::open(&shot).map_err(|e| e.to_string())?.to_rgba8();
-        let scale = f64::from(pic.width()) / 1280.0;
-        let (x0, y0) = (
-            place[0].as_f64().unwrap_or(0.0),
-            place[1].as_f64().unwrap_or(0.0),
-        );
-        // Sohbet 2's place: over Sohbet 3's, as tall again (the grid's right column).
-        let mut colours = std::collections::HashSet::new();
-        for dy in (0..300).step_by(3) {
-            for dx in (0..400).step_by(3) {
-                let (x, y) = (
-                    ((x0 + f64::from(dx)) * scale) as u32,
-                    ((y0 - 340.0 + f64::from(dy)) * scale) as u32,
-                );
-                if x < pic.width() && y < pic.height() {
-                    colours.insert(pic.get_pixel(x, y).0);
+        // Looked at in a picture of the whole window, which GPUI cannot take on Linux
+        // (`render_to_image` is not implemented there, [`RENDERS`]): there the events above
+        // (asleep, its draft saved, no web view) are all this step checks.
+        if RENDERS {
+            let place = r.call(
+                "island.snapshot",
+                json!({"island": "side:2", "path": s.dir.path().join("c.png")}),
+            )?["place"]
+                .clone();
+            let shot = look
+                .clone()
+                .unwrap_or_else(|| s.dir.path().to_path_buf())
+                .join("sleep-1-window.png");
+            if let Some(l) = look.as_ref() {
+                std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            }
+            r.call("window.render", json!({"path": shot}))?;
+            let pic = image::open(&shot).map_err(|e| e.to_string())?.to_rgba8();
+            let scale = f64::from(pic.width()) / 1280.0;
+            let (x0, y0) = (
+                place[0].as_f64().unwrap_or(0.0),
+                place[1].as_f64().unwrap_or(0.0),
+            );
+            // Sohbet 2's place: over Sohbet 3's, as tall again (the grid's right column).
+            let mut colours = std::collections::HashSet::new();
+            for dy in (0..300).step_by(3) {
+                for dx in (0..400).step_by(3) {
+                    let (x, y) = (
+                        ((x0 + f64::from(dx)) * scale) as u32,
+                        ((y0 - 340.0 + f64::from(dy)) * scale) as u32,
+                    );
+                    if x < pic.width() && y < pic.height() {
+                        colours.insert(pic.get_pixel(x, y).0);
+                    }
                 }
             }
+            assert!(
+                colours.len() >= 6,
+                "the sleeping pane's picture is drawn ({} colours)",
+                colours.len()
+            );
         }
-        assert!(
-            colours.len() >= 6,
-            "the sleeping pane's picture is drawn ({} colours)",
-            colours.len()
-        );
         if let Some(l) = look.as_ref() {
             r.call(
                 "island.snapshot",
@@ -9897,10 +9911,12 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
                 )?;
                 places[*island] = got["place"].clone();
             }
-            r.call(
-                "window.render",
-                json!({"path": l.join(format!("again-{step}-window.png"))}),
-            )?;
+            if RENDERS {
+                r.call(
+                    "window.render",
+                    json!({"path": l.join(format!("again-{step}-window.png"))}),
+                )?;
+            }
             std::fs::write(
                 l.join(format!("again-{step}-places.json")),
                 places.to_string(),
