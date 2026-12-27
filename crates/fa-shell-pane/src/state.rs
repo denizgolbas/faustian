@@ -605,6 +605,10 @@ pub struct Projects {
     /// The project made last: `{id, title, restored}` (v2's "… projesi hazır.", or its
     /// "olduğu gibi geri geldi" for one taken off the list before).
     pub created: Option<Value>,
+    /// How many answers came to a chat started on an item (its agent's, its planner's, its
+    /// reviewer's) or continued: the page knows its own was answered though the state said in
+    /// between was drawn with the answer's.
+    pub start_answers: u32,
 }
 
 impl Projects {
@@ -624,6 +628,7 @@ impl Projects {
             "createAnswers": self.create_answers,
             "createNote": self.create_note,
             "created": self.created,
+            "startAnswers": self.start_answers,
         })
     }
 
@@ -1940,6 +1945,18 @@ pub enum Ask {
         account: Option<String>,
         rev: Option<u64>,
     },
+    /// The projects view's detail: v2's "Bir ajanla planla" (the goal's) or "Parçala" (another
+    /// item's), `planStart {item, account}`, and its "Bir ajana incelet" (an item done or to
+    /// review), `reviewStart {item, account, mayAccept}`: the hub's `plan.start` or
+    /// `review.start` starts the item's planner or reviewer with `account` (v2's "Hangi hesap
+    /// planlasın?", "Hangi hesap incelesin?"); `may_accept`: the reviewer may accept or reopen
+    /// (v2's "Evet: kabul edebilir ya da geri gönderebilir"), else its verdict is advice.
+    HelperStart {
+        item: String,
+        review: bool,
+        account: String,
+        may_accept: bool,
+    },
     /// The projects view's detail: an item's title, description, acceptance criteria, flags or
     /// what it waits for written (`itemEdit {item, fields, rev}`): the hub's `item.edit` with
     /// those fields. `fields` holds only what the page may change, as the hub keeps it: a title
@@ -2235,6 +2252,17 @@ pub fn ask(m: &Value) -> Ask {
                     },
                     None => Ask::Nothing,
                 },
+                Some(op @ ("planStart" | "reviewStart")) => {
+                    match (text(&a["item"]), text(&a["account"])) {
+                        (Some(item), Some(account)) => Ask::HelperStart {
+                            item,
+                            review: op == "reviewStart",
+                            account,
+                            may_accept: op == "reviewStart" && a["mayAccept"] == true,
+                        },
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some("itemEdit") => match (text(&a["item"]), item_fields(&a["fields"])) {
                     (Some(item), Some(fields)) => Ask::ItemEdit {
                         item,

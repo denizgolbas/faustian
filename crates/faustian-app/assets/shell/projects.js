@@ -93,6 +93,11 @@
   let making = null;
   /** The account "Ajan başlat" starts with, per item ('' : the one the item used last). */
   const startWith = new Map();
+  /** A planner or a reviewer being started on an item (v2's "Bir ajanla planla" / "Parçala",
+   * "Bir ajana incelet"): {item, where: 'list' (the goal's or the phase's in view, over the
+   * list) | 'detail', review, account (picked), may (the reviewer may accept or reopen),
+   * sent: '' | 'posted', answers (the pane's `startAnswers` when it was sent)}. */
+  let helping = null;
 
   /** The items in the tree's order: the goal's children are the phases, each followed by what is under it. */
   function shape(snap) {
@@ -829,7 +834,7 @@
       post({ op: 'itemStatus', item: it.id, to, comment: comment || '', rev: Number.isInteger(it.rev) ? it.rev : null });
     };
     // Said in the editor (or the new item's title) while one is open on the item.
-    const elsewhere = (editing && editing.item === it.id) || (adding && adding.where === 'detail' && adding.parent === it.id) || (moving && moving.item === it.id);
+    const elsewhere = (editing && editing.item === it.id) || (adding && adding.where === 'detail' && adding.parent === it.id) || (moving && moving.item === it.id) || (helping && helping.item === it.id);
     const note = pj.note && pj.note.item === it.id && !elsewhere ? pj.note.text : '';
     if (note) {
       const n = el('p', 'fa-pj-note', note);
@@ -839,6 +844,7 @@
     if (adding && adding.where === 'detail' && adding.parent === it.id) { box.append(adder(sh, pj, post)); return box; }
     if (deleting && deleting.item === it.id) { box.append(deleter(it, sh, pj, post)); return box; }
     if (moving && moving.item === it.id) { box.append(mover(it, sh, pj, post)); return box; }
+    if (helping && helping.where === 'detail' && helping.item === it.id) { box.append(helper(it, sh, pj, post)); return box; }
     if (asking && asking.item === it.id) {
       const reopen = asking.to === 'reopened';
       const q = el('div', 'fa-pj-ask');
@@ -877,6 +883,20 @@
       b.disabled = busy;
       row.append(b);
     }
+    // v2's "Bir ajana incelet" (an item done or to review) and "Bir ajanla planla" (the goal's)
+    // or "Parçala" (another item's): which account, then the hub starts its chat.
+    const help = (review) => () => {
+      helping = { item: it.id, where: 'detail', review, account: '', may: false, sent: '', answers: 0 };
+      asking = null; deleting = null; adding = null; editing = null; moving = null; FS.redraw();
+    };
+    if (it.status === 'done' || it.status === 'toReview') {
+      const rv = button('fa-pj-btn ghost fa-pj-review-agent', 'Bir ajana incelet', help(true));
+      rv.disabled = busy;
+      row.append(rv);
+    }
+    const pl = button('fa-pj-btn ghost fa-pj-plan-agent', it.id === sh.rootId ? 'Bir ajanla planla' : 'Parçala', help(false));
+    pl.disabled = busy;
+    row.append(pl);
     // v2's "Alt iş ekle" and "Sil" (never the goal's).
     const child = button('fa-pj-btn ghost fa-pj-child', 'Alt iş ekle', () => { adding = { parent: it.id, where: 'detail', value: '', sent: '' }; asking = null; deleting = null; editing = null; moving = null; FS.redraw(); });
     child.disabled = busy;
@@ -892,6 +912,87 @@
     if (it.id !== sh.rootId) { row.append(deleter(it, sh, pj, post)); }
     if (pj.writing === it.id) { row.setAttribute('aria-busy', 'true'); }
     box.append(row);
+    return box;
+  }
+
+  /** v2's question before a planner or a reviewer starts on `it`: which account ("Hangi hesap
+   * planlasın?" / "Hangi hesap incelesin? (çalışandan başka biri)": the signed-in ones first,
+   * the item's worker's last for a reviewer) and, for a reviewer, whether it may accept or
+   * reopen ("Hayır" first, as v2's). "Başlat" sends it (`planStart` / `reviewStart`); "İptal"
+   * or Esc starts nothing. */
+  function helper(it, sh, pj, post) {
+    const h = helping;
+    const busy = !!pj.writing || !!h.sent;
+    const box = el('div', 'fa-pj-ask fa-pj-helper');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', h.review ? 'Bir ajana incelet' : it.id === sh.rootId ? 'Bir ajanla planla' : 'Parçala');
+    const all = (Array.isArray(pj.accounts) ? pj.accounts : []).filter((a) => a && a.id);
+    const out = (a) => a.signedIn === false;
+    const worker = h.review && it.runtime && typeof it.runtime.account === 'string' ? it.runtime.account : '';
+    const rank = (a) => (out(a) ? 2 : 0) + (a.id === worker ? 1 : 0);
+    const accounts = all.slice().sort((a, b) => rank(a) - rank(b));
+    if (!accounts.some((a) => a.id === h.account)) { h.account = accounts.length ? accounts[0].id : ''; }
+    const id = 'fa-pj-helper-acct';
+    const label = el('label', null, h.review ? 'Hangi hesap incelesin? (çalışandan başka biri)' : 'Hangi hesap planlasın?');
+    label.htmlFor = id;
+    box.append(label);
+    if (accounts.length) {
+      const sel = el('select', 'fa-pj-acct');
+      sel.id = id;
+      for (const a of accounts) {
+        const said = [out(a) ? 'oturum kapalı' : '', a.id === worker ? 'çalışan' : ''].filter(Boolean).join(', ');
+        const o = el('option', null, `${a.label || a.id}${said ? ` (${said})` : ''}`);
+        o.value = a.id;
+        if (a.id === h.account) { o.selected = true; }
+        sel.append(o);
+      }
+      sel.disabled = busy;
+      sel.addEventListener('change', () => { h.account = sel.value; });
+      box.append(sel);
+    } else {
+      box.append(el('p', 'meta', 'Hesap yok: Hesaplar\'da bir hesap ekle.'));
+    }
+    if (h.review) {
+      const set = el('fieldset', 'fa-pj-may');
+      set.append(el('legend', null, 'Bu inceleyen kabul edebilsin ya da geri gönderebilsin mi?'));
+      for (const [may, words] of [[false, 'Hayır: kararı yalnızca bir öneri olsun'], [true, 'Evet: kabul edebilir ya da geri gönderebilir']]) {
+        const l = el('label', 'row');
+        const r = el('input');
+        r.type = 'radio';
+        r.name = 'fa-pj-may';
+        r.value = may ? 'yes' : 'no';
+        r.checked = h.may === may;
+        r.disabled = busy;
+        r.addEventListener('change', () => { if (r.checked) { h.may = may; } });
+        l.append(r, el('span', null, words));
+        set.append(l);
+      }
+      set.append(el('p', 'meta', 'Kayda geçer; yalnızca bu inceleme için'));
+      box.append(set);
+    }
+    const go = button('fa-pj-btn primary fa-pj-go', h.sent ? 'Başlatılıyor…' : 'Başlat', () => {
+      if (pj.writing || h.sent || !h.account) { return; }
+      h.sent = 'posted';
+      h.answers = pj.startAnswers || 0;
+      const msg = { op: h.review ? 'reviewStart' : 'planStart', item: it.id, account: h.account };
+      if (h.review) { msg.mayAccept = h.may; }
+      post(msg);
+      FS.redraw();
+    });
+    const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { helping = null; FS.redraw(); });
+    go.disabled = busy || !h.account;
+    no.disabled = !!h.sent;
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !h.sent) { e.preventDefault(); e.stopPropagation(); helping = null; FS.redraw(); }
+    });
+    // Refused: why (the hub's, in the user's language where the pane has words for it).
+    const note = pj.note && pj.note.item === it.id && !h.sent ? pj.note.text : '';
+    if (note) { const n = el('p', 'fa-pj-note', note); n.setAttribute('role', 'alert'); box.append(n); }
+    const acts = el('div', 'row fa-pj-askacts');
+    acts.append(no, go);
+    box.append(acts);
+    if (h.sent) { box.setAttribute('aria-busy', 'true'); }
+    setTimeout(() => { if (helping === h && !h.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); (box.querySelector('select') || no).focus({ preventScroll: true }); } }, 0);
     return box;
   }
 
@@ -1053,7 +1154,7 @@
     const snap = pj.snap;
     const shown = list.find((p) => p.id === pj.pick) || list[0];
     if (!snap) { meta.textContent = `${shown.title || shown.id} · maddeler okunuyor…`; col.append(empty('Maddeler okunuyor…', '', true)); return col; }
-    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; editing = null; adding = null; deleting = null; moving = null; }
+    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; editing = null; adding = null; deleting = null; moving = null; helping = null; }
     const sh = shape(snap);
     const all = sh.phases.flatMap((p) => p.rows).concat(sh.loose, sh.bad);
     // The page's choices changed while drawn (the key it was drawn for is the one before them):
@@ -1068,10 +1169,28 @@
     // The item made last, once read: picked, shown where it is.
     let made = null;
     if (pj.made && pj.made !== madeSeen && sh.byId.has(pj.made)) { madeSeen = pj.made; picked = pj.made; made = pj.made; }
+    // A planner or a reviewer answered: started, its chat was shown (the box is done); refused,
+    // why in the box, open again.
+    if (helping && helping.sent && (pj.startAnswers || 0) > helping.answers) {
+      if (pj.note && pj.note.item === helping.item) { helping.sent = ''; } else { helping = null; }
+    }
+    if (helping && !sh.byId.has(helping.item)) { helping = null; }
     if (key() !== before) { Promise.resolve().then(() => FS.redraw()); }
-    // "Yeni madde": under the phase in view, else under the goal.
+    // "Yeni madde": under the phase in view, else under the goal. Before it, v2's "Bir ajanla
+    // planla" (the goal's) or "Parçala" (the phase's in view): a phase and the goal are no
+    // rows, so they have no detail.
     if (sh.rootId) {
       const inPhase = view.startsWith('phase:') ? sh.phases.find((p) => `phase:${p.item.id}` === view) : null;
+      const target = inPhase ? inPhase.item : sh.byId.get(sh.rootId);
+      if (target) {
+        const pl = button('fa-pj-btn ghost fa-pj-plan-agent', inPhase ? 'Parçala' : 'Bir ajanla planla', () => {
+          helping = { item: target.id, where: 'list', review: false, account: '', may: false, sent: '', answers: 0 };
+          adding = null; deleting = null; FS.redraw();
+        });
+        pl.disabled = !!pj.writing || !!(helping && helping.where === 'list');
+        if (!bar.querySelector('.grow')) { bar.append(el('span', 'grow')); }
+        bar.append(pl);
+      }
       const b = button('fa-pj-btn fa-pj-new', '', () => { adding = { parent: inPhase ? inPhase.item.id : sh.rootId, where: 'list', value: '', sent: '' }; deleting = null; FS.redraw(); });
       b.append(icon('plus', 13), document.createTextNode('Yeni madde'));
       b.disabled = !!pj.writing || !!(adding && adding.where === 'list');
@@ -1116,6 +1235,8 @@
       main.append(b);
     }
     if (listAdd) { main.append(listAdd); }
+    // "Bir ajanla planla" / "Parçala" asked over the list.
+    if (helping && helping.where === 'list' && sh.byId.has(helping.item)) { main.append(helper(sh.byId.get(helping.item), sh, pj, post)); }
     // The drafts under the phase in view (a phase is no row, so its detail is here), or in
     // "Hepsi" under the goal (a plan of the whole project), over the list.
     const planned = phase ? phase.item : (view === 'all' && sh.rootId ? sh.byId.get(sh.rootId) : null);
@@ -1133,7 +1254,8 @@
    * is not one: it is not drawn again as it is typed). */
   const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
     adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent],
-    making && making.sent, planning && [planning.item, planning.ask, planning.sent]]);
+    making && making.sent, planning && [planning.item, planning.ask, planning.sent],
+    helping && [helping.item, helping.where, helping.review, helping.sent]]);
 
   window.FaustianProjects = { screen, key };
 })();

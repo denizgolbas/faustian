@@ -95,6 +95,12 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-acct { height: 28px; max-width: 220px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg1); color: var(--tx); font: 12.5px var(--sans); padding: 0 8px; }
 .fa-pj-acct:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .fa-pj-askacts { justify-content: flex-end; }
+/* "Bir ajanla planla" / "Bir ajana incelet": which account, and whether a reviewer may decide. */
+.fa-pj-helper .fa-pj-acct { max-width: 100%; align-self: flex-start; }
+.fa-pj-may { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fa-pj-may legend { padding: 0; margin-bottom: 4px; font-size: 12.5px; color: var(--tx); }
+.fa-pj-may label { gap: 8px; align-items: center; color: var(--tx2); }
+.fa-pj-may input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .fa-pj-note { margin: 0; padding: 8px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.45; color: var(--tx); background: color-mix(in srgb, var(--wait) 14%, transparent); overflow-wrap: anywhere; }
 .fa-pj-who svg { color: var(--tx3); flex: none; }
 .fa-pj-who .nm { font-weight: 500; }
