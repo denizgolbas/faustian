@@ -581,6 +581,26 @@ fn chat_spec() -> Spec {
     )
 }
 
+/// A web link a page asked to open (`link.open`: a chat's link menu, or the terminal drawer's
+/// for a link in a program's output; the user picked "Tarayıcıda aç" there): the default
+/// browser opens it (http and https only, `link_to_open`); under the test driver it is only
+/// reported, with the page it came from.
+fn open_link(env: &Envelope, from: &str, cx: &mut gpui::App) {
+    match fa_chat_pane::pane::link_to_open(env) {
+        Some(url) => {
+            let opened = !drive::active();
+            if opened {
+                cx.open_url(&url);
+            }
+            report(
+                "open_link",
+                json!({"url": url, "opened": opened, "from": from}),
+            );
+        }
+        None => report("open_link_refused", json!({"from": from})),
+    }
+}
+
 /// The terminal drawer's page as the window hands it to the island host: under its own CSP,
 /// which lets xterm.js draw with inline styles ([`term::CSP`]).
 fn term_spec() -> Spec {
@@ -890,20 +910,7 @@ impl AppWindow {
                     }
                 }
                 Inbound::App(env) if drive::on_page(&env) => {}
-                // A web link from the page: the default browser opens it (http and https
-                // only, `link_to_open`); under the test driver it is only reported.
-                Inbound::App(env) if env.t == "link.open" => {
-                    match fa_chat_pane::pane::link_to_open(&env) {
-                        Some(url) => {
-                            let opened = !drive::active();
-                            if opened {
-                                cx.open_url(&url);
-                            }
-                            report("open_link", json!({"url": url, "opened": opened}));
-                        }
-                        None => report("open_link_refused", json!({})),
-                    }
-                }
+                Inbound::App(env) if env.t == "link.open" => open_link(&env, "chat", cx),
                 // The page's "+": the system's file picker (several files); what it gives
                 // goes to the pane by path ([`Self::files_picked`]). Under the test driver
                 // no panel opens: the driver's `files.pick` gives the paths instead.
@@ -1075,6 +1082,8 @@ impl AppWindow {
                     }
                 }
                 Inbound::App(env) if drive::on_page(&env) => {}
+                // "Tarayıcıda aç" in a link's menu, over the terminal.
+                Inbound::App(env) if env.t == "link.open" => open_link(&env, term::KIND, cx),
                 // The drawer's close button.
                 Inbound::App(env) if env.t == "ui.action" => {
                     let id = env.b.as_ref().and_then(|b| b["id"].as_str());

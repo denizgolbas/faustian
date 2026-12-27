@@ -12,6 +12,11 @@
 // them too, and the program would read every answer twice, so the handlers below take those
 // sequences from xterm.js before its own do: they draw nothing, and nothing is sent.
 //
+// A web address in what the program prints (or an OSC 8 link to one) is a link: a click asks
+// where it goes, as v2's chat does (its link menu: "Tarayıcıda aç", "Adresi kopyala"; no
+// "Önizlemede aç", the app has no preview beside it). Nothing opens by itself; the window opens
+// http and https only (link.open).
+//
 // The text reaches the page only through xterm.js's write(); the page sets no HTML from it.
 (() => {
   const B = window.faustianBridge;
@@ -47,6 +52,9 @@
       askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
       yes: "Kapat",
       no: "Vazgeç",
+      linkBrowser: "Tarayıcıda aç",
+      linkCopy: "Adresi kopyala",
+      linkCopied: "Adres kopyalandı",
     },
     en: {
       terminal: "Terminal",
@@ -78,6 +86,9 @@
       askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
       yes: "Close",
       no: "Cancel",
+      linkBrowser: "Open In Browser",
+      linkCopy: "Copy Address",
+      linkCopied: "Address copied",
     },
   };
   const lang = boot.lang === "tr" ? "tr" : "en";
@@ -227,6 +238,101 @@
   });
   drawTabs();
 
+  // A web address with a host: http or https, nothing before the scheme, no space or control
+  // character (the window checks it again).
+  const webUrl = (u) =>
+    typeof u === "string" && u.length <= 8192 && /^https?:\/\/[^/?#\s]/i.test(u) && !/[\s\x00-\x1f\x7f]/.test(u);
+
+  // A link's menu, where it was clicked: its address, "Tarayıcıda aç" (the window opens the
+  // default browser) and "Adresi kopyala". Escape, a click elsewhere or a pick closes it; the
+  // keyboard goes back to the terminal.
+  const menu = $("menu");
+  function hideMenu() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+    term.focus();
+  }
+  function askLink(e, url) {
+    if (e && e.preventDefault) e.preventDefault();
+    const title = document.createElement("h6");
+    title.id = "menu-title";
+    title.className = "ell";
+    title.textContent = url.length > 60 ? `${url.slice(0, 58)}…` : url;
+    title.title = url;
+    const item = (label, pick) => {
+      const it = document.createElement("div");
+      it.className = "it";
+      it.setAttribute("role", "menuitem");
+      it.tabIndex = -1;
+      it.textContent = label;
+      it.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        hideMenu();
+        pick();
+      });
+      return it;
+    };
+    menu.replaceChildren(
+      title,
+      item(W.linkBrowser, () => B.send("link.open", { url, where: "browser" })),
+      item(W.linkCopy, () => copyAddress(url)),
+    );
+    menu.hidden = false;
+    const x = e && typeof e.clientX === "number" ? e.clientX : 8;
+    const y = e && typeof e.clientY === "number" ? e.clientY : 8;
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    menu.style.top = `${y + 8 + h <= window.innerHeight - 8 ? y + 8 : Math.max(8, y - h - 8)}px`;
+    menu.querySelector(".it").focus();
+  }
+  menu.addEventListener("keydown", (e) => {
+    const items = [...menu.querySelectorAll(".it")];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === "Escape") hideMenu();
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const to = at + (e.key === "ArrowDown" ? 1 : -1);
+      items[(to + items.length) % items.length].focus();
+    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) items[at].click();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (!menu.hidden && !menu.contains(e.target)) hideMenu();
+    },
+    true,
+  );
+  // The address on the clipboard (the page's own copy, as the chat's page does), and the state
+  // line says so for a moment.
+  function copyAddress(url) {
+    const box = document.createElement("textarea");
+    box.value = url;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    document.body.append(box);
+    box.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (_) {
+      done = false;
+    }
+    box.remove();
+    if (!done && navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
+    const st = $("state");
+    const was = st.textContent;
+    st.textContent = W.linkCopied;
+    setTimeout(() => {
+      if (st.textContent === W.linkCopied) st.textContent = was;
+    }, 1500);
+    term.focus();
+  }
+
   const term = new window.Terminal({
     allowProposedApi: false,
     cursorBlink: true,
@@ -236,6 +342,14 @@
     scrollback: 5000,
     // Option types the layout's third-level characters (@, €, …): no Meta from it.
     macOptionIsMeta: false,
+    // An OSC 8 link asks as any web address does (below), instead of xterm.js's own question
+    // and window.open; one to anything but a web address does nothing.
+    linkHandler: {
+      activate: (e, url) => {
+        if (webUrl(url)) askLink(e, url);
+      },
+      allowNonHttpProtocols: false,
+    },
     theme: {
       background: "#111114",
       foreground: "#ededf2",
@@ -272,6 +386,63 @@
   }
 
   term.open($("term"));
+
+  // A web address in the lines the program printed, found as the user points at it. A line the
+  // terminal wrapped is read with the rows it goes on to, so an address over two rows is one
+  // link. Characters that cannot be in an address end it; so do a sentence's last marks and a
+  // closing bracket the address did not open.
+  const ADDRESS = /https?:\/\/[^\s"'<>`\\^{}|]+/gi;
+  function trimAddress(u) {
+    const count = (c) => u.split(c).length - 1;
+    for (;;) {
+      const last = u[u.length - 1];
+      const open = { ")": "(", "]": "[" }[last];
+      if (/[.,;:!?'"*]/.test(last) || (open && count(last) > count(open))) u = u.slice(0, -1);
+      else return u;
+    }
+  }
+  // Each character of a line and the rows it wraps onto, with its cell: [col, row, width].
+  function logicalLine(row) {
+    const b = term.buffer.active;
+    let top = row;
+    while (top > 0 && b.getLine(top) && b.getLine(top).isWrapped) top--;
+    let text = "";
+    const at = [];
+    for (let y = top; y < b.length; y++) {
+      const line = b.getLine(y);
+      if (!line || (y > top && !line.isWrapped)) break;
+      for (let x = 0; x < line.length; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        const ch = cell.getChars() || " ";
+        for (const c of ch) {
+          text += c;
+          at.push([x, y, cell.getWidth()]);
+        }
+      }
+    }
+    return { text, at };
+  }
+  term.registerLinkProvider({
+    provideLinks(y, done) {
+      const row = y - 1;
+      const { text, at } = logicalLine(row);
+      const links = [];
+      for (const m of text.matchAll(ADDRESS)) {
+        const url = trimAddress(m[0]);
+        if (!webUrl(url)) continue;
+        const [sx, sy] = at[m.index];
+        const [ex, ey, ew] = at[m.index + url.length - 1];
+        if (ey < row || sy > row) continue;
+        links.push({
+          range: { start: { x: sx + 1, y: sy + 1 }, end: { x: ex + ew, y: ey + 1 } },
+          text: url,
+          activate: (e) => askLink(e, url),
+        });
+      }
+      done(links.length ? links : undefined);
+    },
+  });
 
   let ended = false;
   let sized = { cols: 0, rows: 0 };

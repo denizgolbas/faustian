@@ -165,7 +165,7 @@ pub const KINDS: &[(&str, &[&str])] = &[
     ("chat", &["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "chat", "test"]),
     ("shell", &["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "shell", "test"]),
     ("viewer", &["sys", "focus", "key", "clip", "attach", "link", "file", "diff", "ui", "theme", "locale", "viewer", "test"]),
-    ("term", &["sys", "focus", "key", "ui", "theme", "locale", "term", "test"]),
+    ("term", &["sys", "focus", "key", "link", "ui", "theme", "locale", "term", "test"]),
     ("web", &[]),
 ];
 

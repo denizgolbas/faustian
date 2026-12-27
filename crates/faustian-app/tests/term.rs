@@ -15,7 +15,8 @@
 //! tab and with three (`term-8-one-tab.png`, `term-9-three-tabs.png`), and asking before a tab
 //! where a program runs is closed (`term-10-close-asks.png`), and "Giriş yap" without Claude
 //! Code (`term-11-no-claude.png`), a tab whose program ended with an error
-//! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`).
+//! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
+//! and a web link's menu over the terminal (`term-14-link-menu.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -1695,6 +1696,158 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
             json!({"island": "chat", "selector": "#log", "text": "echo: permission one (allowed)",
                 "timeout_ms": WAIT_MS}),
         )?;
+        Ok(())
+    });
+}
+
+/// Points at the cell (`col`, from 0) of the first buffer row whose text starts with `start`, as
+/// a mouse does (xterm.js looks for a link there), waits until xterm.js takes it for a link, and
+/// clicks it.
+fn click_link(d: &Driven, start: &str, col: usize) -> Result<(), String> {
+    let at = format!(
+        "const t = window.faustianTerm.term; const b = t.buffer.active; let row = -1; \
+         for (let i = 0; i < b.length; i++) if (b.getLine(i).translateToString(true).startsWith({start})) {{ row = i; break; }} \
+         if (row < 0) return null; \
+         const screen = t.element.querySelector('.xterm-screen'); const r = screen.getBoundingClientRect(); \
+         const x = r.left + ({col} + 0.5) * r.width / t.cols; \
+         const y = r.top + (row - b.viewportY + 0.5) * r.height / t.rows; \
+         const target = document.elementFromPoint(x, y) || screen; \
+         const fire = (type) => target.dispatchEvent(new MouseEvent(type, \
+           {{ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1 }})); \
+         window.__fire = fire;",
+        start = json!(start),
+    );
+    in_term(
+        d,
+        &format!(
+            "{at} target.dispatchEvent(new MouseEvent('mousemove', {{ bubbles: true, clientX: x, clientY: y }})); return true;"
+        ),
+    )?;
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "selector": ".xterm-screen.xterm-cursor-pointer, .xterm.xterm-cursor-pointer, .xterm-cursor-pointer", "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| format!("xterm.js took no link at {start:?}, {col}: {e}"))?;
+    in_term(
+        d,
+        "window.__fire('mousedown'); window.__fire('mouseup'); window.__fire('click'); return true;",
+    )?;
+    Ok(())
+}
+
+/// The link menu's address and its items, once it shows.
+fn link_menu(d: &Driven) -> Result<Value, String> {
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "selector": "#menu:not([hidden]) .it", "timeout_ms": WAIT_MS}),
+    )?;
+    in_term(
+        d,
+        "const m = document.querySelector('#menu'); \
+         return [m.querySelector('h6').title, [...m.querySelectorAll('.it')].map((e) => e.textContent), \
+           document.activeElement === m.querySelector('.it')];",
+    )
+}
+
+/// A web address the program prints, or an OSC 8 link to one, is a link: a click asks where it
+/// goes with v2's link menu ("Tarayıcıda aç", "Adresi kopyala"; no "Önizlemede aç", the app has
+/// no preview), and nothing opens by itself. Escape closes the menu; "Tarayıcıda aç" asks the
+/// window, which opens the browser (under the driver it only says so). A sentence's full stop
+/// and a bracket the address did not open are not the address's; an OSC 8 link to a file opens
+/// no menu. ("Adresi kopyala" is not pressed: the test does not touch the clipboard.)
+#[test]
+fn a_web_address_in_the_terminal_asks_where_it_opens() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        let printed = d.last_seq()?;
+        run(
+            d,
+            "printf 'bak: (bkz. https://example.com/yol?a=1).\\n'; \
+             printf '\\033]8;;https://example.com/osc\\033\\\\burada\\033]8;;\\033\\\\ yaz\\n'",
+        )?;
+        line(d, "^burada yaz")?;
+        // Printed: nothing opened.
+        let opened = d.call("events", json!({}))?;
+        assert!(
+            !opened.as_array().is_some_and(|e| e
+                .iter()
+                .any(|e| e["seq"].as_u64() > Some(printed) && e["name"] == "open_link")),
+            "a link opened by itself"
+        );
+
+        // The address, without the full stop and the bracket after it.
+        click_link(d, "bak:", "bak: (bkz. https://".len() + 3)?;
+        let menu = link_menu(d)?;
+        assert_eq!(
+            menu,
+            json!([
+                "https://example.com/yol?a=1",
+                ["Tarayıcıda aç", "Adresi kopyala"],
+                true
+            ])
+        );
+        look(d, &dir, "term-14-link-menu.png", true)?;
+        in_term(
+            d,
+            "document.querySelector('#menu .it').dispatchEvent(new KeyboardEvent('keydown', \
+               { key: 'Escape', bubbles: true, cancelable: true })); return true;",
+        )?;
+        let closed = in_term(
+            d,
+            "return [document.querySelector('#menu').hidden, \
+               document.activeElement === document.querySelector('.xterm-helper-textarea')];",
+        )?;
+        assert_eq!(
+            closed,
+            json!([true, true]),
+            "Escape closes it, back to the terminal"
+        );
+
+        // An OSC 8 link: its address, from the words it is on; "Tarayıcıda aç" asks the window.
+        click_link(d, "burada", 2)?;
+        let menu = link_menu(d)?;
+        assert_eq!(menu[0], "https://example.com/osc", "{menu}");
+        let after = d.last_seq()?;
+        in_term(
+            d,
+            "[...document.querySelectorAll('#menu .it')].find((e) => e.textContent === 'Tarayıcıda aç').click(); return true;",
+        )?;
+        let open = d.call(
+            "wait_for",
+            json!({"cond": {"event": "open_link", "after": after}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(
+            open["event"]["data"],
+            json!({"url": "https://example.com/osc", "opened": false, "from": "term"}),
+            "the window opens it (not under the driver)"
+        );
+        assert_eq!(
+            in_term(d, "return document.querySelector('#menu').hidden;")?,
+            true
+        );
+
+        // An OSC 8 link to anything but a web address: no menu.
+        let none = in_term(
+            d,
+            "const h = window.faustianTerm.term.options.linkHandler; \
+             h.activate(new MouseEvent('click', { clientX: 20, clientY: 20 }), 'file:///etc/passwd'); \
+             h.activate(new MouseEvent('click', { clientX: 20, clientY: 20 }), 'javascript:alert(1)'); \
+             return document.querySelector('#menu').hidden;",
+        )?;
+        assert_eq!(none, true, "a file link opens no menu");
         Ok(())
     });
 }
