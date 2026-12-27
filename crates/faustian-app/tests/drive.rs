@@ -6381,6 +6381,57 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
     r.end(steps, "quit");
 }
 
+/// A permission question is answered with the letter its button shows (design/'s card: Y allow
+/// once, N reject), pressed on the page; a "y" in the message box is a letter of the message,
+/// not an answer. Each answer says its letter as its shortcut.
+#[test]
+fn a_permission_question_is_answered_with_its_buttons_letter() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "permission please")?;
+        let keys = r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns",
+                "until": "const k = [...document.querySelectorAll('#log .perm button[data-act=\"decide\"]')] \
+                    .map((b) => b.getAttribute('aria-keyshortcuts')); \
+                  return k.length && k.every(Boolean) ? JSON.stringify(k) : null;",
+                "timeout_ms": 20000}),
+        )?;
+        assert_eq!(keys["text"], "[\"Y\",\"N\"]", "{keys}");
+        let open = |js: &str| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": format!("{js} return !!document.querySelector('#log .perm .btns');")}),
+            )
+        };
+        let key = |k: &str| {
+            format!(
+                "new KeyboardEvent('keydown', {{ key: '{k}', bubbles: true, cancelable: true }})"
+            )
+        };
+        // Typed in the message box: still asked.
+        let typed = open(&format!(
+            "const i = document.getElementById('input'); i.focus(); i.dispatchEvent({});",
+            key("y")
+        ))?;
+        assert_eq!(
+            typed, true,
+            "a \"y\" in the message box answered the question"
+        );
+        // On the page: "n" rejects, and the agent says so.
+        open(&format!(
+            "document.activeElement.blur(); document.body.dispatchEvent({});",
+            key("n")
+        ))?;
+        drawn(&r, "echo: permission please (rejected)")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Stopping a long answer from the page: while the agent writes, the composer's button is the
 /// stop button; pressing it ends the turn (`chat.stop`, ACP `session/cancel`), the answer stops
 /// growing, the button is send again, and the next message gets its answer.

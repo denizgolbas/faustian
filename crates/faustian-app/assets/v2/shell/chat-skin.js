@@ -269,20 +269,31 @@ ${logo ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${under}"/
     }
   });
 
-  // A question waiting, the message box empty: ↵ allows once, ⌘↵ always, esc rejects.
+  // A question waiting, the message box empty: ↵ allows once, ⌘↵ always, esc rejects. The letters
+  // in its buttons (design/'s card: Y allow once, A always, N reject) answer too, but never where
+  // text is typed: the focus stays where it was when the card came (the message box, say), and a
+  // "y" typed there is a letter of the message.
+  const LETTERS = { y: 'allow_once', a: 'allow_always', n: 'reject_once' };
   document.addEventListener('keydown', (e) => {
-    if (e.isComposing || !['Enter', 'Escape'].includes(e.key) || e.shiftKey) { return; }
+    if (e.isComposing || e.shiftKey) { return; }
+    const letter = !e.metaKey && !e.ctrlKey && !e.altKey && typeof e.key === 'string' ? LETTERS[e.key.toLowerCase()] : null;
+    if (!letter && !['Enter', 'Escape'].includes(e.key)) { return; }
     // Esc with a menu of the chat open closes the menu only: it never answers the question.
     if (e.key === 'Escape' && menu && !menu.hidden) { e.preventDefault(); e.stopPropagation(); menu.hidden = true; return; }
-    // Enter on a button or a link is that button's; only from the message box or the page itself it answers.
     const at = e.target;
-    if (at && at !== document.body && at !== document.documentElement && at.id !== 'input') { return; }
+    if (letter) {
+      if (at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) { return; }
+    } else if (at && at !== document.body && at !== document.documentElement && at.id !== 'input') {
+      // Enter on a button or a link is that button's; only from the message box or the page itself it answers.
+      return;
+    }
     const step = [...log.querySelectorAll(':scope > .step.run')].find((s) => s.querySelector(':scope > .perm .btns'));
     const item = step && items.get(step.dataset.id);
     if (!item || item.kind !== 'permission' || item.decision) { return; }
     const input = document.getElementById('input');
-    if (input && input.value.trim()) { return; }
-    const kind = e.key === 'Escape' ? 'reject_once' : e.metaKey || e.ctrlKey ? 'allow_always' : 'allow_once';
+    // (↵ and esc with a message in the box are the box's; a letter is not typed there.)
+    if (!letter && input && input.value.trim()) { return; }
+    const kind = letter || (e.key === 'Escape' ? 'reject_once' : e.metaKey || e.ctrlKey ? 'allow_always' : 'allow_once');
     const option = (item.options || []).find((o) => o.kind === kind);
     if (!option) { return; }
     e.preventDefault();

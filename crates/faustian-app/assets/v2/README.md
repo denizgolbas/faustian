@@ -122,3 +122,8 @@ again. v2 itself (`main`) is not touched.
   reject; hidden from its name), its kind as `data-kind`; a command's "always" is "Bu komuta
   hep". `chat-pane.css` draws it (icon, borders, buttons) and hides the skin's row of key hints;
   ↵/⌘↵/esc still answer. v2's head was the hub's title. No risk badge: the hub says no risk.
+- `shell/chat-skin.js`, a permission question waiting: the letters in its buttons answer too (Y,
+  A, N, without a modifier), pressed anywhere but where text is typed (the message box, a field):
+  a "y" typed there stays a letter of the message. The card takes no focus when it comes; ↵/⌘↵/esc
+  from the empty message box answer as before. `chat/a11y.js` gives each answer its letter as
+  `aria-keyshortcuts`.
