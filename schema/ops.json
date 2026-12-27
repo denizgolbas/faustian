@@ -3736,6 +3736,16 @@
             "type": "integer",
             "minimum": 0,
             "description": "The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started."
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
           }
         },
         "required": [
