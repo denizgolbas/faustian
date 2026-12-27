@@ -3678,7 +3678,7 @@ impl Hub {
             .iter()
             .map(|(a, b)| [a.as_str(), b.as_str()])
             .collect();
-        json!({"reach": r.saved.reach.word(), "always": always})
+        json!({"reach": r.saved.reach.word(), "always": always, "mayStart": r.saved.may_start})
     }
 
     /// `reach.get`: [`Hub::reach_now`] and the chats in its pairs (`chats: [{chat, nickname,
@@ -3727,32 +3727,58 @@ impl Hub {
         ))
     }
 
-    /// `reach.set`: the user's only. Refused to any connection but the app's own (role `ui`):
-    /// an agent, the CLI or an MCP client never changes whom agents may reach.
+    /// `reach.set {reach?, mayStart?}`: the user's only. Refused to any connection but the app's
+    /// own (role `ui`): an agent, the CLI or an MCP client never changes whom agents may reach,
+    /// nor lets agents start agents.
     fn set_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         Self::reach_ui_only(conn)?;
-        let word = args.get("reach").and_then(Value::as_str).unwrap_or("");
-        let reach = crate::reach::Reach::from_word(word).ok_or_else(|| {
-            refused(
-                ErrorCode::BadArgs,
-                Notice::new(
-                    "reach_unknown",
-                    json!({"reach": word}),
-                    format!("{word:?} is not a reach setting: ask, linked or all."),
-                ),
-            )
-        })?;
+        let reach = match args.get("reach") {
+            None => None,
+            Some(w) => {
+                let word = w.as_str().unwrap_or("");
+                Some(crate::reach::Reach::from_word(word).ok_or_else(|| {
+                    refused(
+                        ErrorCode::BadArgs,
+                        Notice::new(
+                            "reach_unknown",
+                            json!({"reach": word}),
+                            format!("{word:?} is not a reach setting: ask, linked or all."),
+                        ),
+                    )
+                })?)
+            }
+        };
+        let may_start = match args.get("mayStart") {
+            None => None,
+            Some(m) => Some(
+                m.as_bool()
+                    .ok_or_else(|| bad("reach.set's mayStart is true or false"))?,
+            ),
+        };
+        if reach.is_none() && may_start.is_none() {
+            return Err(bad("reach.set needs reach or mayStart"));
+        }
         // One write at a time; the file gets the pairs the user allowed for good as they are.
         let _saving = team_ops::ask::SAVING
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let saved = crate::reach_file::Saved {
-            reach,
-            ..self.reach.lock().unwrap().saved.clone()
-        };
+        let mut saved = self.reach.lock().unwrap().saved.clone();
+        saved.reach = reach.unwrap_or(saved.reach);
+        saved.may_start = may_start.unwrap_or(saved.may_start);
         crate::reach_file::save(&self.root, &saved).map_err(reach_save_error)?;
-        self.reach.lock().unwrap().saved.reach = reach;
-        (self.say)("reach.set", json!({"reach": word}));
+        {
+            let mut now = self.reach.lock().unwrap();
+            now.saved.reach = saved.reach;
+            now.saved.may_start = saved.may_start;
+        }
+        let mut said = Map::new();
+        if let Some(r) = reach {
+            said.insert("reach".into(), json!(r.word()));
+        }
+        if let Some(m) = may_start {
+            said.insert("mayStart".into(), json!(m));
+        }
+        (self.say)("reach.set", Value::Object(said));
         self.reach_changed();
         Ok(self.reach_now())
     }

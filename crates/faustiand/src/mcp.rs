@@ -70,7 +70,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "start_agent",
-            "description": "Starts a new agent in a new chat of your team, with your account (or another of your own account group: account), in your folder or a folder inside it, or in a known project (a folder the user's chats work in), never in Faustian's own data, nor in your home folder unless you work there. nickname, model, effort and mode are set before its first message. prompt is its first message, from you: its answer comes back to your chat as a new message (with wait, in this call). The new chat says you started it; the user sees it and may stop it. Only a few may be open at a time, and a chain of agents starting agents is short.",
+            "description": "Starts a new agent in a new chat of your team, with your account (or another of your own account group: account), in your folder or a folder inside it, or in a known project (a folder the user's chats work in), never in Faustian's own data, nor in your home folder unless you work there. nickname, model, effort and mode are set before its first message (none given: the account's default model, as the user set it). prompt is its first message, from you: its answer comes back to your chat as a new message (with wait, in this call). The new chat says you started it; the user sees it and may stop it. Only a few may be open at a time, and a chain of agents starting agents is short. When the user has turned agents starting agents off in Faustian's settings, none starts.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

@@ -610,16 +610,27 @@ fn the_accounts_view_adds_an_account_by_its_name_and_says_why_not() {
 }
 
 /// The settings' "Hesap başına varsayılan model": each Claude account with its default model and
-/// the models its agents offered; a pick goes to `accounts.update {id, defaultModel}` ("" takes
-/// it away), one at a time, then the accounts are read again; a refusal says why.
+/// the models its agents offered (the accounts read again when the settings open: the models
+/// may have come since); a pick goes to `accounts.update {id, defaultModel}` ("" takes it away),
+/// one at a time, then the accounts are read again; a refusal says why.
 #[test]
 fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
     let mut pane = ShellPane::new("/w", "/v2/tools/");
     let first = pane.start();
     let accounts = calls(&first)[1].tag.unwrap();
     pane.on_page_ready();
+    // Read before any agent said its models.
     pane.on_hub(HubIn::Reply {
         tag: accounts,
+        result: Ok(json!({"accounts": [{"id": "work", "label": "İş", "tool": "claude"}]})),
+    });
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let again = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "accounts.list")
+        .expect("the accounts read again");
+    let out = pane.on_hub(HubIn::Reply {
+        tag: again.tag.unwrap(),
         result: Ok(json!({"accounts": [
             {"id": "work", "label": "İş", "tool": "claude", "defaultModel": "opus",
                 "models": [{"value": "default", "name": "Default (recommended)"},
@@ -627,7 +638,6 @@ fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
             {"id": "home", "tool": "claude"},
             {"id": "other", "tool": "codex"}]})),
     });
-    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
     let v = state_of(&out)["areaData"]["settings"]["accounts"].clone();
     assert_eq!(
         v.as_array().map_or(0, Vec::len),
@@ -710,6 +720,63 @@ fn the_settings_set_the_model_an_accounts_new_chats_start_on() {
     assert_eq!(v["accounts"][0]["defaultModel"], "opus", "as it was");
 }
 
+/// The settings' "Ajanlar ajan başlatabilsin": `reachMayStart {on}` goes to `reach.set
+/// {mayStart}`, one change at a time, and the answer is what the page shows; a save that failed
+/// says why with one period.
+#[test]
+fn the_settings_turn_agents_starting_agents_off_and_on() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let read = calls(&out)[0].tag.unwrap();
+    pane.on_hub(HubIn::Reply {
+        tag: read,
+        result: Ok(json!({"reach": "ask", "always": [], "chats": [], "mayStart": true})),
+    });
+    for bad in [
+        json!({"op": "reachMayStart"}),
+        json!({"op": "reachMayStart", "on": "no"}),
+    ] {
+        assert!(pane.on_page(&area(bad)).is_empty());
+    }
+    let out = pane.on_page(&area(json!({"op": "reachMayStart", "on": false})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"mayStart": false})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "reach.set"));
+    assert_eq!(c[0].args, json!({"mayStart": false}));
+    assert!(
+        pane.on_page(&area(json!({"op": "reachMayStart", "on": true})))
+            .is_empty(),
+        "one at a time"
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"reach": "ask", "always": [], "mayStart": false})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(
+        (&v["busy"], &v["reach"]["mayStart"]),
+        (&Value::Null, &json!(false))
+    );
+
+    // A save that failed: why, the system's words and one period.
+    let out = pane.on_page(&area(json!({"op": "reachMayStart", "on": true})));
+    let out = pane.on_hub(HubIn::Refused {
+        tag: calls(&out)[0].tag.unwrap(),
+        text: "The setting could not be saved: disk full.".into(),
+        detail: json!({"code": "reach_save_failed", "args": {"error": "disk full."}}),
+    });
+    let said = state_of(&out)["areaData"]["settings"]["note"]["error"].clone();
+    assert!(
+        said == "Ayar kaydedilemedi: disk full."
+            || said == "The setting could not be saved: disk full.",
+        "{said}"
+    );
+}
+
 /// The settings (the rail's gear, ⌘,): they read the reach setting when they open and again
 /// on `reach.changed` while they show; a choice goes to `reach.set` and a pair's "Kaldır" to
 /// `reach.unlink`, one at a time, the page waiting (`busy`); what the last one said stays
@@ -728,7 +795,11 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": []})
     );
     let c = calls(&out);
-    assert_eq!((c.len(), c[0].op), (1, "reach.get"), "{out:?}");
+    assert_eq!(
+        c.iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["reach.get", "accounts.list"],
+        "the setting, and the accounts for their models: {out:?}"
+    );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.
     assert!(pane.on_hub(HubIn::ReachChanged).is_empty());
@@ -1209,7 +1280,26 @@ fn the_list_and_history_asks_are_read() {
         a(json!({"op": "route", "route": "chat"})),
         Ask::Route(Route::Chat)
     );
-    assert_eq!(a(json!({"op": "route", "route": "review"})), Ask::Nothing);
+    assert_eq!(
+        a(json!({"op": "route", "route": "review"})),
+        Ask::ReviewPick(None)
+    );
+    assert_eq!(
+        a(json!({"op": "route", "route": "review", "chat": "hub:3"})),
+        Ask::ReviewPick(Some("hub:3".into()))
+    );
+    assert_eq!(
+        a(json!({"op": "reviewSend", "chat": "hub:3", "text": "a.rs:2 — x"})),
+        Ask::ReviewSend {
+            chat: "hub:3".into(),
+            text: "a.rs:2 — x".into()
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "reviewSend", "chat": "hub:3", "text": " "})),
+        Ask::Nothing
+    );
+    assert_eq!(a(json!({"op": "route", "route": "nowhere"})), Ask::Nothing);
     assert_eq!(
         a(json!({"op": "historyPick", "id": "hub:3"})),
         Ask::HistoryPick("hub:3".into())
@@ -4536,4 +4626,220 @@ fn the_project_shown_is_read_again_when_its_files_change() {
     // Another view: nothing.
     p.route(Route::Chat);
     assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
+}
+
+/// The review (v2's `route: "review"`, the rail's "İnceleme"): each open chat's pages are read
+/// for what its agent changed and ran, once until it does something again; the queue is the
+/// chats that changed files, the one that did something last first, and the review is the one
+/// picked (else the queue's first) with its files line by line and its test commands. The notes
+/// go to its agent as one message; "Sohbete dön" shows it in the chats' view.
+#[test]
+fn the_review_reads_the_open_chats_changes_and_sends_the_notes_to_their_agent() {
+    use fa_shell_pane::state::{edit_lines, test_command};
+    // An edit's lines: kept, gone, new, numbered from the line the agent said it is at.
+    assert_eq!(
+        edit_lines("a\nb\nc", "a\nB\nc", Some(10))["lines"],
+        json!([{"m": "", "n": 10, "t": "a"}, {"m": "-", "n": 11, "t": "b"},
+            {"m": "+", "n": 11, "t": "B"}, {"m": "", "n": 12, "t": "c"}])
+    );
+    // A new file's from 1; an edit whose line is not known, none.
+    assert_eq!(
+        edit_lines("", "x\ny", None)["lines"],
+        json!([{"m": "+", "n": 1, "t": "x"}, {"m": "+", "n": 2, "t": "y"}])
+    );
+    assert!(edit_lines("old", "new", None)["lines"][0]["n"].is_null());
+    let long = "l\n".repeat(401);
+    let e = edit_lines("", &long, None);
+    assert_eq!(
+        (e["long"].clone(), e["lines"].clone()),
+        (json!(true), json!([]))
+    );
+    for (cmd, is) in [
+        ("cargo test -p x", true),
+        ("npm run test:unit", true),
+        ("node --test a.js", true),
+        ("/usr/local/bin/pytest -q", true),
+        ("cd app && npx vitest run", true),
+        ("cargo build", false),
+        ("cd tests && ls", false),
+        ("echo latest", false),
+    ] {
+        assert_eq!(test_command(cmd), is, "{cmd}");
+    }
+
+    let edit = |n: u64, path: &str, old: &str, new: &str, line: u64| {
+        json!({"kind": "tool", "n": n, "id": format!("i{n}"), "toolKind": "edit",
+            "diffs": [{"path": path, "oldText": old, "newText": new}],
+            "locations": [{"path": path, "line": line}]})
+    };
+    let run = |n: u64, cmd: &str, status: &str| {
+        json!({"kind": "tool", "n": n, "id": format!("i{n}"), "toolKind": "execute",
+            "status": status, "input": {"command": cmd}, "title": format!("`{cmd}`")})
+    };
+    // Chat 3 shown (it did something last), Chat 4, Chat 5: the review reads all three.
+    let mut p = showing_of_three();
+    let out = p.on_page(&area(json!({"op": "route", "route": "review"})));
+    assert_eq!(state_of(&out)["areaData"]["route"], "review");
+    assert_eq!(state_of(&out)["areaData"]["queue"], json!([]));
+    let reads: Vec<(String, u32)> = calls(&out)
+        .iter()
+        .map(|c| {
+            assert_eq!(c.op, "chat.page");
+            assert_eq!(c.args["limit"], 200);
+            (c.args["chat"].as_str().unwrap().to_string(), c.tag.unwrap())
+        })
+        .collect();
+    let mut chats: Vec<&str> = reads.iter().map(|(c, _)| c.as_str()).collect();
+    chats.sort_unstable();
+    assert_eq!(chats, ["hub:3", "hub:4", "hub:5"]);
+    let tag = |chat: &str| reads.iter().find(|(c, _)| c == chat).unwrap().1;
+    assert!(
+        calls(&p.on_page(&area(json!({"op": "route", "route": "review"})))).is_empty(),
+        "none read twice at once"
+    );
+
+    // Chat 3 changed nothing: not in the queue.
+    p.on_hub(HubIn::Reply {
+        tag: tag("hub:3"),
+        result: Ok(json!({"items": [{"kind": "agent", "n": 1, "text": "hi"}]})),
+    });
+    // Chat 4 edited a file and ran its tests (and listed files: not a test).
+    let out = p.on_hub(HubIn::Reply {
+        tag: tag("hub:4"),
+        result: Ok(json!({"items": [
+            run(9, "cargo test", "completed"),
+            run(8, "ls -la", "completed"),
+            edit(7, "/w/src/a.rs", "let x = 1;", "let x = 2;", 3),
+        ]})),
+    });
+    let data = state_of(&out)["areaData"].clone();
+    let queue = data["queue"].as_array().unwrap();
+    assert_eq!(queue.len(), 1);
+    assert_eq!(
+        (queue[0]["id"].clone(), queue[0]["files"].clone()),
+        (json!("hub:4"), json!(1))
+    );
+    let r = &data["review"];
+    assert_eq!(r["id"], "hub:4");
+    assert_eq!(r["name"], "Chat 4");
+    assert_eq!(
+        (r["add"].clone(), r["del"].clone(), r["count"].clone()),
+        (json!(1), json!(1), json!(1))
+    );
+    assert!(r["item"].is_null(), "no work item yet: no accept or reopen");
+    assert_eq!(r["files"][0]["dir"], "src/");
+    assert_eq!(r["files"][0]["name"], "a.rs");
+    assert_eq!(
+        r["files"][0]["edits"],
+        json!([{"item": "i7", "index": 0, "long": false, "more": false, "lines": [
+            {"m": "-", "n": 3, "t": "let x = 1;"}, {"m": "+", "n": 3, "t": "let x = 2;"}]}])
+    );
+    assert_eq!(
+        r["tests"],
+        json!([{"cmd": "cargo test", "status": "completed"}])
+    );
+
+    // Chat 5's pages: newest first, to its start; then it is in the queue after Chat 4 (which
+    // did something since).
+    let out = p.on_hub(HubIn::Reply {
+        tag: tag("hub:5"),
+        result: Ok(json!({"items": [edit(20, "/w/b.md", "", "yeni", 1)], "nextBefore": 20})),
+    });
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.page",
+            &json!({"chat": "hub:5", "limit": 200, "before": 20})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"items": [edit(2, "/w/b.md", "eski", "", 1)]})),
+    });
+    let data = state_of(&out)["areaData"].clone();
+    let ids: Vec<&str> = data["queue"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["hub:4", "hub:5"]);
+    assert_eq!(
+        data["review"]["id"], "hub:4",
+        "the queue's first, none picked"
+    );
+
+    // Chat 5 picked: no read again (nothing new).
+    let out = p.on_page(&area(
+        json!({"op": "route", "route": "review", "chat": "hub:5"}),
+    ));
+    assert!(calls(&out).is_empty());
+    let r = state_of(&out)["areaData"]["review"].clone();
+    assert_eq!(r["id"], "hub:5");
+    // Its two edits of b.md, in order.
+    let edits = r["files"][0]["edits"].as_array().unwrap();
+    assert_eq!(edits.len(), 2);
+    assert_eq!(edits[0]["item"], "i2");
+    assert_eq!(edits[1]["item"], "i20");
+
+    // Chat 4 did something: only it is read again, once its turn ended (at work, each part of
+    // its answer makes its lastActivity new).
+    let mut list = p.shell().chats.clone();
+    for c in &mut list {
+        if c["key"] == "hub:4" {
+            c["lastActivity"] = json!(1_700_000_009_000u64);
+        }
+    }
+    assert_eq!(
+        list.iter().find(|c| c["key"] == "hub:4").unwrap()["state"],
+        "running"
+    );
+    assert!(
+        calls(&p.on_hub(HubIn::List(list.clone()))).is_empty(),
+        "not with each part of an answer"
+    );
+    for c in &mut list {
+        if c["key"] == "hub:4" {
+            c["state"] = json!("idle");
+            c["lastActivity"] = json!(1_700_000_009_500u64);
+        }
+    }
+    let out = p.on_hub(HubIn::List(list.clone()));
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].args["chat"], "hub:4");
+
+    // The notes go to Chat 5's agent as one message.
+    let out = p.on_page(&area(json!({"op": "reviewSend", "chat": "hub:5",
+        "text": "İnceleme notlarım:\nb.md:1 — boş kalmasın"})));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "chat.send",
+            &json!({"chat": "hub:5", "text": "İnceleme notlarım:\nb.md:1 — boş kalmasın"})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:5"})),
+    });
+    assert_eq!(apps(&out), vec![&done("chat.send", "hub:5")]);
+
+    // "Sohbete dön": the chats' view, Chat 5 shown; the review reads nothing there.
+    let out = p.on_page(&area(json!({"op": "show", "chat": "hub:5"})));
+    assert_eq!(state_of(&out)["areaData"]["route"], "chat");
+    assert!(apps(&out).contains(&&App::Show("hub:5".into())));
+    for c in &mut list {
+        if c["key"] == "hub:5" {
+            c["lastActivity"] = json!(1_700_000_010_000u64);
+        }
+    }
+    assert!(
+        calls(&p.on_hub(HubIn::List(list)))
+            .iter()
+            .all(|c| c.op != "chat.page"),
+        "no review reads outside it"
+    );
 }

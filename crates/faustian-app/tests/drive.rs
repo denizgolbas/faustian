@@ -6615,9 +6615,19 @@ fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        // A chat of the account: its agent says which models it offers.
-        open_chat(&r)?;
+        // A chat of the account: its agent says which models it offers (the hub has them once
+        // its session is open; the settings read the accounts when they open).
+        let first = open_chat(&r)?;
         let hub = s.client(&rt);
+        hub_page_until(&rt, &hub, &first, |p| {
+            p["meta"]["options"].as_array().is_some_and(|o| {
+                o.iter().any(|x| {
+                    x["choices"]
+                        .as_array()
+                        .is_some_and(|c| c.iter().any(|c| c["value"] == "haiku"))
+                })
+            })
+        })?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let wait = |selector: &str, text: Option<&str>| {
             let mut w = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
@@ -6718,6 +6728,88 @@ fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
             Some("aracın varsayılanıyla başlar."),
         )?;
         assert_eq!(card()?.get("defaultModel"), None);
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The settings' "Ajanlar ajan başlatabilsin" with a real hub (g19yb1): on, as v2; off, the hub
+/// keeps it (`reach.set {mayStart: false}`) and a team agent's `start_agent` is refused
+/// `team_start_off`; on again, it is let. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_switch_keeps_agents_from_starting_agents() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let wait = |selector: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector}: {e}; the view: {page}")
+            })
+        };
+        let switch = "#root .fa-sx .fa-sx-start button[role=switch]";
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait(&format!("{switch}[aria-checked=true]:not(:disabled)"))?;
+        let mut n = 0;
+        let mut try_start = |what: &str| -> Result<String, String> {
+            n += 1;
+            let ask = format!(
+                "team-call start_agent {}",
+                json!({"prompt": format!("{what} {n}")})
+            );
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            hub_turn_answer(&rt, &hub, &a, &ask)
+        };
+
+        // Off: kept by the hub; an agent starts none.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&format!("{switch}[aria-checked=false]:not(:disabled)"))?;
+        let got = rt
+            .block_on(hub.call_raw("reach.get", json!({})))
+            .map_err(|e| format!("reach.get: {e}"))?;
+        assert_eq!(got["mayStart"], false, "{got}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-maystart.png")}),
+            )?;
+        }
+        let answer = try_start("off")?;
+        assert!(answer.contains("refused: team_start_off"), "{answer}");
+
+        // On again: it starts.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&format!("{switch}[aria-checked=true]:not(:disabled)"))?;
+        let answer = try_start("on")?;
+        assert!(!answer.contains("refused"), "{answer}");
         rt.block_on(hub.close());
         Ok(())
     })();
@@ -9804,7 +9896,7 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
 }
 
 /// The rail (design/'s `rail()`): "+ Yeni ajan" and the search on top, the places "Ajanlar"
-/// (here), "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
+/// (here), "İnceleme", "Projeler" and "Geçmiş", the chats under their project's name with its count, each signed-in
 /// account's use at the foot ("—" before its agents said it), and the hub's line once the
 /// window said where it is (`shell.pageMsg {page: "hub"}`): ready, or lost with the window's
 /// words.
@@ -9835,7 +9927,12 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
         assert_eq!(rail["top"], "+ Yeni ajan", "{rail}");
         assert_eq!(
             rail["places"],
-            json!([["Ajanlar", "page"], ["Projeler", null], ["Geçmiş", null]]),
+            json!([
+                ["Ajanlar", "page"],
+                ["İnceleme", null],
+                ["Projeler", null],
+                ["Geçmiş", null]
+            ]),
             "{rail}"
         );
         // The chat is under its project, with the project's count.
@@ -10212,7 +10309,12 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
         )?;
         assert_eq!(
             places,
-            json!([["Ajanlar", null], ["Projeler", "page"], ["Geçmiş", null]])
+            json!([
+                ["Ajanlar", null],
+                ["İnceleme", null],
+                ["Projeler", "page"],
+                ["Geçmiş", null]
+            ])
         );
 
         // A project's items, drawn where the view is.
@@ -11129,6 +11231,112 @@ fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
     r.end(steps, "quit");
 }
 
+/// The rail's "İnceleme" (v2's review page; the shell pane's `areaData.queue` and `review` from
+/// the open chats' `chat.page`): a chat whose agent edited a file in its folder is in the
+/// queue, its changes drawn line by line within its folder; a note left on a line goes to its
+/// agent with "Ajana gönder" (`chat.send`), and "Sohbete dön" shows the chat again, the note in
+/// its transcript. A picture of the review goes to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`review.png`).
+#[test]
+fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
+    let s = Scratch::new();
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "edit-here")?;
+        drawn(&r, "topla.py")?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} with {text:?}: {e}"))
+        };
+        let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
+                "timeout_ms": 20000}),
+        )?;
+        let page = "#root .ajan.rv.fa-rvpage";
+        // The queue: the chat, its one file; the review: the file within the chat's folder,
+        // its new lines.
+        wait(&format!("{page} .rv-list .qi.on"), "1 dosya")?;
+        wait(&format!("{page} .rv-cen .aj-dh .f"), "src/topla.py")?;
+        wait(
+            &format!("{page} .rv-cen .diff .code .add"),
+            "def topla(a, b):",
+        )?;
+        let marked = shell(&format!(
+            "return document.querySelector('{}').getAttribute('aria-current');",
+            place("chat").replace('"', "\\\"")
+        ))?;
+        assert!(marked.is_null(), "\"Ajanlar\" is not marked: {marked}");
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("review.png")}),
+        )?;
+
+        // A note on its first line, then "Ajana gönder": the agent gets it.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{page} .rv-cen .diff .code .add")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{page} .thread.edit textarea"),
+                "timeout_ms": 20000}),
+        )?;
+        let added = shell(&format!(
+            "const t = document.querySelector('{page} .thread.edit textarea'); \
+             t.value = 'Türünü de yaz'; \
+             const b = [...document.querySelectorAll('{page} .thread.edit button')] \
+               .find(b => b.textContent === 'Yorum ekle'); \
+             if (!b) return 'none'; b.click(); return 'added';"
+        ))?;
+        assert_eq!(added, "added");
+        wait(&format!("{page} .rv-cen .thread"), "Türünü de yaz")?;
+        let after = r.seq()?;
+        let sent = shell(&format!(
+            "const b = [...document.querySelectorAll('{page} .decide button')] \
+               .find(b => b.textContent.startsWith('Ajana gönder')); \
+             if (!b || b.disabled) return b ? 'disabled' : 'none'; \
+             const said = b.textContent; b.click(); return said;"
+        ))?;
+        assert_eq!(sent, "Ajana gönder · 1 yorum");
+        let call = r.event("chat_call", after)?;
+        assert_eq!(call["method"], "chat.send", "{call}");
+        assert_eq!(call["chat"], chat.as_str(), "{call}");
+        assert!(call["error"].is_null(), "{call}");
+
+        // "Sohbete dön": the chats' view, the chat shown with the note.
+        let back = shell(&format!(
+            "const b = [...document.querySelectorAll('{page} .decide button')] \
+               .find(b => b.textContent === 'Sohbete dön'); \
+             if (!b) return 'none'; b.click(); return 'back';"
+        ))?;
+        assert_eq!(back, "back");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("chat")),
+                "timeout_ms": 20000}),
+        )?;
+        drawn(&r, "topla.py:1 — Türünü de yaz")?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
 /// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
 /// as its avatar with its state's dot, and the chat beside it. A click in its search widens it
@@ -11194,10 +11402,14 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
             }
             at = got["event"]["seq"].as_u64().ok_or("no seq")?;
         }
-        assert_eq!(narrow["words"], json!([false, false, false]), "{narrow}");
+        assert_eq!(
+            narrow["words"],
+            json!([false, false, false, false]),
+            "{narrow}"
+        );
         assert_eq!(
             narrow["names"],
-            json!(["Ajanlar", "Projeler", "Geçmiş"]),
+            json!(["Ajanlar", "İnceleme", "Projeler", "Geçmiş"]),
             "{narrow}"
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
@@ -11215,10 +11427,64 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         assert_eq!(back, 56, "the rail once its search is left");
         let wide = rail(1000.0)?;
         assert_eq!(wide["w"], 240, "{wide}");
-        assert_eq!(wide["words"], json!([true, true, true]), "{wide}");
+        assert_eq!(wide["words"], json!([true, true, true, true]), "{wide}");
         assert_eq!(wide["dot"], "none fa-rdot dot done", "{wide}");
         assert_eq!(wide["row"], Value::Null, "{wide}");
         r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A long streamed answer does not draw the shell's page again with each of its parts (the
+/// hub's list comes every 150 ms then, each row's `lastActivity` new): the nodes added to the
+/// page's `#root` while 100 lines stream stay few (Uşak 95's measure: the page grew from 48 MB to
+/// 55–83 MB; Uşak 101's count: 3 360 nodes for 200 lines).
+#[test]
+fn a_streaming_answer_does_not_draw_the_shells_page_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // Each added node counted, under the page's column it went into.
+        shell(
+            "window.__added = {}; \
+             const count = (n) => { let k = 1; const w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT); while (w.nextNode()) k++; return k; }; \
+             window.__obs = new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { \
+               if (n.nodeType !== 1) continue; \
+               const page = n.closest ? n.closest('#root > .ajanlar') : null; \
+               let col = 'root'; \
+               if (page) { const c = [...page.children].find((x) => x === n || x.contains(n)); \
+                 col = c ? (c.className || c.tagName).split(' ').slice(0, 2).join('.') : 'page'; } \
+               window.__added[col] = (window.__added[col] || 0) + count(n); } }); \
+             window.__obs.observe(document.querySelector('#root'), { childList: true, subtree: true }); \
+             return true;",
+        )?;
+        let total = |added: &Value| -> u64 {
+            added
+                .as_object()
+                .map(|o| o.values().filter_map(Value::as_u64).sum())
+                .unwrap_or(0)
+        };
+        // The turn's start is drawn (its row at work, its title); then 60 lines more add
+        // nothing to the page but what a row's time or state change would.
+        send(&r, "slow")?;
+        drawn(&r, "slow line 40")?;
+        let start = shell("const a = window.__added; window.__added = {}; return a;")?;
+        drawn(&r, "slow line 100")?;
+        let added = shell("window.__obs.disconnect(); return window.__added;")?;
+        eprintln!(
+            "added: to line 40 {} {start}; lines 40 to 100 {} {added}",
+            total(&start),
+            total(&added)
+        );
+        assert!(
+            total(&added) < 200,
+            "the page was drawn again as the answer streamed: {added} (to line 40: {start})"
+        );
+        r.call("key", json!({"keys": "escape"}))?;
         Ok(())
     })();
     r.end(steps, "quit");

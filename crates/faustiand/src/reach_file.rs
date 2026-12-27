@@ -1,11 +1,13 @@
 //! The user's reach setting ([`crate::reach::Reach`]) on disk: `<root>/reach.json`, a 0600 file
 //! written through a temporary file and a rename ([`crate::private_file`]),
-//! `{"v": 1, "reach": "ask" | "linked" | "all", "always": [["hub:1", "hub:3"], …]}`: the setting,
-//! and the pairs of chats the user let reach each other for good ("Always allow" on a card:
-//! the file is the user's to read and change). Only the app's own connection (role `ui`) changes
+//! `{"v": 1, "reach": "ask" | "linked" | "all", "always": [["hub:1", "hub:3"], …], "mayStart":
+//! true}`: the setting, the pairs of chats the user let reach each other for good ("Always
+//! allow" on a card: the file is the user's to read and change), and whether agents may start
+//! agents (v2's `faustian.mcp.agentsMayStart`, on unless the user turned it off). Only the app's own connection (role `ui`) changes
 //! it (`reach.set`, a card's answer): no agent, no MCP tool and no CLI does. A file that is
-//! missing, unreadable or says something else is the default (`ask`, no pairs): a broken file
-//! never lets an agent reach more. One that is there but cannot be read is not written over
+//! missing is the default (`ask`, no pairs, agents may start agents); one unreadable or that says
+//! something else is `ask`, no pairs and no agent starting agents: a broken file never lets an
+//! agent do more. One that is there but cannot be read is not written over
 //! ([`SaveError::Unreadable`]): it stays as it is for the user to see.
 
 use crate::reach::Reach;
@@ -29,10 +31,22 @@ pub fn pair(a: &str, b: &str) -> Pair {
 }
 
 /// What the file says.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Saved {
     pub reach: Reach,
     pub always: BTreeSet<Pair>,
+    /// Agents may start agents (`start_agent`); v2's default is on.
+    pub may_start: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Saved {
+            reach: Reach::default(),
+            always: BTreeSet::new(),
+            may_start: true,
+        }
+    }
 }
 
 /// What the file says: none when it is not there; an error when it is there but cannot be read
@@ -60,12 +74,28 @@ fn read(root: &Path) -> Result<Option<Saved>, String> {
             _ => None,
         })
         .collect();
-    Ok(Some(Saved { reach, always }))
+    // Not said: on, as v2; said as anything but true or false: off.
+    let may_start = match v.get("mayStart") {
+        None => true,
+        Some(m) => m.as_bool() == Some(true),
+    };
+    Ok(Some(Saved {
+        reach,
+        always,
+        may_start,
+    }))
 }
 
-/// What the file says; the default when it says nothing.
+/// What the file says; the default when it is not there; when it cannot be read, the default
+/// with no agent starting agents.
 pub fn load(root: &Path) -> Saved {
-    read(root).ok().flatten().unwrap_or_default()
+    match read(root) {
+        Ok(saved) => saved.unwrap_or_default(),
+        Err(_) => Saved {
+            may_start: false,
+            ..Saved::default()
+        },
+    }
 }
 
 #[derive(Debug)]
@@ -83,9 +113,9 @@ pub fn save(root: &Path, saved: &Saved) -> Result<(), SaveError> {
         .iter()
         .map(|(a, b)| [a.as_str(), b.as_str()])
         .collect();
-    let body =
-        serde_json::to_vec_pretty(&json!({"v": 1, "reach": saved.reach.word(), "always": always}))
-            .map_err(|e| SaveError::Io(e.into()))?;
+    let body = serde_json::to_vec_pretty(&json!({"v": 1, "reach": saved.reach.word(),
+        "always": always, "mayStart": saved.may_start}))
+    .map_err(|e| SaveError::Io(e.into()))?;
     crate::private_file::write_private(&root.join(FILE), &body).map_err(SaveError::Io)
 }
 
@@ -97,6 +127,7 @@ mod tests {
         Saved {
             reach,
             always: always.iter().map(|(a, b)| pair(a, b)).collect(),
+            may_start: true,
         }
     }
 
@@ -129,9 +160,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(load(&root), with(Reach::Ask, &[("hub:4", "hub:5")]));
+        // Agents starting agents: on unless the file says false; off when it says anything else.
+        assert!(load(&root).may_start, "not said: on");
+        let off = Saved {
+            may_start: false,
+            ..with(Reach::Ask, &[])
+        };
+        save(&root, &off).unwrap();
+        assert_eq!(load(&root), off);
+        let v: Value = serde_json::from_slice(&std::fs::read(root.join(FILE)).unwrap()).unwrap();
+        assert_eq!(v["mayStart"], false);
+        std::fs::write(root.join(FILE), r#"{"reach": "ask", "mayStart": "yes"}"#).unwrap();
+        assert!(!load(&root).may_start, "not true or false: off");
+        // A broken file: ask, no pairs, and no agent starts agents.
         for broken in ["", "{", r#"{"reach": "everything"}"#, r#"{"reach": 1}"#] {
             std::fs::write(root.join(FILE), broken).unwrap();
-            assert_eq!(load(&root), Saved::default(), "{broken:?}");
+            assert_eq!(load(&root), off, "{broken:?}");
             // Not written over: it stays for the user to see.
             assert!(
                 matches!(

@@ -238,6 +238,14 @@ enum Waiting {
         pages: u32,
         at: Value,
     },
+    /// `chat.page`s of an open chat for the review, newest first: the items with diffs and the
+    /// commands run so far, the pages read, and the chat's `lastActivity` when it began.
+    Review {
+        chat: String,
+        items: Vec<Value>,
+        pages: u32,
+        at: u64,
+    },
 }
 
 /// The most `chat.page`s (of 200 items) read for a chat's changed files.
@@ -850,13 +858,20 @@ impl ShellPane {
             out = self.state().into_iter().collect();
             out.extend(self.read_accounts_again());
         }
-        // The settings open without what their last change said, and read the setting again.
+        // The settings open without what their last change said, and read the setting again,
+        // and the accounts: the models an account's agents offered may have come since the list
+        // was read (the hub says no accounts.changed for them).
         if route == Route::Settings {
             if self.shell.settings.busy.is_none() {
                 self.shell.settings.note = None;
             }
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
+            out.extend(self.read_accounts_again());
+        }
+        // The review reads what each open chat changed, the ones that did something since.
+        if route == Route::Review {
+            out.extend(self.read_reviews());
         }
         // The projects are read again each time the view opens (the hub says no change yet).
         if route == Route::Projects {
@@ -868,6 +883,73 @@ impl ShellPane {
             ));
         }
         out
+    }
+
+    /// The review's reads (`chat.page`, [`Waiting::Review`]) of the open chats not read since
+    /// they last did something, none twice at once; the reads of chats no longer open are
+    /// dropped. A chat at work that was read is read again when its turn ends, not with each
+    /// part of its answer (its `lastActivity` is new every 150 ms then). Nothing outside the
+    /// review.
+    fn read_reviews(&mut self) -> Vec<Out> {
+        if self.shell.route != Route::Review {
+            return vec![];
+        }
+        let open: Vec<(String, u64, bool)> = self
+            .shell
+            .chats
+            .iter()
+            .filter_map(|c| {
+                let key = c["key"].as_str()?.to_string();
+                let busy = matches!(
+                    c["state"].as_str(),
+                    Some("starting" | "running" | "permission")
+                );
+                Some((key, c["lastActivity"].as_u64().unwrap_or(0), busy))
+            })
+            .collect();
+        self.shell
+            .review
+            .read
+            .retain(|(k, _, _)| open.iter().any(|(o, _, _)| o == k));
+        let mut out = Vec::new();
+        for (chat, at, busy) in open {
+            let read = self
+                .shell
+                .review
+                .read
+                .iter()
+                .any(|(k, a, _)| *k == chat && (*a == at || busy));
+            let out_now = self
+                .waiting
+                .iter()
+                .any(|(_, w)| matches!(w, Waiting::Review { chat: c, .. } if *c == chat));
+            if read || out_now {
+                continue;
+            }
+            let args = json!({ "chat": chat, "limit": 200 });
+            let why = Waiting::Review {
+                chat,
+                items: Vec::new(),
+                pages: 1,
+                at,
+            };
+            out.push(self.call("chat.page", args, why));
+        }
+        out
+    }
+
+    /// The folders a chat's agent may name its paths from: its own (the home with none) as
+    /// said, then its real path (macOS's `/tmp` is `/private/tmp`).
+    fn cwds_of(&self, chat: &str) -> (String, String) {
+        let cwd = match self.row(chat)["folder"].as_str() {
+            Some(f) if !f.is_empty() => f.to_string(),
+            _ => self.home.clone().unwrap_or_default(),
+        };
+        let real = std::fs::canonicalize(&cwd)
+            .ok()
+            .and_then(|p| p.to_str().map(str::to_string))
+            .unwrap_or_default();
+        (cwd, real)
     }
 
     /// `reach.get` for the settings, unless one is already out (its answer is the newest).
@@ -1065,7 +1147,11 @@ impl ShellPane {
             _ => Ask::Nothing,
         };
         match ask {
-            Ask::Show(chat) => self.show(&chat),
+            // A row clicked, or "Sohbete dön": the chats' view, from any other.
+            Ask::Show(chat) => {
+                self.shell.route = Route::Chat;
+                self.show(&chat)
+            }
             Ask::NewAgent => {
                 // A dialog opened anew has no files: the last one's images go.
                 self.attachments = Attachments::default();
@@ -1143,6 +1229,18 @@ impl ShellPane {
                 Waiting::TeamStop(chat),
             )],
             Ask::Route(r) => self.route(r),
+            Ask::ReviewPick(chat) => {
+                if chat.is_some() {
+                    self.shell.review.pick = chat;
+                }
+                self.route(Route::Review)
+            }
+            // The notes go as one message; the page forgets them once sent.
+            Ask::ReviewSend { chat, text } => vec![self.call(
+                "chat.send",
+                json!({ "chat": chat, "text": text }),
+                Waiting::Continue(chat.clone()),
+            )],
             // One at a time; the view says it is being added, then which, or why not.
             Ask::AccountAdd(label) => {
                 let view = &self.shell.accounts_view;
@@ -1203,6 +1301,16 @@ impl ShellPane {
                     json!({ "chats": [a, b] }),
                     Waiting::ReachUnlink([a, b]),
                 ));
+                out
+            }
+            Ask::ReachMayStart(on) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "mayStart": on }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("reach.set", json!({ "mayStart": on }), Waiting::ReachSet));
                 out
             }
             Ask::AccountModel(id, model) => {
@@ -1409,6 +1517,7 @@ impl ShellPane {
                 if ended {
                     out.extend(self.read_accounts_again());
                 }
+                out.extend(self.read_reviews());
                 out
             }
             HubIn::Gone(chat) => self.hide(&chat),
@@ -1530,14 +1639,7 @@ impl ShellPane {
                         }
                         // A chat with no folder works in the home. Its agent says its paths
                         // from the real folder it works in, which may be another path for it.
-                        let cwd = match self.row(&chat)["folder"].as_str() {
-                            Some(f) if !f.is_empty() => f.to_string(),
-                            _ => self.home.clone().unwrap_or_default(),
-                        };
-                        let real = std::fs::canonicalize(&cwd)
-                            .ok()
-                            .and_then(|p| p.to_str().map(str::to_string))
-                            .unwrap_or_default();
+                        let (cwd, real) = self.cwds_of(&chat);
                         self.shell.detail = state::detail(
                             &chat,
                             state::changes(&items, &[&cwd, &real]),
@@ -1548,6 +1650,49 @@ impl ShellPane {
                     }
                     // Not read: tried again when the chat next changes.
                     (Waiting::Changes { .. }, Err(_)) => vec![],
+                    (
+                        Waiting::Review {
+                            chat,
+                            mut items,
+                            pages,
+                            at,
+                        },
+                        Ok(page),
+                    ) => {
+                        let got = page["items"].as_array().into_iter().flatten();
+                        items.extend(
+                            got.filter(|i| {
+                                i["toolKind"] == "execute"
+                                    || i["diffs"].as_array().is_some_and(|d| !d.is_empty())
+                            })
+                            .cloned(),
+                        );
+                        if let Some(before) = page["nextBefore"].as_u64()
+                            && pages < CHANGES_PAGES_MAX
+                        {
+                            let args = json!({ "chat": chat, "limit": 200, "before": before });
+                            let more = Waiting::Review {
+                                chat,
+                                items,
+                                pages: pages + 1,
+                                at,
+                            };
+                            return vec![self.call("chat.page", args, more)];
+                        }
+                        // Pages come newest first: the review reads them in order.
+                        items.sort_by_key(|i| i["n"].as_u64().unwrap_or(0));
+                        let (cwd, real) = self.cwds_of(&chat);
+                        let review = state::review_of(&items, &[&cwd, &real]);
+                        let read = &mut self.shell.review.read;
+                        read.retain(|(k, _, _)| *k != chat);
+                        read.push((chat, at, review));
+                        match self.shell.route {
+                            Route::Review => self.state().into_iter().collect(),
+                            _ => vec![],
+                        }
+                    }
+                    // Not read: tried again with the next list.
+                    (Waiting::Review { .. }, Err(_)) => vec![],
                     (Waiting::Places, Ok(v)) => {
                         self.shell.places = state::hub_places(&v);
                         self.shell.worktrees =
@@ -1657,6 +1802,7 @@ impl ShellPane {
                         if let Some(now) = settings.reach.as_mut() {
                             now["reach"] = v["reach"].clone();
                             now["always"] = v["always"].clone();
+                            now["mayStart"] = v["mayStart"].clone();
                         }
                         self.state().into_iter().collect()
                     }

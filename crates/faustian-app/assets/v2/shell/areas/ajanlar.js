@@ -479,7 +479,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
       return p;
     };
-    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    nav.append(place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review'), place('review', 'İnceleme', 'file', data.route === 'review'), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -781,6 +781,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (c && !frames.has(c.id) && !asked.has(c.id)) { asked.add(c.id); post({ op: 'frame', chat: c.id }); }
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
+    // The row as its column draws it: its time as said ("şimdi"), not the hub's lastActivity,
+    // which is new with each part of a streamed answer (the column is not drawn again for it).
+    const drawn = c && { ...c, last: ago(c.last || c.since), since: undefined };
     // Chats in panes (the window's ⌘\\, `panes`): a page of their own, as design/'s grid has no
     // right panel.
     const p = data.panes;
@@ -789,13 +792,13 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const heads = list.map((x) => [x.id, x.name, x.title, x.color, x.toolName, x.account, x.model, x.state, headState(x).textContent]);
       const keys = [
         railKey(s),
-        JSON.stringify([p, heads, p.layout === 'focus' ? [c, d && d.branch, d && d.reach, d && d.level, frames.has(c.id)] : null]),
+        JSON.stringify([p, heads, p.layout === 'focus' ? [drawn, d && d.branch, d && d.reach, d && d.level, frames.has(c.id)] : null]),
       ];
       return columns('panes', 'ajan fa-panes', [() => inbox(s), () => panesColumn(s, list, p)], keys);
     }
     const keys = [
       railKey(s),
-      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
+      JSON.stringify([drawn, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, null), () => contextColumn(c)], keys);
@@ -1129,11 +1132,11 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     return col;
   }
 
-  function reviewPage() {
+  function reviewPage(s) {
     const r = data.review;
     const queue = data.queue || [];
-    const keys = [JSON.stringify([queue, r && r.id, r && r.item, data.chat]), JSON.stringify([r, reviewTab, [...(comments.get(r && r.id) || [])].length, commentAt, reviewTab === 'preview' ? [shownPreview, [...previews.values()].map((x) => x.at)] : 0]), JSON.stringify([r && [r.id, r.tests, r.files.map((x) => [x.path, x.add, x.del]), r.more], data.detail && data.detail.files, [...previews.values()].map((x) => x.at)])];
-    return columns('review', 'rv', [() => reviewList(queue, r), () => reviewCenter(r), () => reviewRight(r)], keys);
+    const keys = [railKey(s), JSON.stringify([queue, r && r.id, r && r.item, data.chat]), JSON.stringify([r, reviewTab, [...(comments.get(r && r.id) || [])].length, commentAt, reviewTab === 'preview' ? [shownPreview, [...previews.values()].map((x) => x.at)] : 0])];
+    return columns('review', 'ajan rv fa-rvpage', [() => inbox(s), () => reviewList(queue, r), () => reviewCenter(r)], keys);
   }
 
   document.addEventListener('keydown', (e) => {
@@ -1929,7 +1932,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     state = s;
     data = areaData || {};
     let page;
-    if (data.route === 'review') { page = reviewPage(); }
+    if (data.route === 'review') { page = reviewPage(s); }
     else if (data.route === 'history') { page = historyPage(); }
     else if (data.route === 'projects') { page = projectsPage(s); }
     else if (data.route === 'accounts') { page = accountsPage(s); }

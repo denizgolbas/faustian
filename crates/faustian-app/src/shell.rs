@@ -90,6 +90,8 @@ pub fn asset(path: &str) -> Option<Asset> {
         // The settings beside the rail (⌘,): whom agents may reach.
         "/shell/settings.js" => (JS, include_bytes!("../assets/shell/settings.js")),
         "/shell/settings.css" => (CSS, include_bytes!("../assets/shell/settings.css")),
+        // The review beside the rail: its columns.
+        "/shell/review.css" => (CSS, include_bytes!("../assets/shell/review.css")),
         // The rail as a 56 px strip of icons under 960 px (design/'s narrow rail).
         "/shell/rail.css" => (CSS, include_bytes!("../assets/shell/rail.css")),
         "/shell/team.css" => (CSS, include_bytes!("../assets/shell/team.css")),

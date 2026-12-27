@@ -1890,7 +1890,7 @@
       "cli": {
         "none": "the app's settings; the user's setting, not the CLI's"
       },
-      "description": "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file. chats: the names of the chats in those pairs, each with whether it is closed (a deleted chat's pairs go with it), so a closed one is named too.",
+      "description": "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json). always: the pairs of chats the user let reach each other for good (a card's \"Always allow\"), kept in the same file. chats: the names of the chats in those pairs, each with whether it is closed (a deleted chat's pairs go with it), so a closed one is named too. mayStart: whether agents may start agents (start_agent), kept in the same file.",
       "args": {
         "type": "object",
         "properties": {},
@@ -1908,6 +1908,10 @@
               "all"
             ],
             "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
+          },
+          "mayStart": {
+            "type": "boolean",
+            "description": "Agents may start agents (start_agent; Settings, \"Ajanlar ajan başlatabilsin\"): on unless the user turned it off; off while the file cannot be read."
           },
           "always": {
             "type": "array",
@@ -1946,6 +1950,7 @@
         "required": [
           "reach",
           "always",
+          "mayStart",
           "chats"
         ]
       }
@@ -1960,7 +1965,7 @@
       "cli": {
         "none": "the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"
       },
-      "description": "Changes the user's setting for whom agents may reach (reach.get), saved at once. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+      "description": "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or both, saved at once; one of them at least (else BAD_ARGS). Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
       "args": {
         "type": "object",
         "properties": {
@@ -1972,11 +1977,13 @@
               "all"
             ],
             "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
+          },
+          "mayStart": {
+            "type": "boolean",
+            "description": "Whether agents may start agents (start_agent): off, an agent's start_agent is refused team_start_off."
           }
         },
-        "required": [
-          "reach"
-        ],
+        "required": [],
         "additionalProperties": false
       },
       "data": {
@@ -1991,6 +1998,10 @@
             ],
             "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
           },
+          "mayStart": {
+            "type": "boolean",
+            "description": "Agents may start agents (start_agent; Settings, \"Ajanlar ajan başlatabilsin\"): on unless the user turned it off; off while the file cannot be read."
+          },
           "always": {
             "type": "array",
             "items": {
@@ -2004,7 +2015,8 @@
         },
         "required": [
           "reach",
-          "always"
+          "always",
+          "mayStart"
         ]
       }
     },
@@ -2047,6 +2059,10 @@
             ],
             "description": "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking."
           },
+          "mayStart": {
+            "type": "boolean",
+            "description": "Agents may start agents (start_agent; Settings, \"Ajanlar ajan başlatabilsin\"): on unless the user turned it off; off while the file cannot be read."
+          },
           "always": {
             "type": "array",
             "items": {
@@ -2060,7 +2076,8 @@
         },
         "required": [
           "reach",
-          "always"
+          "always",
+          "mayStart"
         ]
       }
     },

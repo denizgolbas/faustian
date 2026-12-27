@@ -4,7 +4,7 @@
 //! the home unless it works there); the new chat says who started it and its first message
 //! is the starter's. A chat starts only a few, a chain is short, the hub keeps only so many
 //! open, and a chat whose starter is closed starts none. The user turns a chat's team off, and
-//! stops a team down its chain.
+//! stops a team down its chain; with agents starting agents off in the settings, none starts.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -596,5 +596,48 @@ async fn an_agent_starts_one_with_its_name_and_settings_never_a_mode_that_acts_w
     assert!(refused(&r, "nickname_taken"), "{r}");
     let rows = c.call_raw("chats.list", json!({})).await.unwrap();
     assert_eq!(rows.as_array().unwrap().len(), 3, "nothing made: {rows}");
+    stop(c, &root).await;
+}
+
+/// Settings' "Ajanlar ajan başlatabilsin" off (`reach.set {mayStart: false}`, the app's own
+/// connection only): an agent's start_agent is refused `team_start_off`, and nothing starts;
+/// on again, it starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+    let mut ui = opts(&root);
+    ui.link.role = faustian_proto::Role::Ui;
+    let app = HubClient::connect(ui).await.unwrap();
+    // Only the app turns it off: this connection is not the app.
+    assert!(
+        c.call_raw("reach.set", json!({"mayStart": false}))
+            .await
+            .is_err()
+    );
+    app.call_raw("reach.set", json!({"mayStart": false}))
+        .await
+        .unwrap();
+    let open = || async {
+        c.call_raw("chats.list", json!({}))
+            .await
+            .unwrap()
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let before = open().await;
+    let r = said(&c, &a, &start_agent(json!({"prompt": "hello child"}))).await;
+    assert!(refused(&r, "team_start_off"), "{r}");
+    assert_eq!(open().await, before, "nothing started");
+
+    app.call_raw("reach.set", json!({"mayStart": true}))
+        .await
+        .unwrap();
+    let r = said(&c, &a, &start_agent(json!({"prompt": "hello again"}))).await;
+    started(&r);
+    app.close().await;
     stop(c, &root).await;
 }

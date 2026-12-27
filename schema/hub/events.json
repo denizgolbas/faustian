@@ -71,7 +71,7 @@
       "required": ["accounts"]
     },
     "ReachChanged": {
-      "description": "event reach.changed: the user's reach setting or its always pairs changed (reach.set, a card's \"Always allow\", reach.unlink, or a deleted chat's pairs going with it); reach and always are what reach.get gives now.",
+      "description": "event reach.changed: the user's reach setting or its always pairs changed (reach.set, a card's \"Always allow\", reach.unlink, or a deleted chat's pairs going with it), or whether agents may start agents; reach, always and mayStart are what reach.get gives now.",
       "type": "object",
       "x-event": "reach.changed",
       "properties": {
@@ -80,9 +80,10 @@
           "type": "array",
           "items": { "type": "array", "items": { "type": "string" } },
           "description": "Two chats' keys each, the smaller first."
-        }
+        },
+        "mayStart": { "type": "boolean", "description": "Agents may start agents." }
       },
-      "required": ["reach", "always"]
+      "required": ["reach", "always", "mayStart"]
     },
     "TermOutput": {
       "description": "event term.output (term.subscribe): output bytes from offset at. On a framed connection a binary frame whose header has t: term.output, sub, seq, term and at, and whose body is the bytes; on NDJSON an event with data in base64. seq is at plus the bytes' length.",

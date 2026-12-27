@@ -211,7 +211,17 @@ again. v2 itself (`main`) is not touched.
   draws them from the shell pane's `areaData.settings` (the reach setting, `reachSet {reach}`,
   and the pairs always allowed, `reachUnlink {chats}`); Escape goes back to the chats, and the
   rail's "Ajanlar" is not marked while they show. v2 had no settings page in the agents area.
+- `areas/ajanlar.js`, the review beside the rail: the rail's place "İnceleme" (`route review`)
+  between "Ajanlar" and "Projeler", and "Ajanlar" not marked while it shows; `reviewPage(s)` lays
+  out the rail, the queue and the picked chat's changes (the page `ajan rv fa-rvpage`, its
+  columns in the app's own `assets/shell/review.css`), as design/'s "İnceleme": v2's right
+  column (`reviewRight`, its preview, tests and files again) is not drawn. The shell pane fills
+  `areaData.queue` and `areaData.review` from the open chats' `chat.page` diffs and commands, and
+  `reviewSend` goes to the agent as `chat.send`; no work item is said yet (`review.item` null).
 - `areas/ajanlar.js`, the narrow rail (the app's own `assets/shell/rail.css`, under 960 px): each
   chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
   avatar), and the rail gets `fa-wide` while its search has focus or a query, or a row's menu is
   open, so the rail is wide again then. v2's rail went to a row above the chat under 900 px.
+- `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
+  it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
+  part of a streamed answer: v2 drew the column again every 150 ms then (726 nodes for 60 lines).

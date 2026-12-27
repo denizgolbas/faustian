@@ -74,18 +74,20 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
-        json!({"reach": "ask", "always": [], "chats": []}),
-        "the default asks the user"
+        json!({"reach": "ask", "always": [], "chats": [], "mayStart": true}),
+        "the default asks the user, and agents may start agents"
     );
 
     for role in [Role::Cli, Role::Client, Role::Mcp] {
         let c = HubClient::connect(opts(&root, role)).await.unwrap();
-        let r = c.call_raw("reach.set", json!({"reach": "all"})).await;
-        assert_eq!(
-            refusal(r),
-            (Some(ErrorCode::Refused), json!("reach_ui_only")),
-            "{role:?}"
-        );
+        for args in [json!({"reach": "all"}), json!({"mayStart": false})] {
+            let r = c.call_raw("reach.set", args.clone()).await;
+            assert_eq!(
+                refusal(r),
+                (Some(ErrorCode::Refused), json!("reach_ui_only")),
+                "{role:?} {args}"
+            );
+        }
         // Reading it is not changing it.
         let got = c.call_raw("reach.get", json!({})).await.unwrap();
         assert_eq!(got["reach"], "ask", "{role:?}");
@@ -97,11 +99,27 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
         .call_raw("reach.set", json!({"reach": "everything"}))
         .await;
     assert_eq!(refusal(r).0, Some(ErrorCode::BadArgs));
+    for bad in [json!({}), json!({"mayStart": "no"})] {
+        let r = app.call_raw("reach.set", bad.clone()).await;
+        assert_eq!(refusal(r).0, Some(ErrorCode::BadArgs), "{bad}");
+    }
     let set = app
         .call_raw("reach.set", json!({"reach": "linked"}))
         .await
         .unwrap();
-    assert_eq!(set, json!({"reach": "linked", "always": []}));
+    assert_eq!(
+        set,
+        json!({"reach": "linked", "always": [], "mayStart": true})
+    );
+    // Agents starting agents, on its own: the reach setting stays.
+    let set = app
+        .call_raw("reach.set", json!({"mayStart": false}))
+        .await
+        .unwrap();
+    assert_eq!(
+        set,
+        json!({"reach": "linked", "always": [], "mayStart": false})
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -117,16 +135,20 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
-        json!({"reach": "linked", "always": [], "chats": []}),
+        json!({"reach": "linked", "always": [], "chats": [], "mayStart": false}),
         "kept when the hub starts again"
     );
     stop(app, &root).await;
 
-    // A file that cannot be read is the default, and is not written over.
+    // A file that cannot be read is the default with no agent starting agents, and is not
+    // written over.
     std::fs::write(root.path().join("reach.json"), "{broken").unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
-    assert_eq!(got["reach"], "ask");
+    assert_eq!(
+        (&got["reach"], &got["mayStart"]),
+        (&json!("ask"), &json!(false))
+    );
     let r = app.call_raw("reach.set", json!({"reach": "all"})).await;
     assert_eq!(
         refusal(r),
