@@ -142,10 +142,13 @@ async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
     assert_eq!(w.len(), 1, "{w:?}");
     let mut args = warned.clone();
     args["account"] = json!("claude");
+    // Its card's name for the pane to say, and whether it is the last share (near the limit).
+    args["label"] = json!("Work");
+    args["last"] = json!(false);
     assert_eq!(w[0]["args"], args);
     assert_eq!(
         w[0]["text"],
-        "The \"Work\" account, usage is high: 82% of the 5-hour limit is used (the warning is at 80%). Resets 2028-01-01 00:00 UTC."
+        "The \"Work\" account, usage is high: 82% of the 5-hour limit is used. Resets 2028-01-01 00:00 UTC."
     );
     // The account's other open chat has it too, once; a closed one does not.
     let other = warnings(&c, &open).await;
@@ -166,10 +169,13 @@ async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
     said(&c, &chat, "rate-use:five_hour:0.98").await;
     let w = warnings(&c, &chat).await;
     assert_eq!(w.len(), 2, "once at 95%: {w:?}");
-    assert_eq!(w[1]["args"]["at"], 95);
+    assert_eq!(
+        (&w[1]["args"]["at"], &w[1]["args"]["last"]),
+        (&json!(95), &json!(true))
+    );
     assert_eq!(
         w[1]["text"],
-        "The \"Work\" account, near the limit: 96% of the 5-hour limit is used (the warning is at 95%). Resets 2028-01-01 00:00 UTC."
+        "The \"Work\" account, near the limit: 96% of the 5-hour limit is used. Resets 2028-01-01 00:00 UTC."
     );
     assert_eq!(warnings(&c, &open).await.len(), 2, "the other chat too");
 
@@ -201,12 +207,16 @@ async fn an_account_is_warned_once_at_80_and_once_at_95_percent_of_a_window() {
         (&w[3]["args"]["name"], &w[3]["args"]["at"]),
         (&json!("winWeek"), &json!(50))
     );
+    assert_eq!(
+        w[3]["args"]["last"], false,
+        "one share alone is not the last"
+    );
     // One share alone is the lower one: high use, not near the limit.
     assert!(
         w[3]["text"]
             .as_str()
             .unwrap()
-            .starts_with("The \"Work\" account, usage is high: 60% of the weekly limit is used (the warning is at 50%)."),
+            .starts_with("The \"Work\" account, usage is high: 60% of the weekly limit is used."),
         "{}",
         w[3]
     );
