@@ -11231,3 +11231,57 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
     })();
     r.end(steps, "quit");
 }
+
+/// A long streamed answer does not draw the shell's page again with each of its parts (the
+/// hub's list comes every 150 ms then, each row's `lastActivity` new): the nodes added to the
+/// page's `#root` while 100 lines stream stay few (Uşak 95's measure: the page grew from 48 MB to
+/// 55–83 MB; Uşak 101's count: 3 360 nodes for 200 lines).
+#[test]
+fn a_streaming_answer_does_not_draw_the_shells_page_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // Each added node counted, under the page's column it went into.
+        shell(
+            "window.__added = {}; \
+             const count = (n) => { let k = 1; const w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT); while (w.nextNode()) k++; return k; }; \
+             window.__obs = new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) { \
+               if (n.nodeType !== 1) continue; \
+               const page = n.closest ? n.closest('#root > .ajanlar') : null; \
+               let col = 'root'; \
+               if (page) { const c = [...page.children].find((x) => x === n || x.contains(n)); \
+                 col = c ? (c.className || c.tagName).split(' ').slice(0, 2).join('.') : 'page'; } \
+               window.__added[col] = (window.__added[col] || 0) + count(n); } }); \
+             window.__obs.observe(document.querySelector('#root'), { childList: true, subtree: true }); \
+             return true;",
+        )?;
+        let total = |added: &Value| -> u64 {
+            added
+                .as_object()
+                .map(|o| o.values().filter_map(Value::as_u64).sum())
+                .unwrap_or(0)
+        };
+        // The turn's start is drawn (its row at work, its title); then 60 lines more add
+        // nothing to the page but what a row's time or state change would.
+        send(&r, "slow")?;
+        drawn(&r, "slow line 40")?;
+        let start = shell("const a = window.__added; window.__added = {}; return a;")?;
+        drawn(&r, "slow line 100")?;
+        let added = shell("window.__obs.disconnect(); return window.__added;")?;
+        eprintln!(
+            "added: to line 40 {} {start}; lines 40 to 100 {} {added}",
+            total(&start),
+            total(&added)
+        );
+        assert!(
+            total(&added) < 200,
+            "the page was drawn again as the answer streamed: {added} (to line 40: {start})"
+        );
+        r.call("key", json!({"keys": "escape"}))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

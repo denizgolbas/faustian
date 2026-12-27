@@ -781,6 +781,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (c && !frames.has(c.id) && !asked.has(c.id)) { asked.add(c.id); post({ op: 'frame', chat: c.id }); }
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
+    // The row as its column draws it: its time as said ("şimdi"), not the hub's lastActivity,
+    // which is new with each part of a streamed answer (the column is not drawn again for it).
+    const drawn = c && { ...c, last: ago(c.last || c.since), since: undefined };
     // Chats in panes (the window's ⌘\\, `panes`): a page of their own, as design/'s grid has no
     // right panel.
     const p = data.panes;
@@ -789,13 +792,13 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       const heads = list.map((x) => [x.id, x.name, x.title, x.color, x.toolName, x.account, x.model, x.state, headState(x).textContent]);
       const keys = [
         railKey(s),
-        JSON.stringify([p, heads, p.layout === 'focus' ? [c, d && d.branch, d && d.reach, d && d.level, frames.has(c.id)] : null]),
+        JSON.stringify([p, heads, p.layout === 'focus' ? [drawn, d && d.branch, d && d.reach, d && d.level, frames.has(c.id)] : null]),
       ];
       return columns('panes', 'ajan fa-panes', [() => inbox(s), () => panesColumn(s, list, p)], keys);
     }
     const keys = [
       railKey(s),
-      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
+      JSON.stringify([drawn, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, null), () => contextColumn(c)], keys);

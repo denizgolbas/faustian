@@ -222,3 +222,6 @@ again. v2 itself (`main`) is not touched.
   chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
   avatar), and the rail gets `fa-wide` while its search has focus or a query, or a row's menu is
   open, so the rail is wide again then. v2's rail went to a row above the chat under 900 px.
+- `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
+  it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
+  part of a streamed answer: v2 drew the column again every 150 ms then (726 nodes for 60 lines).
