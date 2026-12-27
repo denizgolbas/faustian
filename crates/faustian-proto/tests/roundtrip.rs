@@ -896,6 +896,28 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         list.description
             .contains("Faustian 2 card's (accounts.json")
     );
+    // "Hesap ekle": a Claude account of its own; its row back.
+    let add = op("accounts.add").unwrap();
+    assert!(add.description.contains("account_exists {id}"));
+    assert_eq!(
+        check_args("accounts.add", Some(&serde_json::json!({"label": "Work"}))),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "accounts.add",
+            Some(&serde_json::json!({"label": "Work", "tool": "codex"}))
+        ),
+        ""
+    );
+    assert_ne!(check_args("accounts.add", Some(&serde_json::json!({}))), "");
+    assert_eq!(
+        check_data(
+            "accounts.add",
+            Some(&serde_json::json!({"account": {"id": "claude-work", "label": "Work"}}))
+        ),
+        ""
+    );
     let older = serde_json::json!({"accounts": []});
     same::<AccountsListData>(&older, "accounts.list without setup");
     assert_eq!(check_data("accounts.list", Some(&older)), "");

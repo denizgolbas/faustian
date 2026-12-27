@@ -239,3 +239,110 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
     );
     stop(c, &root).await;
 }
+
+/// "Hesap ekle" (`accounts.add`): a Claude account of its own, its card written as v2 writes one
+/// beside the others, its folder made; the answer and `accounts.changed` give its row, which says
+/// how to sign in. The same name again is refused, and so is writing over a file that is not a
+/// list of cards.
+#[tokio::test]
+async fn an_account_is_added_with_its_card_and_says_how_to_sign_in() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path()).unwrap();
+    let codex = json!({"id": "codex-default", "tool": "codex", "label": "Codex",
+        "directory": "~/.codex", "isDefault": true});
+    std::fs::write(
+        root.path().join("accounts.json"),
+        serde_json::to_vec(&json!([codex])).unwrap(),
+    )
+    .unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (_, mut events) = c
+        .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
+        .await
+        .unwrap();
+    let r = c
+        .call_raw("accounts.add", json!({"label": " İş Hesabı "}))
+        .await
+        .unwrap();
+    let a = &r["account"];
+    assert_eq!(
+        (&a["id"], &a["label"], &a["signedIn"], &a["color"]),
+        (
+            &json!("claude-is-hesabi"),
+            &json!("İş Hesabı"),
+            &json!(false),
+            &json!("#d97757")
+        ),
+        "{r}"
+    );
+    let folder = root.path().join("accounts/claude-is-hesabi");
+    assert!(
+        a["signIn"]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("claude-is-hesabi")),
+        "{a}"
+    );
+    assert!(folder.is_dir());
+    let cards: Value =
+        serde_json::from_slice(&std::fs::read(root.path().join("accounts.json")).unwrap()).unwrap();
+    assert_eq!(cards[0], codex, "the other card as it was");
+    assert_eq!(cards[1]["directory"], json!(folder.to_string_lossy()));
+
+    // accounts.changed says it, by its name.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let faustian_link::StreamItem::Event(ev) =
+                events.next().await.expect("the stream goes on")
+                && ev.event == "accounts.changed"
+                && ev.data["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a["id"] == "claude-is-hesabi" && a["label"] == "İş Hesabı")
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("accounts.changed with it in time");
+    assert_eq!(account(&c, "claude-is-hesabi").await["label"], "İş Hesabı");
+
+    let refusal = |args: Value| {
+        let c = &c;
+        async move {
+            match c.call_raw("accounts.add", args).await {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(code),
+                    detail,
+                    ..
+                }) => (code, detail.map(Value::Object)),
+                other => panic!("refused, not {other:?}"),
+            }
+        }
+    };
+    use faustian_proto::ErrorCode::{BadArgs, Conflict, Refused};
+    assert_eq!(
+        refusal(json!({"label": "iş hesabı"})).await,
+        (
+            Conflict,
+            Some(json!({"code": "account_exists", "args": {"id": "claude-is-hesabi"}}))
+        )
+    );
+    assert_eq!(refusal(json!({"label": "  "})).await.0, BadArgs);
+    std::fs::write(root.path().join("accounts.json"), "{not a list").unwrap();
+    assert_eq!(
+        refusal(json!({"label": "Other"})).await,
+        (
+            Refused,
+            Some(json!({"code": "accounts_file_unreadable", "args": {"file": "accounts.json"}}))
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("accounts.json")).unwrap(),
+        "{not a list",
+        "not written over"
+    );
+    stop(c, &root).await;
+}
