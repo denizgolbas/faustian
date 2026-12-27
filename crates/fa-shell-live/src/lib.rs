@@ -58,11 +58,12 @@ pub enum ShellIn {
     /// The paths the picker gave after `App::PickFiles`, each with what is there
     /// (`fa_chat_pane::attach::found`): files for the new agent dialog's first message.
     Files(Vec<(String, fa_chat_pane::attach::Found)>),
-    /// Two chats side by side (the shown one, then the one beside it) and the one at work, or
-    /// one again (`chats` empty): the page lays them out ([`ShellPane::panes`]).
+    /// Chats in panes (in their order), the one at work and how they are laid out, or one
+    /// again (`chats` empty): the page lays them out ([`ShellPane::panes`]).
     Panes {
         chats: Vec<String>,
         focused: Option<String>,
+        layout: fa_shell_pane::Layout,
     },
 }
 
@@ -147,7 +148,11 @@ pub async fn run(
                     outs = pane.folder_picked_real(path, git, real)
                 }
                 Some(ShellIn::Files(files)) => outs = pane.files_picked(&files),
-                Some(ShellIn::Panes { chats, focused }) => outs = pane.panes(chats, focused),
+                Some(ShellIn::Panes {
+                    chats,
+                    focused,
+                    layout,
+                }) => outs = pane.panes(chats, focused, layout),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {

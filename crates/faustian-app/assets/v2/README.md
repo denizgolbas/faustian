@@ -39,9 +39,9 @@ again. v2 itself (`main`) is not touched.
 - `shell/shell.js`: `OUTCOME_TAG.not_started` (`['err', 'BAŞLAMADI']`), the card's tag for it;
   `isBusy` counts `not_started` like `limit`. #444
 - `shell/areas/ajanlar.js`, `openNew` and the dialog's "Ekip" row: the switch is off when the
-  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Bu ajan diğer
-  ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir." (without "kendi
-  klasöründe yardımcı ajan başlatabilir" when helpers may not be started). #516
+  dialog opens (`nw.team` false; v2 had it on), and its line says what it gives: "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer." Every
+  agent chat has the tools (#760); the switch puts it on the team's work, so no word of helpers,
+  nor v2's "· yalnız … grubu hesaplarıyla". #516
 - `chat.js`, the queue above the composer: a message another agent of the team sent says who
   sent it after "Sırada" ("Sırada · Chat 2", `meta.queuedFrom[i].name`, in a `b.from`). #549
 - `chat.js`, a notice: when it has a `detail` (an agent that did not start: the agent's own
@@ -84,12 +84,17 @@ again. v2 itself (`main`) is not touched.
   "Alt ajanlar · N" (only when the chat started any), then "Değişen dosyalar · N" with
   "Hepsini incele", or "Bu sohbette değişen dosya yok." as a quiet line (`app.css`). v2's
   "Önizleme" and "Terminal" tabs had nothing behind them in the app and are not drawn.
-- `areas/ajanlar.js`, two chats side by side (the window's ⌘\, the shell pane's
-  `areaData.panes {chats, focused}`): the one beside takes the right panel's place
-  (`sideColumn`, the page `fa-split`), under design/'s pane head (its mark, name, "tool ·
-  account · model" as the shown one's head says it, and state, "Odakta aç" `paneExpand`, "Yan
-  sohbeti kapat" `paneClose`); the one at work has its edge marked (`fa-focus`). `compat.js` says both places (`layout`'s `slots`), where the window lays
-  each chat island. An `expand` icon is added. v2 had one chat at a time.
+- `areas/ajanlar.js`, chats in panes (the window's ⌘\, the shell pane's `areaData.panes {chats,
+  focused, layout}`): a page of their own (`panesColumn`, the page `fa-panes`), as design/'s grid
+  has no right panel: design/'s layout bar (how many, at work, waiting; "Izgara / Yığın / Odak"
+  `paneLayout {mode}`; "Böl" `paneSplit`), then the panes. "Izgara": each under design/'s pane head
+  (`paneCell`: its mark, name, "tool · account · model", state, "Durdur" while it works, "Odakta
+  aç" `paneExpand`, "Yan sohbeti kapat" / "Bölmeyi kapat" `paneClose`; a click on another's head
+  `paneFocus`), the one at work with its edge marked (`fa-focus`). "Yığın": the one at work, the
+  others as strips ("Öteki ajanlar · canlı"). "Odak": the one at work under the chat's own head.
+  `compat.js` says each pane's place (`layout`'s `slots`, in the panes' order, null for one not
+  shown), where the window lays each chat island. `expand` and `split` icons are added. v2 had
+  one chat at a time.
 - `areas/ajanlar.js`, the history's search box: what it holds goes to the shell pane as well
   (`historySearch {text}`; the hub's `chats.search`, in the closed chats' names and messages).
   Once the pane has the hub's answer for that text (`history.found {text, rows}`), the list keeps
@@ -192,3 +197,7 @@ again. v2 itself (`main`) is not touched.
   `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
   changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
   with every drawing.
+- `chat.js`'s permission card takes its head from `item.ask` when the pane gives one: b3's reach
+  question ("Sohbet 1 bu sohbete mesaj göndermek istiyor."), its words from
+  `fa_chat_pane::reach`, as its answers ("1 saat izin ver", "Her zaman izin ver", "Reddet") and
+  why a question no one answered closed.

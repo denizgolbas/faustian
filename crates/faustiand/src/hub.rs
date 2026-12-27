@@ -71,7 +71,8 @@
 //!   signed in), so the sign-in command is there from the first start
 //! - `chats.list` → `ChatSummary` rows of the open chats
 //! - `events.subscribe {kinds?, since?}` → `{sub, seq, list, reset?}`, then `chat.list` events
-//!   when the list changes ([`crate::events`]); `events.unsubscribe {sub}`
+//!   when the list changes ([`crate::events`]), and `projects.changed {project, items}` when a
+//!   project's files change ([`crate::projects::watch`]); `events.unsubscribe {sub}`
 //!
 //! A chat's `meta.state`: starting → idle ⇄ running; failed when the agent cannot start or exits.
 //! A failed chat says why in a notice, with what to do (sign in, install the adapter or
@@ -405,6 +406,18 @@ pub struct Hub {
     /// Whether the hub still takes new connections ([`Hub::not_listening`]): `hub.stop` is
     /// answered once it does not.
     listening: watch::Sender<bool>,
+    /// The watch of the projects' files ([`crate::projects::watch`]; none: the system gave
+    /// none), and the folders the app last gave to look in; locked alone.
+    projects_watch: Mutex<ProjectsWatch>,
+}
+
+/// [`Hub::projects_watch`].
+#[derive(Default)]
+struct ProjectsWatch {
+    watch: Option<crate::projects::watch::Watch>,
+    folders: Vec<String>,
+    /// Whether the hub's log said the system would not watch.
+    told: bool,
 }
 
 /// What an account's agent last said it is signed in as (Claude's adapter's
@@ -594,6 +607,17 @@ fn tool_detail(tool_call: &Value) -> String {
         .find_map(|k| tool_call["rawInput"][*k].as_str())
         .unwrap_or("")
         .to_string()
+}
+
+/// Whether the chat's state says its agent is at work: starting, in a turn, or asking a question
+/// of its own. A chat that only shows a card asking the user whether another agent may reach it
+/// ([`team_ops::ask`]) is not: its agent is idle.
+fn at_work_state(e: &Entry) -> bool {
+    match e.chat.state.as_str() {
+        "starting" | "running" => true,
+        "permission" => e.session.busy || !e.session.perms.is_empty(),
+        _ => false,
+    }
 }
 
 /// Answers the open permission questions "cancelled" (the turn stopped or ended) and marks
@@ -1248,7 +1272,61 @@ impl Hub {
             rate_told: Mutex::new(RateTold::default()),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
+            projects_watch: Mutex::new(ProjectsWatch::default()),
         })
+    }
+
+    /// The watch of the projects' files ([`crate::projects::watch`]): the daemon gives it once,
+    /// then the home's projects are watched.
+    pub fn set_projects_watch(&self, watch: crate::projects::watch::Watch) {
+        self.projects_watch.lock().unwrap().watch = Some(watch);
+        self.projects_follow(None);
+    }
+
+    /// Watches the projects the hub would read now: the home's, and those in `folders` (the
+    /// app's, when it gives them; else the ones it gave last). The first folder the system would
+    /// not watch is said once in the hub's log.
+    pub fn projects_follow(&self, folders: Option<Vec<String>>) {
+        let mut w = self.projects_watch.lock().unwrap();
+        if let Some(f) = folders {
+            w.folders = f;
+        }
+        if w.watch.is_none() {
+            return;
+        }
+        let dirs = crate::projects::dirs(places::home().as_deref(), &w.folders);
+        let failed = w.watch.as_mut().and_then(|watch| watch.follow(&dirs));
+        if let Some(e) = failed
+            && !std::mem::replace(&mut w.told, true)
+        {
+            (self.say)("projects.unwatched", json!({"error": e}));
+        }
+    }
+
+    /// A burst of changes to the projects' files ([`crate::projects::watch::gather`]):
+    /// `projects.changed` to events subscribers, one for each project (every one watched, when
+    /// the system lost events).
+    pub fn projects_seen(&self, burst: crate::projects::watch::Burst) {
+        let mut projects = burst.projects;
+        {
+            let mut w = self.projects_watch.lock().unwrap();
+            if burst.lost
+                && let Some(watch) = &w.watch
+            {
+                for p in watch.projects() {
+                    projects.insert(p, None);
+                }
+            }
+            if let Some(e) = burst.failed
+                && !std::mem::replace(&mut w.told, true)
+            {
+                (self.say)("projects.unwatched", json!({"error": e}));
+            }
+        }
+        let mut events = self.events.lock().unwrap();
+        for (project, items) in projects {
+            events.projects(&project, items.into_iter().flatten().collect());
+        }
     }
 
     /// The hub takes no new connection any more (it is stopping): the daemon says so once its
@@ -1688,8 +1766,7 @@ impl Hub {
             if transcript.is_empty() {
                 return Err(bad("the chat has nothing to hand over yet"));
             }
-            let busy = matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
-                || !e.session.queue.is_empty();
+            let busy = at_work_state(e) || !e.session.queue.is_empty();
             if summary && busy {
                 return Err(refused(
                     ErrorCode::BadArgs,
@@ -1827,10 +1904,7 @@ impl Hub {
                     .as_ref()
                     .and_then(|h| h.summary)
                     .unwrap_or(0);
-                let waiting =
-                    matches!(e.chat.state.as_str(), "running" | "permission" | "starting")
-                        || e.session.busy
-                        || !e.session.queue.is_empty();
+                let waiting = at_work_state(e) || e.session.busy || !e.session.queue.is_empty();
                 if waiting {
                     continue;
                 }
@@ -2382,6 +2456,7 @@ impl Hub {
                 .remove(n)
                 .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
         }
+        self.cancel_cards(&mut chats, &key);
         let mut e = chats.remove(&key).expect("found above");
         self.team_cut(&mut chats, &key, true);
         team_ops::starter_closed(&mut chats, &key, true);
@@ -2638,10 +2713,7 @@ impl Hub {
         if e.chat.closed {
             return Ok(json!({"chat": e.chat.key, "closed": true}));
         }
-        let s = &e.session;
-        let at_work = s.busy
-            || has_waiting(s)
-            || matches!(e.chat.state.as_str(), "starting" | "running" | "permission");
+        let at_work = e.session.busy || has_waiting(&e.session) || at_work_state(e);
         if at_work && !stop {
             return Err(HubError::new(
                 ErrorCode::NeedsConfirm,
@@ -2650,6 +2722,7 @@ impl Hub {
         }
         let key = e.chat.key.clone();
         self.team_cut(&mut chats, &key, true);
+        self.cancel_cards(&mut chats, &key);
         let e = chats.get_mut(&key).expect("found above");
         cancel_perms(e);
         let agent = e.session.agent.take();
@@ -3385,12 +3458,17 @@ impl Handler for Hub {
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
-                crate::projects::call(
-                    op,
-                    &args,
-                    places::home().as_deref(),
-                    conn.role() == Role::Ui,
-                )
+                let ui = conn.role() == Role::Ui;
+                let r = crate::projects::call(op, &args, places::home().as_deref(), ui);
+                // The projects the page shows are the ones watched: the app's folders, and the
+                // home's again each time it lists them (one added there meanwhile).
+                if ui && r.is_ok() {
+                    self.projects_follow(
+                        (op == "project.list" || args.contains_key("folders"))
+                            .then(|| crate::projects::folders_of(&args)),
+                    );
+                }
+                r
             }),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
@@ -3412,6 +3490,7 @@ impl Handler for Hub {
             })),
             "accounts.add" => me.add_account(&args),
             "accounts.update" => me.update_account(&args),
+            "accounts.signIn" => me.sign_in_account(conn, &args),
             "accounts.remove" => me.remove_account(&args),
             "accounts.list" => {
                 // Asked again ("check again", say): a chat waiting for what is installed now
@@ -3592,7 +3671,7 @@ impl Hub {
             let running = chats
                 .values()
                 .filter(|e| e.chat.account == id && !e.chat.closed)
-                .filter(|e| matches!(e.chat.state.as_str(), "starting" | "running" | "permission"))
+                .filter(|e| at_work_state(e))
                 .count();
             let seen = latest(Some(&id)).unwrap_or_else(|| any.clone());
             let model = seen.iter().find(|o| is_model_option(o));
@@ -3755,6 +3834,72 @@ impl Hub {
             .find(|r| r["id"] == id)
             .unwrap_or_else(|| json!({"id": id}));
         Ok(json!({"account": row}))
+    }
+
+    /// `accounts.signIn {id, cols, rows}`: the account card's "Giriş yap" (plan/05-deep §6.3).
+    /// Claude Code with the account's folder (`CLAUDE_CONFIG_DIR`) in a terminal of the hub
+    /// (purpose `signin`), which the app shows in the card; the folder's watch sees the sign-in
+    /// and `accounts.changed` says it. Only the app's own connection opens one, as with
+    /// `term.open`. An account's sign-in terminal still running is given again.
+    fn sign_in_account(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(HubError::new(
+                ErrorCode::Refused,
+                "accounts.signIn: only the Faustian app opens terminals",
+            ));
+        }
+        let id = args
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("accounts.signIn needs id"))?;
+        if agent::check_account(id).is_err() || id.starts_with('.') {
+            return Err(bad(format!(
+                "accounts.signIn: {id:?} is not an account (a plain folder name in accounts)"
+            )));
+        }
+        let size = crate::term::size_arg(args)?;
+        let dir = agent::account_dir(&self.root, id);
+        if !dir.is_dir() {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no account {id:?}"),
+            ));
+        }
+        let Some(claude) = agent::which("claude") else {
+            let command = agent::claude_install_command();
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "sign_in_no_claude",
+                    json!({"command": command}),
+                    format!("Claude Code is not installed; install it with: {command}"),
+                ),
+            ));
+        };
+        let claude = claude.to_string_lossy().into_owned();
+        // A .cmd (npm's) runs through cmd.exe; a program on its own.
+        let (program, list) = if cfg!(windows) && claude.to_ascii_lowercase().ends_with(".cmd") {
+            ("cmd.exe".to_string(), vec!["/c".to_string(), claude])
+        } else {
+            (claude, Vec::new())
+        };
+        let env = vec![(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            dir.to_string_lossy().into_owned(),
+        )];
+        let label = self
+            .accounts()
+            .into_iter()
+            .find(|r| r["id"] == id)
+            .and_then(|r| r["label"].as_str().map(str::to_string))
+            .unwrap_or_else(|| id.to_string());
+        let mut answer = self
+            .terms
+            .open_sign_in(id, program, list, env, size, label)?;
+        if let Some(then) = agent::sign_in_then(&dir) {
+            answer["then"] = json!(then);
+        }
+        Ok(answer)
     }
 
     /// `accounts.remove {id}`: v2's Kaldır, once the app asked: its folder goes to the root's trash

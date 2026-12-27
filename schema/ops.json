@@ -445,7 +445,7 @@
           "events"
         ]
       },
-      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
       "args": {
         "type": "object",
         "properties": {
@@ -2493,6 +2493,69 @@
         "required": [
           "account"
         ]
+      }
+    },
+    {
+      "area": "accounts",
+      "name": "accounts.signIn",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the account card's Giriş yap only, in the app"
+      },
+      "description": "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the app's own connection (role ui) opens one; any other is REFUSED. An id that is not a plain folder name is BAD_ARGS; an account with no folder is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The account's id (accounts.list id).",
+            "maxLength": 200
+          },
+          "cols": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "id",
+          "cols",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "The terminal (term.list term)."
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "again": {
+            "type": "boolean",
+            "description": "true: the account's sign-in terminal that was already open."
+          },
+          "then": {
+            "type": "string",
+            "description": "What to type in it to sign in (/login); absent when Claude Code opens on its sign-in by itself.",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
       }
     },
     {

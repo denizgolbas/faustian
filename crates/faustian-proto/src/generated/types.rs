@@ -1244,6 +1244,14 @@ pub struct ChatGone {
     pub chat: String,
 }
 
+/// Event `projects.changed`.
+/// event projects.changed: files of a project changed (an item's status set in Faustian 2 or here, an item edited, a git pull), seen by the hub as it happens with the system's file events; once a burst of writes is over (250 ms without a new one, at most 2 s), one for each project. project is its id; items the ids of its items whose file or log changed, sorted, or none when the project's own file changed or the system lost events: read it all. What is in the files is not sent: read the project again (project.snapshot). Watched: the home's projects and those in the folders the app last gave; a link is not followed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectsChanged {
+    pub project: String,
+    pub items: Vec<String>,
+}
+
 /// Event `accounts.changed`.
 /// event accounts.changed: an account was signed in or out (Claude Code's /login or /logout with the account's folder, seen by the hub as it happens); accounts is what accounts.list gives now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2255,6 +2263,9 @@ pub struct TermInfo {
     pub purpose: TermInfoPurpose,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u64>,
+    /// The account a sign-in terminal (purpose signin, accounts.signIn) signs in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.
@@ -2318,6 +2329,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("chat.list", "ChatList"),
     ("chat.update", "ChatUpdate"),
     ("chat.gone", "ChatGone"),
+    ("projects.changed", "ProjectsChanged"),
     ("accounts.changed", "AccountsChanged"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),

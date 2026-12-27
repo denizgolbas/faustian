@@ -17,6 +17,8 @@
 //! - A terminal whose program runs keeps the hub: it does not stop when idle with no window
 //!   ([`Terms::running`]), so closing the app does not end the user's shells.
 //! - A terminal's input and output are never written to the hub's log.
+//! - `accounts.signIn` opens an account's sign-in terminal ([`Terms::open_sign_in`]): Claude
+//!   Code with the account's folder, purpose `signin`, its account in `term.list`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -50,6 +52,21 @@ struct Entry {
     terminal: Arc<Terminal>,
     title: String,
     purpose: String,
+    /// The account a sign-in terminal signs in ([`Terms::open_sign_in`]).
+    account: Option<String>,
+}
+
+/// What a terminal is opened with.
+struct Opening {
+    program: Option<String>,
+    args: Vec<String>,
+    cwd: Option<PathBuf>,
+    /// Set on top of the hub's environment.
+    env: Vec<(String, String)>,
+    size: Size,
+    title: String,
+    purpose: String,
+    account: Option<String>,
 }
 
 struct Watch {
@@ -214,12 +231,69 @@ impl Terms {
         }
         let purpose = str_arg(args, "purpose")?.unwrap_or_else(|| "user".into());
         let title = str_arg(args, "title")?.unwrap_or_else(|| default_title(program.as_deref()));
-        let spawn = Spawn {
+        self.start(Opening {
             program,
             args: list,
             cwd,
             env,
             size,
+            title,
+            purpose,
+            account: None,
+        })
+    }
+
+    /// A terminal that signs `account` in (`accounts.signIn`): `program` with `args` and `env` on
+    /// top, in the home, purpose `signin`. One of the account's sign-in terminals whose program
+    /// still runs is given again (`again: true`) instead of a second one.
+    pub fn open_sign_in(
+        &self,
+        account: &str,
+        program: String,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        size: Size,
+        title: String,
+    ) -> Result<Value, HubError> {
+        {
+            let inner = self.lock();
+            let open = inner.terms.iter().find(|(_, e)| {
+                e.purpose == "signin"
+                    && e.account.as_deref() == Some(account)
+                    && e.terminal.exit().is_none()
+            });
+            if let Some((term, e)) = open {
+                let mut data = json!({"term": term, "again": true});
+                if let Some(pid) = e.terminal.pid() {
+                    data["pid"] = json!(pid);
+                }
+                return Ok(data);
+            }
+        }
+        let mut all = Vec::new();
+        if let Some(path) = &self.path {
+            all.push(("PATH".to_string(), path.to_string_lossy().into_owned()));
+        }
+        all.extend(env);
+        self.start(Opening {
+            program: Some(program),
+            args,
+            cwd: self.home.clone().filter(|h| h.is_dir()),
+            env: all,
+            size,
+            title,
+            purpose: "signin".into(),
+            account: Some(account.into()),
+        })
+    }
+
+    fn start(&self, o: Opening) -> Result<Value, HubError> {
+        let spawn = Spawn {
+            program: o.program,
+            args: o.args,
+            cwd: o.cwd,
+            env: o.env,
+            size: o.size,
             ..Spawn::shell()
         };
         let terminal = Terminal::open(spawn).map_err(|e| {
@@ -238,8 +312,9 @@ impl Terms {
             term.clone(),
             Entry {
                 terminal: Arc::new(terminal),
-                title,
-                purpose,
+                title: o.title,
+                purpose: o.purpose,
+                account: o.account,
             },
         );
         let mut data = json!({ "term": term });
@@ -267,6 +342,9 @@ impl Terms {
                 });
                 if let Some(pid) = t.pid() {
                     row["pid"] = json!(pid);
+                }
+                if let Some(account) = &e.account {
+                    row["account"] = json!(account);
                 }
                 if let Some(exit) = t.exit() {
                     row["exit"] = exit_json(&exit);
@@ -477,7 +555,7 @@ fn str_arg(args: &Map<String, Value>, key: &str) -> Result<Option<String>, HubEr
     }
 }
 
-fn size_arg(args: &Map<String, Value>) -> Result<Size, HubError> {
+pub(crate) fn size_arg(args: &Map<String, Value>) -> Result<Size, HubError> {
     let n = |k: &str| {
         args.get(k)
             .and_then(Value::as_u64)

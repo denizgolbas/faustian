@@ -183,7 +183,8 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
 }
 
 /// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
-/// type and passes the check (the answer kept in faustiand's golden file, made by v2).
+/// type and passes the check (the answer kept in faustiand's golden file, made by v2); and the
+/// event that says when to read it again, `projects.changed`: ids only.
 #[test]
 fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
     let m = op("project.snapshot").unwrap();
@@ -252,6 +253,19 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
         ),
         "",
         "the folders to look in, as project.list's"
+    );
+    let changed = serde_json::json!({"project": "fixt01", "items": ["a1b2c3", "d4e5f6"]});
+    same::<faustian_proto::generated::types::ProjectsChanged>(&changed, "projects.changed");
+    let all = serde_json::json!({"project": "fixt01", "items": []});
+    same::<faustian_proto::generated::types::ProjectsChanged>(&all, "projects.changed, read all");
+    assert!(
+        faustian_proto::generated::types::EVENTS.contains(&("projects.changed", "ProjectsChanged"))
+    );
+    assert!(
+        op("events.subscribe")
+            .unwrap()
+            .description
+            .contains("projects.changed")
     );
 }
 
@@ -1114,6 +1128,41 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         check_data(
             "accounts.update",
             Some(&serde_json::json!({"account": {"id": "claude-work", "label": "Day job"}}))
+        ),
+        ""
+    );
+    // "Giriş yap": a terminal of the hub, given with its size; only the app's.
+    let sign_in = op("accounts.signIn").unwrap();
+    assert!(sign_in.description.contains("sign_in_no_claude {command}"));
+    assert_eq!(
+        check_args(
+            "accounts.signIn",
+            Some(&serde_json::json!({"id": "claude-work", "cols": 80, "rows": 24}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "accounts.signIn",
+            Some(&serde_json::json!({"id": "claude-work"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "accounts.signIn",
+            Some(&serde_json::json!({"term": "t1", "pid": 7, "again": true, "then": "/login"}))
+        ),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "term.list",
+            Some(
+                &serde_json::json!({"terms": [{"term": "t1", "title": "Work",
+                "purpose": "signin", "account": "claude-work", "cols": 80, "rows": 24,
+                "offset": 0}]})
+            )
         ),
         ""
     );

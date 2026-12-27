@@ -2,7 +2,8 @@
 // A chat's team ("Ekip"), shown without touching v2's files (plan/13). The shown chat's header
 // says when its team is on (the shell pane's row `team`): a chip, "Konuşabilir: N ajan" (the other
 // open chats with the team on; "Ekip açık" while there is none), whose menu turns
-// it off ("Ekibi kapat": its agent no longer writes to the other team agents nor starts helpers;
+// it off ("Ekibi kapat": its agent's tools stop at once for this session; then it is no longer on
+// the team's work, and reaches the others only as the user's setting lets it;
 // `areaMsg {op: "teamOff", chat}`, the hub's `chat.team {on: false}`) or stops the whole team
 // ("Ekibi durdur": this chat and every chat its agents started, down the chain; `teamStop`, the
 // hub's `team.stop`). What came of it is said beside the chip (`shell.pageMsg {page: "team",
@@ -21,9 +22,9 @@
         on: "Ekip açık",
         talks: "Konuşabilir: ",
         agents: (n) => `${n} ajan`,
-        onHint: "Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir.",
+        onHint: "Bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur.",
         off: "Ekibi kapat",
-        offHint: "Bu ajan artık diğer ekip ajanlarına yazamaz ve yardımcı ajan başlatamaz.",
+        offHint: "Ajanın araçları bu oturumda hemen kesilir. Sonra yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer.",
         stop: "Ekibi durdur",
         stopHint: "Bu sohbet ve ajanlarının başlattığı sohbetler durur; ekipleri kapanır.",
         wasOff: "Ekip kapatıldı.",
@@ -38,9 +39,9 @@
         on: "Team on",
         talks: "Talks with: ",
         agents: (n) => `${n} agent${n === 1 ? "" : "s"}`,
-        onHint: "This agent may write to the other team agents and start helper agents in its folder.",
+        onHint: "This agent talks with every agent on the team without asking, as if on the same work.",
         off: "Turn the team off",
-        offHint: "This agent no longer writes to the other team agents nor starts helper agents.",
+        offHint: "The agent's tools stop at once for this session. After that it talks only with the agents in its folder and the ones it started; for the others, the choice in Settings applies.",
         stop: "Stop the team",
         stopHint: "This chat and the chats its agents started stop; their team goes off.",
         wasOff: "The team is off.",

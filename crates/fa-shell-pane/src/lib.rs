@@ -39,4 +39,4 @@ pub mod pane;
 pub mod state;
 
 pub use pane::{App, Call, HubIn, Out, ShellPane, Slot};
-pub use state::{Ask, Flag, PaneOp, Panes, Route, Start};
+pub use state::{Ask, Flag, Layout, MAX_PANES, PaneOp, Panes, Route, Start};

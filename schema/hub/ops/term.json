@@ -24,6 +24,11 @@
           "type": "integer",
           "minimum": 0
         },
+        "account": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The account a sign-in terminal (purpose signin, accounts.signIn) signs in."
+        },
         "cols": {
           "type": "integer",
           "minimum": 1

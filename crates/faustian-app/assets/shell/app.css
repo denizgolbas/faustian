@@ -23,6 +23,13 @@
 /* The new agent dialog's foot note keeps its line breaks: "Giriş yap" puts the sign-in command on
    a line of its own. */
 .ajanlar .na-modal .foot .err { white-space: pre-line; }
+/* The dialog's "Ekip" row says what the switch gives in two sentences (#760): the switch stays at
+   the start of the line, the words wrap beside it, and "Ekip" stands at their first line. */
+.ajanlar .na-modal .opts:has(> .team) { align-items: start; }
+.ajanlar .na-modal .opts:has(> .team) > .k { line-height: 20px; }
+.ajanlar .na-modal .team { flex-wrap: nowrap; align-items: flex-start; line-height: 20px; }
+.ajanlar .na-modal .team > [role=switch] { flex: none; }
+.ajanlar .na-modal .team > span { min-width: 0; }
 
 /* The rename dialog (rowmenu.js), in v2's dialog look. */
 .fa-rename input {
@@ -121,33 +128,65 @@
   .fa-nochat .ajanlar.ajan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
 }
 
-/* Two chats side by side (the window's ⌘\, `areaData.panes`; ajanlar.js `sideColumn`): the one
-   beside takes the right panel's place, as wide as the shown one, under design/'s pane head (its
-   mark, name and state, "Odakta aç", "Yan sohbeti kapat"); the one at work has its edge marked.
-   Each chat island is laid over its column's `.slot` (compat.js says both places). */
-.ajanlar.ajan.fa-split { grid-template-columns: 296px minmax(0, 1fr) minmax(0, 1fr); }
-.ajanlar.ajan.fa-split > .panel.chat.fa-focus { border-color: color-mix(in srgb, var(--ember) 45%, var(--line)); }
-.ajanlar.ajan .fa-side .pane-head { display: flex; align-items: center; gap: 8px; min-height: 45px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; white-space: nowrap; }
-.ajanlar.ajan .fa-side .pane-head .av { width: 22px; height: 22px; border-radius: 6px; font-size: 9.5px; flex: none; }
-.ajanlar.ajan .fa-side .pane-head .av .tool { display: none; }
-.ajanlar.ajan .fa-side .pane-head h2 { margin: 0; font-size: 13px; font-weight: 600; flex: 0 1 auto; min-width: 0; }
-.ajanlar.ajan .fa-side .pane-head .fa-meta { color: var(--tx3); font-size: 11.5px; flex: 0 1 auto; min-width: 0; }
-.ajanlar.ajan .fa-side .pane-head .st { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--tx2); background: var(--bg3); flex: none; }
-.ajanlar.ajan .fa-side .pane-head .st.run, .ajanlar.ajan .fa-side .pane-head .st.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.ajanlar.ajan .fa-side .pane-head .st.wait { color: var(--ember); background: color-mix(in srgb, var(--ember) 12%, transparent); }
-.ajanlar.ajan .fa-side .pane-head .st.err { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
-.ajanlar.ajan .fa-side .pane-head .st.sub, .ajanlar.ajan .fa-side .pane-head .st.limit { color: var(--syn-function); background: color-mix(in srgb, var(--syn-function) 12%, transparent); }
-.ajanlar.ajan .fa-side .pane-head .st.halt { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
-.ajanlar.ajan .fa-side .pane-head .acts { display: inline-flex; gap: 2px; flex: none; margin: 0; }
-.ajanlar.ajan .fa-side .pane-head .iconbtn { width: 28px; height: 28px; }
-.ajanlar.ajan .fa-side .slot { flex: 1; min-height: 0; }
+/* Chats in panes (the window's ⌘\, `areaData.panes`; ajanlar.js `panesColumn`): beside the rail,
+   design/'s layout bar over the panes, no right panel. Each pane is under design/'s pane head
+   (its mark, name, "tool · account · model", state, "Odakta aç", its close); the one at work has
+   its edge marked. "Izgara": two side by side; three, the first two rows tall; four, two by two;
+   five or six, three columns (five: the first two rows tall). "Yığın": the one at work, and the
+   others as strips in a 300 px column. "Odak": the one at work alone. Each chat island is laid
+   over its pane's `.slot` (compat.js says them). */
+.ajanlar.ajan.fa-panes { grid-template-columns: 296px minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.ajanlar.ajan .fa-pn-bar { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg1); flex: none; min-width: 0; }
+.ajanlar.ajan .fa-pn-bar h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--tx); flex: none; }
+.ajanlar.ajan .fa-pn-bar .meta { font-size: 12px; color: var(--tx2); min-width: 0; }
+.ajanlar.ajan .fa-pn-bar .grow { flex: 1; }
+.ajanlar.ajan .fa-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--bg3); flex: none; }
+.ajanlar.ajan .fa-seg button { all: unset; box-sizing: border-box; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--tx2); cursor: default; }
+.ajanlar.ajan .fa-seg button[aria-pressed="true"] { background: var(--bg1); color: var(--tx); box-shadow: 0 0 0 1px var(--line2); }
+.ajanlar.ajan .fa-seg button:focus-visible, .ajanlar.ajan .fa-strip:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.ajanlar.ajan .fa-pn-bar .iconbtn { width: 28px; height: 28px; flex: none; }
+.ajanlar.ajan .fa-pn-grid { flex: 1; min-height: 0; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn-grid[data-n="3"] { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn-grid[data-n="4"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn-grid[data-n="5"], .ajanlar.ajan .fa-pn-grid[data-n="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn-grid[data-n="3"] > .fa-pane:first-child, .ajanlar.ajan .fa-pn-grid[data-n="5"] > .fa-pane:first-child { grid-row: 1 / 3; }
+.ajanlar.ajan .fa-pn[data-layout="stack"] .fa-pn-grid { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn[data-layout="stack"] .fa-pn-grid > .fa-pane:first-child { grid-row: auto; }
+.ajanlar.ajan .fa-pn[data-layout="focus"] .fa-pn-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.ajanlar.ajan .fa-pn-grid > .panel.chat { min-height: 0; min-width: 0; }
+.ajanlar.ajan .fa-pane.fa-focus { border-color: color-mix(in srgb, var(--ember) 45%, var(--line)); }
+.ajanlar.ajan .fa-pane .pane-head { display: flex; align-items: center; gap: 8px; min-height: 45px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; white-space: nowrap; }
+.ajanlar.ajan .fa-pane:not(.fa-focus) .pane-head { cursor: default; }
+.ajanlar.ajan .fa-pane .pane-head .av, .ajanlar.ajan .fa-strip .av { width: 22px; height: 22px; border-radius: 6px; font-size: 9.5px; flex: none; }
+.ajanlar.ajan .fa-pane .pane-head .av .tool, .ajanlar.ajan .fa-strip .av .tool { display: none; }
+.ajanlar.ajan .fa-pane .pane-head h2 { margin: 0; font-size: 13px; font-weight: 600; flex: 0 1 auto; min-width: 0; }
+.ajanlar.ajan .fa-pane .pane-head .fa-meta { color: var(--tx3); font-size: 11.5px; flex: 0 100 auto; min-width: 0; }
+.ajanlar.ajan .fa-pn .st { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; color: var(--tx2); background: var(--bg3); flex: none; }
+.ajanlar.ajan .fa-pn .st.run, .ajanlar.ajan .fa-pn .st.done { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.ajanlar.ajan .fa-pn .st.wait { color: var(--ember); background: color-mix(in srgb, var(--ember) 12%, transparent); }
+.ajanlar.ajan .fa-pn .st.err { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+.ajanlar.ajan .fa-pn .st.sub, .ajanlar.ajan .fa-pn .st.limit { color: var(--syn-function); background: color-mix(in srgb, var(--syn-function) 12%, transparent); }
+.ajanlar.ajan .fa-pn .st.halt { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
+.ajanlar.ajan .fa-pane .pane-head .acts { display: inline-flex; gap: 2px; flex: none; margin: 0; }
+.ajanlar.ajan .fa-pane .pane-head .iconbtn { width: 28px; height: 28px; }
+.ajanlar.ajan .fa-pn-grid .slot { flex: 1; min-height: 0; }
+.ajanlar.ajan .fa-pn-strips { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; }
+.ajanlar.ajan .fa-pn-strips .label { font-size: 11.5px; font-weight: 600; color: var(--tx2); padding: 4px 2px 0; }
+.ajanlar.ajan .fa-pn-strips ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ajanlar.ajan .fa-strip { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); cursor: default; }
+.ajanlar.ajan .fa-strip:hover { border-color: var(--line2); }
+.ajanlar.ajan .fa-strip b { font-size: 13px; font-weight: 600; color: var(--tx); }
+.ajanlar.ajan .fa-strip .st { grid-column: 2; justify-self: start; }
 @media (max-width: 1360px) {
-  .ajanlar.ajan.fa-split { grid-template-columns: 260px minmax(0, 1fr) minmax(0, 1fr); }
+  .ajanlar.ajan.fa-panes { grid-template-columns: 260px minmax(0, 1fr); }
 }
 @media (max-width: 1120px) {
-  .ajanlar.ajan.fa-split { grid-template-columns: 240px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+  .ajanlar.ajan.fa-panes { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
+  .ajanlar.ajan .fa-pn-grid[data-n="5"], .ajanlar.ajan .fa-pn-grid[data-n="6"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  .ajanlar.ajan .fa-pn-grid[data-n="5"] > .fa-pane:first-child { grid-row: auto; grid-column: 1 / 3; }
+  .ajanlar.ajan .fa-pn[data-layout="stack"] .fa-pn-grid { grid-template-columns: minmax(0, 1fr) 240px; }
 }
 @media (max-width: 900px) {
-  .ajanlar.ajan.fa-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
-  .ajanlar.ajan.fa-split > .inbox { grid-column: 1 / -1; }
+  .ajanlar.ajan.fa-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px); height: auto; }
 }

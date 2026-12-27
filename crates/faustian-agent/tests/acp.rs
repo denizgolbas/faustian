@@ -1035,6 +1035,11 @@ fn a_bare_computer_needs_node_the_adapter_and_claude_in_that_order() {
     );
     let claude = rows[2]["command"].as_str().unwrap();
     assert!(claude.contains("https://claude.ai/install."), "{claude}");
+    assert_eq!(
+        claude,
+        faustian_agent::claude_install_command(),
+        "the one the sign-in card gives too"
+    );
     assert!(rows[2].get("url").is_none(), "{}", rows[2]);
     // node and claude say where they were looked for; the adapter is not a program on PATH.
     assert_eq!(rows[0]["looked"], LOOKED_IN);

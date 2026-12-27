@@ -34,6 +34,7 @@
     clip: [['path', { d: 'M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5' }]],
     mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
+    split: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['line', { x1: 12, y1: 4, x2: 12, y2: 20 }]],
     expand: [['polyline', { points: '15 3 21 3 21 9' }], ['polyline', { points: '9 21 3 21 3 15' }], ['line', { x1: 21, y1: 3, x2: 14, y2: 10 }], ['line', { x1: 3, y1: 21, x2: 10, y2: 14 }]],
     back: [['polyline', { points: '15 18 9 12 15 6' }]],
     star: [['polygon', { points: '12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6' }]],
@@ -758,44 +759,120 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if (c && !frames.has(c.id) && !asked.has(c.id)) { asked.add(c.id); post({ op: 'frame', chat: c.id }); }
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
-    // Two chats side by side (the window's ⌘\, `panes`): the one beside takes the right
-    // panel's place, under its own head, as design/'s grid has no right panel.
+    // Chats in panes (the window's ⌘\\, `panes`): a page of their own, as design/'s grid has no
+    // right panel.
     const p = data.panes;
-    const side = c && p && Array.isArray(p.chats) && p.chats[0] === c.id ? (s.chats || []).find((x) => x.id === p.chats[1]) || null : null;
-    const focused = side ? p.focused : null;
+    const list = c && p && Array.isArray(p.chats) ? p.chats.map((id) => (s.chats || []).find((x) => x.id === id)).filter(Boolean) : [];
+    if (list.length >= 2 && list.some((x) => x.id === c.id)) {
+      const heads = list.map((x) => [x.id, x.name, x.title, x.color, x.toolName, x.account, x.model, x.state, headState(x).textContent]);
+      const keys = [
+        railKey(s),
+        JSON.stringify([p, heads, p.layout === 'focus' ? [c, d && d.branch, d && d.reach, d && d.level, frames.has(c.id)] : null]),
+      ];
+      return columns('panes', 'ajan fa-panes', [() => inbox(s), () => panesColumn(s, list, p)], keys);
+    }
     const keys = [
       railKey(s),
-      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id), focused]),
-      side ? JSON.stringify(['side', side.id, side.name, side.title, side.color, side.toolName, side.account, side.model, headState(side).textContent, focused]) : JSON.stringify([c && c.id, c && c.color, d, rightTab]),
+      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
+      JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
-    const main = columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, side ? focused === c.id : null), () => (side ? sideColumn(side, focused === side.id) : contextColumn(c))], keys);
-    main.classList.toggle('fa-split', !!side);
-    return main;
+    return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c, null), () => contextColumn(c)], keys);
   }
 
-  /** The chat beside the shown one: design/'s pane head (its mark, name, "tool · account · model"
-   * and state, "Odakta aç",
-   * "Yan sohbeti kapat") over the place its chat island is laid in. */
-  function sideColumn(c, focused) {
-    const col = el('section', `panel chat fa-side${focused ? ' fa-focus' : ''}`);
+  /** Chats in panes (`areaData.panes {chats, focused, layout}`): design/'s layout bar (how many,
+   * at work, waiting on you; "Izgara / Yığın / Odak"; "Böl"), then the panes. "Izgara": each in
+   * a cell under design/'s pane head (three: the first two rows tall; five or six: three
+   * columns). "Yığın": the one at work large, the others as strips beside it ("Öteki ajanlar ·
+   * canlı"), a click on one takes it to work. "Odak": the one at work alone, under the chat's own
+   * head. Each shown pane's place is its `.slot` (`data-pane`: its index in `chats`), where the
+   * window lays its chat island; compat.js says them, none for one not shown. */
+  function panesColumn(s, list, p) {
+    const col = el('section', 'fa-pn');
+    col.dataset.layout = p.layout;
+    const at = Math.max(0, list.findIndex((x) => x.id === p.focused));
+    const bar = el('div', 'fa-pn-bar');
+    const working = list.filter((x) => x.state === 'running' || x.state === 'starting').length;
+    const waiting = list.filter((x) => x.ask || x.asking).length;
+    const meta = [`${list.length} bölme`, working ? `${working} çalışıyor` : null, waiting ? `${waiting} seni bekliyor` : null].filter(Boolean).join(' · ');
+    const seg = el('div', 'fa-seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Düzen şablonu');
+    [['grid', 'Izgara'], ['stack', 'Yığın'], ['focus', 'Odak']].forEach(([mode, text], i) => {
+      const x = el('button', `fa-seg-${mode}`, text);
+      x.type = 'button';
+      x.setAttribute('aria-pressed', p.layout === mode ? 'true' : 'false');
+      x.title = `${text} (${MAC ? '⌥⌘' : 'Ctrl+Alt+'}${i + 1})`;
+      x.addEventListener('click', () => post({ op: 'paneLayout', mode }));
+      seg.append(x);
+    });
+    const split = el('button', 'iconbtn sm fa-pn-split');
+    split.type = 'button';
+    split.title = `Böl (${MAC ? '⌘\\' : 'Ctrl+\\'})`;
+    split.setAttribute('aria-label', 'Böl');
+    split.append(icon('split', 14));
+    split.addEventListener('click', () => post({ op: 'paneSplit' }));
+    bar.append(el('h2', null, 'Ajanlar'), el('span', 'meta ell', meta), el('span', 'grow'), seg, split);
+    const grid = el('div', 'fa-pn-grid');
+    grid.dataset.n = String(list.length);
+    if (p.layout === 'focus') {
+      const one = chatColumn(s, list[at], null);
+      const slot = one.querySelector('.slot');
+      if (slot) { slot.dataset.pane = String(at); }
+      grid.append(one);
+    } else if (p.layout === 'stack') {
+      grid.append(paneCell(list[at], at, true, list.length));
+      const aside = el('aside', 'fa-pn-strips');
+      aside.setAttribute('aria-label', 'Öteki ajanlar');
+      const ul = el('ul');
+      list.forEach((x, i) => {
+        if (i === at) { return; }
+        const li = el('li');
+        const go = el('button', 'fa-strip');
+        go.type = 'button';
+        go.dataset.chat = x.id;
+        go.append(avatar(x.name, x.color, null, 'sm'), el('b', 'ell', x.name), headState(x));
+        go.addEventListener('click', () => post({ op: 'paneFocus', chat: x.id }));
+        li.append(go);
+        ul.append(li);
+      });
+      aside.append(el('div', 'label', 'Öteki ajanlar · canlı'), ul);
+      grid.append(aside);
+    } else {
+      list.forEach((x, i) => grid.append(paneCell(x, i, i === at, list.length)));
+    }
+    col.append(bar, grid);
+    return col;
+  }
+
+  /** A chat in a pane: design/'s pane head (its mark, name, "tool · account · model", state,
+   * "Durdur" while it works, "Odakta aç", "Bölmeyi kapat"; two: "Yan sohbeti kapat") over the
+   * place its chat island is laid in. The one at work has its edge marked; a click on another's
+   * head takes it to work. */
+  function paneCell(c, i, focused, n) {
+    const col = el('section', `panel chat fa-pane${focused ? ' fa-focus' : ''}`);
     col.dataset.chat = c.id;
+    col.setAttribute('aria-label', `Sohbet: ${c.name}`);
     const head = el('div', 'pane-head');
     const name = el('h2', 'nm ell', c.name);
     if (c.title) { name.title = c.title; }
     const meta = el('span', 'fa-meta ell', [c.toolName, c.account, c.model].filter(Boolean).join(' · '));
     const acts = el('span', 'acts');
-    const act = (iconName, tip, op) => {
+    const act = (iconName, tip, op, msg) => {
       const x = el('button', `iconbtn sm fa-${op}`);
       x.type = 'button';
       x.title = tip;
       x.setAttribute('aria-label', tip);
       x.append(icon(iconName, 14));
-      x.addEventListener('click', () => post({ op, chat: c.id }));
+      x.addEventListener('click', (e) => { e.stopPropagation(); post(msg || { op, chat: c.id }); });
       return x;
     };
-    acts.append(act('expand', 'Odakta aç', 'paneExpand'), act('x', 'Yan sohbeti kapat', 'paneClose'));
+    if (c.state === 'running' || c.state === 'starting') { acts.append(act('stop', 'Durdur', 'paneStop', { op: 'act', chat: c.id, act: 'stop' })); }
+    acts.append(act('expand', 'Odakta aç', 'paneExpand'), act('x', n === 2 ? 'Yan sohbeti kapat' : 'Bölmeyi kapat', 'paneClose'));
     head.append(avatar(c.name, c.color, null, 'sm'), name, meta, headState(c), el('span', 'grow'), acts);
-    col.append(head, el('div', 'slot'));
+    if (!focused) { head.addEventListener('click', () => post({ op: 'paneFocus', chat: c.id })); }
+    const slot = el('div', 'slot');
+    slot.dataset.pane = String(i);
+    col.append(head, slot);
     return col;
   }
 
@@ -1695,7 +1772,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     }
     if (nw.where !== 'here') { body.append(el('div', 'faint small', 'Diğer bilgisayarda hesap ve klasör orada sorulur.')); }
     else {
-      // The team: the agent may message the other agents and start helpers (the faustian MCP server).
+      // The team: on it, the agent talks with the team's agents unasked, as on the same work (#760).
       const opts = el('div', 'opts');
       const team = D.team || { agents: true, mayStart: true };
       const tg = el('div', 'team');
@@ -1706,9 +1783,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       sw.disabled = !team.agents;
       sw.append(el('i'));
       sw.addEventListener('click', () => { nw.team = !nw.team; drawNew(); });
-      tg.append(sw, el('span', null, team.mayStart ? 'Bu ajan diğer ekip ajanlarına yazabilir ve kendi klasöründe yardımcı ajan başlatabilir.' : 'Bu ajan diğer ekip ajanlarına yazabilir.'));
+      tg.append(sw, el('span', null, "Açıkken bu ajan ekipteki bütün ajanlarla sormadan, aynı işteymiş gibi konuşur. Kapalıyken yalnız aynı klasördeki ve kendi başlattığı ajanlarla konuşur; ötekiler için Ayarlar'daki seçim geçer."));
       if (!team.agents) { tg.append(el('span', 'faint', '· ajanlar arası araç ayarlarda kapalı')); }
-      else if (team.mayStart && account && account.group) { tg.append(el('span', 'faint', `· yalnız ${account.group} grubu hesaplarıyla`)); }
       opts.append(el('span', 'k', 'Ekip'), tg);
       body.append(opts);
     }
