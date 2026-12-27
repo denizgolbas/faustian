@@ -13768,7 +13768,9 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         let end = scrolled["end"].clone();
 
         // One of them works again while the list is at its end: the hub's word (the shell's
-        // state with that chat running) and its row's change are timed in the page.
+        // state with that chat running) and its row's change are timed in the page, from the
+        // page's own receipt of the word. A row that did not change is not drawn again (the same
+        // element after it).
         let (chat, name) = agents[N / 2].clone();
         shell(&format!(
             "window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
@@ -13778,7 +13780,9 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
              window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
                const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
                if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); }} }}); \
-             window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); return true;",
+             window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
+             window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent !== nm); \
+             return true;",
             chat = json!(chat),
             name = json!(name)
         ))?;
@@ -13791,7 +13795,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         )?;
         let st = shell(
             "const l = document.querySelector('#root .ajan .inbox .list'); \
-             return { ...window.__st, top: l ? l.scrollTop : null };",
+             return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected) };",
         )?;
         shell("window.__stObs.disconnect(); return true;")?;
         rt.block_on(hub.close());
@@ -13815,6 +13819,10 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         assert_eq!(
             st["top"], end,
             "the list stays where it was scrolled to: {st}"
+        );
+        assert_eq!(
+            st["kept"], true,
+            "a row that did not change was drawn again: {st}"
         );
         Ok(())
     })();
