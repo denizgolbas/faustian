@@ -185,6 +185,19 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
                 }
+                // v3 starts the agent itself: its chat and nickname come with v2's answer, and
+                // whether its branch was there already.
+                if op == "item.start" {
+                    let o = v.as_object_mut().unwrap();
+                    for k in ["chat", "nickname"] {
+                        if o.remove(k).is_none_or(|c| !c.is_string()) {
+                            wrong.push(format!("{said}: no {k}"));
+                        }
+                    }
+                    if o.remove("again").is_none_or(|a| !a.is_boolean()) {
+                        wrong.push(format!("{said}: no again"));
+                    }
+                }
                 if let Some(d) = first_difference("", &v, want) {
                     wrong.push(format!("{said}: {d}"));
                 }
@@ -558,6 +571,432 @@ async fn a_link_out_of_a_project_is_not_followed() {
 #[cfg(unix)]
 fn plain_file(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
+/// Git in `dir` for a test: no user settings of the machine's, no hooks.
+#[cfg(unix)]
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// `item.start` in a git repository: the item gets its own worktree and branch (from the base
+/// branch: its parent's branch is not there), its file says running, its branch and its agent
+/// (and nothing else changes), its log the start and the chat, the runtime the account, the
+/// worktree and the chat; the agent's chat works there and its first message is the item's
+/// prompt. Started again, the same worktree and branch (`again`); `folder: "main"` starts in the
+/// repository itself;
+/// an `expectRev` that is not the item's revision writes nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_starts_its_agent_in_its_own_worktree() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let repo = base.join("repo");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "plan"]);
+    let items = repo.join(".faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let runtime =
+        || -> Value { serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap() };
+    let before = (read("m0n1p2"), log("m0n1p2"), read("t6v7w8"), log("t6v7w8"));
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let again = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let stale = c
+        .call_raw(
+            "item.start",
+            json!({"item": "t6v7w8", "account": "claude", "expectRev": 99}),
+        )
+        .await;
+    let after_stale = (read("t6v7w8"), log("t6v7w8"));
+    let main = c
+        .call_raw(
+            "item.start",
+            json!({"item": "t6v7w8", "account": "claude", "folder": "main"}),
+        )
+        .await
+        .unwrap();
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    let chats = c.call_raw("chats.list", json!({})).await.unwrap();
+    stop(c, &root).await;
+
+    let worktree = repo.join(".faustian/worktrees/m0n1p2");
+    let branch = "faustian/write-the-status-m0n1p2";
+    assert_eq!(
+        started["cwd"],
+        json!(worktree.to_string_lossy()),
+        "{started}"
+    );
+    assert_eq!(
+        (&started["branch"], &started["base"], &started["role"]),
+        (&json!(branch), &json!("main"), &json!("worker"))
+    );
+    assert!(
+        worktree.join(".faustian/project/project.json").exists(),
+        "a checkout"
+    );
+    assert_eq!(git(&worktree, &["branch", "--show-current"]), branch);
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".faustian/worktrees/.gitignore")).unwrap(),
+        "*\n",
+        "the worktrees are kept out of git"
+    );
+    // The item's file: running, its branch, its agent; nothing else.
+    let now = read("m0n1p2");
+    let lines = ["status", "branch", "owner", "updated", "rev"];
+    assert_eq!(untouched(&now, &lines), untouched(&before.0, &lines));
+    for line in [
+        "status: running",
+        &format!("branch: {branch}"),
+        "owner: agent claude",
+    ] {
+        assert!(now.lines().any(|l| l == line), "{line}: {now}");
+    }
+    // Its log: the start and the chat, twice (it was started twice), after what was there.
+    let grown = log("m0n1p2");
+    assert!(grown.starts_with(&before.1));
+    let added: Vec<Value> = grown[before.1.len()..]
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(added.len(), 4, "{added:?}");
+    assert_eq!(
+        (
+            &added[0]["kind"],
+            &added[0]["start"],
+            &added[0]["branch"],
+            &added[0]["account"]
+        ),
+        (
+            &json!("status"),
+            &json!(true),
+            &json!(branch),
+            &json!("claude")
+        )
+    );
+    assert_eq!(
+        (&added[1]["kind"], &added[1]["role"], &added[1]["nickname"]),
+        (&json!("chat"), &json!("worker"), &started["nickname"])
+    );
+    // The runtime: the account, the worktree and its base, the chats.
+    let r = runtime();
+    let rt = &r["items"]["m0n1p2"];
+    assert_eq!(
+        (&rt["account"], &rt["worktree"], &rt["base"]),
+        (
+            &json!("claude"),
+            &json!(worktree.to_string_lossy()),
+            &json!("main")
+        )
+    );
+    let bound: Vec<&Value> = rt["chats"].as_array().unwrap().iter().collect();
+    assert_eq!(bound.len(), 2);
+    assert_eq!(
+        (&bound[0]["chat"], &bound[0]["role"], &bound[0]["account"]),
+        (&started["chat"], &json!("worker"), &json!("claude"))
+    );
+    // Started again: the same worktree and branch (not made again), a new chat.
+    assert_eq!(
+        (&again["cwd"], &again["branch"]),
+        (&started["cwd"], &started["branch"])
+    );
+    assert_eq!(
+        (&started["again"], &again["again"]),
+        (&json!(false), &json!(true))
+    );
+    assert_ne!(again["chat"], started["chat"]);
+    // The snapshot names the chat, for the page to open it.
+    let m0 = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "m0n1p2")
+        .unwrap();
+    assert_eq!(m0["status"], "running");
+    assert_eq!(m0["runtime"]["chats"][0]["chat"], started["chat"]);
+    // The chat works in the worktree and was told the item.
+    let row = chats
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == started["chat"])
+        .unwrap_or_else(|| panic!("the chat is listed: {chats}"));
+    assert_eq!(row["folder"], started["cwd"]);
+    let first = row["first"]
+        .as_str()
+        .or(row["title"].as_str())
+        .unwrap_or("");
+    assert!(
+        first.starts_with("You are working on item 3.2 \"Write the status\""),
+        "{row}"
+    );
+    // A stale revision: refused, nothing written.
+    assert!(
+        matches!(
+            &stale,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::Conflict),
+                ..
+            })
+        ),
+        "{stale:?}"
+    );
+    assert_eq!(after_stale, (before.2.clone(), before.3.clone()));
+    assert!(!repo.join(".faustian/worktrees/t6v7w8").exists());
+    // In the repository itself: no worktree, no branch.
+    assert_eq!(main["cwd"], json!(repo.to_string_lossy()));
+    assert_eq!(main["branch"], "");
+    assert!(!repo.join(".faustian/worktrees/t6v7w8").exists());
+    assert!(read("t6v7w8").contains("status: running"));
+}
+
+/// The fixture laid out under `base`, its repository a git one with one commit: the repository.
+#[cfg(unix)]
+fn in_git(base: &Path) -> std::path::PathBuf {
+    lay_out(base);
+    let repo = base.join("repo");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "plan"]);
+    repo
+}
+
+/// Every file under `dir` but git's own, with its bytes.
+#[cfg(unix)]
+fn files(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    fn walk(d: &Path, out: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
+        for e in std::fs::read_dir(d).unwrap() {
+            let p = e.unwrap().path();
+            if p.file_name().is_some_and(|n| n == ".git") {
+                continue;
+            }
+            let m = std::fs::symlink_metadata(&p).unwrap();
+            if m.is_dir() {
+                walk(&p, out);
+            } else {
+                out.push((p.clone(), std::fs::read(&p).unwrap_or_default()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, &mut out);
+    out.sort();
+    out
+}
+
+/// What git has of the repository's branches and worktrees.
+#[cfg(unix)]
+fn branches_and_worktrees(repo: &Path) -> (String, String) {
+    (
+        git(repo, &["branch", "--list"]),
+        git(repo, &["worktree", "list", "--porcelain"]),
+    )
+}
+
+/// A refusal's code (`detail.code`).
+#[cfg(unix)]
+fn code_of(r: &Result<Value, LinkError>) -> Option<Value> {
+    match r {
+        Err(LinkError::Hub { detail, .. }) => detail.as_ref().and_then(|d| d.get("code")).cloned(),
+        _ => None,
+    }
+}
+
+/// An item's start refused before anything is made: a connection but the app's
+/// (`item_start_ui_only`), v2's refusals with their codes (a draft, an item closed, one
+/// blocked), no account given nor used before (`account_missing`), an account not signed in
+/// (`sign_in_needed`, looked at as with the real agent). No file, branch,
+/// worktree or chat is left.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_is_refused_before_anything_is_made() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let before = (
+        files(&base.join("home")),
+        files(&repo),
+        branches_and_worktrees(&repo),
+    );
+    let root = Root::from_flag(base.join("data"));
+    let signing = |mut o: HubOpts| {
+        o.starter.program = o
+            .starter
+            .program
+            .map(|p| p.env("FAUSTIAN_TEST_SIGN_IN", "1"));
+        o
+    };
+    let app = HubClient::connect(ui(signing(opts(&root, &base.join("home")))))
+        .await
+        .unwrap();
+    let mut said = Vec::new();
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Runner] {
+        let mut o = signing(opts(&root, &base.join("home")));
+        o.link.role = role;
+        let c = HubClient::connect(o).await.unwrap();
+        let r = c
+            .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+            .await;
+        said.push((format!("{role:?}"), r));
+        c.close().await;
+    }
+    let mut v2s = Vec::new();
+    for id in ["h7j8k9", "a1b2c3", "d4e5f6"] {
+        let r = app
+            .call_raw("item.start", json!({"item": id, "account": "claude"}))
+            .await;
+        v2s.push(match r {
+            Err(LinkError::Hub { detail, .. }) => detail.map(Value::Object),
+            other => panic!("{id}: {other:?}"),
+        });
+    }
+    let none = app.call_raw("item.start", json!({"item": "t6v7w8"})).await;
+    let signed_out = app
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await;
+    let chats = app.call_raw("chats.list", json!({})).await.unwrap();
+    stop(app, &root).await;
+
+    for (role, r) in &said {
+        assert!(
+            matches!(
+                r,
+                Err(LinkError::Hub {
+                    code: Some(ErrorCode::Refused),
+                    ..
+                })
+            ) && code_of(r) == Some(json!("item_start_ui_only")),
+            "{role}: {r:?}"
+        );
+    }
+    // v2's refusals (its English words) with a code and args, for the page's words.
+    assert_eq!(
+        v2s,
+        [
+            Some(json!({"code": "item_draft", "args": {}})),
+            Some(json!({"code": "item_closed", "args": {"status": "accepted"}})),
+            Some(json!({"code": "item_blocked", "args": {"blockers": ["h7j8k9"]}})),
+        ]
+    );
+    assert_eq!(code_of(&none), Some(json!("account_missing")), "{none:?}");
+    assert_eq!(
+        code_of(&signed_out),
+        Some(json!("sign_in_needed")),
+        "{signed_out:?}"
+    );
+    assert_eq!(chats, json!([]), "no chat");
+    let after = (
+        files(&base.join("home")),
+        files(&repo),
+        branches_and_worktrees(&repo),
+    );
+    assert!(before == after, "nothing is made or written");
+}
+
+/// A step of an item's start that fails takes back the ones before it. The chat cannot start
+/// (its account's folder cannot be made): its worktree and branch go. The files cannot be
+/// written (a folder is where the runtime file is written first): its chat is forgotten too,
+/// and the item's file, its log and the runtime file stay as they were.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_midway_leaves_nothing_behind() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let git_before = branches_and_worktrees(&repo);
+    let repo_before = files(&repo);
+    let root = Root::from_flag(base.join("data"));
+    let accounts = base.join("data/accounts");
+    std::fs::create_dir_all(&accounts).unwrap();
+    std::fs::write(accounts.join("claude"), "not a folder").unwrap();
+    let home_before = files(&base.join("home"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let start = json!({"item": "m0n1p2", "account": "claude"});
+    let no_chat = c.call_raw("item.start", start.clone()).await;
+    let after_no_chat = (
+        files(&base.join("home")),
+        files(&repo),
+        branches_and_worktrees(&repo),
+    );
+    std::fs::remove_file(accounts.join("claude")).unwrap();
+    // A folder where the hub writes the new runtime file first: it cannot be written.
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    let in_the_way = format!("home/.faustian/projects/fixt01/runtime.json.{pid}.tmp");
+    std::fs::create_dir(base.join(in_the_way)).unwrap();
+    let home_then = files(&base.join("home"));
+    let no_write = c.call_raw("item.start", start).await;
+    let home_after = files(&base.join("home"));
+    let chats = c.call_raw("chats.list", json!({})).await.unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(
+        code_of(&no_chat),
+        Some(json!("account_folder_failed")),
+        "{no_chat:?}"
+    );
+    assert!(
+        after_no_chat == (home_before, repo_before.clone(), git_before.clone()),
+        "the chat did not start: no worktree, no branch, nothing written"
+    );
+    assert!(
+        matches!(
+            &no_write,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::Failed),
+                message,
+                ..
+            }) if message.contains("could not be written")
+        ),
+        "{no_write:?}"
+    );
+    assert_eq!(chats, json!([]), "the chat started is forgotten");
+    assert_eq!(
+        branches_and_worktrees(&repo),
+        git_before,
+        "no worktree, no branch"
+    );
+    assert!(
+        files(&repo) == repo_before && home_after == home_then,
+        "the item's file and log are as they were"
+    );
 }
 
 /// The next `projects.changed` within `within` (its data), or none.

@@ -1,0 +1,497 @@
+//! Starting an item (`item.start`, dvvkc0): v2's `start` and its window's `item.bind` in one
+//! call, so the page needs one button. In three steps, so that one that fails leaves nothing
+//! half done:
+//!
+//! 1. [`check`] writes and makes nothing. It refuses as v2 does: a draft ("accept the plan
+//!    first"; v3's code `item_draft`), an item accepted or dropped (`item_closed {status}`),
+//!    one blocked by items not done yet (`item_blocked {blockers}`, their ids), no account
+//!    (the one given, else the one it last used; `account_missing`). v3 adds `expectRev`, the
+//!    revision the caller read, and the hub's own account checks (`account_invalid`,
+//!    `sign_in_needed`, `setup_needed`).
+//! 2. [`worktree`]: in a git repository (unless `folder: "main"`), the item's own worktree and
+//!    branch ([`super::git`]), where and as v2 names them: its branch if it has one, else
+//!    `faustian/<title>-<id>` from the nearest ancestor's branch (the project's
+//!    `branching: nested`, the default) or the base branch. A branch that is there is not
+//!    made again (`again: true`). Then the hub starts the agent there with v2's worker prompt
+//!    ([`started`], [`super::prompt`]).
+//! 3. [`write`], last: the runtime file says the account, the worktree, its base and the chat
+//!    (v2's `item.bind`, with v3's `chat` key); the item's file gets `status: running`, its
+//!    branch and `owner: agent <tool>` (in place, as [`super::write`] writes: every other byte
+//!    stays); its log the start and the chat, in one write.
+//!
+//! A step that fails takes back what came before it: the hub forgets the chat and
+//! [`git::undo`] takes the worktree and the branch away; a file written is put back as it was.
+
+use super::write::{self, bad, failed};
+use super::{Project, Projects, git, model, plain, prompt};
+use faustian_hub_wire::HubError;
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+/// An item that may start (step 1): what was read, and where it will work.
+pub struct Plan<'a> {
+    p: &'a Project,
+    now: Box<model::Item>,
+    /// The item's file as it was read; it is written only if it is still so.
+    old: Vec<u8>,
+    file: PathBuf,
+    runtime_file: PathBuf,
+    pub account: String,
+    /// The branch and what it is made from, in a git repository (not `folder: "main"`).
+    git: Option<(String, String)>,
+    base: String,
+}
+
+impl Plan<'_> {
+    /// The folder the item's project is in (its repository).
+    pub fn home(&self) -> &Path {
+        &self.p.folder
+    }
+}
+
+/// An item started (step 2): where its agent works and what it is told.
+#[derive(Debug)]
+pub struct Started {
+    pub project: String,
+    pub item: String,
+    pub cwd: PathBuf,
+    pub branch: String,
+    pub base: String,
+    pub account: String,
+    pub prompt: String,
+    pub label: String,
+    /// Its branch was there already.
+    pub again: bool,
+}
+
+impl Started {
+    /// v2's answer (`role: worker`), with v3's `chat`, its `nickname` and `again`.
+    pub fn answer(&self, chat: &str, nickname: &str) -> Value {
+        json!({
+            "project": self.project,
+            "item": self.item,
+            "cwd": self.cwd.to_string_lossy(),
+            "branch": self.branch,
+            "base": self.base,
+            "account": self.account,
+            "prompt": self.prompt,
+            "label": self.label,
+            "role": "worker",
+            "chat": chat,
+            "nickname": nickname,
+            "again": self.again,
+        })
+    }
+}
+
+/// A refusal with its code and args for the page to say it in its words (`{code, args}`; the
+/// message stays v2's English).
+fn coded(mut e: HubError, code: &str, args: Value) -> HubError {
+    e.detail = json!({"code": code, "args": args}).as_object().cloned();
+    e
+}
+
+/// v2's `str(v, max)`: a string, at most `max` characters, or empty.
+fn text(args: &Map<String, Value>, key: &str, max: usize) -> String {
+    match args.get(key) {
+        Some(Value::String(s)) => s.chars().take(max).collect(),
+        _ => String::new(),
+    }
+}
+
+/// A runtime file as it is (`None`: not there), and as JSON (v2's `{folder, items}` when not).
+fn read_runtime(file: &Path, folder: &Path) -> (Option<Vec<u8>>, Map<String, Value>) {
+    let bytes = plain::read(file).ok();
+    let parsed = bytes
+        .as_deref()
+        .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+        .and_then(|v| v.as_object().cloned());
+    let mut r = parsed.unwrap_or_else(|| {
+        let mut m = Map::new();
+        m.insert("folder".into(), json!(folder.to_string_lossy()));
+        m
+    });
+    if !matches!(r.get("items"), Some(Value::Object(_))) {
+        r.insert("items".into(), json!({}));
+    }
+    (bytes, r)
+}
+
+/// The item's entry in a runtime, made as v2 makes it (`rt`) when it has none.
+fn item_entry<'a>(r: &'a mut Map<String, Value>, id: &str) -> &'a mut Map<String, Value> {
+    let items = r
+        .get_mut("items")
+        .and_then(Value::as_object_mut)
+        .expect("items is an object");
+    if !matches!(items.get(id), Some(Value::Object(_))) {
+        items.insert(
+            id.into(),
+            json!({"machine": "local", "account": "", "worktree": "", "base": "", "chats": [],
+                "question": null, "queued": false, "auto": false}),
+        );
+    }
+    items
+        .get_mut(id)
+        .and_then(Value::as_object_mut)
+        .expect("just made")
+}
+
+/// Writes a runtime file as v2 does (JSON with two-space indents, 0600, its folder 0700), only if
+/// it is still as it was read: what was written.
+fn save_runtime(
+    file: &Path,
+    old: Option<&[u8]>,
+    r: &Map<String, Value>,
+) -> Result<String, HubError> {
+    if let Some(dir) = file.parent() {
+        faustian_hub_life::paths::ensure_private_dir(dir)
+            .map_err(|e| failed(format!("the runtime folder: {e}")))?;
+    }
+    let text = serde_json::to_string_pretty(r).unwrap_or_default();
+    write::replace(file, old, &text)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(text)
+}
+
+/// Step 1: whether the item may start (see the module), with nothing written or made.
+/// `account_ok`: the hub's word on the account (asked last).
+pub fn check<'a>(
+    all: &'a Projects,
+    args: &Map<String, Value>,
+    account_ok: impl Fn(&str) -> Result<(), HubError>,
+) -> Result<Plan<'a>, HubError> {
+    let p = all.project_for_item(args)?;
+    let it = p.item_of(args.get("item").and_then(Value::as_str))?;
+    let file = p.dir.join("items").join(format!("{}.md", it.id));
+    let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
+    let Ok(text_now) = std::str::from_utf8(&old) else {
+        return Err(failed("the item's file is not UTF-8; it is not written"));
+    };
+    let now = match model::read_item(text_now, &it.id, "", "") {
+        model::Entry::Item(i) => i,
+        model::Entry::Error { error, .. } => {
+            return Err(failed(format!(
+                "the file of item {} cannot be read ({error}); fix it by hand",
+                it.id
+            )));
+        }
+    };
+    if let Some(want) = args.get("expectRev").and_then(Value::as_i64)
+        && want != now.rev
+    {
+        let mut e = write::conflict(format!(
+            "changed meanwhile (revision {}, not {want})",
+            now.rev
+        ));
+        e.detail = json!({"current": p.detail(&now)}).as_object().cloned();
+        return Err(e);
+    }
+    let root = p.root_id();
+    if now.draft {
+        return Err(coded(
+            bad("a draft cannot be started; accept the plan first"),
+            "item_draft",
+            json!({}),
+        ));
+    }
+    if ["accepted", "dropped"].contains(&now.status.as_str()) {
+        return Err(coded(
+            bad(format!("the item is {}", now.status)),
+            "item_closed",
+            json!({"status": now.status}),
+        ));
+    }
+    let waits = model::blockers(&p.items, &now, p.deps_need());
+    if !waits.is_empty() {
+        let names: Vec<String> = waits
+            .iter()
+            .map(|id| {
+                p.items
+                    .get(id)
+                    .and_then(model::Entry::item)
+                    .map(|i| i.title.clone())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| id.clone())
+            })
+            .collect();
+        return Err(coded(
+            bad(format!("the item is blocked by {}", names.join(", "))),
+            "item_blocked",
+            json!({"blockers": waits}),
+        ));
+    }
+    let runtime_file = all.base.join(&p.id).join("runtime.json");
+    let (_, mut runtime) = read_runtime(&runtime_file, &p.folder);
+    let r = item_entry(&mut runtime, &it.id);
+    let said = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let mut account = text(args, "account", 200);
+    if account.is_empty() {
+        account = said("account");
+    }
+    if account.is_empty() {
+        return Err(coded(
+            bad("which account? give account"),
+            "account_missing",
+            json!({}),
+        ));
+    }
+    account_ok(&account)?;
+    // The log can take the start, before anything is made.
+    write::writable(p, &it.id)?;
+    let config_str = |k: &str| p.config.get(k).and_then(Value::as_str).unwrap_or("");
+    let mut base = said("base");
+    let mut git_plan = None;
+    if args.get("folder").and_then(Value::as_str) != Some("main") && git::is_repo(&p.folder) {
+        let mut branch = now.branch.clone();
+        if branch.is_empty() {
+            let nested = matches!(config_str("branching"), "" | "nested");
+            let from_ancestor = nested
+                .then(|| {
+                    model::ancestors(&p.items, &it.id, &root)
+                        .iter()
+                        .filter_map(|id| p.items.get(id).and_then(model::Entry::item))
+                        .find(|a| !a.branch.is_empty())
+                        .map(|a| a.branch.clone())
+                })
+                .flatten();
+            base = from_ancestor.unwrap_or_else(|| match config_str("baseBranch") {
+                "" => "main".into(),
+                b => b.into(),
+            });
+            if !git::ref_exists(&p.folder, &base) {
+                base = match git::current_branch(&p.folder) {
+                    b if b.is_empty() => "HEAD".into(),
+                    b => b,
+                };
+            }
+            branch = git::branch_name(&now.title, &it.id);
+        }
+        let from = if !base.is_empty() {
+            base.clone()
+        } else {
+            match config_str("baseBranch") {
+                "" => "main".into(),
+                b => b.into(),
+            }
+        };
+        git_plan = Some((branch, from));
+    }
+    Ok(Plan {
+        p,
+        now,
+        old,
+        file,
+        runtime_file,
+        account,
+        git: git_plan,
+        base,
+    })
+}
+
+/// Step 2: the item's worktree and branch, made or found (none outside git or with
+/// `folder: "main"`). A failure makes nothing (code `item_worktree_failed`).
+pub fn worktree(plan: &Plan) -> Result<Option<git::Worktree>, HubError> {
+    let Some((branch, from)) = &plan.git else {
+        return Ok(None);
+    };
+    git::ensure_worktree(&plan.p.folder, &plan.now.id, branch, from)
+        .map(Some)
+        .map_err(|e| {
+            coded(
+                failed(e.clone()),
+                "item_worktree_failed",
+                json!({"error": e}),
+            )
+        })
+}
+
+/// What the agent works in and is told: the item as it is now, where it belongs, what it
+/// builds on.
+pub fn started(plan: &Plan, w: Option<&git::Worktree>) -> Started {
+    let p = plan.p;
+    let now = &plan.now;
+    let root = p.root_id();
+    let config_str = |k: &str| p.config.get(k).and_then(Value::as_str).unwrap_or("");
+    let (cwd, branch) = match w {
+        Some(w) => (w.worktree.clone(), w.branch.clone()),
+        None => (p.folder.clone(), now.branch.clone()),
+    };
+    let it = now;
+    // What the agent is told: the item as it is now, where it belongs, what it builds on.
+    let idx = model::index(&p.items, &root);
+    let number = |id: &str| idx.numbers.get(id).cloned().unwrap_or_default();
+    let named = |i: &model::Item, n: String| (n, i.clone());
+    let ancestors: Vec<(String, model::Item)> = model::ancestors(&p.items, &it.id, &root)
+        .iter()
+        .rev()
+        .filter_map(|id| p.items.get(id).and_then(model::Entry::item))
+        .map(|i| named(i, number(&i.id)))
+        .collect();
+    let deps: Vec<(String, model::Item)> = now
+        .blocked_by
+        .iter()
+        .filter_map(|id| p.items.get(id).and_then(model::Entry::item))
+        .map(|i| named(i, number(&i.id)))
+        .collect();
+    let parent = now.parent.clone().unwrap_or_else(|| root.clone());
+    let siblings: Vec<(String, model::Item)> = idx
+        .children_of(&parent)
+        .iter()
+        .filter(|id| **id != it.id)
+        .filter_map(|id| p.items.get(id).and_then(model::Entry::item))
+        .filter(|i| ["done", "toReview", "accepted"].contains(&i.status.as_str()))
+        .map(|i| named(i, number(&i.id)))
+        .collect();
+    fn as_named((n, i): &(String, model::Item)) -> prompt::Named<'_> {
+        prompt::Named {
+            number: n.as_str(),
+            title: i.title.as_str(),
+            status: i.status.as_str(),
+            description: i.body.description.as_str(),
+            result: i.body.result.as_str(),
+        }
+    }
+    let item_number = number(&it.id);
+    let worktree = cwd.to_string_lossy().into_owned();
+    let started = now;
+    let text_prompt = prompt::worker(&prompt::Worker {
+        project_title: config_str("title"),
+        item: prompt::Named {
+            number: &item_number,
+            title: &started.title,
+            status: &started.status,
+            description: &started.body.description,
+            result: &started.body.result,
+        },
+        criteria: started
+            .body
+            .criteria
+            .iter()
+            .map(|(t, _)| t.as_str())
+            .collect(),
+        ancestors: ancestors.iter().map(as_named).collect(),
+        deps: deps.iter().map(as_named).collect(),
+        siblings: siblings.iter().map(as_named).collect(),
+        branch: &branch,
+        worktree: &worktree,
+        limit: prompt::LIMIT,
+    });
+    let label = if item_number.is_empty() {
+        format!("▣ {}", now.title)
+    } else {
+        format!("▣ {item_number} {}", now.title)
+    };
+    Started {
+        project: p.id.clone(),
+        item: now.id.clone(),
+        cwd,
+        branch,
+        base: plan.base.clone(),
+        account: plan.account.clone(),
+        prompt: text_prompt,
+        label,
+        again: w.is_some_and(|w| w.again),
+    }
+}
+
+/// Puts a file back as it was before it was written (`old`: `None`, it was not there), if it
+/// is still as written (`new`).
+fn put_back(file: &Path, old: Option<&[u8]>, new: &str) {
+    match old.map(std::str::from_utf8) {
+        Some(Ok(old)) => {
+            let _ = write::replace(file, Some(new.as_bytes()), old);
+        }
+        Some(Err(_)) => {}
+        None => {
+            if plain::read(file).ok().as_deref() == Some(new.as_bytes()) {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+}
+
+/// Step 3, last: the start written (see the module), as chat `chat` (`nickname`) works on it
+/// with `tool`. The runtime first, then the item's file only if it is still as [`check`] read
+/// it, then the log; a write that fails puts back the ones before it.
+pub fn write(
+    plan: &Plan,
+    started: &Started,
+    w: Option<&git::Worktree>,
+    chat: &str,
+    nickname: &str,
+    tool: &str,
+) -> Result<(), HubError> {
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let now = &plan.now;
+    // The runtime: the account, the worktree and its base, the chat.
+    let (runtime_old, mut runtime) = read_runtime(&plan.runtime_file, &plan.p.folder);
+    let r = item_entry(&mut runtime, &now.id);
+    if w.is_some() {
+        r.insert("worktree".into(), json!(started.cwd.to_string_lossy()));
+        if !started.base.is_empty() {
+            r.insert("base".into(), json!(started.base));
+        }
+    }
+    r.insert("account".into(), json!(started.account));
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let bound = json!({"machine": "local", "account": started.account, "sessionId": "",
+        "nickname": nickname, "role": "worker", "started": now_ms, "ended": null, "chat": chat});
+    match r.get_mut("chats") {
+        Some(Value::Array(list)) => list.push(bound),
+        _ => {
+            r.insert("chats".into(), json!([bound]));
+        }
+    }
+    let runtime_new = save_runtime(&plan.runtime_file, runtime_old.as_deref(), &runtime)?;
+    let undo_runtime = || put_back(&plan.runtime_file, runtime_old.as_deref(), &runtime_new);
+    // The item's file: running, its branch, and the agent that works on it.
+    let mut fields = vec![("status", json!("running"))];
+    if !started.branch.is_empty() && started.branch != now.branch {
+        fields.push(("branch", json!(started.branch)));
+    }
+    let owner = format!("agent {tool}");
+    if now.owner != owner {
+        fields.push(("owner", json!(owner)));
+    }
+    fields.push(("updated", json!(write::now_iso())));
+    fields.push(("rev", json!(now.rev + 1)));
+    let text_old = std::str::from_utf8(&plan.old).unwrap_or_default();
+    let new = write::set_fields(text_old, &fields)
+        .and_then(|new| write::replace(&plan.file, Some(&plan.old), &new).map(|()| new));
+    let new = match new {
+        Ok(new) => new,
+        Err(e) => {
+            undo_runtime();
+            return Err(e);
+        }
+    };
+    // Its log: the start and the chat.
+    let mut start = Map::new();
+    start.insert("by".into(), json!("user"));
+    start.insert("kind".into(), json!("status"));
+    start.insert("from".into(), json!(now.status));
+    start.insert("to".into(), json!("running"));
+    start.insert("start".into(), json!(true));
+    start.insert("account".into(), json!(started.account));
+    if !started.branch.is_empty() {
+        start.insert("branch".into(), json!(started.branch));
+    }
+    let mut bound = Map::new();
+    bound.insert("by".into(), json!("user"));
+    bound.insert("kind".into(), json!("chat"));
+    bound.insert("role".into(), json!("worker"));
+    bound.insert("nickname".into(), json!(nickname));
+    bound.insert("account".into(), json!(started.account));
+    if let Err(e) = write::append_logs(&plan.p.dir, &now.id, vec![start, bound]) {
+        put_back(&plan.file, Some(&plan.old), &new);
+        undo_runtime();
+        return Err(e);
+    }
+    Ok(())
+}

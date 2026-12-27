@@ -20,7 +20,7 @@ pub struct Made {
 /// The hooks folder git is pointed at: none, so the repository's hooks do not run.
 const NO_HOOKS: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
-fn git() -> Command {
+pub(crate) fn git() -> Command {
     let mut c = Command::new(faustian_agent::which("git").unwrap_or_else(|| "git".into()));
     c.arg("-c").arg(format!("core.hooksPath={NO_HOOKS}"));
     c

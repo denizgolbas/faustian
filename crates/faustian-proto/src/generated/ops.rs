@@ -1834,6 +1834,13 @@ pub struct ItemStartArgs {
     /// "main" to start in the main checkout instead of a worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started.
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.continue` arguments.
@@ -4886,6 +4893,8 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
             ArgInfo { name: "account", kind: "string", required: false, cli: false, description: "The account (by default the one the item last used)." },
             ArgInfo { name: "folder", kind: "string", required: false, cli: false, description: "\"main\" to start in the main checkout instead of a worktree." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },

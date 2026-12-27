@@ -29,7 +29,7 @@ use std::sync::Mutex;
 pub const OPS: [&str; 4] = ["item.setStatus", "item.accept", "item.reopen", "item.drop"];
 
 /// One write at a time in this hub (v2 queues them per project).
-static WRITING: Mutex<()> = Mutex::new(());
+pub(super) static WRITING: Mutex<()> = Mutex::new(());
 
 /// v2's order of the front matter fields: a missing line goes after the last field before it.
 const FIELD_ORDER: [&str; 16] = [
@@ -51,15 +51,15 @@ const FIELD_ORDER: [&str; 16] = [
     "rev",
 ];
 
-fn bad(msg: impl Into<String>) -> HubError {
+pub(super) fn bad(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::BadArgs, msg)
 }
 
-fn conflict(msg: impl Into<String>) -> HubError {
+pub(super) fn conflict(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::Conflict, msg)
 }
 
-fn failed(msg: impl Into<String>) -> HubError {
+pub(super) fn failed(msg: impl Into<String>) -> HubError {
     HubError::new(ErrorCode::Failed, msg)
 }
 
@@ -183,9 +183,9 @@ pub fn set_fields(text: &str, fields: &[(&str, Value)]) -> Result<String, HubErr
     Ok(format!("{bom}{}", lines.concat()))
 }
 
-/// Writes `new` over `file` only if it still holds `old`: a temporary file beside it, then a
-/// rename, so a reader sees one or the other.
-fn replace(file: &Path, old: &[u8], new: &str) -> Result<(), HubError> {
+/// Writes `new` over `file` only if it still holds `old` (`None`: only if it is not there yet): a
+/// temporary file beside it, then a rename, so a reader sees one or the other.
+pub(super) fn replace(file: &Path, old: Option<&[u8]>, new: &str) -> Result<(), HubError> {
     let tmp = file.with_file_name(format!(
         "{}.{}.tmp",
         file.file_name().unwrap_or_default().to_string_lossy(),
@@ -209,7 +209,7 @@ fn replace(file: &Path, old: &[u8], new: &str) -> Result<(), HubError> {
         return Err(failed(format!("the item's file could not be written: {e}")));
     }
     // Read again just before: a change made meanwhile (by hand, by v2, by git) is not lost.
-    if plain::read(file).ok().as_deref() != Some(old) {
+    if plain::read(file).ok().as_deref() != old {
         let _ = std::fs::remove_file(&tmp);
         return Err(conflict("the item's file changed meanwhile; read it again"));
     }
@@ -222,12 +222,25 @@ fn replace(file: &Path, old: &[u8], new: &str) -> Result<(), HubError> {
 /// Adds `entry` (with `at` first) as a line at the end of the item's log; what is there is never
 /// rewritten (a last line without its newline gets one first).
 pub fn append_log(dir: &Path, id: &str, entry: Map<String, Value>) -> Result<(), HubError> {
+    append_logs(dir, id, vec![entry])
+}
+
+/// [`append_log`] for several lines, in one write: all of them are added or none.
+pub(super) fn append_logs(
+    dir: &Path,
+    id: &str,
+    entries: Vec<Map<String, Value>>,
+) -> Result<(), HubError> {
     let file = dir.join("items").join(format!("{id}.log.jsonl"));
-    let mut line = Map::new();
-    line.insert("at".into(), json!(now_iso()));
-    line.extend(entry);
-    let mut text = serde_json::to_string(&Value::Object(line)).unwrap_or_default();
-    text.push('\n');
+    let at = now_iso();
+    let mut text = String::new();
+    for entry in entries {
+        let mut line = Map::new();
+        line.insert("at".into(), json!(at));
+        line.extend(entry);
+        text.push_str(&serde_json::to_string(&Value::Object(line)).unwrap_or_default());
+        text.push('\n');
+    }
     let cannot = |e: std::io::Error| failed(format!("the item's log could not be written: {e}"));
     let ends_open = match plain::read(&file) {
         Ok(b) => b.last().is_some_and(|c| *c != b'\n'),
@@ -245,7 +258,7 @@ pub fn append_log(dir: &Path, id: &str, entry: Map<String, Value>) -> Result<(),
 /// The item's folder and log can be written: the folder is one itself, and the log is a plain
 /// file or not there yet. Asked before the item's file changes, so a log that cannot be written
 /// leaves the file as it was.
-fn writable(p: &Project, id: &str) -> Result<(), HubError> {
+pub(super) fn writable(p: &Project, id: &str) -> Result<(), HubError> {
     let items = p.dir.join("items");
     if !plain::is_dir(&p.dir) || !plain::is_dir(&items) {
         return Err(failed(
@@ -280,7 +293,7 @@ fn clear_question(home_base: &Path, project: &str, id: &str) -> Result<(), HubEr
     };
     r.insert("question".into(), Value::Null);
     let text = serde_json::to_string_pretty(&runtime).unwrap_or_default();
-    replace(&file, &bytes, &text)?;
+    replace(&file, Some(&bytes), &text)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -356,7 +369,7 @@ fn set_status(
                 ("rev", json!(rev)),
             ],
         )?;
-        replace(&file, &old, &new)?;
+        replace(&file, Some(&old), &new)?;
     }
     if to != "running" && p.needs_you(&it.id) {
         clear_question(&all.base, &p.id, &it.id)?;
