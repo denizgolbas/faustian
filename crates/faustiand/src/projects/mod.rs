@@ -14,8 +14,11 @@
 //! to look in, so an agent cannot have the hub read a folder of its choosing.
 
 pub mod frontmatter;
+pub mod git;
 pub mod model;
 pub mod plain;
+pub mod prompt;
+pub mod start;
 pub mod watch;
 pub mod write;
 
@@ -414,6 +417,10 @@ impl Project {
                     "mayAccept".into(),
                     json!(c.get("mayAccept").is_some_and(truthy)),
                 );
+                // v3: the hub's chat (`item.start`), for a page to open it.
+                if let Some(chat) = c.get("chat").filter(|v| v.is_string()) {
+                    m.insert("chat".into(), chat.clone());
+                }
                 // What the chat is doing now: known once the hub's chats are tied to items.
                 m.insert("live".into(), Value::Null);
                 Value::Object(m)
@@ -749,6 +756,25 @@ impl Project {
     }
 }
 
+/// Only the Faustian app (`ui`) gives `folders`: anyone else who does is refused.
+pub fn only_the_app_gives_folders(
+    op: &str,
+    args: &Map<String, Value>,
+    ui: bool,
+) -> Result<(), HubError> {
+    if !ui && args.get("folders").is_some_and(|f| !f.is_null()) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            format!("{op}: only the Faustian app gives folders to look in"),
+        );
+        e.detail = json!({"code": "folders_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// The `folders` a call gives (none when it gives none).
 pub fn folders_of(args: &Map<String, Value>) -> Vec<String> {
     match args.get("folders") {
@@ -769,16 +795,7 @@ pub fn call(
     home: Option<&Path>,
     ui: bool,
 ) -> Result<Value, HubError> {
-    if !ui && args.get("folders").is_some_and(|f| !f.is_null()) {
-        let mut e = HubError::new(
-            ErrorCode::Refused,
-            format!("{op}: only the Faustian app gives folders to look in"),
-        );
-        e.detail = json!({"code": "folders_ui_only", "args": {}})
-            .as_object()
-            .cloned();
-        return Err(e);
-    }
+    only_the_app_gives_folders(op, args, ui)?;
     let all = Projects::discover(home, &folders_of(args));
     let s = |k: &str| args.get(k).and_then(Value::as_str);
     match op {

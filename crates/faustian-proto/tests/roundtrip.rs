@@ -269,15 +269,27 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
     );
 }
 
-/// The status ops (dvvkc0) take v3's `expectRev`: the revision the caller read, a count.
+/// The status ops and `item.start` (dvvkc0) take v3's `expectRev`: the revision the caller
+/// read, a count.
 #[test]
 fn the_status_ops_take_the_revision_the_caller_read() {
-    for op_name in ["item.setStatus", "item.accept", "item.reopen", "item.drop"] {
+    for op_name in [
+        "item.setStatus",
+        "item.accept",
+        "item.reopen",
+        "item.drop",
+        "item.start",
+    ] {
         let args =
             serde_json::json!({"item": "a1b2c3", "status": "done", "comment": "c", "expectRev": 4});
         let mut args = args.as_object().unwrap().clone();
         if op_name != "item.setStatus" {
             args.remove("status");
+        }
+        if op_name == "item.start" {
+            args.remove("comment");
+            args.insert("account".into(), serde_json::json!("claude"));
+            args.insert("folder".into(), serde_json::json!("main"));
         }
         assert_eq!(
             check_args(op_name, Some(&Value::Object(args.clone()))),

@@ -1631,5 +1631,73 @@
     "op": "item.get",
     "args": {},
     "error": "which item? give its id, number or title"
+  },
+  {
+    "op": "item.start",
+    "args": {
+      "item": "h7j8k9",
+      "account": "claude"
+    },
+    "error": "a draft cannot be started; accept the plan first"
+  },
+  {
+    "op": "item.start",
+    "args": {
+      "item": "a1b2c3",
+      "account": "claude"
+    },
+    "error": "the item is accepted"
+  },
+  {
+    "op": "item.start",
+    "args": {
+      "item": "d4e5f6",
+      "account": "claude"
+    },
+    "error": "the item is blocked by Read only: list, overview, item"
+  },
+  {
+    "op": "item.start",
+    "args": {
+      "item": "t6v7w8"
+    },
+    "error": "which account? give account"
+  },
+  {
+    "op": "item.start",
+    "args": {
+      "item": "m0n1p2",
+      "account": "claude"
+    },
+    "data": {
+      "project": "fixt01",
+      "item": "m0n1p2",
+      "cwd": "@ROOT@/repo",
+      "branch": "",
+      "base": "",
+      "account": "claude",
+      "prompt": "You are working on item 3.2 \"Write the status\" of the project \"Örnek proje: v2 ile aynı okuma\", which Faustian keeps as a tree of work items.\nDo not edit anything under .faustian/project/: Faustian keeps the project there.\n\n## Your item\nSet the status, add a log line, bump rev.\n\n\n## Where it belongs\n- Örnek proje: v2 ile aynı okuma: The goal: every item below is read the way v2 reads it.\n\n## Atama\n\n- Kapsayıcı: kendi işi yok.\n- 3 Hub: projects service: The hub reads and writes the work item files.\n\n## Done or accepted items beside this one\n- 3.3 Windows line endings (toReview)\n\nHow to report: if you have the `faustian` MCP tools (set_status, attach_result, request_review, ask_user, set_flags), use them.\nOtherwise end your reply with lines like these, each on its own line at the very end:\n`ITEM: done: <a one-line summary of what you did>` when the item is finished,\n`ITEM: review: <a note for the reviewer>` to ask for a review,\n`ITEM: ask: <your question>` when you need the user to decide something,\n`ITEM: flag: +risky -needs-design` to add or remove flags.",
+      "label": "▣ 3.2 Write the status",
+      "role": "worker"
+    }
+  },
+  {
+    "op": "item.start",
+    "args": {
+      "item": "t6v7w8",
+      "account": "claude",
+      "folder": "main"
+    },
+    "data": {
+      "project": "fixt01",
+      "item": "t6v7w8",
+      "cwd": "@ROOT@/repo",
+      "branch": "",
+      "base": "",
+      "account": "claude",
+      "prompt": "You are working on item 3.3 \"Windows line endings\" of the project \"Örnek proje: v2 ile aynı okuma\", which Faustian keeps as a tree of work items.\nDo not edit anything under .faustian/project/: Faustian keeps the project there.\n\n## Your item\nWritten on Windows.\n\n## Acceptance criteria\n1. Read the same.\n\n## Where it belongs\n- Örnek proje: v2 ile aynı okuma: The goal: every item below is read the way v2 reads it.\n\n## Atama\n\n- Kapsayıcı: kendi işi yok.\n- 3 Hub: projects service: The hub reads and writes the work item files.\n\nHow to report: if you have the `faustian` MCP tools (set_status, attach_result, request_review, ask_user, set_flags), use them.\nOtherwise end your reply with lines like these, each on its own line at the very end:\n`ITEM: done: <a one-line summary of what you did>` when the item is finished,\n`ITEM: review: <a note for the reviewer>` to ask for a review,\n`ITEM: ask: <your question>` when you need the user to decide something,\n`ITEM: flag: +risky -needs-design` to add or remove flags.",
+      "label": "▣ 3.3 Windows line endings",
+      "role": "worker"
+    }
   }
 ]

@@ -185,6 +185,15 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
                 }
+                // v3 starts the agent itself: its chat and nickname come with v2's answer.
+                if op == "item.start" {
+                    let o = v.as_object_mut().unwrap();
+                    for k in ["chat", "nickname"] {
+                        if o.remove(k).is_none_or(|c| !c.is_string()) {
+                            wrong.push(format!("{said}: no {k}"));
+                        }
+                    }
+                }
                 if let Some(d) = first_difference("", &v, want) {
                     wrong.push(format!("{said}: {d}"));
                 }
@@ -558,6 +567,211 @@ async fn a_link_out_of_a_project_is_not_followed() {
 #[cfg(unix)]
 fn plain_file(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
+/// Git in `dir` for a test: no user settings of the machine's, no hooks.
+#[cfg(unix)]
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// `item.start` in a git repository: the item gets its own worktree and branch (from the base
+/// branch: its parent's branch is not there), its file says running, its branch and its agent
+/// (and nothing else changes), its log the start and the chat, the runtime the account, the
+/// worktree and the chat; the agent's chat works there and its first message is the item's
+/// prompt. Started again, the same worktree; `folder: "main"` starts in the repository itself;
+/// an `expectRev` that is not the item's revision writes nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_starts_its_agent_in_its_own_worktree() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let repo = base.join("repo");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "plan"]);
+    let items = repo.join(".faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let runtime =
+        || -> Value { serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap() };
+    let before = (read("m0n1p2"), log("m0n1p2"), read("t6v7w8"), log("t6v7w8"));
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let again = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let stale = c
+        .call_raw(
+            "item.start",
+            json!({"item": "t6v7w8", "account": "claude", "expectRev": 99}),
+        )
+        .await;
+    let after_stale = (read("t6v7w8"), log("t6v7w8"));
+    let main = c
+        .call_raw(
+            "item.start",
+            json!({"item": "t6v7w8", "account": "claude", "folder": "main"}),
+        )
+        .await
+        .unwrap();
+    let snap = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    let chats = c.call_raw("chats.list", json!({})).await.unwrap();
+    stop(c, &root).await;
+
+    let worktree = repo.join(".faustian/worktrees/m0n1p2");
+    let branch = "faustian/write-the-status-m0n1p2";
+    assert_eq!(
+        started["cwd"],
+        json!(worktree.to_string_lossy()),
+        "{started}"
+    );
+    assert_eq!(
+        (&started["branch"], &started["base"], &started["role"]),
+        (&json!(branch), &json!("main"), &json!("worker"))
+    );
+    assert!(
+        worktree.join(".faustian/project/project.json").exists(),
+        "a checkout"
+    );
+    assert_eq!(git(&worktree, &["branch", "--show-current"]), branch);
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".faustian/worktrees/.gitignore")).unwrap(),
+        "*\n",
+        "the worktrees are kept out of git"
+    );
+    // The item's file: running, its branch, its agent; nothing else.
+    let now = read("m0n1p2");
+    let lines = ["status", "branch", "owner", "updated", "rev"];
+    assert_eq!(untouched(&now, &lines), untouched(&before.0, &lines));
+    for line in [
+        "status: running",
+        &format!("branch: {branch}"),
+        "owner: agent claude",
+    ] {
+        assert!(now.lines().any(|l| l == line), "{line}: {now}");
+    }
+    // Its log: the start and the chat, twice (it was started twice), after what was there.
+    let grown = log("m0n1p2");
+    assert!(grown.starts_with(&before.1));
+    let added: Vec<Value> = grown[before.1.len()..]
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(added.len(), 4, "{added:?}");
+    assert_eq!(
+        (
+            &added[0]["kind"],
+            &added[0]["start"],
+            &added[0]["branch"],
+            &added[0]["account"]
+        ),
+        (
+            &json!("status"),
+            &json!(true),
+            &json!(branch),
+            &json!("claude")
+        )
+    );
+    assert_eq!(
+        (&added[1]["kind"], &added[1]["role"], &added[1]["nickname"]),
+        (&json!("chat"), &json!("worker"), &started["nickname"])
+    );
+    // The runtime: the account, the worktree and its base, the chats.
+    let r = runtime();
+    let rt = &r["items"]["m0n1p2"];
+    assert_eq!(
+        (&rt["account"], &rt["worktree"], &rt["base"]),
+        (
+            &json!("claude"),
+            &json!(worktree.to_string_lossy()),
+            &json!("main")
+        )
+    );
+    let bound: Vec<&Value> = rt["chats"].as_array().unwrap().iter().collect();
+    assert_eq!(bound.len(), 2);
+    assert_eq!(
+        (&bound[0]["chat"], &bound[0]["role"], &bound[0]["account"]),
+        (&started["chat"], &json!("worker"), &json!("claude"))
+    );
+    // Started again: the same worktree and branch, a new chat.
+    assert_eq!(
+        (&again["cwd"], &again["branch"]),
+        (&started["cwd"], &started["branch"])
+    );
+    assert_ne!(again["chat"], started["chat"]);
+    // The snapshot names the chat, for the page to open it.
+    let m0 = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "m0n1p2")
+        .unwrap();
+    assert_eq!(m0["status"], "running");
+    assert_eq!(m0["runtime"]["chats"][0]["chat"], started["chat"]);
+    // The chat works in the worktree and was told the item.
+    let row = chats
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == started["chat"])
+        .unwrap_or_else(|| panic!("the chat is listed: {chats}"));
+    assert_eq!(row["folder"], started["cwd"]);
+    let first = row["first"]
+        .as_str()
+        .or(row["title"].as_str())
+        .unwrap_or("");
+    assert!(
+        first.starts_with("You are working on item 3.2 \"Write the status\""),
+        "{row}"
+    );
+    // A stale revision: refused, nothing written.
+    assert!(
+        matches!(
+            &stale,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::Conflict),
+                ..
+            })
+        ),
+        "{stale:?}"
+    );
+    assert_eq!(after_stale, (before.2.clone(), before.3.clone()));
+    assert!(!repo.join(".faustian/worktrees/t6v7w8").exists());
+    // In the repository itself: no worktree, no branch.
+    assert_eq!(main["cwd"], json!(repo.to_string_lossy()));
+    assert_eq!(main["branch"], "");
+    assert!(!repo.join(".faustian/worktrees/t6v7w8").exists());
+    assert!(read("t6v7w8").contains("status: running"));
 }
 
 /// The next `projects.changed` within `within` (its data), or none.

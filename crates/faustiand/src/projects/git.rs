@@ -1,0 +1,225 @@
+//! The git an item's start needs, as v2 does it (`extension/workitems/git.js`): the item's own
+//! worktree at `<folder>/.faustian/worktrees/<id>` on its branch `faustian/<title>-<id>`, made
+//! from a base branch when the branch is new, reused when it is there. v2 and v3 keep the same
+//! worktree for an item, so either can go on with it. Git runs without the repository's hooks
+//! ([`crate::worktree`]'s), never asks for a password, and speaks English.
+
+use super::plain;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use unicode_normalization::UnicodeNormalization as _;
+
+fn run(cwd: &Path, args: &[&str]) -> std::io::Result<Output> {
+    crate::worktree::git()
+        .current_dir(cwd)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .output()
+}
+
+/// Git's answer, or why not (its last line of error).
+fn ok(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let out = run(cwd, args).map_err(|e| format!("git {}: {e}", args[0]))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let said = if err.trim().is_empty() {
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        } else {
+            err.into_owned()
+        };
+        let last = said.trim().lines().last().unwrap_or("").to_string();
+        return Err(format!("git {}: {last}", args[0]));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Whether `cwd` is in a git work tree.
+pub fn is_repo(cwd: &Path) -> bool {
+    run(cwd, &["rev-parse", "--is-inside-work-tree"])
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+}
+
+/// The branch checked out in `cwd` (none when HEAD is detached).
+pub fn current_branch(cwd: &Path) -> String {
+    run(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Whether `reference` names a commit in `cwd`'s repository.
+pub fn ref_exists(cwd: &Path, reference: &str) -> bool {
+    run(
+        cwd,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{reference}^{{commit}}"),
+        ],
+    )
+    .is_ok_and(|o| o.status.success())
+}
+
+/// "login-page" from "Login Page!": ASCII, Turkish letters folded, at most 30 characters.
+pub fn slug(title: &str) -> String {
+    let folded: String = title
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'ç' | 'Ç' => 'c',
+            'ğ' | 'Ğ' => 'g',
+            'ı' | 'İ' => 'i',
+            'ö' | 'Ö' => 'o',
+            'ş' | 'Ş' => 's',
+            'ü' | 'Ü' => 'u',
+            c => c,
+        })
+        .collect::<String>()
+        .nfkd()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .collect();
+    let mut out = String::new();
+    for c in folded.chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    let cut: String = trimmed.chars().take(30).collect();
+    let cut = cut.trim_end_matches('-');
+    if cut.is_empty() {
+        "item".into()
+    } else {
+        cut.into()
+    }
+}
+
+/// The branch an item gets: `faustian/<slug of its title>-<id>`.
+pub fn branch_name(title: &str, id: &str) -> String {
+    format!("faustian/{}-{id}", slug(title))
+}
+
+/// The item's worktree, made or found.
+#[derive(Debug, PartialEq)]
+pub struct Worktree {
+    pub worktree: PathBuf,
+    pub branch: String,
+}
+
+/// The item's worktree at `<home>/.faustian/worktrees/<id>` on `branch`, made from `base` when
+/// the branch is new; one that is there (or the branch) is reused. `.faustian/worktrees` is kept
+/// out of git, and it is not made through a link.
+pub fn ensure_worktree(
+    home: &Path,
+    id: &str,
+    branch: &str,
+    base: &str,
+) -> Result<Worktree, String> {
+    let faustian = home.join(".faustian");
+    let root = faustian.join("worktrees");
+    for d in [&faustian, &root] {
+        if std::fs::symlink_metadata(d).is_ok_and(|m| !m.is_dir()) {
+            return Err(format!("{} is not a folder (a link?)", d.display()));
+        }
+    }
+    std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    if !plain::is_dir(&root) {
+        return Err(format!("{} is not a folder (a link?)", root.display()));
+    }
+    let ignore = root.join(".gitignore");
+    if std::fs::symlink_metadata(&ignore).is_err() {
+        std::fs::write(&ignore, "*\n").map_err(|e| format!("{}: {e}", ignore.display()))?;
+    }
+    let worktree = root.join(id);
+    let list = ok(home, &["worktree", "list", "--porcelain"])?;
+    // Git lists real paths, and the folder may be reached through a link (/var is /private/var).
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mine = real(&worktree);
+    let there = list.split("\n\n").find_map(|block| {
+        let path = block.lines().find_map(|l| l.strip_prefix("worktree "))?;
+        (real(Path::new(path)) == mine).then(|| {
+            block
+                .lines()
+                .find_map(|l| l.strip_prefix("branch refs/heads/"))
+                .unwrap_or("")
+                .to_string()
+        })
+    });
+    if let Some(b) = &there
+        && worktree.exists()
+    {
+        let branch = if b.is_empty() { branch } else { b };
+        return Ok(Worktree {
+            worktree,
+            branch: branch.to_string(),
+        });
+    }
+    if there.is_some() {
+        let _ = run(home, &["worktree", "prune"]);
+    }
+    let path = worktree.to_string_lossy().into_owned();
+    if ref_exists(home, &format!("refs/heads/{branch}")) {
+        ok(home, &["worktree", "add", &path, branch])?;
+    } else {
+        if !ref_exists(home, base) {
+            return Err(format!("the base branch {base} does not exist"));
+        }
+        ok(home, &["worktree", "add", "-b", branch, &path, base])?;
+    }
+    Ok(Worktree {
+        worktree,
+        branch: branch.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `.faustian/worktrees` that is a link is not followed: no worktree is made, and
+    /// nothing is written where it points.
+    #[cfg(unix)]
+    #[test]
+    fn a_worktrees_folder_that_is_a_link_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, out) = (dir.path().join("repo"), dir.path().join("outside"));
+        std::fs::create_dir_all(home.join(".faustian")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        assert!(run(&home, &["init", "-q"]).unwrap().status.success());
+        std::os::unix::fs::symlink(&out, home.join(".faustian/worktrees")).unwrap();
+        let e = ensure_worktree(&home, "a1b2c3", "faustian/x-a1b2c3", "main").unwrap_err();
+        assert!(e.contains("not a folder"), "{e}");
+        assert_eq!(
+            std::fs::read_dir(&out).unwrap().count(),
+            0,
+            "nothing elsewhere"
+        );
+    }
+
+    /// v2's `slug` gives these (its own tests' cases and Turkish titles).
+    #[test]
+    fn a_branch_is_named_as_v2_names_it() {
+        for (title, want) in [
+            ("Login Page!", "login-page"),
+            ("Çalışma alanı: İğne", "calisma-alani-igne"),
+            ("Café crème", "cafe-creme"),
+            ("  --  ", "item"),
+            ("", "item"),
+            (
+                "A very long title that goes on and on beyond thirty",
+                "a-very-long-title-that-goes-on",
+            ),
+            ("Hub: projects service", "hub-projects-service"),
+        ] {
+            assert_eq!(slug(title), want, "{title:?}");
+        }
+        assert_eq!(
+            branch_name("Write the status", "m0n1p2"),
+            "faustian/write-the-status-m0n1p2"
+        );
+    }
+}

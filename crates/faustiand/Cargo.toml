@@ -29,6 +29,8 @@ regex = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
 notify = "8"
+# An item's branch name, folded to ASCII as v2 folds it (projects/git.rs).
+unicode-normalization = "0.1"
 
 # O_NOFOLLOW: a project's files are opened without following a link (projects/plain.rs).
 [target.'cfg(unix)'.dependencies]

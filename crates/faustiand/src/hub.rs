@@ -1666,6 +1666,45 @@ impl Hub {
         Ok(r)
     }
 
+    /// `item.start` ([`crate::projects::start`]): the item made ready and its start written, then
+    /// its agent started in its worktree with its prompt, as a new chat; the chat goes on the item.
+    fn item_start(
+        self: &Arc<Self>,
+        conn: &Conn,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        crate::projects::only_the_app_gives_folders("item.start", args, conn.role() == Role::Ui)?;
+        let home = places::home();
+        let all = tokio::task::block_in_place(|| {
+            crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
+        });
+        let accounts = agent::list_accounts(&self.root);
+        let tool_of = |account: &str| {
+            accounts
+                .iter()
+                .find(|r| r["id"] == account)
+                .and_then(|r| r["tool"].as_str())
+                .filter(|t| !t.is_empty())
+                .unwrap_or("claude")
+                .to_string()
+        };
+        let started = tokio::task::block_in_place(|| {
+            crate::projects::start::prepare(&all, args, tool_of, agent::check_account)
+        })?;
+        let (chat, nickname, _) = self.new_chat(
+            &started.account,
+            &started.cwd.to_string_lossy(),
+            false,
+            None,
+            Some(&started.prompt),
+            Vec::new(),
+            Vec::new(),
+            |_| {},
+        )?;
+        tokio::task::block_in_place(|| crate::projects::start::bind(&started, &chat, &nickname))?;
+        Ok(started.answer(&chat, &nickname))
+    }
+
     /// A new chat with its agent starting in the background (ACP `initialize`, `session/new`),
     /// then `prompt` sent: its key and nickname, and the worktree made for it when `worktree`
     /// asks for one ([`crate::worktree`]; the agent works there). `start_with`: settings set
@@ -3490,6 +3529,7 @@ impl Handler for Hub {
             "chats.history" => Ok(self.history(&args)),
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
+            "item.start" => me.item_start(conn, &args),
             op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
                 let ui = conn.role() == Role::Ui;
                 let r = crate::projects::call(op, &args, places::home().as_deref(), ui);
