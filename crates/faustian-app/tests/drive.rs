@@ -377,10 +377,9 @@ fn a_message_typed_into_the_chat_pane_gets_the_agents_answer_on_the_page() {
 
 /// A click on an element that is only out of view (its page not laid out yet for the window, as
 /// on Linux a moment after a view changes) waits until it is in view, as a user would, and then
-/// clicks it; one that is not seen for another reason fails at once, saying why. It comes into
-/// view by a style rule, which no MutationObserver sees: the driver's asking the page to look
-/// again finds it (on macOS and Windows runners a hidden page's observer did not wake even for
-/// a change of the element's own style).
+/// clicks it; one that is not seen for another reason fails at once, saying why. The page is
+/// asked to look again while it waits (on the Windows runner its MutationObserver did not wake
+/// for a change of the element's style).
 #[test]
 fn a_click_waits_for_its_element_to_come_into_view() {
     let s = Scratch::new();
@@ -422,12 +421,15 @@ fn a_click_waits_for_its_element_to_come_into_view() {
                 return [u.what, u.at[0] < 0, u.view[0] === innerWidth && u.view[1] === innerHeight];"}),
         )?;
         assert_eq!(unseen, json!(["button#fa-late", true, true]));
-        // In view now, by a rule put in the page's own style sheet (no element changes; the
-        // page allows no style element of a script's): the click is made.
+        // In view now: the button is drawn anew where it is seen, as a page drawn again for its
+        // window's size would. (Not moved: a hidden page on the macOS runner never laid a
+        // moved button out again, by its style or by a rule.) The click is made.
         r.call(
             "island.eval",
-            json!({"js": "document.styleSheets[0].insertRule('#fa-late { left: 10px !important; }'); \
-                return true;"}),
+            json!({"js": "const old = document.getElementById('fa-late'); \
+                const b = old.cloneNode(true); b.style.left = '10px'; \
+                b.onclick = () => { window.__faClicked = 'fa-late'; }; \
+                old.replaceWith(b); return true;"}),
         )?;
         click.wait(CALL).map_err(|Fail { code, msg }| {
             // What the page says of the button then, for a run that fails where it cannot be
