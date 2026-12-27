@@ -67,7 +67,7 @@ Bu kural plan/13'teki "ajan kendine fazlasını veremez" kuralıyla aynıdır. H
 | `chats.sleepAfterMinutes` | 15 | 0 (kapalı)–1440 | dk | oturum | N | v2 ayar · srgfc4 |
 | `chats.sleepCpuLimit` | 2 | 0–100 | % CPU | uyuma kararı | N | v2 sleep.js · srgfc4 |
 | `chats.transcriptRetentionDays` | 30 | 1–3650 | gün | transkript deposu | K | plan/05 · drtzqw |
-| `ui.liveIslands` | 6 | 1–16 | ada | sohbet adaları | N | plan/03 §4.8 · 3d71k6 |
+| `ui.liveIslands` | 4 | 1–16 | ada | sohbet adaları | N | plan/03 §4.8 · 3d71k6 · plan/13 (27 Ara: 6 → 4) |
 | `ui.islandMemoryBudget` | plan/03 bütçesi | 128–4096 | MB | ada yöneticisi | N | plan/03 · 3d71k6 |
 | `ui.maxPanes` (sabit 6 sınırı kalktı) | 6 | 1–64 | bölme | pencere başına tuval | N | plan/13 esnek arayüz · 9k7wqw, ccnvz3 |
 | `ui.windows` | 8 | 1–32 | pencere | koparılan paneller dahil | N | plan/13 esnek arayüz |

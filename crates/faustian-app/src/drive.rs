@@ -591,6 +591,20 @@ mod on {
                     })
                 })
             }
+            // An island limit (`{key, value}`: `ui.liveIslands`, `ui.islandMemoryBudget`) set as
+            // the limit registry will (not written yet, 0zx3k0): out of range it is refused.
+            "limits.set" => {
+                let key = p["key"].as_str().unwrap_or_default().to_string();
+                let value = p["value"].as_i64().unwrap_or(-1);
+                let done = this.update(cx, |w, _| w.set_limit(&key, value));
+                with(|d| {
+                    d.send(match done {
+                        Ok(Ok(())) => Response::ok(re, json!({})),
+                        Ok(Err(e)) => Response::err(re, "bad_limit", e),
+                        Err(_) => Response::err(re, "no_window", "limits.set: no window"),
+                    })
+                })
+            }
             // A new chat with the defaults on `{account}` (the first account when none is
             // named), as ⌘J starts one: the top bar has no account buttons to click.
             "chat.start" => {

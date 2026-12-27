@@ -8342,8 +8342,8 @@ fn two_chats_are_shown_side_by_side() {
 /// as tall as the two beside it, which are one over the other on its right, none under another.
 /// ⌥⌘→ turns the panes' order round by one, so the next one is shown, and ⌥⌘← turns it back.
 /// ⌥⌘2 (stack) and ⌥⌘3 (focus) draw the shown one alone at the slot, the others not; ⌥⌘1 is the
-/// grid again. Six panes at most: a seventh makes it a stack instead. Pictures of each go to
-/// `FAUSTIAN_LOOK_DIR` when it is set.
+/// grid again. Six panes at most: a seventh makes it a stack instead. All six are kept live here.
+/// Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
     let s = Scratch::new();
@@ -8379,6 +8379,9 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 (p.len() == 4).then(|| [p[0], p[1], p[2], p[3]])
             }))
         };
+        // Every pane live: this is about where they go, not which sleep (`ui.liveIslands` is
+        // 4 by default; see `panes_over_the_live_islands_sleep_and_wake_when_shown`).
+        r.call("limits.set", json!({"key": "ui.liveIslands", "value": 6}))?;
         // A new chat shown, then ⌘\: the one shown before gets a pane after the others.
         let split = || -> Result<Value, String> {
             let after = r.seq()?;
@@ -8579,6 +8582,188 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
         );
         laid(after, &[true, false, false, false, false, false])?;
         assert_eq!(place("side", "6")?, None, "a stack: the others not drawn");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// More panes than `ui.liveIslands` (here 2, set as the limit registry will): the one used
+/// longest ago sleeps. Its picture is taken, its page saves its draft, its web view goes, and its
+/// place shows the picture with "uyuyor" (the window's own layer draws it). ⌥⌘→ shows it: it
+/// wakes with its chat and its draft, and the one used longest ago now sleeps instead. A limit
+/// out of range is refused with the range; raised again, every pane is live.
+#[test]
+fn panes_over_the_live_islands_sleep_and_wake_when_shown() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let mac = cfg!(target_os = "macos");
+    let chord = |mac_keys: &str, other: &str| {
+        if mac {
+            mac_keys.to_string()
+        } else {
+            other.to_string()
+        }
+    };
+    let steps = (|| {
+        let split = || -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("key", json!({"keys": chord("cmd-\\", "ctrl-\\")}))?;
+            let side = r.event("chat_side", after)?;
+            r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+            )?;
+            Ok(side)
+        };
+        // The pane_sleep event for `chat` after `after`.
+        let sleep_of = |chat: &str, after: u64| -> Result<Value, String> {
+            let mut at = after;
+            loop {
+                let got = r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "pane_sleep", "after": at}, "timeout_ms": 20000}),
+                )?;
+                if got["event"]["data"]["chat"] == chat {
+                    return Ok(got["event"]["data"].clone());
+                }
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+        };
+        let c1 = chat(&r, "bir")?;
+        let c2 = chat(&r, "iki")?;
+        let c3 = chat(&r, "üç")?;
+        split()?;
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const it = [...document.querySelectorAll('#root .ajan .list .it')] \
+                .find((i) => i.querySelector('.nm').textContent === 'Sohbet 1'); it.click(); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: bir")?;
+        assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+
+        // Out of range: refused, with the range.
+        let refused = r
+            .call("limits.set", json!({"key": "ui.liveIslands", "value": 0}))
+            .expect_err("0 is out of range");
+        assert!(refused.contains("1–16"), "{refused}");
+
+        // Sohbet 2's half-written message; then two live: Sohbet 2 (used longest ago) sleeps.
+        let draft = "yarım kalan ikinci";
+        r.call(
+            "island.type",
+            json!({"island": "side", "selector": "#input", "text": draft}),
+        )?;
+        let after = r.seq()?;
+        r.call("limits.set", json!({"key": "ui.liveIslands", "value": 2}))?;
+        let slept = sleep_of(&c2, after)?;
+        assert_eq!(
+            (&slept["asleep"], &slept["pictured"]),
+            (&json!(true), &json!(true)),
+            "{slept}"
+        );
+        let mut at = after;
+        let frozen = loop {
+            let f = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_frozen", "after": at}, "timeout_ms": 20000}),
+            )?;
+            if f["event"]["data"]["chat"] == c2.as_str() {
+                break f["event"]["data"].clone();
+            }
+            at = f["event"]["seq"].as_u64().ok_or("no seq")?;
+        };
+        assert_eq!(frozen["saved"], true, "its draft saved: {frozen}");
+        assert!(
+            r.call(
+                "island.query",
+                json!({"island": "side", "selector": "#input"})
+            )
+            .is_err(),
+            "no web view while asleep"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "side:2", "selector": "#log", "text": "echo: üç", "timeout_ms": 20000}),
+        )?;
+        // Its place keeps its picture: the window's layer is drawn there, not a bare ground.
+        let place = r.call(
+            "island.snapshot",
+            json!({"island": "side:2", "path": s.dir.path().join("c.png")}),
+        )?["place"]
+            .clone();
+        let shot = look
+            .clone()
+            .unwrap_or_else(|| s.dir.path().to_path_buf())
+            .join("sleep-1-window.png");
+        if let Some(l) = look.as_ref() {
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+        }
+        r.call("window.render", json!({"path": shot}))?;
+        let pic = image::open(&shot).map_err(|e| e.to_string())?.to_rgba8();
+        let scale = f64::from(pic.width()) / 1280.0;
+        let (x0, y0) = (
+            place[0].as_f64().unwrap_or(0.0),
+            place[1].as_f64().unwrap_or(0.0),
+        );
+        // Sohbet 2's place: over Sohbet 3's, as tall again (the grid's right column).
+        let mut colours = std::collections::HashSet::new();
+        for dy in (0..300).step_by(3) {
+            for dx in (0..400).step_by(3) {
+                let (x, y) = (
+                    ((x0 + f64::from(dx)) * scale) as u32,
+                    ((y0 - 340.0 + f64::from(dy)) * scale) as u32,
+                );
+                if x < pic.width() && y < pic.height() {
+                    colours.insert(pic.get_pixel(x, y).0);
+                }
+            }
+        }
+        assert!(
+            colours.len() >= 6,
+            "the sleeping pane's picture is drawn ({} colours)",
+            colours.len()
+        );
+        if let Some(l) = look.as_ref() {
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": l.join("sleep-1-shell.png")}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": l.join("sleep-1-chat.png")}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "side:2", "path": l.join("sleep-1-side2.png")}),
+            )?;
+        }
+
+        // ⌥⌘→: Sohbet 2 is shown and wakes with its chat and its draft; Sohbet 3 sleeps.
+        let after = r.seq()?;
+        r.call(
+            "key",
+            json!({"keys": chord("alt-cmd-right", "alt-shift-right")}),
+        )?;
+        let woke = sleep_of(&c2, after)?;
+        assert_eq!(woke["asleep"], false, "{woke}");
+        drawn(&r, "echo: iki")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(input[0]["value"], draft, "the draft is back: {input}");
+        let next = sleep_of(&c3, after)?;
+        assert_eq!(next["asleep"], true, "{next}");
+
+        // Six live again: every pane wakes.
+        let after = r.seq()?;
+        r.call("limits.set", json!({"key": "ui.liveIslands", "value": 6}))?;
+        assert_eq!(sleep_of(&c3, after)?["asleep"], false);
+        r.call(
+            "island.wait_for",
+            json!({"island": "side", "selector": "#log", "text": "echo: üç", "timeout_ms": 20000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");
