@@ -6021,6 +6021,80 @@ fn a_draft_comes_back_after_the_app_was_killed() {
     again.end(steps, "quit");
 }
 
+/// b3's reach question as the page draws it (the pane gives it its words: fa_chat_pane::reach):
+/// what the other agent wants is the card's head, a message's words in its box, its three
+/// answers with their letters; once closed with no answer, why, and no buttons.
+#[test]
+fn a_reach_question_is_drawn_with_its_own_head_and_answers() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.eval",
+            json!({"js": "window.addEventListener('message', (e) => { \
+                if (e.data && e.data.type === 'update') window.faLast = e.data; }); return true;"}),
+        )?;
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
+        )?;
+        let card = |state: &str, decision: &str| {
+            json!({"id": "reach-1", "n": 99, "rev": 0, "kind": "permission", "code": "reach_ask",
+                "ask": "Sohbet 1 bu sohbete mesaj göndermek istiyor.", "title": "",
+                "detail": "Testleri koştur…", "state": state, "decision": decision,
+                "options": [
+                    {"id": "allow_hour", "kind": "allow_once", "label": "1 saat izin ver"},
+                    {"id": "allow_always", "kind": "allow_always", "label": "Her zaman izin ver"},
+                    {"id": "reject", "kind": "reject_once", "label": "Reddet"}]})
+        };
+        let show = |item: Value| -> Result<Value, String> {
+            let js = format!(
+                "const u = window.faLast, item = {item}; \
+                 const order = u.order.includes(item.id) ? u.order : [...u.order, item.id]; \
+                 window.dispatchEvent(new MessageEvent('message', \
+                   {{ data: {{ ...u, full: false, order, items: [item] }} }})); \
+                 const c = document.querySelector('#log > [data-id=\"reach-1\"] .perm'); \
+                 return JSON.stringify(c ? {{ head: c.querySelector('.head .sum').textContent, \
+                   why: !!c.querySelector('.why'), io: c.querySelector('.io') ? c.querySelector('.io').textContent : '', \
+                   buttons: [...c.querySelectorAll('.btns button')].map((b) => b.textContent), \
+                   dec: (c.querySelector('.dec') || {{}}).textContent || '' }} : null);"
+            );
+            let got = r.call("island.eval", json!({ "js": js }))?;
+            serde_json::from_str(got.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {got}"))
+        };
+        let open = show(card("open", ""))?;
+        assert_eq!(
+            open["head"], "Sohbet 1 bu sohbete mesaj göndermek istiyor.",
+            "{open}"
+        );
+        assert_eq!(open["why"], false, "{open}");
+        assert!(
+            open["io"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Testleri koştur…"),
+            "{open}"
+        );
+        assert_eq!(
+            open["buttons"],
+            json!(["1 saat izin verY", "Her zaman izin verA", "ReddetN"]),
+            "{open}"
+        );
+        let closed = show(card("expired", "Reddedildi (cevap gelmedi)"))?;
+        assert_eq!(closed["buttons"], json!([]), "{closed}");
+        assert_eq!(
+            closed["dec"], "Karar: Reddedildi (cevap gelmedi)",
+            "{closed}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;

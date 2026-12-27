@@ -613,6 +613,72 @@ fn faustiands_permission_question_becomes_v2s_card() {
     assert_eq!(page_item(&item(0, "agent", "x")), item(0, "agent", "x"));
 }
 
+/// b3's reach question (`code: "reach_ask"`, fa_chat_pane::reach) as the card draws it: what the
+/// other agent wants as its head, a message's words under it, its answers in the user's words
+/// (an allowed reach lasts an hour), the chosen one once answered, and why it closed when no
+/// one answered or the hub started again, with no buttons.
+#[test]
+fn a_reach_question_is_said_in_the_users_words() {
+    use fa_chat_pane::pane::page_item;
+    let ask = json!({ "id": "r1", "n": 1, "rev": 0, "kind": "permission", "code": "reach_ask",
+        "title": "Chat 1 wants to send this chat a message",
+        "args": { "from": "w:c9", "fromName": "Sohbet 1", "op": "message", "text": "Testleri koştur…" },
+        "options": [
+            { "id": "allow_hour", "name": "Allow for an hour", "kind": "allow_once" },
+            { "id": "allow_always", "name": "Always allow", "kind": "allow_always" },
+            { "id": "reject", "name": "Deny", "kind": "reject_once" }
+        ],
+        "state": "open" });
+    let card = page_item(&ask);
+    assert_eq!(card["ask"], "Sohbet 1 bu sohbete mesaj göndermek istiyor.");
+    assert_eq!(card["title"], "", "the hub's English title is not said");
+    assert_eq!(card["detail"], "Testleri koştur…");
+    assert!(card["decision"].is_null(), "open: the buttons");
+    let answers: Vec<(&Value, Option<&Value>)> = card["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| (&o["label"], o.get("key")))
+        .collect();
+    assert_eq!(
+        answers,
+        [
+            (&json!("1 saat izin ver"), None),
+            (&json!("Her zaman izin ver"), None),
+            (&json!("Reddet"), None)
+        ],
+        "not v2's \"Bir kez izin ver\""
+    );
+    assert_eq!(
+        card["options"][0]["id"], "allow_hour",
+        "the id the click answers with"
+    );
+
+    let mut answered = ask.clone();
+    answered["state"] = "decided".into();
+    answered["chosenId"] = "allow_hour".into();
+    answered["decidedBy"] = "you".into();
+    assert_eq!(page_item(&answered)["decision"], "1 saat izin ver");
+
+    let mut late = ask.clone();
+    late["state"] = "expired".into();
+    late["decision"] = "reject_once".into();
+    late["decidedBy"] = "timeout".into();
+    assert_eq!(page_item(&late)["decision"], "Reddedildi (cevap gelmedi)");
+    late["decidedBy"] = "restart".into();
+    assert_eq!(
+        page_item(&late)["decision"],
+        "Kapandı (hub yeniden başladı)"
+    );
+
+    // An op not known here: the hub's title stays.
+    let mut other = ask.clone();
+    other["args"]["op"] = "rename".into();
+    let card = page_item(&other);
+    assert!(card.get("ask").is_none());
+    assert_eq!(card["title"], "Chat 1 wants to send this chat a message");
+}
+
 /// A frozen island: once the page is gone the pane keeps the chat (deltas into the model)
 /// and posts nothing; the next page's `sys.ready` gets it all in one full update, with no new
 /// subscription; an earlier page the old page asked for is dropped.

@@ -192,3 +192,7 @@ again. v2 itself (`main`) is not touched.
   `paintMd` keeps the elements of the blocks before the first that changed (a streaming answer
   changes only its last). v2 drew the whole answer at every update, and the web view's memory grew
   with every drawing.
+- `chat.js`'s permission card takes its head from `item.ask` when the pane gives one: b3's reach
+  question ("Sohbet 1 bu sohbete mesaj göndermek istiyor."), its words from
+  `fa_chat_pane::reach`, as its answers ("1 saat izin ver", "Her zaman izin ver", "Reddet") and
+  why a question no one answered closed.
