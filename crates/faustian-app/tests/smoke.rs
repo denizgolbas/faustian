@@ -23,6 +23,11 @@ fn the_window_opens_and_the_shell_is_ready() {
         .iter()
         .filter_map(|v| v["event"].as_str().map(str::to_string))
         .collect();
+    // The shell page is told where the hub is once it is ready, and again when that changes
+    // (`hub_status_said`: once or twice, by which answered first).
+    let said = names.iter().filter(|n| *n == "hub_status_said").count();
+    assert!((1..=2).contains(&said), "{stdout}");
+    names.retain(|n| n != "hub_status_said");
     // The hub and the page answer in either order; then the run quits, telling the hub as a
     // closed window does (`closed`).
     if names.len() >= 4 {

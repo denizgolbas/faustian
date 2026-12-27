@@ -538,14 +538,14 @@ impl ErrorWord for faustian_link::LinkError {
 /// Where the hub is, as the shell page's rail draws it: `{type: "hubStatus", state, note?}`,
 /// `state` being `starting` (connecting at first), `ready` (also once it is back) or `lost`
 /// (the connection dropped and it is connecting again, or the hub could not be reached), with
-/// `note` only when lost: the short words the top bar says then ([`status_text`]).
+/// `note` only when lost: the short words the rail says then ([`lost_note`]).
 pub fn hub_status(msg: Option<&FromHub>) -> serde_json::Value {
     match msg {
         Some(FromHub::Ready { .. } | FromHub::Back { .. }) => {
             json!({"type": "hubStatus", "state": "ready"})
         }
         Some(FromHub::Lost { .. } | FromHub::Failed { .. }) => {
-            json!({"type": "hubStatus", "state": "lost", "note": status_text(msg)})
+            json!({"type": "hubStatus", "state": "lost", "note": lost_note(msg)})
         }
         _ => json!({"type": "hubStatus", "state": "starting"}),
     }
@@ -557,43 +557,27 @@ pub fn hub_status_msg(status: &serde_json::Value) -> Envelope {
     Envelope::event("shell.pageMsg", Some(json!({"page": "hub", "msg": status})))
 }
 
-/// The top bar's hub text.
-pub fn status_text(msg: Option<&FromHub>) -> String {
-    status_text_in(crate::lang::turkish(), msg)
+/// The rail's words while the hub is lost (`note` in [`hub_status`]): that the connection
+/// dropped and is being made again, or what happened when the hub could not be reached (its
+/// first line; the detail is under the top bar). Nothing otherwise.
+pub fn lost_note(msg: Option<&FromHub>) -> Option<String> {
+    lost_note_in(crate::lang::turkish(), msg)
 }
 
-/// [`status_text`] in Turkish or in English.
-pub fn status_text_in(turkish: bool, msg: Option<&FromHub>) -> String {
-    let say = |tr: &'static str, en: &'static str| crate::lang::pick(turkish, tr, en);
-    let ready = say("hizmet: hazır", "service: ready");
+/// [`lost_note`] in Turkish or in English.
+pub fn lost_note_in(turkish: bool, msg: Option<&FromHub>) -> Option<String> {
     match msg {
-        None => say("hizmet: bağlanıyor", "service: connecting").into(),
-        Some(FromHub::Ready { accounts }) => match accounts.as_slice() {
-            [] => format!("{ready} · {}", say("hesap yok", "no account")),
-            [one] => format!("{ready} · {}", one.label.as_deref().unwrap_or(&one.id)),
-            many => format!("{ready} · {} {}", many.len(), say("hesap", "accounts")),
-        },
         // Said until the connection is back, which needs nothing from the user.
-        Some(FromHub::Lost { .. }) => say(
-            "hizmet: bağlantı koptu, yeniden bağlanıyor…",
-            "service: the connection dropped, connecting again…",
-        )
-        .into(),
-        Some(FromHub::Back { accounts }) => status_text_in(
-            turkish,
-            Some(&FromHub::Ready {
-                accounts: accounts.clone(),
-            }),
-        ),
-        // What happened and what to do; the detail is under the top bar.
-        Some(FromHub::Failed { why, .. }) => {
-            format!(
-                "{}: {}",
-                say("hizmet", "service"),
-                why.lines().next().unwrap_or("")
+        Some(FromHub::Lost { .. }) => Some(
+            crate::lang::pick(
+                turkish,
+                "hub bağlantısı koptu, yeniden bağlanıyor…",
+                "the hub connection dropped, connecting again…",
             )
-        }
-        Some(_) => ready.into(),
+            .into(),
+        ),
+        Some(FromHub::Failed { why, .. }) => Some(why.lines().next().unwrap_or("").into()),
+        _ => None,
     }
 }
 
@@ -612,7 +596,7 @@ mod tests {
     }
 
     /// The rail hears the hub starting, ready (also once it is back), or lost (dropped, or not
-    /// reached) with the top bar's words as its note; as a page message the shell page
+    /// reached) with [`lost_note`] as its note; as a page message the shell page
     /// dispatches.
     #[test]
     fn the_rail_hears_where_the_hub_is() {
@@ -633,7 +617,7 @@ mod tests {
         assert_eq!(
             hub_status(Some(&lost)),
             json!({"type": "hubStatus", "state": "lost",
-                "note": "hizmet: bağlantı koptu, yeniden bağlanıyor…"})
+                "note": "hub bağlantısı koptu, yeniden bağlanıyor…"})
         );
         let failed = FromHub::Failed {
             word: "x".into(),
@@ -641,7 +625,7 @@ mod tests {
         };
         let down = hub_status(Some(&failed));
         assert_eq!(down["state"], "lost");
-        assert_eq!(down["note"], status_text(Some(&failed)));
+        assert_eq!(down["note"], "y");
         let env = hub_status_msg(&hub_status(Some(&ready)));
         assert_eq!(env.t, "shell.pageMsg");
         assert_eq!(
@@ -652,54 +636,34 @@ mod tests {
 
     #[test]
     fn the_top_bar_says_where_the_hub_is() {
-        assert_eq!(status_text(None), "hizmet: bağlanıyor");
-        // In English for a user whose language is not Turkish.
-        assert_eq!(status_text_in(false, None), "service: connecting");
+        // Nothing while it starts or is ready: the rail says those.
+        assert_eq!(lost_note(None), None);
+        assert_eq!(lost_note(Some(&FromHub::Ready { accounts: vec![] })), None);
         assert_eq!(
-            status_text_in(false, Some(&FromHub::Ready { accounts: vec![] })),
-            "service: ready · no account"
-        );
-        assert_eq!(
-            status_text(Some(&FromHub::Ready { accounts: vec![] })),
-            "hizmet: hazır · hesap yok"
-        );
-        assert_eq!(
-            status_text(Some(&FromHub::Ready {
+            lost_note(Some(&FromHub::Back {
                 accounts: vec![account("w", Some("İş"))]
             })),
-            "hizmet: hazır · İş"
-        );
-        assert_eq!(
-            status_text(Some(&FromHub::Ready {
-                accounts: vec![account("a", None), account("b", None)]
-            })),
-            "hizmet: hazır · 2 hesap"
+            None
         );
         let lost = FromHub::Lost {
             why: "disconnected: eof".into(),
         };
         assert_eq!(
-            status_text(Some(&lost)),
-            "hizmet: bağlantı koptu, yeniden bağlanıyor…"
+            lost_note(Some(&lost)).as_deref(),
+            Some("hub bağlantısı koptu, yeniden bağlanıyor…")
         );
+        // In English for a user whose language is not Turkish.
         assert_eq!(
-            status_text_in(false, Some(&lost)),
-            "service: the connection dropped, connecting again…"
-        );
-        assert_eq!(
-            status_text(Some(&FromHub::Back {
-                accounts: vec![account("w", Some("İş"))]
-            })),
-            "hizmet: hazır · İş",
-            "back as it was"
+            lost_note_in(false, Some(&lost)).as_deref(),
+            Some("the hub connection dropped, connecting again…")
         );
         let failed = FromHub::Failed {
             word: "not-running".into(),
             why: "Hizmet başlamadı.\nthe detail".into(),
         };
         assert_eq!(
-            status_text(Some(&failed)),
-            "hizmet: Hizmet başlamadı.",
+            lost_note(Some(&failed)).as_deref(),
+            Some("Hizmet başlamadı."),
             "what happened, without the detail"
         );
     }
