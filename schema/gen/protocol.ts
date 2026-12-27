@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = '15980f4e31661258ce51735837d7b961e49e3fd80404959b164158fe77803338';
+export const SCHEMA_HASH = '3a26bd02b60cca5551f178ce52cb3222b7751dab42786594f700c60986a1566d';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};

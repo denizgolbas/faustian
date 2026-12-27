@@ -1120,6 +1120,13 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         "{}",
         list.description
     );
+    assert!(
+        list.description
+            .contains("has its sign-in renewed in the background")
+            && list.description.contains("Faustian never reads the key"),
+        "an unused account's key: {}",
+        list.description
+    );
     // Who its agents said it is signed in as rides in the row too.
     let auth = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
         "signedIn": true, "auth": {"kind": "api_key", "label": "Anthropic API key"}}]});
