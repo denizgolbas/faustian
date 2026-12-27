@@ -52,12 +52,21 @@ pub const LINE_MAX: usize = 256 * 1024;
 
 /// The team's limits, in one place.
 pub mod limits {
-    /// The most items `read_chat` gives.
-    pub const READ_TAIL: usize = 50;
-    /// The items `read_chat` gives when `tail` is not given.
+    /// The most items `read_chat` gives (`limit`, v2's).
+    pub const READ_LIMIT: usize = 100;
+    /// The items `read_chat` gives when `limit` is not given.
     pub const READ_DEFAULT: usize = 20;
-    /// The most characters of text `read_chat` gives (the oldest items go first).
-    pub const READ_CHARS: usize = 20_000;
+    /// The longest text `read_chat` keeps of an item when `maxChars` is not given, and the
+    /// least and most it takes (v2's).
+    pub const READ_ITEM_CHARS: usize = 2000;
+    pub const READ_ITEM_MIN: usize = 100;
+    pub const READ_ITEM_MAX: usize = 20_000;
+    /// The longest a tool call's title is kept (v2's).
+    pub const READ_TITLE_CHARS: usize = 300;
+    /// The most characters of text a page of `read_chat` gives in all, so it fits the team's
+    /// line ([`super::LINE_MAX`]): the oldest of the page go first, and `nextBefore` says where
+    /// the rest is.
+    pub const READ_CHARS: usize = 60_000;
     /// The longest message `send_message` takes (characters).
     pub const TEXT_MAX: usize = 20_000;
     /// The most messages a chat sends in [`RATE_SECONDS`].
