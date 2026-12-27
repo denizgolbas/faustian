@@ -1,6 +1,8 @@
 //! The shell pane against a live hub: [`run`] drives a [`fa_shell_pane::ShellPane`] on the
 //! caller's tokio runtime (never the UI thread). The chat list is `events.subscribe` as a
-//! stream; every other call is its own task, so neither the page nor the hub waits on another.
+//! stream. What the user does (rename, mark, close, send, a status written…) reaches the hub in
+//! the order it was done, one call after the other ([`in_order`]); the reads and the starts are
+//! each their own task, so neither the page nor the hub waits on another.
 //!
 //! The host wires it so:
 //!
@@ -101,6 +103,20 @@ pub async fn run(
         .with_home(home)
         .with_host(&host.to_string_lossy());
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
+    // What the user does reaches the hub in the order it was done, one call after the other:
+    // each was its own task, and two done one right after another (marked then unmarked,
+    // renamed twice) could reach the hub the other way round and leave the first. The hub
+    // answers these at once; the reads, the subscription and the starts ([`in_order`]) still go
+    // side by side.
+    let (acts_tx, mut acts_rx) = mpsc::unbounded_channel::<Call>();
+    tokio::spawn({
+        let (app, done) = (app.clone(), done_tx.clone());
+        async move {
+            while let Some(call) = acts_rx.recv().await {
+                carry(app.clone(), call, done.clone()).await;
+            }
+        }
+    });
     let mut events: Option<EventStream> = None;
     let mut outs = pane.start();
     loop {
@@ -114,7 +130,11 @@ pub async fn run(
                     if call.op == "events.subscribe" {
                         events = None;
                     }
-                    tokio::spawn(carry(app.clone(), call, done_tx.clone()));
+                    if in_order(call.op) {
+                        let _ = acts_tx.send(call);
+                    } else {
+                        tokio::spawn(carry(app.clone(), call, done_tx.clone()));
+                    }
                     continue;
                 }
             };
@@ -199,7 +219,30 @@ async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
     }
 }
 
-/// One hub call, as its own task.
+/// Whether `op` is something the user did, to reach the hub in order. Not a read, nor the
+/// subscription; and not a start (`agent.start`, `item.start`, `chat.handover`): the hub answers
+/// one once its agent started (up to its start limit), and a stop, a mark or a message must not
+/// wait behind an agent that is slow to.
+fn in_order(op: &str) -> bool {
+    !matches!(
+        op,
+        "events.subscribe"
+            | "accounts.list"
+            | "chat.page"
+            | "chats.history"
+            | "chats.search"
+            | "usage.history"
+            | "places.list"
+            | "project.list"
+            | "project.snapshot"
+            | "reach.get"
+            | "agent.start"
+            | "item.start"
+            | "chat.handover"
+    )
+}
+
+/// One hub call.
 async fn carry(app: AppHub, call: Call, done: mpsc::UnboundedSender<Done>) {
     let Call { op, args, tag } = call;
     if op == "events.subscribe" {
