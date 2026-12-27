@@ -142,7 +142,6 @@
     ["Oturum kapalı · süresi doldu", "Signed out · expired"],
     ["Limit doldu", "Limit reached"],
     ["Okunuyor…", "Reading…"],
-    ["kullanımı okunamıyor", "its use cannot be read"],
     ["Bu hesabın oturumu kapalı.", "This account is signed out."],
     ["Bu hesapta oturum görünmüyor; anahtarı varsa ajan yine başlar.", "No sign-in shows for this account; with a key it starts anyway."],
     ["Bu hesabın oturumu kapalı: önce giriş yap.", "This account is signed out: sign in first."],
