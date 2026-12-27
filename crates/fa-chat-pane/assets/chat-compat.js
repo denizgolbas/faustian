@@ -166,7 +166,8 @@
 // #dock, grown) left its last lines, a stopped turn's "Devam et", below its bottom, out of
 // reach. Here the log goes to its end again on any such change while it was at it (within 80 px,
 // as v2 says): measured with the log's height before the change and where it is scrolled now, so
-// a scroll away from the end (the user's, or the page's to show a card) is not undone.
+// a scroll away from the end (the user's, the page's to show a card, or a new page put back
+// where the chat's last page was) is not undone.
 (() => {
   const keep = () => {
     const log = document.getElementById("log");
@@ -178,6 +179,9 @@
       seen = log.clientHeight;
     };
     log.addEventListener("scroll", note, { passive: true });
+    // A new page put back where the chat's last page was (chat.update's view): v2 scrolls it
+    // there as it draws, before the scroll event says so; from here on that is where it is.
+    document.addEventListener("fa-log-placed", note);
     const follow = () => {
       const was = high - log.scrollTop - seen;
       if (was < 80 && log.scrollHeight - log.scrollTop - log.clientHeight > 0) log.scrollTop = log.scrollHeight;
@@ -222,7 +226,15 @@
   const deliver = (data) => window.dispatchEvent(new MessageEvent("message", { data, origin: location.origin }));
   const same = {
     rendered: (m) => ({ items: m.items, drawn: m.drawn, ms: m.ms }),
-    view: (m) => ({ anchor: String(m.anchor || ""), offset: Number(m.offset) || 0 }),
+    // Where the log is scrolled to and what is opened, for the chat's next page (the pane keeps
+    // it: fa-chat-pane views.rs); the draft goes as chat.draft.
+    view: (m) => {
+      const v = { anchor: String(m.anchor || ""), offset: Number(m.offset) || 0, atBottom: m.atBottom === true };
+      if (Number.isFinite(m.scrollTop)) v.scrollTop = m.scrollTop;
+      if (Array.isArray(m.opened)) v.opened = m.opened.filter((id) => typeof id === "string" && id && id.length <= 160).slice(0, 500);
+      if (typeof m.sub === "string" && m.sub) v.sub = m.sub;
+      return v;
+    },
     decide: (m) => ({ item: String(m.item), option: String(m.option) }),
     unqueue: (m) => ({ index: m.index }),
     steerQueued: (m) => ({ index: m.index }),
@@ -498,6 +510,7 @@
     if (b.meta) shown.state = b.meta.state;
     if (Array.isArray(b.order)) shown.order = b.order;
     deliver({ type: "update", ...update });
+    if (update.full && update.view) document.dispatchEvent(new Event("fa-log-placed"));
     markFailed();
     headFolds();
     // The shell's "Devret" (and "Başka hesapla"): the account pill's menu, drawn just now, opens

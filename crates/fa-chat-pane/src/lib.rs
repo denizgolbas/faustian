@@ -42,5 +42,6 @@ pub mod page;
 pub mod pane;
 pub mod reach;
 pub mod replay;
+pub mod views;
 
 pub use pane::{Call, ChatPane, HubIn, Out};

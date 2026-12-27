@@ -2378,6 +2378,136 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
     r.end(steps, "quit");
 }
 
+/// A chat shown again is drawn where it was left (v2's `view`, which the pane keeps for the
+/// chat's next page): scrolled up to its start, its thought opened, then another chat shown
+/// and this one again, the page is still at its start and the thought still open (it was drawn
+/// from the end, every box closed). Left at its end, it comes back at its end, and a new answer
+/// keeps it there.
+#[test]
+fn a_chat_shown_again_is_drawn_where_it_was_left() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    const STOP: &str = "#go[data-act=\"cancel\"]";
+    let steps = (|| {
+        let a = open_chat(&r)?;
+        send(&r, "think slow please")?;
+        drawn(&r, "slow line 60")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        let a_name = list_until(&r, "showed the chat", "rows.length === 1")?[0]
+            .0
+            .clone();
+        r.call(
+            "island.click",
+            json!({"selector": ".thought[data-act=\"toggle-thought\"]"}),
+        )?;
+        r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); l.scrollTop = 0; \
+                l.dispatchEvent(new Event('scroll')); return l.scrollHeight - l.clientHeight;"}),
+        )?;
+        // The page tells the pane where it is at once on a change in its box (v2's
+        // `saveView(true)`; on a scroll it waits 250 ms).
+        r.call(
+            "island.eval",
+            json!({"js": "document.getElementById('input').dispatchEvent(new Event('input')); \
+                return true;"}),
+        )?;
+        // Another chat, then this one again.
+        let after = r.seq()?;
+        r.call("chat.start", json!({"account": "claude"}))?;
+        let b = r.event("chat_ready", after)?;
+        assert_ne!(b["chat"], json!(a), "{b}");
+        list_until(&r, "showed the other chat", "rows.length === 2")?;
+        let after = r.seq()?;
+        let clicked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!(
+                "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}); \
+                 if (!r) return 'none'; r.click(); return 'clicked';",
+                json!(a_name)
+            )}),
+        )?;
+        assert_eq!(clicked, "clicked");
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(a), "{back}");
+        drawn(&r, "slow line 60")?;
+        let at = r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 10000, "until":
+                "const l = document.getElementById('log'); \
+                 return l.scrollHeight - l.clientHeight > 400 ? JSON.stringify({top: l.scrollTop, \
+                   room: l.scrollHeight - l.clientHeight, \
+                   open: !!document.querySelector('.thought.open')}) : null;"}),
+        )?;
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("chat-shown-again.png")}),
+            )?;
+        }
+        let at: Value = serde_json::from_str(at["text"].as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {at}"))?;
+        assert!(
+            at["top"].as_f64().unwrap_or(f64::MAX) < 100.0,
+            "back at its start, not its end: {at}"
+        );
+        assert_eq!(at["open"], json!(true), "its thought still open: {at}");
+
+        // Left at its end, it comes back at its end, and stays there as a new answer comes.
+        r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); l.scrollTop = l.scrollHeight; \
+                document.getElementById('input').dispatchEvent(new Event('input')); return true;"}),
+        )?;
+        let b_name = list_rows(&r)?
+            .into_iter()
+            .find(|(n, _)| *n != a_name)
+            .map(|(n, _)| n)
+            .ok_or("no other row")?;
+        for (name, key) in [(&b_name, &b["chat"]), (&a_name, &json!(a))] {
+            let after = r.seq()?;
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": format!(
+                    "[...document.querySelectorAll('#root .ajan .list .it')]\
+                       .find((r) => r.querySelector('.nm').textContent === {}).click(); return true;",
+                    json!(name)
+                )}),
+            )?;
+            let shown = r.event("chat_ready", after)?;
+            assert_eq!(&shown["chat"], key, "{shown}");
+        }
+        drawn(&r, "slow line 60")?;
+        send(&r, "one more")?;
+        drawn(&r, "echo: one more")?;
+        let end = r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 10000, "until":
+                "const l = document.getElementById('log'); \
+                 return l.scrollHeight - l.clientHeight - l.scrollTop < 2 ? 'end' : null;"}),
+        );
+        let gap = r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); \
+                return l.scrollHeight - l.clientHeight - l.scrollTop;"}),
+        );
+        assert!(end.is_ok(), "the new answer is drawn at the end: {gap:?}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat handed over says at its head which chat it took the work over from, with v2's
 /// "Sohbeti aç": once the old chat has closed, the click opens it again and shows it, listed
 /// beside the new one, its agent not started by it. One deleted meanwhile: the shell's alert

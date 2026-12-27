@@ -19,6 +19,7 @@
 //! [`run_keeping`] keeps the chat's half-typed message on disk too ([`fa_chat_pane::drafts`]).
 
 pub use fa_chat_pane::drafts::Drafts;
+pub use fa_chat_pane::views::Views;
 use fa_chat_pane::{Call, ChatPane, HubIn, Out};
 use faustian_hub_client::AppHub;
 use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
@@ -60,18 +61,47 @@ pub async fn run(
     page: mpsc::UnboundedReceiver<PageIn>,
     post: mpsc::UnboundedSender<Envelope>,
 ) {
-    run_keeping(app, chat, page, post, None).await;
+    run_keeping(app, chat, page, post, None, None).await;
 }
 
-/// [`run`], the chat's draft kept in `drafts`.
+/// Keeps `views` to the chats open in the hub (`chat.list`): a chat closed or deleted loses
+/// where its page was ([`Views::only`]). `said` gets how many are kept after each list. Runs
+/// until the hub's stream ends (the app's link closed); one for the app, beside its panes.
+pub async fn follow_views(app: AppHub, views: Views, said: impl Fn(usize) + Send + 'static) {
+    let mut args = serde_json::Map::new();
+    args.insert("kinds".into(), Value::from(vec!["chat.list"]));
+    let Ok((first, mut events)) = app.hub().subscribe(Subscription::events(args)).await else {
+        return;
+    };
+    let keep = |list: &Value| {
+        if let Some(rows) = list["list"].as_array() {
+            let open: Vec<&str> = rows.iter().filter_map(|c| c["key"].as_str()).collect();
+            views.only(&open);
+        }
+        said(views.len());
+    };
+    keep(&first);
+    while let Some(item) = events.next().await {
+        match item {
+            StreamItem::Event(e) if e.event == "chat.list" => keep(&Value::Object(e.data)),
+            StreamItem::End(_) => return,
+            _ => {}
+        }
+    }
+}
+
+/// [`run`], the chat's draft kept in `drafts`, where its page was in `views`.
 pub async fn run_keeping(
     app: AppHub,
     chat: String,
     mut page: mpsc::UnboundedReceiver<PageIn>,
     post: mpsc::UnboundedSender<Envelope>,
     drafts: Option<Drafts>,
+    views: Option<Views>,
 ) {
-    let mut pane = ChatPane::new(&chat).keeping_drafts(drafts);
+    let mut pane = ChatPane::new(&chat)
+        .keeping_drafts(drafts)
+        .keeping_views(views);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
     // What the user does in the chat (send, take back, steer, stop, answer…) reaches the hub in
     // the order it was done, one call after the other: each was its own task, and two messages

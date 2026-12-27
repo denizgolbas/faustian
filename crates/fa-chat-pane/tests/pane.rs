@@ -1372,6 +1372,62 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
 }
 
 #[test]
+fn a_chat_shown_again_gets_its_page_back_where_it_was_left() {
+    use fa_chat_pane::views::Views;
+    let views = Views::default();
+    let page = || {
+        page_of(
+            3,
+            vec![
+                item(0, "user", "a"),
+                item(1, "agent", "b"),
+                item(2, "user", "c"),
+            ],
+            None,
+        )
+    };
+    let full = |out: &[Out]| {
+        posts(out)
+            .into_iter()
+            .find(|e| e.t == "chat.update" && e.b.as_ref().unwrap()["full"] == true)
+            .and_then(|e| e.b.clone())
+            .expect("a full update")
+    };
+    // The first page: from the end, as ever.
+    let mut first = ChatPane::new(CHAT).keeping_views(Some(views.clone()));
+    first.start();
+    first.on_page_ready();
+    let out = first.on_hub(HubIn::Page(page()));
+    assert!(full(&out).get("view").is_none());
+    // Scrolled up, a thought opened: the page says so (chat-compat's chat.view).
+    let view = json!({"anchor": "id-1", "offset": -8, "atBottom": false, "scrollTop": 120,
+        "opened": ["id-1"]});
+    assert!(
+        first
+            .on_page(&Envelope::event("chat.view", Some(view)))
+            .is_empty()
+    );
+    // The chat shown again: a new page and pane, drawn from there.
+    let mut again = ChatPane::new(CHAT).keeping_views(Some(views.clone()));
+    again.start();
+    again.on_page_ready();
+    let out = again.on_hub(HubIn::Page(page()));
+    assert_eq!(
+        full(&out)["view"],
+        json!({"anchor": "id-1", "offset": -8.0, "atBottom": false, "scrollTop": 120.0,
+            "opened": ["id-1"]})
+    );
+    // Another chat's page starts at the end.
+    let mut other = ChatPane::new("hub:other").keeping_views(Some(views));
+    other.start();
+    other.on_page_ready();
+    let mut p = page();
+    p["chat"] = json!("hub:other");
+    let out = other.on_hub(HubIn::Page(p));
+    assert!(full(&out).get("view").is_none());
+}
+
+#[test]
 fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
     use fa_chat_pane::pane::OPEN_CHAT;
     let mut pane = ChatPane::new(CHAT);
