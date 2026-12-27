@@ -27,7 +27,7 @@ fn env_of(v: &Value) -> Envelope {
 
 /// A kind that may send `area` (chat first).
 fn kind_for(area: &str) -> &'static str {
-    ["chat", "shell", "viewer"]
+    ["chat", "shell", "viewer", "term"]
         .into_iter()
         .find(|k| area_allowed(k, area, true))
         .unwrap_or("chat")
@@ -523,4 +523,42 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
         !check_host(&added(json!({"files": [{"name": "a"}]}))).is_ok(),
         "each with its token"
     );
+}
+
+/// The terminal's island (fpbz85) sends its own messages and the common ones, nothing that
+/// opens a link, a file, a diff or another page's action: a program's output cannot become one.
+/// Its input is checked like any body (no more than the schema's 64 KiB of text at once).
+#[test]
+fn the_terminal_island_sends_only_its_own_messages() {
+    let env = |t: &str, b: Value| Envelope::event(t, Some(b));
+    for ok in [
+        env("term.input", json!({"data": "ls ışık\r"})),
+        env("term.resize", json!({"cols": 120, "rows": 30})),
+        env("term.restart", json!({})),
+        env("ui.action", json!({"id": "drawer.toggle"})),
+    ] {
+        assert_eq!(check_page("term", false, &ok), Verdict::Ok, "{}", ok.t);
+    }
+    for denied in [
+        env("link.open", json!({"url": "https://example.com/"})),
+        env("file.open", json!({"path": "/etc/passwd"})),
+        env("clip.write", json!({"text": "x"})),
+        env(
+            "chat.send",
+            json!({"text": "x", "attachments": [], "mode": "queue"}),
+        ),
+        env("shell.openPage", json!({"page": "ayarlar"})),
+    ] {
+        assert_eq!(
+            check_page("term", false, &denied),
+            Verdict::Denied,
+            "{}",
+            denied.t
+        );
+    }
+    let big = env("term.input", json!({"data": "x".repeat(65_537)}));
+    assert_ne!(check_page("term", false, &big), Verdict::Ok);
+    // The chat's page cannot type into a terminal.
+    let typed = env("term.input", json!({"data": "rm -rf ~\r"}));
+    assert_eq!(check_page("chat", false, &typed), Verdict::Denied);
 }

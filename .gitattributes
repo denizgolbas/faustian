@@ -15,3 +15,6 @@ schema/tests/review-ledger/** -text
 # The work-item project fixture (dvvkc0) holds a file with Windows line endings on purpose, and is
 # read as v2 reads it: no end-of-line conversion on any checkout.
 crates/faustiand/tests/fixtures/projects/** -text
+
+# xterm.js as published (fpbz85): its sha256 is checked in a test, so no end-of-line conversion.
+crates/faustian-app/assets/term/vendor/** -text

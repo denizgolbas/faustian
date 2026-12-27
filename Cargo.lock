@@ -2004,6 +2004,7 @@ dependencies = [
  "s1-focus",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sys-locale",
  "t01-driver",
  "tempfile",
