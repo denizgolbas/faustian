@@ -18,7 +18,9 @@
 //! has to be taken off a stop by hand when an island gets the keyboard, by the handover
 //! (`focus_view`) or by a click in the island (`Effect::BlurNative`; said as a `focus_host`
 //! event): left on the stop, the next tick reads it as a click on that stop and hands the
-//! keyboard back. Focusing an island still only tells the page where. Moving the OS focus
+//! keyboard back. It goes to the window's root, not nowhere: with no focus GPUI dispatches a
+//! key to its own root view alone, outside the window's key context and key handler, so a
+//! key GPUI did get then did nothing (the menu's Ctrl+N and Ctrl+\, ⌥⇧→). Focusing an island still only tells the page where. Moving the OS focus
 //! into the child window and back is not done: on Windows the host has the calls
 //! (`Island::focus`, `Island::unfocus`), but with them the driver's scenarios broke in ways
 //! not yet understood (pull request #538), and on Linux the host has none.
@@ -58,20 +60,20 @@ pub(super) fn reserve(_: &Island) {}
 
 /// Gives the island's web view the keyboard (macOS: its first responder through GPUI).
 #[cfg(target_os = "macos")]
-fn focus_view(island: &Island, window: &mut Window, cx: &mut App) {
+fn focus_view(island: &Island, _root: &FocusHandle, window: &mut Window, cx: &mut App) {
     use gpui::Focusable as _;
     let handle = island.view.focus_handle(cx);
     window.focus(&handle, cx);
 }
 
-/// A child window's island: GPUI's focus leaves the stop it was on, as it does on macOS when
-/// the island's view takes it. Left on the stop, the next tick took it for a click on that
-/// stop and handed the keyboard straight back (seen on Linux: `focus` chat, then the account
-/// button again). The OS focus is not moved yet (see the module comment); the page is told
-/// where.
+/// A child window's island: GPUI's focus leaves the stop it was on for the window's root, as
+/// it leaves it on macOS when the island's view takes it. Left on the stop, the next tick took
+/// it for a click on that stop and handed the keyboard straight back (seen on Linux: `focus`
+/// chat, then the account button again). The OS focus is not moved yet (see the module
+/// comment); the page is told where.
 #[cfg(not(target_os = "macos"))]
-fn focus_view(_: &Island, window: &mut Window, cx: &mut App) {
-    window.blur(cx);
+fn focus_view(_: &Island, root: &FocusHandle, window: &mut Window, cx: &mut App) {
+    window.focus(root, cx);
 }
 
 pub(super) struct FocusState {
@@ -304,20 +306,21 @@ impl AppWindow {
                 } => {
                     if let Some(island) = self.focus_island(&island) {
                         // The web view becomes first responder; then the page is told where.
-                        focus_view(island, window, cx);
+                        focus_view(island, &self.focus_state.root, window, cx);
                         island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
                     }
                     self.focus_state.native = None;
                 }
                 // A click in the island. On macOS GPUI focused the island view's handle
                 // itself. A child window's island (Windows, Linux) took the keyboard without
-                // GPUI knowing: its focus is taken off the stop here, as in `focus_view`.
+                // GPUI knowing: its focus is taken off the stop here, to the window's root, as
+                // in `focus_view`.
                 Effect::BlurNative => {
                     self.focus_state.native = None;
                     #[cfg(not(target_os = "macos"))]
                     {
-                        window.blur(cx);
-                        report("focus_host", json!({"call": "blur"}));
+                        window.focus(&self.focus_state.root, cx);
+                        report("focus_host", json!({"call": "root"}));
                     }
                 }
                 Effect::Run {
