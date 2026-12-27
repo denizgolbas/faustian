@@ -3,8 +3,8 @@
 //! page (through the host's compat script) would: it says `sys.ready`, opens the new agent
 //! dialog, starts an agent with a first message, and reads the `shell.state`s the island would
 //! get: the chat shows up in the list, shown, and its turn ends there. Then the list's calls on
-//! it: renamed, starred, closed at work (refused, then with stop), found in the history, opened
-//! again, deleted. Then the settings, which follow the hub's reach setting.
+//! it: renamed and starred (each several times one right after another: the hub keeps the last),
+//! closed at work (refused, then with stop), found in the history, opened again, deleted. Then the settings, which follow the hub's reach setting.
 //!
 //! One binary, three parts (no harness): run by cargo it is the test; with
 //! `FA_SHELL_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
@@ -149,6 +149,21 @@ async fn state_until(
             }
         }
         seen.push(to);
+    }
+}
+
+/// Waits until the pane said `n` answers to `method` (`App::Called`), none a failure.
+async fn answered(rx: &mut mpsc::UnboundedReceiver<ToWindow>, method: &str, n: usize) {
+    let mut got = 0;
+    while got < n {
+        if let ToWindow::App(App::Called {
+            method: m, error, ..
+        }) = next(rx).await
+            && m == method
+        {
+            assert!(error.is_none(), "{method}: {error:?}");
+            got += 1;
+        }
     }
 }
 
@@ -348,10 +363,31 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         // Then the list's calls on it: renamed, closed, found in the history, opened again,
         // deleted.
         let rows = |s: &Value, k: &str| s[k].as_array().cloned().unwrap_or_default();
-        to_shell
-            .send(ShellIn::Rename { chat: chat.clone(), nickname: "Bea".into() })
-            .unwrap();
+        // Done one right after another, they reach the hub in that order (each call was its
+        // own task, and two could reach it the other way round): renamed six times, the hub
+        // keeps the last name; then marked and unmarked four times, the last mark.
+        let names = ["B1", "B2", "B3", "B4", "B5", "Bea"];
+        for name in names {
+            to_shell
+                .send(ShellIn::Rename { chat: chat.clone(), nickname: name.into() })
+                .unwrap();
+        }
+        answered(&mut out_rx, "chat.rename", names.len()).await;
+        let hub_row = |list: Value| {
+            let list = list.get("chats").cloned().unwrap_or(list);
+            list.as_array().unwrap().iter().find(|c| c["key"] == chat.as_str()).unwrap().clone()
+        };
+        let row = hub_row(app.hub().call_raw("chats.list", json!({})).await.unwrap());
+        assert_eq!(row["nickname"], "Bea", "the last name, in the hub: {row}");
         state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").iter().any(|c| c["name"] == "Bea")).await;
+        for on in [true, false, true, false] {
+            to_shell
+                .send(area(json!({"op": "flag", "chat": chat, "flag": "starred", "on": on})))
+                .unwrap();
+        }
+        answered(&mut out_rx, "chat.flag", 4).await;
+        let row = hub_row(app.hub().call_raw("chats.list", json!({})).await.unwrap());
+        assert_ne!(row["starred"], true, "the last mark, in the hub: {row}");
 
         // Starred from the row: the list has it so, titled with the first message.
         to_shell
