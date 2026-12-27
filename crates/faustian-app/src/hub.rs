@@ -255,6 +255,12 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 // Where each chat's page was when it went: one for the app's life, so a chat
                 // shown again is put back there (`fa_chat_pane::views`).
                 let views = fa_chat_live::Views::default();
+                // A chat closed or deleted loses its place there, so they do not pile up.
+                tokio::spawn(fa_chat_live::follow_views(
+                    app.clone(),
+                    views.clone(),
+                    |_| {},
+                ));
                 // Each request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
                     if let ToHub::Close | ToHub::CloseStopping = what {

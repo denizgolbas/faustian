@@ -2363,7 +2363,8 @@ fn a_chat_handed_over_leaves_the_list_once_the_new_one_is_at_work() {
 /// A chat shown again is drawn where it was left (v2's `view`, which the pane keeps for the
 /// chat's next page): scrolled up to its start, its thought opened, then another chat shown
 /// and this one again, the page is still at its start and the thought still open (it was drawn
-/// from the end, every box closed).
+/// from the end, every box closed). Left at its end, it comes back at its end, and a new answer
+/// keeps it there.
 #[test]
 fn a_chat_shown_again_is_drawn_where_it_was_left() {
     let s = Scratch::new();
@@ -2437,6 +2438,46 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
             "back at its start, not its end: {at}"
         );
         assert_eq!(at["open"], json!(true), "its thought still open: {at}");
+
+        // Left at its end, it comes back at its end, and stays there as a new answer comes.
+        r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); l.scrollTop = l.scrollHeight; \
+                document.getElementById('input').dispatchEvent(new Event('input')); return true;"}),
+        )?;
+        let b_name = list_rows(&r)?
+            .into_iter()
+            .find(|(n, _)| *n != a_name)
+            .map(|(n, _)| n)
+            .ok_or("no other row")?;
+        for (name, key) in [(&b_name, &b["chat"]), (&a_name, &json!(a))] {
+            let after = r.seq()?;
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": format!(
+                    "[...document.querySelectorAll('#root .ajan .list .it')]\
+                       .find((r) => r.querySelector('.nm').textContent === {}).click(); return true;",
+                    json!(name)
+                )}),
+            )?;
+            let shown = r.event("chat_ready", after)?;
+            assert_eq!(&shown["chat"], key, "{shown}");
+        }
+        drawn(&r, "slow line 60")?;
+        send(&r, "one more")?;
+        drawn(&r, "echo: one more")?;
+        let end = r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 10000, "until":
+                "const l = document.getElementById('log'); \
+                 return l.scrollHeight - l.clientHeight - l.scrollTop < 2 ? 'end' : null;"}),
+        );
+        let gap = r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); \
+                return l.scrollHeight - l.clientHeight - l.scrollTop;"}),
+        );
+        assert!(end.is_ok(), "the new answer is drawn at the end: {gap:?}");
         Ok(())
     })();
     r.end(steps, "quit");

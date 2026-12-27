@@ -64,6 +64,32 @@ pub async fn run(
     run_keeping(app, chat, page, post, None, None).await;
 }
 
+/// Keeps `views` to the chats open in the hub (`chat.list`): a chat closed or deleted loses
+/// where its page was ([`Views::only`]). `said` gets how many are kept after each list. Runs
+/// until the hub's stream ends (the app's link closed); one for the app, beside its panes.
+pub async fn follow_views(app: AppHub, views: Views, said: impl Fn(usize) + Send + 'static) {
+    let mut args = serde_json::Map::new();
+    args.insert("kinds".into(), Value::from(vec!["chat.list"]));
+    let Ok((first, mut events)) = app.hub().subscribe(Subscription::events(args)).await else {
+        return;
+    };
+    let keep = |list: &Value| {
+        if let Some(rows) = list["list"].as_array() {
+            let open: Vec<&str> = rows.iter().filter_map(|c| c["key"].as_str()).collect();
+            views.only(&open);
+        }
+        said(views.len());
+    };
+    keep(&first);
+    while let Some(item) = events.next().await {
+        match item {
+            StreamItem::Event(e) if e.event == "chat.list" => keep(&Value::Object(e.data)),
+            StreamItem::End(_) => return,
+            _ => {}
+        }
+    }
+}
+
 /// [`run`], the chat's draft kept in `drafts`, where its page was in `views`.
 pub async fn run_keeping(
     app: AppHub,

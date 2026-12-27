@@ -11,7 +11,7 @@
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
-use fa_chat_live::{Drafts, PageIn, run_keeping};
+use fa_chat_live::{Drafts, PageIn, Views, follow_views, run_keeping};
 use fa_island_proto::check_host;
 use faustian_hub_client::{AppHub, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -311,6 +311,38 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
 
         drop(page_tx);
         let _ = timeout(Duration::from_secs(10), pane).await;
+
+        // Where each chat's page was is kept while the chat is open only: N chats with a view
+        // each, all closed, leave none (the app's `follow_views`, on the hub's list).
+        let views = Views::default();
+        let (said_tx, mut said_rx) = mpsc::unbounded_channel();
+        let follow = tokio::spawn(follow_views(app.clone(), views.clone(), move |n| {
+            let _ = said_tx.send(n);
+        }));
+        said_rx.recv().await.expect("it follows the list");
+        let mut chats = vec![chat.clone()];
+        for _ in 0..4 {
+            let c = app.start_chat("claude", &folder, None).await.unwrap().chat;
+            chats.push(c);
+        }
+        for c in &chats {
+            views.keep(c, &json!({"anchor": "a", "offset": 0, "atBottom": false}));
+        }
+        assert_eq!(views.len(), chats.len());
+        for c in &chats {
+            app.hub()
+                .call_raw("chat.close", json!({"chat": c, "stop": true}))
+                .await
+                .unwrap();
+        }
+        timeout(Duration::from_secs(30), async {
+            while !views.is_empty() {
+                said_rx.recv().await.expect("it follows the list");
+            }
+        })
+        .await
+        .expect("a closed chat's place goes");
+        follow.abort();
         let hub = faustian_hub_life::hub_json::read(&Root::from_flag(&home).hub_json())
             .ok()
             .flatten()

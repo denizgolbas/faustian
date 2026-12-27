@@ -4,8 +4,10 @@
 //! sends it as it scrolls (`chat.view`) and the pane keeps it here; the next page of the chat
 //! gets it in its first full update and is put back where the user left it.
 //!
-//! Kept in memory, for the app's life: one handle shared by every pane ([`Views::default`] once,
-//! then clones). At most [`MAX_CHATS`] chats are kept; the one seen longest ago goes first.
+//! Kept in memory only (never on disk), for the app's life: one handle shared by every pane
+//! ([`Views::default`] once, then clones). A chat closed or deleted loses its view
+//! ([`Views::only`], from the hub's list); at most [`MAX_CHATS`] are kept even so, the one seen
+//! longest ago going first.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -66,6 +68,23 @@ impl Views {
         }
     }
 
+    /// Keeps only the views of the chats in `open` (the hub's list of open chats): a chat
+    /// closed or deleted loses its view, so they are as many as the open chats at most.
+    pub fn only(&self, open: &[&str]) {
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|(c, _)| open.contains(&c.as_str()));
+    }
+
+    /// How many chats' views are kept.
+    pub fn len(&self) -> usize {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Whether none is kept.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// `chat`'s kept view, if its page sent one.
     pub fn get(&self, chat: &str) -> Option<Value> {
         let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -104,5 +123,11 @@ mod tests {
         }
         assert_eq!(views.get("hub:1"), None, "the oldest went");
         assert!(views.get("hub:2").is_some());
+        // Only the open chats': N closed, none of theirs is left.
+        views.only(&["hub:7", "hub:9", "hub:nope"]);
+        assert_eq!(views.len(), 2);
+        assert!(views.get("hub:7").is_some() && views.get("hub:9").is_some());
+        views.only(&[]);
+        assert!(views.is_empty());
     }
 }
