@@ -1786,7 +1786,7 @@ fn team_tour(w: &Words) {
     const SWITCH_JS: &str = "const s = document.querySelector('.na-modal .team [role=switch]'); \
          const by = s && document.getElementById(s.getAttribute('aria-describedby')); \
          return s ? [s.getClientRects().length > 0, s.getAttribute('aria-label'), \
-           !!by && /^(Ekibe kat: bu ajan ekibin işinden sayılır|Join the team: this agent counts as the team's work)/.test(by.textContent), \
+           !!by && /^(Açıkken bu ajan ekipteki bütün ajanlarla|When on, this agent talks with every agent on the team)/.test(by.textContent), \
            s.getAttribute('aria-checked')] : null;";
     // A chat started from the dialog with its team on: the switch is focused and pressed (a
     // click is the browser's Space on a focused button).
