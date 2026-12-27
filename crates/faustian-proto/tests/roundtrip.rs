@@ -1089,6 +1089,18 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
             .contains("allowed again without utilization once its resetsAt has passed"),
         "a rate limit whose reset has passed is not left rejected"
     );
+    // The same as v2's usage bars list it, once a use was said.
+    let usage = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
+        "usage": [{"name": "win5h", "percent": 30.0, "resetsAt": 1830297600000i64},
+            {"name": "winWeek", "group": "Opus", "percent": 90.0, "resetsAt": null}]}]});
+    same::<AccountsListData>(&usage, "accounts.list with usage windows");
+    assert_eq!(check_data("accounts.list", Some(&usage)), "");
+    assert!(
+        list.description.contains("usage [{name: win5h")
+            && list.description.contains("no use is guessed"),
+        "{}",
+        list.description
+    );
     // Who its agents said it is signed in as rides in the row too.
     let auth = serde_json::json!({"accounts": [{"id": "claude", "label": "claude",
         "signedIn": true, "auth": {"kind": "api_key", "label": "Anthropic API key"}}]});

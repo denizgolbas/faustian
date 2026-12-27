@@ -138,6 +138,69 @@ pub fn rate_limit_as_of(rl: &serde_json::Value, now: i64) -> serde_json::Value {
     rl
 }
 
+/// A kept [`rate_limit`] (as of now, [`rate_limit_as_of`]) as Faustian 2's usage bars list an
+/// account's limits (`usage.js` `claudeWindows`): `[{name, group?, percent, resetsAt}]`, `name`
+/// `win5h` (the five-hour window, or another by its words "five", "5h", "session", "hour") or
+/// `winWeek` (the week and the rest), `group` the model a window is of (`seven_day_opus` is the
+/// week's limit of "Opus", as v2 has a model's limit from the service's `limits` list),
+/// `percent` the use (0 to 100) and `resetsAt` when it resets (ms), null when not said. Each
+/// window its agent said with a use, the five-hour one first, then the week, then a model's
+/// (by its type); the top limit too where the windows do not say its type. A window without
+/// a use, and `overage` (extra use past the plan, no window of v2's), are not listed: no use
+/// is guessed. Empty when the agent said no use.
+pub fn usage_windows(rl: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut said: Vec<(&str, &serde_json::Value)> = rl["windows"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, w)| (k.as_str(), w))
+        .collect();
+    if let Some(top) = rl["type"].as_str()
+        && !said.iter().any(|(k, _)| *k == top)
+    {
+        said.push((top, rl));
+    }
+    let mut out: Vec<(u8, String, serde_json::Value)> = Vec::new();
+    for (kind, w) in said {
+        let Some(used) = use_of(w) else {
+            continue;
+        };
+        if kind == "overage" {
+            continue;
+        }
+        let lower = kind.to_ascii_lowercase();
+        let hour = ["five", "5h", "session", "hour"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let model = ["seven_day_", "five_hour_"]
+            .iter()
+            .find_map(|p| lower.strip_prefix(p))
+            .filter(|m| !m.is_empty())
+            .map(|m| {
+                let mut c = m.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().chain(c).collect::<String>())
+                    .unwrap_or_default()
+            });
+        let mut row = serde_json::json!({
+            "name": if hour { "win5h" } else { "winWeek" },
+            "percent": (used * 100.0 * 1e6).round() / 1e6,
+            "resetsAt": ms_of(&w["resetsAt"]),
+        });
+        if let Some(m) = &model {
+            row["group"] = serde_json::json!(m);
+        }
+        let rank = match (hour, model.is_some()) {
+            (true, false) => 0,
+            (false, false) => 1,
+            _ => 2,
+        };
+        out.push((rank, lower, row));
+    }
+    out.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    out.into_iter().map(|(_, _, row)| row).collect()
+}
+
 /// Whether a turn's error is the usage limit (its last line: what comes before is often
 /// retries that later passed).
 pub fn is_limit_error(text: &str) -> bool {

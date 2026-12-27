@@ -66,7 +66,8 @@
 //!   Code opens on its sign-in by itself); one whose last turn stopped
 //!   at its usage limit has `limit: true` (and `resetsAt`, ms, when the agent said) until then;
 //!   `rateLimit {status, type?, utilization?, resetsAt?, seenAt}`: what its agents last said of
-//!   its rate limit (Claude Code's rate limit events), since the hub started.
+//!   its rate limit (Claude Code's rate limit events), since the hub started; `usage [{name,
+//!   group?, percent, resetsAt}]`: the same as v2's usage bars list it, once a use was said.
 //!   A root with no account folder yet gets the default one, `claude` (its folder made, not
 //!   signed in), so the sign-in command is there from the first start
 //! - `chats.list` → `ChatSummary` rows of the open chats
@@ -3831,7 +3832,8 @@ impl Hub {
     /// `resetsAt` its agent said, until that time passes or a later turn ends otherwise (no
     /// usage read from Anthropic: that needs the account's token). `rateLimit`: what its agents
     /// last said of its rate limit ([`limit::rate_limit`]), since the hub started; `allowed`
-    /// again once the reset it said has passed ([`limit::rate_limit_as_of`]).
+    /// again once the reset it said has passed ([`limit::rate_limit_as_of`]); `usage`: the same
+    /// as v2's usage bars list it ([`limit::usage_windows`]), only once a use was said.
     fn accounts(&self) -> Vec<Value> {
         let mut rows = agent::list_accounts(&self.root);
         // A root with no account yet has the default one, not signed in, so the first screen
@@ -3925,7 +3927,13 @@ impl Hub {
                 .filter_map(|e| e.chat.rate_limit.as_ref())
                 .max_by_key(|rl| rl["seenAt"].as_i64().unwrap_or(0))
             {
-                row["rateLimit"] = limit::rate_limit_as_of(rl, now);
+                let rl = limit::rate_limit_as_of(rl, now);
+                // As v2's usage bars list it; not given while no use was said (unknown).
+                let usage = limit::usage_windows(&rl);
+                if !usage.is_empty() {
+                    row["usage"] = json!(usage);
+                }
+                row["rateLimit"] = rl;
             }
         }
         rows
