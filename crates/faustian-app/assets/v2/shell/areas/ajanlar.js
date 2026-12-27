@@ -249,7 +249,9 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // The folders as the hub read them after the dialog opened: the one picked stays picked.
     if (m.op === 'newPlaces') { if (nw && Array.isArray(m.places)) { const cur = nw.data.places.find((p) => p.path === nw.cwd); nw.data.places = cur && !m.places.some((p) => p.path === nw.cwd) ? [cur, ...m.places] : m.places; drawNew(); } return; }
     if (m.op === 'newFiles') { if (nw && Array.isArray(m.files)) { nw.files = [...nw.files, ...m.files].slice(0, 20); drawNew(); } return; }
-    if (m.op === 'newPlace') { if (nw && m.place) { nw.data.places = [m.place, ...nw.data.places.filter((p) => p.path !== m.place.path)]; nw.cwd = m.place.path; nw.wt = 'auto'; nw.have = null; nw.resume = null; drawNew(); } else if (nw && m.home === true) { nw.cwd = null; nw.wt = 'auto'; nw.have = null; nw.resume = null; drawNew(); } return; }
+    // A folder picked: its choices start anew. The same folder read again (the hub's answer after
+    // the pick) keeps what the owner chose there meanwhile ("Var olan worktree" and which one).
+    if (m.op === 'newPlace') { if (nw && m.place) { const again = nw.cwd === m.place.path; nw.data.places = [m.place, ...nw.data.places.filter((p) => p.path !== m.place.path)]; nw.cwd = m.place.path; if (!again) { nw.wt = 'auto'; nw.have = null; nw.resume = null; } drawNew(); } else if (nw && m.home === true) { nw.cwd = null; nw.wt = 'auto'; nw.have = null; nw.resume = null; drawNew(); } return; }
     if (m.op === 'newDone') { if (!nw) { return; } if (m.ok) { closeNew(); } else { nw.busy = false; nw.error = m.error || 'Başlatılamadı.'; drawNew(); } }
   });
 
