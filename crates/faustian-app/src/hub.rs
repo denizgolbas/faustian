@@ -45,10 +45,11 @@ pub enum FromHub {
     /// `agent.start` failed.
     StartFailed { why: String },
     /// [`ToHub::Reopen`]: the panes as they were ([`crate::kept`]), those the hub still has,
-    /// the shown one first; and their layout.
+    /// in the layout's order; their layout; the focused one if it is among them.
     Panes {
         chats: Vec<String>,
         layout: crate::panes::Layout,
+        focused: Option<String>,
     },
     /// [`ToHub::KeepPanes`] is done: these chats (those `chats.list` had) and layout are on
     /// disk.
@@ -88,11 +89,12 @@ pub enum ToHub {
     },
     /// Keeps this chat as the last one ([`crate::last`]): one the shell pane started.
     KeepLast(last::Last),
-    /// Keeps the window's panes (the shown chat first) and their layout ([`crate::kept`]),
-    /// each chat with its account and folder as `chats.list` has them.
+    /// Keeps the window's panes (in the layout's order), their layout and the focused one
+    /// ([`crate::kept`]), each chat with its account and folder as `chats.list` has them.
     KeepPanes {
         chats: Vec<String>,
         layout: crate::panes::Layout,
+        focused: Option<String>,
     },
     /// Runs `chat`'s pane against the hub (`fa_chat_live::run`) until `page` closes: what its
     /// island says goes in on `page`, the envelopes to post to it come out on `post`.
@@ -416,9 +418,13 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
         ToHub::Term { folder, page, post } => {
             crate::term::run(app.clone(), Some(folder), page, waking(post)).await;
         }
-        ToHub::KeepPanes { chats, layout } => {
+        ToHub::KeepPanes {
+            chats,
+            layout,
+            focused,
+        } => {
             if let Ok(list) = app.hub().call_raw("chats.list", json!({})).await {
-                let panes = kept::of(&chats, layout, &list);
+                let panes = kept::of(&chats, layout, focused.as_deref(), &list);
                 match kept::save(root, &panes) {
                     Ok(()) => {
                         let chats = panes.panes.into_iter().map(|p| p.chat).collect();
@@ -438,8 +444,12 @@ async fn carry_out(app: &AppHub, root: &Path, what: ToHub, tx: &WindowTx) {
             };
             let msg = match (list, panes, last) {
                 (Some(list), Some(panes), _) if !panes.found(&list).0.is_empty() => {
-                    let (chats, layout) = panes.found(&list);
-                    FromHub::Panes { chats, layout }
+                    let (chats, layout, focused) = panes.found(&list);
+                    FromHub::Panes {
+                        chats,
+                        layout,
+                        focused,
+                    }
                 }
                 (Some(list), _, Some(last)) if last.find(&list) => {
                     FromHub::Chat { chat: last.chat }
