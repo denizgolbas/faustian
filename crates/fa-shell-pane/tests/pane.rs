@@ -3216,6 +3216,22 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
         {"id": "passed", "signedIn": true, "rateLimit": {"status": "allowed",
             "type": "seven_day", "resetsAt": 5, "seenAt": 7}},
         {"id": "bare", "signedIn": true, "rateLimit": {"utilization": 0.5}},
+        // Each window the agents said (a real Claude Code says its use only there); the top
+        // one is the window of its `type`.
+        {"id": "both", "signedIn": true, "rateLimit": {"status": "allowed", "type": "seven_day",
+            "utilization": 0.55, "seenAt": 9, "windows": {
+                "five_hour": {"utilization": 0.3, "resetsAt": 5},
+                "seven_day": {"utilization": 0.55},
+                "seven_day_opus": {"utilization": 0.9},
+                "overage": {"status": "allowed"}}}},
+        // Only the week said: the 5-hour bar is not.
+        {"id": "weekonly", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "seven_day", "seenAt": 9, "windows": {"seven_day": {"utilization": 0.2}}}},
+        // The week's reset passed (emptied on its own), the 5 hours' not; the top one says
+        // a window `windows` does not.
+        {"id": "fivestill", "signedIn": true, "rateLimit": {"status": "allowed",
+            "type": "overage", "utilization": 0.05, "seenAt": 9, "windows": {
+                "five_hour": {"utilization": 0.7}, "seven_day": {"resetsAt": 5}}}},
     ]});
     let shell = Shell {
         accounts: Account::list(&answer),
@@ -3263,6 +3279,17 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
             row("said", (Value::Null, json!(100), json!([]), json!(7))),
             row("passed", none()),
             row("bare", none()),
+            row("both", (json!(30), json!(55), json!([]), json!(9))),
+            row("weekonly", (Value::Null, json!(20), json!([]), json!(9))),
+            row(
+                "fivestill",
+                (
+                    json!(70),
+                    Value::Null,
+                    json!([{"type": "overage", "percent": 5}]),
+                    json!(9)
+                )
+            ),
         ]
     );
     // v2's card says "Limit doldu" and when it opens for the one its agents said is refused.
@@ -3287,6 +3314,9 @@ fn the_dialog_and_the_handover_menu_show_the_use_an_accounts_agents_last_said() 
             ("said", &json!("limit"), &Value::Null, &json!(100)),
             ("passed", &Value::Null, &Value::Null, &Value::Null),
             ("bare", &Value::Null, &Value::Null, &Value::Null),
+            ("both", &Value::Null, &json!(30), &json!(55)),
+            ("weekonly", &Value::Null, &Value::Null, &json!(20)),
+            ("fivestill", &Value::Null, &json!(70), &Value::Null),
         ]
     );
     assert_eq!(menu[3]["opens"], 1_830_297_600_000i64);
