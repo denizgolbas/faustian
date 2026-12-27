@@ -523,7 +523,7 @@
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
         ${meta.sleeping ? `<span class="pill still sleep" title="${esc(T('sleepingTip'))}">☾ ${esc(T('sleepingMark'))}</span>` : ''}
         ${meta.restartable ? `<button class="pill restart" data-act="restart" title="${esc(T('startAgainTip'))}">↻ ${esc(T('startAgain'))}</button>` : ''}
-        ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
+        ${model ? `<button class="pill" data-act="settings"><span class="fa-model">${esc(model.currentName)}</span>${effort ? `<span class="dim fa-effort">${esc(T('effortWord'))} <b>${esc(effort.currentName)}</b></span>` : ''}</button>` : ''}
       </div>
       <div class="right">
         ${ctx}

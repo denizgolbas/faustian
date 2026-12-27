@@ -508,7 +508,9 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
                 return JSON.stringify({ name: css.getPropertyValue('--agent-name').trim(), \
                   mark: b64 ? atob(b64) : '', attach: shown('attach'), commands: shown('commands'), \
                   mode: shown('mode'), go: getComputedStyle(document.getElementById('go')).display, \
-                  placeholder: document.getElementById('input').placeholder });"}),
+                  placeholder: document.getElementById('input').placeholder, \
+                  bar: [...document.querySelectorAll('#bar button')].filter((b) => b.offsetParent !== null) \
+                    .map((b) => b.dataset.act || b.id) });"}),
         )?;
         let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {seen}"))?;
@@ -539,10 +541,12 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
         // The work mode is wired (chat.option): shown, the agent offering its modes.
         assert_ne!(seen["mode"], "none", "the work mode is hidden: {seen}");
         assert_ne!(seen["go"], "none", "the send button stays: {seen}");
+        assert_eq!(seen["placeholder"], "Ajana yaz…", "v2's Turkish strings");
+        // design/'s bar: the clip, the model (and its effort), the mode, then send at the end.
         assert_eq!(
-            seen["placeholder"],
-            format!("{name} ajanına yaz…"),
-            "v2's Turkish strings"
+            seen["bar"],
+            json!(["attach", "settings", "mode", "send"]),
+            "{seen}"
         );
         Ok(())
     })();
@@ -4300,7 +4304,7 @@ fn the_dialogs_model_chip_offers_the_models_and_levels_the_accounts_agents_had()
         // Its settings are known once its page shows them.
         r.call(
             "island.wait_for",
-            json!({"selector": "#bar [data-act=\"settings\"]", "text": "orta", "timeout_ms": 20000}),
+            json!({"selector": "#bar [data-act=\"settings\"]", "text": "efor orta", "timeout_ms": 20000}),
         )?;
 
         // The next dialog offers them: the current ones on the fields, all in their lists.
