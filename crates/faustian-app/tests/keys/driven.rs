@@ -173,7 +173,7 @@ impl Driven<'_> {
     }
 
     /// A chat that said something and was closed, then the history view opened from the
-    /// list's clock button (a click is the browser's Enter on a focused button): the view
+    /// rail's "Geçmiş" (a click is the browser's Enter on a focused button): the view
     /// shows that chat's card.
     pub fn open_history(&self) -> Result<(), String> {
         self.start_chat()?;
@@ -194,7 +194,7 @@ impl Driven<'_> {
         )?;
         self.there("shell", "#root .inbox .list:not(:has(.it))")?;
         self.shell(
-            "const b = document.querySelector('#root .inbox .searchrow .iconbtn'); \
+            "const b = document.querySelector('#root .inbox .fa-place[data-route=\"history\"]'); \
              b.focus(); b.click(); return true;",
         )?;
         self.there("shell", "#root .hs .hs-list .items > .hc")?;

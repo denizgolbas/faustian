@@ -110,6 +110,50 @@ fn a_chat_row_has_what_v2s_list_reads() {
     assert!(r["ask"].is_null() && r["live"].is_null());
     assert_eq!(r["resumable"], false);
     assert_eq!(r["subagents"], 0, "a count, falsy when there are none");
+    // The rail's group: the hub's project path, else the chat's folder.
+    assert_eq!(r["projectPath"], "/w");
+    let mut c = summary();
+    c["projectPath"] = json!("/repo");
+    c["project"] = json!("repo");
+    let r = chat_row(&c);
+    assert_eq!(
+        (&r["projectPath"], &r["project"]),
+        (&json!("/repo"), &json!("repo"))
+    );
+}
+
+#[test]
+fn the_pages_accounts_carry_the_use_their_agents_said_for_the_rail() {
+    let answer = json!({"accounts": [
+        {"id": "own", "signedIn": true, "rateLimit": {"status": "allowed", "type": "seven_day",
+            "seenAt": 9, "windows": {"five_hour": {"utilization": 0.3}, "seven_day": {"utilization": 0.55}}}},
+        {"id": "quiet", "signedIn": true},
+    ]});
+    let shell = Shell {
+        accounts: Account::list(&answer),
+        ..Shell::default()
+    };
+    let st = shell.state();
+    let got: Vec<_> = st["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["id"].clone(),
+                a["h5"].clone(),
+                a["week"].clone(),
+                a["read"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (json!("own"), json!(30), json!(55), json!(true)),
+            (json!("quiet"), Value::Null, Value::Null, json!(true)),
+        ]
+    );
 }
 
 #[test]

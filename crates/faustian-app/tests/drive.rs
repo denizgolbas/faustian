@@ -1995,7 +1995,7 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
         r.call(
             "island.click",
             json!({"island": "shell",
-                "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]"}),
+                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
         )?;
         in_shell("#root .hs-list .items", "merhaba")?;
         // "echo" is in the agent's answer only: not the chat's title or name.
@@ -2063,13 +2063,13 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
             || shell("return document.querySelector('#root .hs-list .flt > span').textContent;");
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]",
+            json!({"island": "shell", "selector": "#root .ajan button.fa-place[data-route=\"history\"]",
                 "timeout_ms": 20000}),
         )?;
         r.call(
             "island.click",
             json!({"island": "shell",
-                "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]"}),
+                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
         )?;
         // 7 days at first.
         listed(json!(["bugünkü iş"]))?;
@@ -2158,7 +2158,7 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
         )?;
         assert_eq!(closed, "closed");
         let opened = shell(
-            "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
+            "const b = document.querySelector('#root .ajan button.fa-place[data-route=\"history\"]'); \
              if (!b) return 'none'; b.click(); return 'opened';",
         )?;
         assert_eq!(opened, "opened", "no history button");
@@ -3721,7 +3721,7 @@ fn a_notice_that_no_longer_holds_is_not_shown() {
         r.call(
             "island.click",
             json!({"island": "shell",
-                "selector": "#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]"}),
+                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
         )?;
         r.call(
             "island.wait_for",
@@ -7526,6 +7526,81 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
         assert_eq!(card["field"], "claude · %80", "{card}");
         // Said just now: no "son okuma".
         assert_eq!(card["m"][0], "Boşta", "{card}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The rail (design/'s `rail()`): "+ Yeni ajan" and the search on top, the places "Ajanlar"
+/// (here) and "Geçmiş", the chats under their project's name with its count, each signed-in
+/// account's use at the foot ("—" before its agents said it), and the hub's line once the
+/// window said where it is (`shell.pageMsg {page: "hub"}`): ready, or lost with the window's
+/// words.
+#[test]
+fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // (The list draws the chat a moment after it opened.)
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .list .grp + .it",
+                "timeout_ms": 20000}),
+        )?;
+        let rail = shell(
+            "const c = document.querySelector('#root .ajan .inbox'); \
+             return { top: c.querySelector('.fa-rail-top .fa-new').firstChild.textContent.trim(), \
+               places: [...c.querySelectorAll('.fa-places .fa-place')].map(p => [p.textContent, p.getAttribute('aria-current')]), \
+               group: c.querySelector('.list .grp .h-label').textContent, \
+               row: !!c.querySelector('.list .grp + .it .nm'), \
+               use: [...c.querySelectorAll('.fa-rail-foot .fa-u')].map(u => [u.querySelector('.nm').textContent, u.querySelector('.pc').textContent]), \
+               hub: c.querySelector('.fa-rail-foot .fa-hub').hidden };",
+        )?;
+        assert_eq!(rail["top"], "+ Yeni ajan", "{rail}");
+        assert_eq!(
+            rail["places"],
+            json!([["Ajanlar", "page"], ["Geçmiş", null]]),
+            "{rail}"
+        );
+        // The chat is under its project, with the project's count.
+        assert!(
+            rail["group"].as_str().is_some_and(|g| g.ends_with(" · 1")) && rail["row"] == true,
+            "{rail}"
+        );
+        assert_eq!(rail["use"], json!([["claude", "—"]]), "{rail}");
+        assert_eq!(
+            rail["hub"], true,
+            "no hub line before the window said: {rail}"
+        );
+        // The window says where the hub is: ready, then lost with its words.
+        let hub = |msg: Value| {
+            shell(&format!(
+                "window.dispatchEvent(new CustomEvent('faustian-page', {{ detail: {{ page: 'hub', msg: {msg} }} }})); \
+                 const h = document.querySelector('#root .ajan .inbox .fa-hub'); \
+                 return [h.hidden, h.className, h.textContent];"
+            ))
+        };
+        assert_eq!(
+            hub(json!({"type": "hubStatus", "state": "ready"}))?,
+            json!([false, "fa-hub ready", "hub hazır"])
+        );
+        assert_eq!(
+            hub(json!({"type": "hubStatus", "state": "lost", "note": "hizmet bağlantısı koptu"}))?,
+            json!([false, "fa-hub lost", "hizmet bağlantısı koptu"])
+        );
+        // "Geçmiş" opens the history.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"history\"]"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .hs", "timeout_ms": 20000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");

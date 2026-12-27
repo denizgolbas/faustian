@@ -795,7 +795,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             json!({"selector": "#log", "text": "echo: spend", "timeout_ms": 20000}),
         )?;
         let opened = l.shell(
-            "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
+            "const b = document.querySelector('#root .ajan button.fa-place[data-route=\"history\"]'); \
              if (!b) return 'none'; b.click(); return 'opened';",
         )?;
         assert_eq!(opened, "opened", "no history button");

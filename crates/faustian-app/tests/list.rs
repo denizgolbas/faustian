@@ -417,7 +417,7 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
 
         // The history has the closed Sohbet 1; a double click opens it again.
         let opened = in_shell(
-            "const b = document.querySelector('#root .ajan button.iconbtn[title=\"Geçmiş ve istatistik\"]'); \
+            "const b = document.querySelector('#root .ajan button.fa-place[data-route=\"history\"]'); \
              if (!b) return 'none'; b.click(); return 'opened';"
                 .into(),
         )?;
