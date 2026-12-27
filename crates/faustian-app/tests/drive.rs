@@ -7882,11 +7882,11 @@ fn a_turn_the_hub_died_in_says_it_was_cut_short() {
 /// goes, design/'s layout bar is over them ("Izgara" pressed), each has design/'s pane head (its
 /// name, tool and account, state, "Odakta aç", "Yan sohbeti kapat"), the one at work marked, and
 /// each island is laid where the page said (`layout`'s `slots`). Showing the one on the right
-/// (its row) changes their places; ⌘W closes the shown one's pane, the other alone where it
-/// was. Split again, the one beside's "Yan sohbeti kapat" closes it, and its "Odakta aç" shows
-/// it alone. Split again: the bar's "Yığın" goes to the window, which lays the stack out (the
-/// page shows the shown one alone) until ⌥⌘1; a click on the one beside's head takes it to work
-/// (the two change places); the shown one's "Yan sohbeti kapat" leaves the other alone; the
+/// (its row) focuses it where it is: the panes stay, the orange edge and the keyboard go to it;
+/// ⌘W closes the shown one's pane, the other alone. Split again, the one beside's "Yan sohbeti
+/// kapat" closes it, and its "Odakta aç" shows it alone. Split again: the bar's "Yığın" goes to
+/// the window, which lays the stack out (the page shows the shown one alone) until ⌥⌘1; a click
+/// on the one beside's head takes it to work (the panes stay); the shown one's "Yan sohbeti kapat" leaves the other alone; the
 /// bar's "Böl" is ⌘\ (with the one shown before beside already: nothing). Pictures of each go
 /// to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
@@ -8143,8 +8143,8 @@ fn two_chats_are_shown_side_by_side() {
             )?;
         }
 
-        // The row of the one on the right (of the two, the one not shown): the two change
-        // places, no island is made.
+        // The row of the one on the right (of the two, the one not shown): it is focused where
+        // it is, no island is made; the panes stay (its island on the right, the other's left).
         let after = r.seq()?;
         let clicked = r.call(
             "island.eval",
@@ -8159,9 +8159,20 @@ fn two_chats_are_shown_side_by_side() {
             "{swapped}"
         );
         drawn(&r, "echo: yandaki")?;
+        assert_eq!(swapped["panes"], json!([second, first]), "{swapped}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane.fa-focus .pane-head h2",
+                "text": "Sohbet 1", "timeout_ms": 10000}),
+        )?;
+        assert_eq!(
+            (place("chat", "2b")?, place("side", "2b")?),
+            (right, left),
+            "the panes stay where they were"
+        );
 
-        // ⌘W (`pane.close`): the shown one's pane goes (Sohbet 1); the other is shown alone,
-        // where the shown one was.
+        // ⌘W (`pane.close`): the shown one's pane goes (Sohbet 1, on the right); the other is
+        // shown alone.
         let after = r.seq()?;
         let chord = if cfg!(target_os = "macos") {
             "cmd-\\"
@@ -8211,7 +8222,7 @@ fn two_chats_are_shown_side_by_side() {
                 "timeout_ms": 10000}),
         )?;
 
-        // And again: its "Odakta aç" shows it alone (focus): the two change places, the layout
+        // And again: its "Odakta aç" shows it alone (focus) where it is in the order, the layout
         // is focus and the other is not drawn; ⌥⌘1 the grid again, and the other's "Yan sohbeti
         // kapat" leaves the shown one alone.
         let after = r.seq()?;
@@ -8239,8 +8250,9 @@ fn two_chats_are_shown_side_by_side() {
                 "wait_for",
                 json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
             )?;
+            // Only the shown one has a place (where it is in the order: second).
             let slots = &got["event"]["data"]["slots"];
-            if !slots[0].is_null() && slots[1].is_null() {
+            if slots[0].is_null() && !slots[1].is_null() {
                 break;
             }
             at = got["event"]["seq"].as_u64().ok_or("no seq")?;
@@ -8295,7 +8307,7 @@ fn two_chats_are_shown_side_by_side() {
         let after = r.seq()?;
         r.call("key", json!({"keys": grid}))?;
         assert_eq!(r.event("pane_layout", after)?["layout"], "grid");
-        // A click on the one beside's head: it is at work, the two change places.
+        // A click on the one beside's head: it is at work where it is; the panes stay.
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .fa-pane:not(.fa-focus) .pane-head h2",
@@ -8345,7 +8357,8 @@ fn two_chats_are_shown_side_by_side() {
 
 /// More than two panes (⌘\ once a chat beside each other): in the grid the shown chat's pane is
 /// as tall as the two beside it, which are one over the other on its right, none under another.
-/// ⌥⌘→ turns the panes' order round by one, so the next one is shown, and ⌥⌘← turns it back.
+/// ⌥⌘→ focuses the next pane where it is (the panes stay; it is shown, the orange edge and the
+/// keyboard go to it), and ⌥⌘← the one before.
 /// ⌥⌘2 (stack) and ⌥⌘3 (focus) draw the shown one alone at the slot, the others not; ⌥⌘1 is the
 /// grid again. Six panes at most: a seventh makes it a stack instead. All six are kept live here.
 /// Pictures of each go to `FAUSTIAN_LOOK_DIR` when it is set.
@@ -8482,32 +8495,38 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
             .map_err(|e| format!("{island} has not its own chat: {e}"))?;
         }
 
-        // ⌥⌘→: Sohbet 2 is shown, the order turned round; ⌥⌘←: back.
-        let turn = |keys: String| -> Result<Value, String> {
+        // ⌥⌘→: Sohbet 2 is focused in its own cell, the panes stay; ⌥⌘←: back.
+        let turn = |keys: String| -> Result<(Value, Value), String> {
             let after = r.seq()?;
             r.call("key", json!({"keys": keys}))?;
             loop {
                 let side = r.event("chat_side", after)?;
                 if side["swapped"] == true {
-                    return Ok(side["panes"].clone());
+                    return Ok((side["panes"].clone(), side["focused"].clone()));
                 }
             }
         };
         assert_eq!(
             turn(chord("alt-cmd-right", "alt-shift-right"))?,
-            json!([c2, c3, c1])
+            (json!([c1, c2, c3]), json!(c2))
         );
         drawn(&r, "echo: iki")?;
         assert_eq!(
-            place("chat", "2")?,
-            Some(a),
-            "the shown one in the first cell"
+            (place("chat", "2")?, place("side", "2")?),
+            (Some(b), Some(a)),
+            "the shown one in its own cell, the first where it was"
         );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .fa-pane.fa-focus .pane-head h2",
+                "text": "Sohbet 2", "timeout_ms": 10000}),
+        )?;
         assert_eq!(
             turn(chord("alt-cmd-left", "alt-shift-left"))?,
-            json!([c1, c2, c3])
+            (json!([c1, c2, c3]), json!(c1))
         );
         drawn(&r, "echo: bir")?;
+        assert_eq!(place("chat", "2b")?, Some(a));
 
         // ⌥⌘2, ⌥⌘3: the page draws the stack (the shown one large, the others as strips) and
         // focus (the shown one alone): the shown one where it laid it, the others not drawn;
@@ -8761,22 +8780,23 @@ fn panes_over_the_live_islands_sleep_and_wake_when_shown() {
         let next = sleep_of(&c3, after)?;
         assert_eq!(next["asleep"], true, "{next}");
 
-        // Six live again: every pane wakes.
+        // Six live again: every pane wakes (Sohbet 3 in its own pane, the third).
         let after = r.seq()?;
         r.call("limits.set", json!({"key": "ui.liveIslands", "value": 6}))?;
         assert_eq!(sleep_of(&c3, after)?["asleep"], false);
         r.call(
             "island.wait_for",
-            json!({"island": "side", "selector": "#log", "text": "echo: üç", "timeout_ms": 20000}),
+            json!({"island": "side:2", "selector": "#log", "text": "echo: üç", "timeout_ms": 20000}),
         )?;
         Ok(())
     })();
     r.end(steps, "quit");
 }
 
-/// The panes and their layout come back when the app opens again: three chats side by side in a
-/// stack, the window closed; the next start shows the first, the two others in panes beside it
-/// in their order, as a stack (the page draws two strips), each chat's answer there. Pictures
+/// The panes and their layout come back when the app opens again: three chats side by side,
+/// the second focused (⌥⌘→), in a stack, the window closed; the next start lays the three out in
+/// their order as a stack with the second focused (the page draws the other two as strips),
+/// each chat's answer there. Pictures
 /// after the start, as a stack and as the grid, go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
@@ -8817,6 +8837,20 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
         r.event("chat_ready", after)?;
         drawn(&r, "echo: bir")?;
         assert_eq!(split()?["panes"], json!([c1, c2, c3]));
+        // The second focused where it is.
+        let after = r.seq()?;
+        r.call(
+            "key",
+            json!({"keys": chord("alt-cmd-right", "alt-shift-right")}),
+        )?;
+        loop {
+            let side = r.event("chat_side", after)?;
+            if side["swapped"] == true {
+                assert_eq!(side["focused"], c2.as_str(), "{side}");
+                break;
+            }
+        }
+        drawn(&r, "echo: iki")?;
         let after = r.seq()?;
         r.call("key", json!({"keys": chord("alt-cmd-2", "alt-shift-2")}))?;
         // On disk once the stack is: the three in their order.
@@ -8867,22 +8901,22 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
         };
         let again = r.event("panes_reopened", 0)?;
         assert_eq!(
-            (&again["panes"], &again["layout"]),
-            (&json!(chats), &json!("stack")),
+            (&again["panes"], &again["layout"], &again["focused"]),
+            (&json!(chats), &json!("stack"), &json!(chats[1])),
             "{again}"
         );
-        // The first is shown, its answer drawn; the page draws the stack with the others as
+        // The second is shown, its answer drawn; the page draws the stack with the others as
         // its two strips, in their order.
-        drawn(&r, "echo: bir")?;
+        drawn(&r, "echo: iki")?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": ".fa-pn[data-layout=\"stack\"] .fa-pn-strips .fa-strip", "text": "Sohbet 2", "timeout_ms": 20000}),
+            json!({"island": "shell", "selector": ".fa-pn[data-layout=\"stack\"] .fa-pn-strips .fa-strip", "text": "Sohbet 1", "timeout_ms": 20000}),
         )?;
         let names = r.call(
             "island.eval",
-            json!({"island": "shell", "js": "return [...document.querySelectorAll('.fa-pn-strips .fa-strip')].map((s) => s.textContent.includes('Sohbet 2') ? 2 : s.textContent.includes('Sohbet 3') ? 3 : 0);"}),
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('.fa-pn-strips .fa-strip')].map((s) => s.textContent.includes('Sohbet 1') ? 1 : s.textContent.includes('Sohbet 3') ? 3 : 0);"}),
         )?;
-        assert_eq!(names, json!([2, 3]));
+        assert_eq!(names, json!([1, 3]));
         shoot("1", &["shell", "chat"])?;
         // ⌥⌘1: the grid again, each beside chat in its pane with its answer.
         let after = r.seq()?;
@@ -8905,8 +8939,8 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
             }
             at = got["event"]["seq"].as_u64().ok_or("no seq")?;
         };
-        // The shown chat's island goes there (it is moved with the next frames).
-        let want = json!([slots[0]["x"], slots[0]["y"], slots[0]["w"], slots[0]["h"]]);
+        // The shown chat's island goes to the second cell (it is moved with the next frames).
+        let want = json!([slots[1]["x"], slots[1]["y"], slots[1]["w"], slots[1]["h"]]);
         let mut place = Value::Null;
         for _ in 0..50 {
             let path = s.dir.path().join("chat.png");
@@ -8920,7 +8954,7 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
             }
         }
         assert_eq!(place, want, "the shown chat where the page laid it");
-        for (island, text) in [("side", "echo: iki"), ("side:2", "echo: üç")] {
+        for (island, text) in [("side", "echo: bir"), ("side:2", "echo: üç")] {
             r.call(
                 "island.wait_for",
                 json!({"island": island, "selector": "#log", "text": text, "timeout_ms": 20000}),
@@ -8934,9 +8968,8 @@ fn the_panes_and_their_layout_come_back_when_the_app_opens_again() {
 }
 
 /// With the window split, ⌥⌘→ (`pane.focusNext`; alt-shift-→ off the Mac) gives the keyboard to
-/// the other pane: the shell page shows it, so the two change places (the shown one is the left
-/// one, under the page's full head, its edge marked as the one at work), and its composer has
-/// the keyboard. A click in the one beside (its page takes the keyboard) gives it back. Pictures
+/// the other pane: the shell page shows it where it is (the panes stay, its edge marked as the
+/// one at work), and its composer has the keyboard. A click in the one beside (its page takes the keyboard) gives it back. Pictures
 /// before and after the key go to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_keyboard_goes_from_pane_to_pane() {
@@ -9002,6 +9035,11 @@ fn the_keyboard_goes_from_pane_to_pane() {
             (swapped["chat"].as_str(), swapped["swapped"].as_bool()),
             (Some(second.as_str()), Some(true)),
             "{swapped}"
+        );
+        assert_eq!(
+            swapped["panes"],
+            json!([second, first]),
+            "the panes stay: {swapped}"
         );
         at_work("Sohbet 1")?;
         drawn(&r, "echo: birinci")?;

@@ -1,5 +1,5 @@
 //! The window's panes and their layout as they were (`<root>/app/panes.json`), so that the app
-//! lays them out again when it starts: the shown chat first, then each beside it in order. Each
+//! lays them out again when it starts: the panes in the layout's order, and the focused one. Each
 //! chat is kept with its account and folder, as [`crate::last`] keeps one: a new hub's keys
 //! (`hub:N`) start again at 1.
 
@@ -13,8 +13,12 @@ use std::path::{Path, PathBuf};
 pub struct Kept {
     /// [`Layout::as_str`]'s name.
     pub layout: String,
-    /// The shown chat first, then the panes beside it.
+    /// The panes in the layout's order.
     pub panes: Vec<Last>,
+    /// Which of them was focused (shown): its index; none in a file from before it was kept,
+    /// which shows the first.
+    #[serde(default)]
+    pub focused: Option<usize>,
 }
 
 /// Where the panes are kept under the data root.
@@ -48,21 +52,31 @@ pub fn load(root: &Path) -> Option<Kept> {
 
 impl Kept {
     /// The panes' chats that the hub still has (`chats.list`'s entries), in their order, at
-    /// most [`MAX_PANES`], each once; and the layout (the grid for a name it does not know).
-    pub fn found(&self, chats: &Value) -> (Vec<String>, Layout) {
+    /// most [`MAX_PANES`], each once; the layout (the grid for a name it does not know); and
+    /// the focused one, if it is among them.
+    pub fn found(&self, chats: &Value) -> (Vec<String>, Layout, Option<String>) {
         let mut found: Vec<String> = Vec::new();
         for p in &self.panes {
             if found.len() < MAX_PANES && p.find(chats) && !found.contains(&p.chat) {
                 found.push(p.chat.clone());
             }
         }
-        (found, Layout::parse(&self.layout).unwrap_or_default())
+        let focused = self
+            .focused
+            .and_then(|i| self.panes.get(i))
+            .map(|p| p.chat.clone())
+            .filter(|c| found.contains(c));
+        (
+            found,
+            Layout::parse(&self.layout).unwrap_or_default(),
+            focused,
+        )
     }
 }
 
-/// `chats` (the shown one first) as kept: each with its account and folder from `chats.list`'s
-/// entries; one the list does not have is left out.
-pub fn of(chats: &[String], layout: Layout, list: &Value) -> Kept {
+/// `chats` (in the layout's order) as kept, `focused` the shown one: each with its account and
+/// folder from `chats.list`'s entries; one the list does not have is left out.
+pub fn of(chats: &[String], layout: Layout, focused: Option<&str>, list: &Value) -> Kept {
     let rows = list.as_array().map(Vec::as_slice).unwrap_or_default();
     let panes = chats
         .iter()
@@ -74,10 +88,12 @@ pub fn of(chats: &[String], layout: Layout, list: &Value) -> Kept {
                 folder: row["folder"].as_str()?.to_string(),
             })
         })
-        .collect();
+        .collect::<Vec<Last>>();
+    let focused = focused.and_then(|f| panes.iter().position(|p| p.chat == f));
     Kept {
         layout: layout.as_str().to_string(),
         panes,
+        focused,
     }
 }
 
@@ -96,16 +112,28 @@ mod tests {
         assert_eq!(load(dir.path()), None);
         let list = json!([row("hub:1", "/a"), row("hub:2", "/b"), row("hub:3", "/a")]);
         let chats = ["hub:3".to_string(), "hub:1".into(), "hub:9".into()];
-        let kept = of(&chats, Layout::Stack, &list);
+        let kept = of(&chats, Layout::Stack, Some("hub:1"), &list);
         // hub:9 is not in the list: left out.
         assert_eq!(kept.panes.len(), 2);
         assert_eq!(kept.panes[0].folder, "/a");
+        assert_eq!(kept.focused, Some(1));
         save(dir.path(), &kept).unwrap();
         assert_eq!(load(dir.path()), Some(kept.clone()));
         assert_eq!(
             kept.found(&list),
-            (vec!["hub:3".to_string(), "hub:1".into()], Layout::Stack)
+            (
+                vec!["hub:3".to_string(), "hub:1".into()],
+                Layout::Stack,
+                Some("hub:1".to_string())
+            )
         );
+        // A file from before the focused one was kept: none, so the first is shown.
+        std::fs::write(
+            path(dir.path()),
+            br#"{"layout":"grid","panes":[{"chat":"hub:1","account":"claude","folder":"/a"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(load(dir.path()).map(|k| k.focused), Some(None));
     }
 
     #[test]
@@ -133,15 +161,21 @@ mod tests {
                 pane("hub:1", "/a"),
                 pane("hub:3", "/a"),
             ],
+            focused: Some(1),
         };
-        // A new hub's hub:1 is in another folder: another chat.
+        // A new hub's hub:1 is in another folder: another chat, and the focused one is gone.
         let list = json!([row("hub:1", "/b"), row("hub:2", "/a"), row("hub:3", "/a")]);
         assert_eq!(
             kept.found(&list),
-            (vec!["hub:2".to_string(), "hub:3".into()], Layout::Grid)
+            (
+                vec!["hub:2".to_string(), "hub:3".into()],
+                Layout::Grid,
+                None
+            )
         );
         // At most six, each once.
         let many = Kept {
+            focused: None,
             layout: "grid".into(),
             panes: (1..=8)
                 .map(|i| pane(&format!("hub:{i}"), "/a"))
@@ -149,7 +183,7 @@ mod tests {
                 .collect(),
         };
         let list: Vec<Value> = (1..=8).map(|i| row(&format!("hub:{i}"), "/a")).collect();
-        let (found, _) = many.found(&json!(list));
+        let (found, _, _) = many.found(&json!(list));
         assert_eq!(found.len(), MAX_PANES);
         assert_eq!(found[0], "hub:1");
     }

@@ -87,7 +87,7 @@ impl Sleep {
 
 impl AppWindow {
     /// One tick of the panes' sleep: the island manager learns the panes (the shown chat
-    /// first, focused), then each pane is brought to the state it says. Not split, nothing
+    /// focused), then each pane is brought to the state it says. Not split, nothing
     /// sleeps.
     pub(super) fn sleep_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
@@ -116,7 +116,8 @@ impl AppWindow {
                 s.manager.open(id, Kind::Chat, true, now);
             }
         }
-        let focus = want.first().and_then(|c| s.ids.get(c)).copied();
+        let shown = self.chat.as_ref().map(|c| c.chat.as_str());
+        let focus = shown.and_then(|c| s.ids.get(c)).copied();
         s.manager.focus(focus, now);
         s.manager.tick(now);
         // The manager's commands are for a host that makes islands on its word; this window

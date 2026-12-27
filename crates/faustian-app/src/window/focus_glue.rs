@@ -423,8 +423,8 @@ impl AppWindow {
             // The terminal drawer opens or closes (with the next tick: making its island
             // wants the window's context).
             Some(AppAction::ToggleDrawer) => self.drawer_wanted = true,
-            // With the window split, the chat beside the shown one is shown: the keyboard goes
-            // to it, the two change places (the shown one is the left one).
+            // With the window split, the next pane's (or the one before's) chat is shown where
+            // it is: the keyboard and the orange edge go to it, the panes stay.
             Some(AppAction::OtherPane { back }) => self.focus_pane(back),
             // The panes' layout: a grid, a stack, one in focus.
             Some(AppAction::Layout(layout)) => self.set_layout(layout),

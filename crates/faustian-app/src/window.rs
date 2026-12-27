@@ -382,10 +382,10 @@ pub struct AppWindow {
     beside: Vec<Pane>,
     /// How the panes are laid out (⌥⌘1 / ⌥⌘2 / ⌥⌘3, `layout.set`).
     layout: panes::Layout,
-    /// ⌥⌘→ / ⌥⌘← asked the shell page to show this chat beside: its answer turns the panes'
-    /// order round by one (forward unless `.1`) instead of swapping two
-    /// ([`AppWindow::focus_pane`]).
-    rotate: Option<(String, bool)>,
+    /// The panes' chats in the order they are laid out, left to right and top to bottom: the
+    /// shown one (focused) anywhere among them. Showing another pane's chat moves the focus,
+    /// not the panes ([`AppWindow::pane_chats`]).
+    order: Vec<String>,
     /// The chat shown before the one shown now: the one ⌘\ puts beside it.
     before: Option<String>,
     /// Which panes are live and which asleep (`ui.liveIslands`, [`sleep`]).
@@ -393,9 +393,9 @@ pub struct AppWindow {
     /// The chats in panes as the shell pane was last told (`ShellIn::Panes`), the shown one,
     /// and the layout ([`AppWindow::tell_panes`]).
     panes_told: (Vec<String>, Option<String>, panes::Layout),
-    /// The panes (the shown chat first) and their layout as last kept on disk
+    /// The panes (in the layout's order), their layout and the focused one as last kept on disk
     /// ([`AppWindow::keep_panes`]).
-    kept_told: (Vec<String>, panes::Layout),
+    kept_told: (Vec<String>, panes::Layout, Option<String>),
     /// Where the shell page laid the panes out (`PaneApp::Slots`), in their order: none for
     /// one it does not show (the stack's strips, focus's others); none until it said, or with
     /// one chat.
@@ -682,11 +682,11 @@ impl AppWindow {
             slot: None,
             beside: Vec::new(),
             layout: panes::Layout::Grid,
-            rotate: None,
+            order: Vec::new(),
             before: None,
             sleep: sleep::Sleep::new(),
             panes_told: (Vec::new(), None, panes::Layout::Grid),
-            kept_told: (Vec::new(), panes::Layout::Grid),
+            kept_told: (Vec::new(), panes::Layout::Grid, None),
             slots: None,
             area_w: None,
             pick_for_shell: false,
@@ -1241,20 +1241,28 @@ impl AppWindow {
             // The panes as they were when the app last ran: the first shown (the shell page
             // shows it too), each other in a pane beside it in order, in their layout. Not when
             // a chat was shown meanwhile.
-            FromHub::Panes { chats, layout } => {
+            FromHub::Panes {
+                chats,
+                layout,
+                focused,
+            } => {
                 report(
                     "panes_reopened",
-                    json!({"ms": ms(self.started), "panes": chats, "layout": layout.as_str()}),
+                    json!({"ms": ms(self.started), "panes": chats, "layout": layout.as_str(),
+                        "focused": focused}),
                 );
-                let mut chats = chats.into_iter();
-                if let Some(first) = chats.next().filter(|_| self.chat.is_none()) {
+                let first = focused
+                    .filter(|f| chats.contains(f))
+                    .or_else(|| chats.first().cloned());
+                if let Some(first) = first.filter(|_| self.chat.is_none()) {
                     // Shown as a started one, as the last chat is ([`FromHub::Chat`]).
                     report("chat_started", json!({"chat": first}));
                     self.layout = layout;
+                    self.order.clone_from(&chats);
                     let _ = self.to_shell.send(ShellIn::Show(first.clone()));
                     self.open_chat(&first, window, cx);
-                    for chat in chats {
-                        if let Some(c) = self.chat_island(&chat, window, cx) {
+                    for chat in chats.iter().filter(|c| **c != first) {
+                        if let Some(c) = self.chat_island(chat, window, cx) {
                             self.beside.push(Pane::Chat(c));
                         }
                     }
@@ -1336,41 +1344,64 @@ impl AppWindow {
             return None;
         }
         let n = self.beside.len() + 1;
-        if let Some(slots) = self.slots.as_ref().filter(|s| s.len() == n) {
-            return Some(
-                slots
-                    .iter()
-                    .map(|s| s.map(|r| [r.x, r.y, r.w, r.h]))
-                    .collect(),
-            );
-        }
-        let area = match self.layout {
-            // Stack and focus: the shown one where the page shows one chat.
-            panes::Layout::Stack | panes::Layout::Focus => [r.x, r.y, r.w, r.h],
-            panes::Layout::Grid => {
-                let right = self
-                    .area_w
-                    .map_or(r.x + r.w, |w| (w - PANE_EDGE).max(r.x + r.w));
-                [r.x, r.y, right - r.x, r.h]
-            }
+        // Each pane's place in the layout's order ([`Self::pane_chats`]), then picked out for
+        // the shown chat and each beside it.
+        let laid: Vec<Option<[f64; 4]>> = match self.slots.as_ref().filter(|s| s.len() == n) {
+            Some(slots) => slots
+                .iter()
+                .map(|s| s.map(|r| [r.x, r.y, r.w, r.h]))
+                .collect(),
+            None => match self.layout {
+                // Stack and focus: the shown one where the page shows one chat.
+                panes::Layout::Stack | panes::Layout::Focus => {
+                    let mut one = vec![None; n];
+                    one[0] = Some([r.x, r.y, r.w, r.h]);
+                    return Some(one);
+                }
+                panes::Layout::Grid => {
+                    let right = self
+                        .area_w
+                        .map_or(r.x + r.w, |w| (w - PANE_EDGE).max(r.x + r.w));
+                    panes::places(self.layout, [r.x, r.y, right - r.x, r.h], n)?
+                }
+            },
         };
-        panes::places(self.layout, area, n)
+        let order = self.pane_chats();
+        let place = |chat: &str| {
+            let at = order.iter().position(|c| c == chat)?;
+            laid.get(at).copied().flatten()
+        };
+        Some(
+            self.chat
+                .iter()
+                .chain(self.beside.iter().filter_map(Pane::chat))
+                .map(|c| place(&c.chat))
+                .collect(),
+        )
     }
 
-    /// With the window split, the keyboard to the next pane (⌥⌘→) or the one before (⌥⌘←,
-    /// `back`): the shell page shows its chat ([`ShellIn::Show`], its row the list's), and its
-    /// answer turns the panes' order round by one, so the shown one is first (the left one,
-    /// under the shell page's full head) and the others keep their order.
+    /// With the window split, the keyboard to the next pane in the layout's order (⌥⌘→) or the
+    /// one before (⌥⌘←, `back`), round from the last to the first: the shell page shows its
+    /// chat ([`ShellIn::Show`], its row the list's). The panes stay where they are; the focus
+    /// (the orange edge, the keyboard) moves.
     pub(crate) fn focus_pane(&mut self, back: bool) {
-        let to = match back {
-            false => self.beside.first(),
-            true => self.beside.last(),
-        };
-        let Some(chat) = to.and_then(Pane::chat).map(|c| c.chat.clone()) else {
+        let order = self.pane_chats();
+        let Some(at) = self
+            .chat
+            .as_ref()
+            .and_then(|c| order.iter().position(|o| *o == c.chat))
+        else {
             return;
         };
+        if order.len() < 2 {
+            return;
+        }
+        let to = match back {
+            false => (at + 1) % order.len(),
+            true => (at + order.len() - 1) % order.len(),
+        };
+        let chat = order[to].clone();
         report("pane_focus", json!({"ms": ms(self.started), "chat": chat}));
-        self.rotate = Some((chat.clone(), back));
         let _ = self.to_shell.send(ShellIn::Show(chat));
     }
 
@@ -1412,24 +1443,19 @@ impl AppWindow {
     fn on_shell_pane(&mut self, a: PaneApp, window: &mut Window, cx: &mut Context<Self>) {
         match a {
             // Over the middle column: a new island when another chat was shown (closing the
-            // old one's channels ends its pane). The chat beside it, shown: the two change
-            // places, no island is made.
+            // old one's channels ends its pane); split, it takes the shown one's pane. A chat
+            // in another pane, shown: it is focused where it is (the orange edge, the
+            // keyboard); no pane moves, no island is made.
             PaneApp::Show(chat) => {
                 let at = self
                     .beside
                     .iter()
                     .position(|p| p.chat().is_some_and(|c| c.chat == chat));
-                let rotate = self.rotate.take().filter(|(c, _)| *c == chat);
                 let swap = at.and_then(|i| Some((i, self.chat.take()?)));
                 if let Some((i, shown)) = swap {
-                    // ⌥⌘→ / ⌥⌘←: the order turns round by one; else the two swap places.
                     self.before = Some(shown.chat.clone());
                     let Pane::Chat(new) = self.beside.remove(i);
-                    match rotate {
-                        Some((_, false)) => self.beside.push(Pane::Chat(shown)),
-                        Some((_, true)) => self.beside.insert(0, Pane::Chat(shown)),
-                        None => self.beside.insert(i, Pane::Chat(shown)),
-                    }
+                    self.beside.insert(i, Pane::Chat(shown));
                     self.chat = Some(new);
                     self.shown = None;
                     self.hub.ask(ToHub::Shown(chat.clone()));
@@ -1440,10 +1466,14 @@ impl AppWindow {
                     report(
                         "chat_side",
                         json!({"ms": ms(self.started), "chat": self.before, "swapped": true,
-                            "panes": self.pane_chats()}),
+                            "panes": self.pane_chats(), "focused": chat}),
                     );
                 } else if self.chat.as_ref().is_none_or(|c| c.chat != chat) {
                     if let Some(old) = self.chat.take() {
+                        // Its pane is the new one's.
+                        if let Some(o) = self.order.iter_mut().find(|o| **o == old.chat) {
+                            o.clone_from(&chat);
+                        }
                         self.before = Some(old.chat);
                     }
                     self.open_chat(&chat, window, cx);
@@ -1515,7 +1545,7 @@ impl AppWindow {
                         return;
                     }
                     // A click in a pane's head or a stack's strip not shown: that one is shown
-                    // (it and the shown one change places) and takes the keyboard.
+                    // where it is and takes the keyboard; the panes stay.
                     fa_shell_pane::PaneOp::Focus => {
                         if !shown {
                             report("pane_focus", json!({"ms": ms(self.started), "chat": chat}));
@@ -1774,18 +1804,27 @@ impl AppWindow {
         })
     }
 
-    /// The panes' chats, the shown one first.
+    /// The panes' chats in the order they are laid out ([`AppWindow::order`]): those still in
+    /// it in its order, then any new one (a split's) after them.
     fn pane_chats(&self) -> Vec<String> {
-        self.chat
+        let open: Vec<String> = self
+            .chat
             .iter()
+            .chain(self.beside.iter().filter_map(Pane::chat))
             .map(|c| c.chat.clone())
-            .chain(
-                self.beside
-                    .iter()
-                    .filter_map(Pane::chat)
-                    .map(|c| c.chat.clone()),
-            )
-            .collect()
+            .collect();
+        let mut out: Vec<String> = self
+            .order
+            .iter()
+            .filter(|o| open.contains(o))
+            .cloned()
+            .collect();
+        for c in open {
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        out
     }
 
     /// The shell pane hears which chats are side by side when that changed (a split, a swap,
@@ -1793,7 +1832,8 @@ impl AppWindow {
     /// It lays out two in a grid (h5mf9j's page); more, or another layout, it is not told of
     /// yet: it shows the shown chat alone and the window lays the panes out ([`Self::places`]).
     fn tell_panes(&mut self) {
-        let mut chats = self.pane_chats();
+        self.order = self.pane_chats();
+        let mut chats = self.order.clone();
         if chats.len() < 2 {
             chats.clear();
         }
@@ -1820,7 +1860,8 @@ impl AppWindow {
     /// the next start lays them out again ([`FromHub::Panes`]). Not while no chat is shown: the
     /// window closing, or the app starting before the kept ones came back.
     fn keep_panes(&mut self) {
-        let now = (self.pane_chats(), self.layout);
+        let focused = self.chat.as_ref().map(|c| c.chat.clone());
+        let now = (self.pane_chats(), self.layout, focused);
         if now.0.is_empty() || now == self.kept_told {
             return;
         }
@@ -1828,6 +1869,7 @@ impl AppWindow {
         self.hub.ask(ToHub::KeepPanes {
             chats: now.0,
             layout: now.1,
+            focused: now.2,
         });
     }
 
@@ -1882,7 +1924,23 @@ impl AppWindow {
         if self.beside.is_empty() {
             return false;
         }
-        let Pane::Chat(next) = self.beside.remove(0);
+        // The pane after it in the layout's order (before it, for the last) is focused.
+        let order = self.pane_chats();
+        let shown = self.chat.as_ref().map(|c| c.chat.as_str());
+        let at = order.iter().position(|o| Some(o.as_str()) == shown);
+        let to = at.and_then(|i| {
+            order
+                .get(i + 1)
+                .or(i.checked_sub(1).and_then(|j| order.get(j)))
+        });
+        let i = to
+            .and_then(|t| {
+                self.beside
+                    .iter()
+                    .position(|p| p.chat().is_some_and(|c| c.chat == *t))
+            })
+            .unwrap_or(0);
+        let Pane::Chat(next) = self.beside.remove(i);
         let gone = self.chat.replace(next).map(|c| c.chat);
         let next = self.chat.as_ref().map(|c| c.chat.clone());
         self.before = gone.clone();
@@ -2547,8 +2605,8 @@ impl Render for AppWindow {
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
         // A frozen chat has no page, so nothing is drawn for it.
-        // Split (⌘\): the shown chat first (the left one, the grid's first cell), the others
-        // where [`Self::places`] says; one not drawn has no element (its island hides).
+        // Split (⌘\): each pane where [`Self::places`] says, in the layout's order; one not
+        // drawn has no element (its island hides).
         let places = self.places();
         let at = |r: [f64; 4], view| {
             div()
