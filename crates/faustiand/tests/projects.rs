@@ -198,6 +198,15 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
                         wrong.push(format!("{said}: no again"));
                     }
                 }
+                // v3 opens the chat itself: the chat to open, and how it was taken up.
+                if op == "item.continue" {
+                    let o = v.as_object_mut().unwrap();
+                    for k in ["chat", "resumed"] {
+                        if o.remove(k).is_none_or(|c| !c.is_string()) {
+                            wrong.push(format!("{said}: no {k}"));
+                        }
+                    }
+                }
                 if let Some(d) = first_difference("", &v, want) {
                     wrong.push(format!("{said}: {d}"));
                 }
@@ -996,6 +1005,163 @@ async fn a_start_that_fails_midway_leaves_nothing_behind() {
     assert!(
         files(&repo) == repo_before && home_after == home_then,
         "the item's file and log are as they were"
+    );
+}
+
+/// Reads a chat (its subscription's first answer `snap`, then its deltas) until it is idle with
+/// the agent's answer starting with `text`: the answer may have come before the subscription.
+#[cfg(unix)]
+async fn answered(snap: &Value, events: &mut EventStream, text: &str) {
+    let mut state = snap["meta"]["state"].as_str().unwrap_or("").to_string();
+    let mut said = snap["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rfind(|i| i["kind"] == "agent")
+        .and_then(|i| i["text"].as_str())
+        .unwrap_or("")
+        .to_string();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !(state == "idle" && said.starts_with(text)) {
+            let Some(StreamItem::Event(ev)) = events.next().await else {
+                continue;
+            };
+            for op in ev
+                .data
+                .get("ops")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                match op["op"].as_str() {
+                    Some("upsert") if op["item"]["kind"] == "agent" => {
+                        said = op["item"]["text"].as_str().unwrap_or("").to_string()
+                    }
+                    Some("text") => said.push_str(op["add"].as_str().unwrap_or("")),
+                    _ => {}
+                }
+            }
+            if let Some(s) = ev.data.get("meta").and_then(|m| m["state"].as_str()) {
+                state = s.to_string();
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no answer {text:?}: {state} {said:?}"));
+}
+
+/// An item's chat keeps its session id in its runtime row once its agent opened the session
+/// (v2 takes the chat up by it), and `item.continue` gives the chat to open: the hub's chat
+/// as it is (`open`), opened again when closed (`reopened`), else a new chat in the worktree
+/// taking the session up (`new`, as for a chat v2 started), its row naming it from then on.
+/// An item with no chat, a chat gone with no session to take up, and a connection but the
+/// app's are refused, each with its code.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_chat_is_continued_with_its_session() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let worktree = repo.join(".faustian/worktrees/m0n1p2");
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let row = |id: &str| -> Value {
+        let r: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+        r["items"][id]["chats"]
+            .as_array()
+            .and_then(|l| l.last().cloned())
+            .unwrap_or(Value::Null)
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let continued = || c.call_raw("item.continue", json!({"item": "m0n1p2"}));
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let first = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&first).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item 3.2").await;
+    let session = row("m0n1p2")["sessionId"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let open = continued().await.unwrap();
+    c.call_raw("chat.close", json!({"chat": first}))
+        .await
+        .unwrap();
+    let reopened = continued().await.unwrap();
+    let listed = c.call_raw("chats.list", json!({})).await.unwrap();
+    c.call_raw("chat.forget", json!({"chat": first}))
+        .await
+        .unwrap();
+    let new = continued().await.unwrap();
+    let second = new["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&second).await.unwrap();
+    c.call_raw("chat.send", json!({"chat": second, "text": "again"}))
+        .await
+        .unwrap();
+    answered(&snap, &mut events, "echo: again").await;
+    let after = row("m0n1p2");
+    // A row whose chat is gone, with no session: nothing to take up.
+    let mut r: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    r["items"]["t6v7w8"] = json!({"account": "claude", "chats": [{"role": "worker",
+        "sessionId": "", "chat": "hub:999", "started": 1}]});
+    std::fs::write(&runtime_file, serde_json::to_string_pretty(&r).unwrap()).unwrap();
+    let gone = c.call_raw("item.continue", json!({"item": "t6v7w8"})).await;
+    let none = c.call_raw("item.continue", json!({"item": "a1b2c3"})).await;
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let not_app = cli
+        .call_raw("item.continue", json!({"item": "m0n1p2"}))
+        .await;
+    cli.close().await;
+    stop(c, &root).await;
+
+    assert!(
+        session.starts_with("stub-"),
+        "the session id is kept: {session:?}"
+    );
+    assert_eq!(
+        (&open["chat"], &open["resumed"], &open["sessionId"]),
+        (&json!(first), &json!("open"), &json!(session))
+    );
+    assert_eq!(open["cwd"], json!(worktree.to_string_lossy()));
+    assert_eq!(
+        (&reopened["chat"], &reopened["resumed"]),
+        (&json!(first), &json!("reopened"))
+    );
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["key"] == json!(first)),
+        "open again: {listed}"
+    );
+    assert_ne!(second, first);
+    assert_eq!(
+        (&new["resumed"], &new["nickname"], &new["sessionId"]),
+        (&json!("new"), &started["nickname"], &json!(session))
+    );
+    assert_eq!(
+        std::fs::read_to_string(worktree.join("loaded")).unwrap(),
+        session,
+        "the new chat took the session up, in the worktree"
+    );
+    assert_eq!(
+        (&after["chat"], &after["sessionId"]),
+        (&json!(second), &json!(session)),
+        "the row names the new chat"
+    );
+    assert_eq!(code_of(&gone), Some(json!("item_chat_gone")), "{gone:?}");
+    assert_eq!(code_of(&none), Some(json!("item_no_chat")), "{none:?}");
+    assert_eq!(
+        code_of(&not_app),
+        Some(json!("item_continue_ui_only")),
+        "{not_app:?}"
     );
 }
 

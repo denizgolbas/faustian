@@ -1865,6 +1865,9 @@ pub struct ItemContinueArgs {
     pub project: Option<String>,
     /// The item.
     pub item: String,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.answer` arguments.
@@ -4932,6 +4935,7 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },

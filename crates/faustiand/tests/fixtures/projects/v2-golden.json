@@ -1699,5 +1699,26 @@
       "label": "▣ 3.3 Windows line endings",
       "role": "worker"
     }
+  },
+  {
+    "op": "item.continue",
+    "args": {
+      "item": "d4e5f6"
+    },
+    "data": {
+      "project": "fixt01",
+      "item": "d4e5f6",
+      "account": "example-account",
+      "sessionId": "s-0001",
+      "nickname": "Worker",
+      "cwd": "@ROOT@/repo"
+    }
+  },
+  {
+    "op": "item.continue",
+    "args": {
+      "item": "a1b2c3"
+    },
+    "error": "this item has no chat yet; start it"
   }
 ]
