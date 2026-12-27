@@ -8556,6 +8556,46 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
             json!(["r5d2kf", "m7q3sb", "z2w8yh"]),
             "{phase}"
         );
+        // From as wide as the design to as narrow as the window goes (c98tv5 saw no names at
+        // 900 px): each item's name keeps a column of its own and the picked one's details are
+        // seen, beside the table or under it. A picture of each goes to `FAUSTIAN_LOOK_DIR` when
+        // it is set. The window is as wide as it was again.
+        let was = r.call("window.place", json!({}))?;
+        let mut names = Vec::new();
+        for w in [900.0, 1000.0, 1100.0, 1200.0, 1300.0, 1440.0, 1600.0] {
+            r.call("window.resize", json!({"w": w, "h": 640.0}))?;
+            // A resize changes no element: its width is read again until it is the new one.
+            for _ in 0..500 {
+                if shell("return innerWidth;")?
+                    .as_f64()
+                    .is_some_and(|x| (x - w).abs() < 1.0)
+                {
+                    break;
+                }
+            }
+            let seen = shell(
+                "const tds = [...document.querySelectorAll('#root .fa-pj tbody tr[data-item] td.ttl')]; \
+                 return [innerWidth, Math.round(Math.min(...tds.map(t => t.getBoundingClientRect().width))), \
+                   (({width, height}) => [Math.round(width), Math.round(height)])(document.querySelector('#root .fa-pj-det').getBoundingClientRect())];",
+            )?;
+            names.push(seen);
+            if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+                r.call(
+                    "island.snapshot",
+                    json!({"island": "shell", "path": std::path::Path::new(&dir).join(format!("projects-{w}.png"))}),
+                )?;
+            }
+        }
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        assert!(
+            names
+                .iter()
+                .all(|n| n[1].as_f64().is_some_and(|x| x >= 180.0)
+                    && n[2][0].as_f64().is_some_and(|x| x >= 280.0)
+                    && n[2][1].as_f64().is_some_and(|x| x >= 200.0)),
+            "each width's [innerWidth, narrowest name, details' width and height]: {names:?}"
+        );
+
         // Another project goes to the pane.
         let posted = shell(&format!(
             "window.__posted = []; \
