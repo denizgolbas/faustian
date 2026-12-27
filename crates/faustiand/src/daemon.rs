@@ -143,6 +143,22 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
                 }
             }
         });
+        // A project's files changed (v2, an editor, git): seen as it happens
+        // ([`crate::projects::watch`]); a burst goes to events subscribers once it is over.
+        let (projects_tx, mut projects_seen) = tokio::sync::mpsc::unbounded_channel();
+        match crate::projects::watch::watch(projects_tx) {
+            Ok(w) => {
+                let me = ops.clone();
+                tokio::task::block_in_place(|| me.set_projects_watch(w));
+                tokio::spawn(async move {
+                    while let Some(first) = projects_seen.recv().await {
+                        let burst = crate::projects::watch::gather(first, &mut projects_seen).await;
+                        me.projects_seen(burst);
+                    }
+                });
+            }
+            Err(e) => (say)("projects.unwatched", json!({"error": e})),
+        }
         let loaded = ops.load();
         if loaded > 0 {
             (say)("chats.loaded", json!({"chats": loaded}));

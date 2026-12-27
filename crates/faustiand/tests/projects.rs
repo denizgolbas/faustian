@@ -6,7 +6,7 @@
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
-use faustian_link::LinkError;
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
 use faustian_proto::{ErrorCode, Role};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -558,6 +558,118 @@ async fn a_link_out_of_a_project_is_not_followed() {
 #[cfg(unix)]
 fn plain_file(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
+/// The next `projects.changed` within `within` (its data), or none.
+async fn told(events: &mut EventStream, within: Duration) -> Option<Value> {
+    match tokio::time::timeout(within, events.next()).await {
+        Ok(Some(StreamItem::Event(e))) if e.event == "projects.changed" => {
+            Some(Value::Object(e.data))
+        }
+        Ok(other) => panic!("not projects.changed: {other:?}"),
+        Err(_) => None,
+    }
+}
+
+/// A project's files changed: events subscribers get `projects.changed {project, items}` as it
+/// happens, once a burst is over, with ids only. Two items written by hand are one event; the
+/// hub's own status write is one event, not two; the project's own file says to read it all.
+/// Reading (a snapshot) says nothing, nor does a link to a file elsewhere, written there; a
+/// folder the app has not given is not watched until it gives it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_to_a_projects_files_is_told_once_with_its_items() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    // A second project, in a folder the app gives only later.
+    copy(&fixture().join("repo"), &base.join("other"));
+    let other = base.join("other/.faustian/project");
+    let pj = std::fs::read_to_string(other.join("project.json")).unwrap();
+    std::fs::write(other.join("project.json"), pj.replace("fixt01", "fixt09")).unwrap();
+    let project = base.join("repo/.faustian/project");
+    let items = project.join("items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    c.call_raw("project.list", json!({"folders": [repo]}))
+        .await
+        .unwrap();
+    let wait = Duration::from_secs(10);
+    // Nothing more within this long: the burst was told once.
+    let after = Duration::from_secs(1);
+
+    // Reading every file says nothing.
+    c.call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    let read = told(&mut events, after).await;
+
+    let append = |file: &Path| {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+        f.write_all(b"\n").unwrap();
+    };
+    append(&items.join("a1b2c3.md"));
+    append(&items.join("d4e5f6.md"));
+    let by_hand = told(&mut events, wait).await;
+    let by_hand_again = told(&mut events, after).await;
+
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "h7j8k9", "status": "running"}),
+    )
+    .await
+    .unwrap();
+    let own = told(&mut events, wait).await;
+    let own_again = told(&mut events, after).await;
+
+    append(&project.join("project.json"));
+    let whole = told(&mut events, wait).await;
+
+    #[cfg(unix)]
+    let linked = {
+        let out = base.join("outside.md");
+        std::fs::write(&out, "x").unwrap();
+        std::os::unix::fs::symlink(&out, items.join("zz9999.md")).unwrap();
+        append(&out);
+        told(&mut events, after).await
+    };
+    #[cfg(not(unix))]
+    let linked: Option<Value> = None;
+
+    append(&other.join("items/a1b2c3.md"));
+    let not_given = told(&mut events, after).await;
+    let folders = json!([repo, base.join("other")]);
+    c.call_raw("project.list", json!({"folders": folders}))
+        .await
+        .unwrap();
+    append(&other.join("items/a1b2c3.md"));
+    let given = told(&mut events, wait).await;
+    stop(c, &root).await;
+
+    assert_eq!(read, None, "a read is not a change");
+    assert_eq!(
+        by_hand,
+        Some(json!({"project": "fixt01", "items": ["a1b2c3", "d4e5f6"]}))
+    );
+    assert_eq!(by_hand_again, None, "one event for the burst");
+    assert_eq!(own, Some(json!({"project": "fixt01", "items": ["h7j8k9"]})));
+    assert_eq!(own_again, None, "the hub's own write is told once");
+    assert_eq!(whole, Some(json!({"project": "fixt01", "items": []})));
+    assert_eq!(linked, None, "a link and what it points to are not told");
+    assert_eq!(
+        not_given, None,
+        "a folder the app did not give is not watched"
+    );
+    assert_eq!(
+        given,
+        Some(json!({"project": "fixt09", "items": ["a1b2c3"]}))
+    );
 }
 
 /// The front matter lines of `text` whose key is not one of `keys`, and the rest of the file:
