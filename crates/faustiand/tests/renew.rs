@@ -23,19 +23,21 @@ fn scratch() -> tempfile::TempDir {
     return tempfile::tempdir().unwrap();
 }
 
-fn opts(root: &Root, client: &str, role: Option<Role>) -> HubOpts {
+/// `start_ms`: how long an agent's start may take (a renewal that does not open, here); the
+/// hub's own limit without it, so a renewal that opens does so on a busy machine too.
+fn opts(root: &Root, client: &str, role: Option<Role>, start_ms: Option<&str>) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), client).may_start(true);
     if let Some(r) = role {
         o.link.role = r;
     }
-    o.starter.program = Some(
-        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
-            .own_home()
-            .env("FAUSTIAN_TEST_OPS", "1")
-            // An agent's start may take this long (here: a renewal that does not open).
-            .env("FAUSTIAN_AGENT_START_MS", "2000")
-            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
-    );
+    let mut program = HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+        .own_home()
+        .env("FAUSTIAN_TEST_OPS", "1")
+        .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub"));
+    if let Some(ms) = start_ms {
+        program = program.env("FAUSTIAN_AGENT_START_MS", ms);
+    }
+    o.starter.program = Some(program);
     o
 }
 
@@ -98,7 +100,7 @@ async fn an_unused_accounts_key_is_renewed_in_the_background_once_in_half_an_hou
     std::fs::create_dir_all(&folder).unwrap();
 
     // Another client's look is not the app's: nothing is tried.
-    let cli = HubClient::connect(opts(&root, "faustian-cli", None))
+    let cli = HubClient::connect(opts(&root, "faustian-cli", None, None))
         .await
         .unwrap();
     cli.call_raw("accounts.list", json!({})).await.unwrap();
@@ -113,7 +115,7 @@ async fn an_unused_accounts_key_is_renewed_in_the_background_once_in_half_an_hou
     assert_eq!(renewals(&cli).await, json!({}), "only the app's look");
 
     // The app looks: the two unused accounts signed in as far as the hub knows are tried, once.
-    let app = HubClient::connect(opts(&root, "faustian-app", Some(Role::Ui)))
+    let app = HubClient::connect(opts(&root, "faustian-app", Some(Role::Ui), None))
         .await
         .unwrap();
     app.call_raw("accounts.list", json!({})).await.unwrap();
@@ -187,7 +189,7 @@ async fn a_renewal_that_does_not_open_in_time_leaves_the_account_as_it_was() {
         "claude",
         Some(json!({"oauthAccount": {"accountUuid": "uuid-test"}})),
     );
-    let app = HubClient::connect(opts(&root, "faustian-app", Some(Role::Ui)))
+    let app = HubClient::connect(opts(&root, "faustian-app", Some(Role::Ui), Some("2000")))
         .await
         .unwrap();
     app.call_raw("accounts.list", json!({})).await.unwrap();
