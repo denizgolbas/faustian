@@ -14,7 +14,7 @@ use std::{
 
 use fa_islands::{
     IslandId, IslandManager, Kind, State,
-    limits::{Limits, MemLimits, Platform},
+    limits::{self, Limits, MemLimits, Platform},
 };
 use gpui::{Context, Window};
 use serde_json::json;
@@ -73,8 +73,15 @@ impl Sleep {
         self.manager.limits().live
     }
 
-    /// A new value for one of the island limits (`ui.liveIslands`, `ui.islandMemoryBudget`):
-    /// refused out of range, with the range (plan/18 §1: never clipped); applied at once.
+    /// `ui.maxPanes` now (the registry's value, or its default): the most panes the window
+    /// holds ([`AppWindow::over_limit`]).
+    pub(super) fn max_panes(&self) -> usize {
+        limits::max_panes(&self.limits).unwrap_or(limits::MAX_PANES.default as usize)
+    }
+
+    /// A new value for one of the island limits (`ui.liveIslands`, `ui.islandMemoryBudget`) or
+    /// for `ui.maxPanes`: refused out of range, with the range (plan/18 §1: never clipped);
+    /// applied at once.
     pub(super) fn set(&mut self, key: &str, value: i64) -> Result<(), String> {
         let mut next = self.limits.clone();
         next.set(key, value).map_err(|e| e.to_string())?;
@@ -175,14 +182,20 @@ impl AppWindow {
         }
     }
 
-    /// The driver's `limits.set`: an island limit set as the registry would.
+    /// The driver's `limits.set`: an island limit or `ui.maxPanes` set as the registry would.
+    /// `ui.maxPanes` lowered below the panes open: none of them closes, the grid becomes the
+    /// stack ([`AppWindow::set_layout`]).
     #[cfg_attr(not(feature = "automation"), allow(dead_code))]
     pub(crate) fn set_limit(&mut self, key: &str, value: i64) -> Result<(), String> {
         self.sleep.set(key, value)?;
         report(
             "limit_set",
-            json!({"key": key, "value": value, "live": self.sleep.live()}),
+            json!({"key": key, "value": value, "live": self.sleep.live(),
+                "panes": self.sleep.max_panes()}),
         );
+        if self.layout == faustian_app::panes::Layout::Grid && self.over_limit() {
+            self.set_layout(faustian_app::panes::Layout::Grid);
+        }
         Ok(())
     }
 }
