@@ -291,3 +291,36 @@ async fn an_unreadable_item_says_its_file_line_and_why() {
     // A readable item has none of them.
     assert!(item("a1b2c3").get("code").is_none());
 }
+
+/// A project found only in a folder (no runtime file under the home): `project.snapshot` finds
+/// it by its id when given the same `folders` as `project.list` (the Projeler page gives the
+/// app's folder and its chats'); without them it is not known.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_snapshot_finds_a_project_in_the_folders_it_is_given() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    copy(&fixture().join("repo"), &base.join("repo"));
+    std::fs::create_dir_all(base.join("home")).unwrap();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(opts(&root, &base.join("home")))
+        .await
+        .unwrap();
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    let unknown = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await;
+    let snap = c
+        .call_raw(
+            "project.snapshot",
+            json!({"project": "fixt01", "folders": [repo]}),
+        )
+        .await;
+    stop(c, &root).await;
+    assert!(
+        matches!(&unknown, Err(LinkError::Hub { message, .. }) if message == "no project fixt01"),
+        "{unknown:?}"
+    );
+    let snap = snap.unwrap();
+    assert_eq!(snap["id"], "fixt01");
+    assert_eq!(snap["items"].as_array().unwrap().len(), 10);
+}

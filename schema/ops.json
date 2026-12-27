@@ -2608,6 +2608,16 @@
             "type": "string",
             "description": "The project: its id, folder or title (the only one when left out).",
             "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.list's: a project found only there (no runtime file under the home yet) is found by its id too.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
           }
         },
         "required": [],
