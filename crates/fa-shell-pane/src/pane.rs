@@ -246,7 +246,23 @@ enum Waiting {
         pages: u32,
         at: u64,
     },
+    /// `project.list` for the review: the projects whose items its chats' agents may work on.
+    ReviewProjects,
+    /// `project.snapshot` of this project for the review.
+    ReviewSnapshot(String),
+    /// The review's `item.accept` or `item.reopen` for this chat's item, in this project; a
+    /// reopening's notes (`note`) then go to the chat.
+    ReviewDecide {
+        chat: String,
+        project: String,
+        note: Option<String>,
+    },
 }
+
+/// The most projects the review reads for the open chats' work items.
+pub const REVIEW_PROJECTS_MAX: usize = 10;
+/// What a reopened item's agent is told before the review's notes.
+pub const REOPENED: &str = "İş yeniden açıldı. İnceleme notlarım:";
 
 /// The most `chat.page`s (of 200 items) read for a chat's changed files.
 pub const CHANGES_PAGES_MAX: u32 = 50;
@@ -842,6 +858,7 @@ impl ShellPane {
 
     /// Changes the view; the history is fetched again each time it opens, its figures too.
     pub fn route(&mut self, route: Route) -> Vec<Out> {
+        let opened = self.shell.route != route;
         self.shell.route = route;
         let mut out: Vec<Out> = self.state().into_iter().collect();
         if route == Route::History {
@@ -872,6 +889,8 @@ impl ShellPane {
         // The review reads what each open chat changed, the ones that did something since.
         if route == Route::Review {
             out.extend(self.read_reviews());
+            // Their work items each time it opens, not with each chat picked in its queue.
+            out.extend(self.read_review_projects(opened));
         }
         // The projects are read again each time the view opens (the hub says no change yet).
         if route == Route::Projects {
@@ -936,6 +955,97 @@ impl ShellPane {
             out.push(self.call("chat.page", args, why));
         }
         out
+    }
+
+    /// The review's `project.list` ([`Waiting::ReviewProjects`]), for the work items the open
+    /// chats' agents work on: each time the review opens (`again`), else only when a chat works
+    /// in a folder not asked about yet. None outside the review, nor two at once.
+    fn read_review_projects(&mut self, again: bool) -> Option<Out> {
+        if self.shell.route != Route::Review
+            || self
+                .waiting
+                .iter()
+                .any(|(_, w)| matches!(w, Waiting::ReviewProjects))
+        {
+            return None;
+        }
+        let mut folders: Vec<String> = Vec::new();
+        let theirs = self.shell.chats.iter();
+        for f in theirs.flat_map(|c| [&c["projectPath"], &c["folder"]]) {
+            if let Some(f) = f.as_str().filter(|f| !f.is_empty())
+                && !folders.iter().any(|o| o == f)
+            {
+                folders.push(f.to_string());
+            }
+        }
+        let asked = &self.shell.review.asked;
+        if !again && folders.iter().all(|f| asked.contains(f)) {
+            return None;
+        }
+        self.shell.review.asked = folders;
+        let folders = self.project_folders();
+        Some(self.call(
+            "project.list",
+            json!({ "folders": folders }),
+            Waiting::ReviewProjects,
+        ))
+    }
+
+    /// The review's `project.snapshot` of this project, unless one is already out.
+    fn read_review_snapshot(&mut self, project: String) -> Option<Out> {
+        if self.waiting.iter().any(|(_, w)| {
+            matches!(w, Waiting::ReviewSnapshot(p) | Waiting::ReviewDecide { project: p, .. }
+                if *p == project)
+        }) {
+            return None;
+        }
+        let folders = self.project_folders();
+        Some(self.call(
+            "project.snapshot",
+            json!({ "project": project, "folders": folders }),
+            Waiting::ReviewSnapshot(project),
+        ))
+    }
+
+    /// The projects of `project.list`'s answer the review reads, by id: first the ones the open
+    /// chats work in (a chat's project folder, or its own folder, is the project's or under it;
+    /// both as their real paths too), then the others (an item may have a folder of its own),
+    /// at most [`REVIEW_PROJECTS_MAX`].
+    fn review_projects_of(&self, answer: &Value) -> Vec<String> {
+        let real = |f: &str| {
+            let p = std::path::PathBuf::from(f);
+            let r = std::fs::canonicalize(&p).ok();
+            [Some(p), r]
+        };
+        let mut theirs: Vec<std::path::PathBuf> = Vec::new();
+        for f in &self.shell.review.asked {
+            theirs.extend(real(f).into_iter().flatten());
+        }
+        let list = answer.get("projects").unwrap_or(answer).as_array();
+        let mut mine = Vec::new();
+        let mut others = Vec::new();
+        for p in list.into_iter().flatten() {
+            let Some(id) = p["id"].as_str() else {
+                continue;
+            };
+            let folder = p["folder"].as_str().unwrap_or("");
+            let theirs = !folder.is_empty()
+                && real(folder)
+                    .into_iter()
+                    .flatten()
+                    .any(|f| theirs.iter().any(|t| t.starts_with(&f)));
+            let to = if theirs { &mut mine } else { &mut others };
+            if !to.iter().any(|o| o == id) {
+                to.push(id.to_string());
+            }
+        }
+        for o in others {
+            if !mine.contains(&o) {
+                mine.push(o);
+            }
+        }
+        mine.truncate(REVIEW_PROJECTS_MAX);
+        mine
     }
 
     /// The folders a chat's agent may name its paths from: its own (the home with none) as
@@ -1241,6 +1351,47 @@ impl ShellPane {
                 json!({ "chat": chat, "text": text }),
                 Waiting::Continue(chat.clone()),
             )],
+            // One at a time, of an item waiting for review, at the revision read; the review
+            // waits for it.
+            Ask::ReviewDecide { chat, accept, text } => {
+                let review = &self.shell.review;
+                if review.deciding.is_some() {
+                    return vec![];
+                }
+                let Some((project, _, item)) = review.item_of(&chat) else {
+                    return vec![];
+                };
+                let (Some(id), Some("toReview" | "done")) =
+                    (item["id"].as_str(), item["status"].as_str())
+                else {
+                    return vec![];
+                };
+                let project = project.to_string();
+                let mut args = json!({
+                    "project": project,
+                    "item": id,
+                    "folders": self.project_folders(),
+                });
+                if let Some(rev) = item["rev"].as_i64() {
+                    args["expectRev"] = json!(rev);
+                }
+                let (op, note) = if accept {
+                    ("item.accept", None)
+                } else {
+                    args["comment"] = json!(text);
+                    ("item.reopen", Some(text))
+                };
+                self.shell.review.deciding = Some(chat.clone());
+                self.shell.review.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                let why = Waiting::ReviewDecide {
+                    chat,
+                    project,
+                    note,
+                };
+                out.push(self.call(op, args, why));
+                out
+            }
             // One at a time; the view says it is being added, then which, or why not.
             Ask::AccountAdd(label) => {
                 let view = &self.shell.accounts_view;
@@ -1518,14 +1669,26 @@ impl ShellPane {
                     out.extend(self.read_accounts_again());
                 }
                 out.extend(self.read_reviews());
+                out.extend(self.read_review_projects(false));
                 out
             }
             HubIn::Gone(chat) => self.hide(&chat),
             // The project shown changed: its items are read again (all of them; the event's
             // `items` only say which). Not while a read of it, or a status written to it, is
             // waiting: that answer reads it, or is it. Another project, or another view: the
-            // view reads them when it opens.
+            // view reads them when it opens. The review reads again a project it reads.
             HubIn::ProjectChanged(project) => {
+                // The review's: a chat's item there may have changed.
+                let review = self.shell.route == Route::Review
+                    && self
+                        .shell
+                        .review
+                        .projects
+                        .iter()
+                        .any(|(p, _)| *p == project);
+                if review {
+                    return self.read_review_snapshot(project).into_iter().collect();
+                }
                 let shown = self.shell.route == Route::Projects
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
@@ -1573,8 +1736,14 @@ impl ShellPane {
             HubIn::Refused { tag, text, detail } => {
                 // A status written over an item that changed since the page read it (another
                 // window, an agent, the file by hand): said so; it is read again.
-                let item =
-                    |w: &Waiting| matches!(w, Waiting::ItemStatus(_) | Waiting::ItemStart(_));
+                let item = |w: &Waiting| {
+                    matches!(
+                        w,
+                        Waiting::ItemStatus(_)
+                            | Waiting::ItemStart(_)
+                            | Waiting::ReviewDecide { .. }
+                    )
+                };
                 let changed = detail["code"] == "conflict"
                     && self.waiting.iter().any(|(t, w)| *t == tag && item(w));
                 let start = self
@@ -1686,13 +1855,65 @@ impl ShellPane {
                         let read = &mut self.shell.review.read;
                         read.retain(|(k, _, _)| *k != chat);
                         read.push((chat, at, review));
-                        match self.shell.route {
-                            Route::Review => self.state().into_iter().collect(),
-                            _ => vec![],
-                        }
+                        // The rail counts its files on every page.
+                        self.state().into_iter().collect()
                     }
                     // Not read: tried again with the next list.
                     (Waiting::Review { .. }, Err(_)) => vec![],
+                    // The projects the review no longer reads are forgotten; the others are read
+                    // again.
+                    (Waiting::ReviewProjects, Ok(v)) => {
+                        let ids = self.review_projects_of(&v);
+                        let review = &mut self.shell.review;
+                        review.projects.retain(|(p, _)| ids.contains(p));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        for id in ids {
+                            out.extend(self.read_review_snapshot(id));
+                        }
+                        out
+                    }
+                    // A hub without projects: no chat has an item, the notes still go.
+                    (Waiting::ReviewProjects, Err(_)) => vec![],
+                    (Waiting::ReviewSnapshot(project), result) => {
+                        let projects = &mut self.shell.review.projects;
+                        projects.retain(|(p, _)| *p != project);
+                        if let Ok(v) = result {
+                            projects.push((project, v));
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    // Written: a reopened item's agent is told what must change. Not written:
+                    // why, above the buttons. The item is read again either way (its status, or
+                    // its revision changed meanwhile).
+                    (
+                        Waiting::ReviewDecide {
+                            chat,
+                            project,
+                            note,
+                        },
+                        result,
+                    ) => {
+                        self.shell.review.deciding = None;
+                        let mut out = Vec::new();
+                        match result {
+                            Ok(_) => {
+                                if let Some(note) = note {
+                                    out.push(self.call(
+                                        "chat.send",
+                                        json!({ "chat": chat, "text": format!("{REOPENED}\n{note}") }),
+                                        Waiting::Continue(chat.clone()),
+                                    ));
+                                }
+                            }
+                            Err(text) => {
+                                self.shell.review.note =
+                                    Some(json!({ "chat": chat, "text": text }));
+                            }
+                        }
+                        out.extend(self.state());
+                        out.extend(self.read_review_snapshot(project));
+                        out
+                    }
                     (Waiting::Places, Ok(v)) => {
                         self.shell.places = state::hub_places(&v);
                         self.shell.worktrees =

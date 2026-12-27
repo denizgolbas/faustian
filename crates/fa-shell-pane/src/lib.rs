@@ -15,7 +15,7 @@
 //!
 //! | hub op | when | comes back as |
 //! |---|---|---|
-//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed", "reach.changed"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again; [`HubIn::ReachChanged`]: the settings, when shown, read `reach.get` again |
+//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed", "reach.changed"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again, and on the review one of the projects it reads; [`HubIn::ReachChanged`]: the settings, when shown, read `reach.get` again |
 //! | `accounts.list` | [`ShellPane::start`] | [`HubIn::Reply`] |
 //! | `agent.start {account, folder, prompt?, nickname?, attachments?, team?}` | the new agent dialog (`attachments`: the images pasted or dropped there, `newStart {files}`; `team`: its "Ekip" on, `newStart {team}`), [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
 //! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | when it was shown, the open chat that did something last is shown ([`App::Show`]), or [`App::Hide`] when none is left; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |

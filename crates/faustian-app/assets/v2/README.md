@@ -217,7 +217,22 @@ again. v2 itself (`main`) is not touched.
   columns in the app's own `assets/shell/review.css`), as design/'s "İnceleme": v2's right
   column (`reviewRight`, its preview, tests and files again) is not drawn. The shell pane fills
   `areaData.queue` and `areaData.review` from the open chats' `chat.page` diffs and commands, and
-  `reviewSend` goes to the agent as `chat.send`; no work item is said yet (`review.item` null).
+  `reviewSend` goes to the agent as `chat.send`. A chat a work item's agent works in (its
+  project's `project.snapshot`, `runtime.chats[].chat`) has its `review.item`.
+- `areas/ajanlar.js`, the review's decision: "Yeniden aç" is disabled with no comment, and the
+  hint under the item says to leave one ("Yeniden açmak için bir satıra yorum bırak."; the hub's
+  `item.reopen` needs one, and v2's sent an empty one); the comments go with it (as
+  "Ajana gönder"'s), and R reopens only with them. While the decision is written
+  (`review.deciding`) both buttons are disabled and "Kabul et" says "Yazılıyor…"; why it was not
+  written (`review.note`) is a line above them ("Yazılamadı: …"). The shell pane sends
+  `reviewDecide` as `item.accept` or `item.reopen` at the item's revision, and a reopened item's
+  notes to its chat (`chat.send`, "İş yeniden açıldı. İnceleme notlarım:"): v3's hub only logs
+  the comment. The item's status is said in Turkish for each of the seven (as the projects
+  view's words: "YENİDEN AÇILDI", "ÇALIŞIYOR", "BIRAKILDI", "YAPILACAK"), where v2 said the
+  status's own name in capitals for the ones past review.
+- `areas/ajanlar.js`, the rail's "İnceleme": design/'s icon (`diff`, Lucide 1.96.0's `file-diff`, ISC,
+  `assets/icons/LICENSE-lucide.txt`) in place of `file`, and design/'s count beside it, the files in the
+  review's queue as last read (`areaData.reviewFiles`; the app's `assets/shell/review.css`).
 - `areas/ajanlar.js`, the narrow rail (the app's own `assets/shell/rail.css`, under 960 px): each
   chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
   avatar), and the rail gets `fa-wide` while its search has focus or a query, or a row's menu is
