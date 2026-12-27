@@ -101,6 +101,31 @@ pub const CHAT: &str = "chat";
 /// The terminal drawer's island (fpbz85).
 pub const TERM: &str = "term";
 
+/// The key table's Windows/Linux chords that are the program's while the terminal has the
+/// keyboard: a shell or a program in it reads them (Ctrl+I is Tab, Ctrl+J a new line, Ctrl+W
+/// deletes a word, Ctrl+L clears, Ctrl+\ quits the program, …). There the app's actions are
+/// on the same chords with Shift ([`term_chord`]); on macOS ⌘ is the app's and ⌃ the
+/// program's, so nothing moves. design/KLAVYE.md, "Terminal odaktayken".
+pub const TERM_KEYS: [&str; 8] = [
+    "ctrl-i", "ctrl-j", "ctrl-k", "ctrl-l", "ctrl-n", "ctrl-q", "ctrl-w", "ctrl-\\",
+];
+
+/// How a chord pressed in the terminal on Windows/Linux reads as the key table's: one of
+/// [`TERM_KEYS`] with Shift is that key's action (Ctrl+Shift+N a new agent, not a new
+/// window); one of them without Shift is the program's, not the app's (`None`). Any other
+/// chord is itself.
+pub fn term_chord(chord: &str) -> Option<String> {
+    if TERM_KEYS.contains(&chord) {
+        return None;
+    }
+    match chord.strip_prefix("ctrl-shift-") {
+        Some(key) if TERM_KEYS.contains(&format!("ctrl-{key}").as_str()) => {
+            Some(format!("ctrl-{key}"))
+        }
+        _ => Some(chord.to_string()),
+    }
+}
+
 /// The shell page's parts in Tab order, with the region each is in. The names are the ones
 /// `assets/shell/focus-start.js` gives `focus.js`. The chat island comes right after `head`.
 pub const SHELL_PARTS: [(&str, &str); 3] = [("inbox", "list"), ("head", "chat"), ("ctx", "side")];
@@ -467,8 +492,37 @@ impl Focus {
         ))
     }
 
+    /// Whether a key is read as in the terminal ([`term_chord`]): Windows/Linux, the
+    /// terminal with the keyboard.
+    fn in_term(&self) -> bool {
+        self.platform != Platform::Mac && *self.handover.owner() == Stop::island(TERM)
+    }
+
+    /// The chords the terminal's page sends the app ([`Focus::reserved`] otherwise): on
+    /// Windows/Linux not [`TERM_KEYS`], which are the program's, but those with Shift.
+    pub fn term_reserved(&self) -> Vec<String> {
+        let mut chords = self.handover.reserved();
+        if self.platform == Platform::Mac {
+            return chords;
+        }
+        chords.retain(|c| !TERM_KEYS.contains(&c.as_str()));
+        for key in TERM_KEYS {
+            let shifted = key.replacen("ctrl-", "ctrl-shift-", 1);
+            if !chords.contains(&shifted) {
+                chords.push(shifted);
+            }
+        }
+        chords
+    }
+
     /// A key GPUI dispatched in the window.
     pub fn key(&mut self, chord: &Chord) -> Vec<Effect> {
+        if self.in_term() {
+            return match term_chord(&chord.to_string()).map(|c| Chord::parse(&c)) {
+                Some(Ok(chord)) => self.handover.native_key(&chord),
+                _ => vec![],
+            };
+        }
         self.handover.native_key(chord)
     }
 
@@ -490,6 +544,21 @@ impl Focus {
                 self.parts = parts;
                 effects = self.rebuild();
             }
+        }
+        // A chord from the terminal's page, read as in the terminal.
+        if island == TERM
+            && env.t == msg::CHORD
+            && self.in_term()
+            && let Some(said) = env.b.as_ref().and_then(|b| b["chord"].as_str())
+        {
+            let Some(chord) = term_chord(said) else {
+                return effects;
+            };
+            let mut b = env.b.clone().unwrap_or_default();
+            b["chord"] = json!(chord);
+            let env = Envelope::event(msg::CHORD, Some(b));
+            effects.extend(self.handover.page(island, &env));
+            return effects;
         }
         effects.extend(self.handover.page(island, env));
         effects
@@ -524,6 +593,15 @@ impl Focus {
             vec![]
         };
         (reserved, effects)
+    }
+
+    /// The terminal's page is ready: what to post to it, its reserved chords
+    /// ([`Focus::term_reserved`]).
+    pub fn term_ready(&self) -> Envelope {
+        Envelope::event(
+            msg::RESERVED,
+            Some(json!({ "chords": self.term_reserved() })),
+        )
     }
 
     /// The keyboard to the chat's composer ([`AppAction::FocusComposer`]); nothing while no
@@ -725,6 +803,80 @@ mod tests {
         // The header goes away with the chat: the keyboard stays in the page.
         assert_eq!(shell_parts(&mut f, &["inbox"]), vec![]);
         assert_eq!(f.owner_name(), "shell:inbox");
+    }
+
+    /// The action a key ran, if any.
+    fn ran(effects: Vec<Effect>) -> Option<String> {
+        effects.into_iter().find_map(|e| match e {
+            Effect::Run { action, .. } => Some(action),
+            _ => None,
+        })
+    }
+
+    /// On Windows/Linux the terminal's Ctrl keys (Ctrl+N, Ctrl+W, Ctrl+\, …) are the
+    /// program's: its page does not send them, and one that comes anyway does nothing. With
+    /// Shift they run the app's action; Ctrl+Shift+N is a new agent there, not a new window.
+    /// Out of the terminal, and on macOS, nothing changes.
+    #[test]
+    fn in_the_terminal_ctrl_keys_are_the_programs_and_ctrl_shift_the_apps() {
+        for platform in [Platform::Win, Platform::Linux] {
+            let mut f = Focus::new(platform);
+            let term = f.term_reserved();
+            let all = f.reserved();
+            for key in TERM_KEYS {
+                assert!(all.iter().any(|c| c == key), "{key} is reserved elsewhere");
+                assert!(!term.iter().any(|c| c == key), "{key} is the program's");
+                let shifted = key.replacen("ctrl-", "ctrl-shift-", 1);
+                assert!(term.contains(&shifted), "{shifted} is the app's");
+            }
+            for kept in ["ctrl-`", "f6", "ctrl-shift-p", "ctrl-1", "ctrl-."] {
+                assert!(term.iter().any(|c| c == kept), "{kept} stays the app's");
+            }
+            assert_eq!(f.term_ready().b.unwrap()["chords"], json!(term));
+
+            assert_eq!(f.set_term(true), [at(TERM, None, Entry::Composer)]);
+            let chord = |f: &mut Focus, c: &str| page(f, TERM, msg::CHORD, json!({"chord": c}));
+            assert_eq!(ran(chord(&mut f, "ctrl-n")), None);
+            assert_eq!(ran(key(&mut f, "ctrl-w")), None);
+            let new_agent = Some("agent.new".to_string());
+            assert_eq!(ran(chord(&mut f, "ctrl-shift-n")), new_agent);
+            assert_eq!(ran(key(&mut f, "ctrl-shift-n")), new_agent);
+            assert_eq!(
+                ran(chord(&mut f, "ctrl-shift-w")).as_deref(),
+                Some("pane.close")
+            );
+            assert_eq!(
+                ran(chord(&mut f, "ctrl-shift-\\")).as_deref(),
+                Some("pane.split")
+            );
+            assert_eq!(
+                ran(chord(&mut f, "ctrl-shift-j")).as_deref(),
+                Some("chat.new")
+            );
+            assert_eq!(
+                ran(chord(&mut f, "ctrl-shift-p")).as_deref(),
+                Some("palette.open")
+            );
+            assert_eq!(
+                ran(chord(&mut f, "ctrl-`")).as_deref(),
+                Some("drawer.toggle")
+            );
+            assert_eq!(f.owner_name(), "term");
+
+            // The drawer closed, the shell page has the keyboard: Ctrl+N is the app's new
+            // agent again, and Ctrl+Shift+N not a reserved chord (a new window is the menu's).
+            f.set_term(false);
+            assert_eq!(f.owner_name(), "shell");
+            assert_eq!(ran(key(&mut f, "ctrl-n")), new_agent);
+            assert_eq!(ran(key(&mut f, "ctrl-shift-n")), None);
+            let shell = page(&mut f, SHELL, msg::CHORD, json!({"chord": "ctrl-n"}));
+            assert_eq!(ran(shell), new_agent);
+        }
+        let mut f = Focus::new(Platform::Mac);
+        assert_eq!(f.term_reserved(), f.reserved());
+        f.set_term(true);
+        let chord = page(&mut f, TERM, msg::CHORD, json!({"chord": "cmd-n"}));
+        assert_eq!(ran(chord).as_deref(), Some("agent.new"));
     }
 
     /// The terminal drawer (⌃`): open, its island is the ring's last stop and has the keyboard,
