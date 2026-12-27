@@ -285,6 +285,46 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
     });
 }
 
+/// Starts a chat with the hub's first account and waits until its page is ready and shown in
+/// the list. Not for a focus event, as [`Driven::start_chat`] does: the keyboard's owner is
+/// reported only when it changes, and with a chat already shown it may stay "chat" all the
+/// way (on a loaded machine no other owner is seen between), so that no event comes.
+fn new_chat(d: &Driven) -> Result<(), String> {
+    let ready = d.call(
+        "wait_for",
+        json!({"cond": {"event": "hub_ready"}, "timeout_ms": WAIT_MS}),
+    )?;
+    let account = ready["event"]["data"]["accounts"][0]
+        .as_str()
+        .unwrap_or("claude")
+        .to_string();
+    let t = d.last_seq()?;
+    d.call("chat.start", json!({"account": account}))?;
+    let started = d.call(
+        "wait_for",
+        json!({"cond": {"event": "chat_started", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    let chat = started["event"]["data"]["chat"]
+        .as_str()
+        .ok_or(format!("a chat_started with no chat: {started}"))?
+        .to_string();
+    let mut at = t;
+    loop {
+        let ready = d.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_ready", "after": at}, "timeout_ms": WAIT_MS}),
+        )?;
+        if ready["event"]["data"]["chat"] == chat.as_str() {
+            break;
+        }
+        at = ready["event"]["seq"]
+            .as_u64()
+            .ok_or("a chat_ready with no seq")?;
+    }
+    d.there("shell", "#root .inbox .list > .it.on")?;
+    Ok(())
+}
+
 /// The drawer and two chats side by side (⌘\, `Pane`) share the window and cover nothing of
 /// each other. The shell page fills the area the chats are laid in (their places are in its
 /// coordinates); the drawer is under that area. Opened, the area is shorter by just the
@@ -301,8 +341,8 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
     std::fs::create_dir_all(&dir).unwrap();
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
         d.event("hub_ready", 0)?;
-        d.start_chat()?;
-        d.start_chat()?;
+        new_chat(d)?;
+        new_chat(d)?;
         // Where the window laid a chat's island, in the shell page's coordinates.
         let place = |island: &str| -> Result<[f64; 4], String> {
             let got = d.call(
