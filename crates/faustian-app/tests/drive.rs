@@ -6095,6 +6095,250 @@ fn a_reach_question_is_drawn_with_its_own_head_and_answers() {
     r.end(steps, "quit");
 }
 
+/// The hub's page of `chat` (its last 200 items) once `want` holds for it, within 20 s.
+fn hub_page_until(
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    chat: &str,
+    want: impl Fn(&Value) -> bool,
+) -> Result<Value, String> {
+    rt.block_on(async {
+        let mut check = tokio::time::interval(Duration::from_millis(100));
+        let mut last = Value::Null;
+        let got = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check.tick().await;
+                let p = hub
+                    .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+                    .await
+                    .map_err(|e| format!("chat.page: {e}"))?;
+                if want(&p) {
+                    return Ok(p);
+                }
+                last = p;
+            }
+        })
+        .await;
+        got.unwrap_or_else(|_| Err(format!("not in time; {chat}'s page: {last}")))
+    })
+}
+
+fn hub_items(p: &Value) -> Vec<Value> {
+    p["items"].as_array().cloned().unwrap_or_default()
+}
+
+/// Waits for the answer of the stand-in in `chat` to `prompt`, sent to it (the chat idle again,
+/// its echo there); that answer.
+fn hub_turn_answer(
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    chat: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    let echo = format!("echo: {prompt}");
+    let is =
+        |i: &Value| i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(&echo);
+    let p = hub_page_until(rt, hub, chat, |p| {
+        p["meta"]["state"] == "idle" && hub_items(p).iter().any(is)
+    })?;
+    Ok(hub_items(&p).iter().rev().find(|i| is(i)).unwrap()["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string())
+}
+
+/// An agent on a work of its own (`team`, in its own folder), started through the hub and not
+/// shown; its chat's key once it has answered its first prompt.
+fn team_agent(
+    s: &Scratch,
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    account: &str,
+) -> Result<String, String> {
+    let folder = s.dir.path().join("team");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let started = rt
+        .block_on(hub.call_raw(
+            "agent.start",
+            json!({"account": account, "folder": folder.display().to_string(),
+                "prompt": "merhaba", "team": true}),
+        ))
+        .map_err(|e| format!("agent.start: {e}"))?;
+    let a = started["chat"].as_str().unwrap_or_default().to_string();
+    hub_page_until(rt, hub, &a, |p| {
+        p["meta"]["state"] == "idle"
+            && hub_items(p)
+                .iter()
+                .any(|i| i["kind"] == "agent" && i["text"] == "echo: merhaba")
+    })?;
+    Ok(a)
+}
+
+/// The reach card in the chat in front as it is drawn: its head, its buttons (their options)
+/// and its decision line; null while there is none.
+const REACH_CARD_JS: &str = "const c = document.querySelector('#log .perm'); \
+    return JSON.stringify(c ? { head: c.querySelector('.head .sum').textContent, \
+      options: [...c.querySelectorAll('.btns button')].map((b) => b.dataset.option), \
+      dec: (c.querySelector('.dec') || {}).textContent || '' } : null);";
+
+fn reach_card(r: &Run) -> Result<Value, String> {
+    let got = r.call("island.eval", json!({ "js": REACH_CARD_JS }))?;
+    serde_json::from_str(got.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {got}"))
+}
+
+/// The reach card in the chat in front once it is answered (its buttons gone, a decision
+/// line under it), as [`reach_card`] gives it.
+fn reach_card_decided(r: &Run) -> Result<Value, String> {
+    let until = "const c = document.querySelector('#log .perm'); \
+        return c && c.querySelector('.dec') && !c.querySelector('.btns button') || null;";
+    if let Err(e) = r.call(
+        "island.wait_for",
+        json!({"selector": "#log", "until": until, "timeout_ms": 20000}),
+    ) {
+        return Err(format!("the card is not answered: {e}; {}", reach_card(r)?));
+    }
+    reach_card(r)
+}
+
+/// A real hub's reach card (g19yb1): an agent on its own work that would send a message to a
+/// chat not on it asks there, on the chat's page. "1 saat izin ver" lets the message go; "Reddet"
+/// in another chat keeps it from going, and the agent is told no.
+#[test]
+fn an_agent_reaching_a_chat_outside_its_work_is_let_or_refused_on_that_chats_card() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "120")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+
+        // A would send B a message: B, in front, asks with its card.
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns button[data-option=allow_hour]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no card in B: {e}"))?;
+        let card = reach_card(&r)?;
+        assert!(
+            card["head"]
+                .as_str()
+                .unwrap_or("")
+                .ends_with(" bu sohbete mesaj göndermek istiyor."),
+            "{card}"
+        );
+        assert_eq!(
+            card["options"],
+            json!(["allow_hour", "allow_always", "reject"]),
+            "{card}"
+        );
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm .btns button[data-option=allow_hour]"}),
+        )?;
+        // The message goes: B has it, from A.
+        hub_page_until(&rt, &hub, &b, |p| {
+            hub_items(p)
+                .iter()
+                .any(|i| i["kind"] == "user" && i["text"] == "selam b")
+        })?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_b)?;
+        assert!(!answer.contains("refused"), "{answer}");
+        let card = reach_card_decided(&r)?;
+        assert_eq!(card["dec"], "Karar: 1 saat izin ver", "{card}");
+
+        // A would send C a message: "Reddet" keeps it from going.
+        let c = open_chat(&r)?;
+        let to_c = format!(
+            "team-call send_message {}",
+            json!({"chat": c, "text": "selam c"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_c})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .btns button[data-option=reject]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no card in C: {e}"))?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm .btns button[data-option=reject]"}),
+        )?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_c)?;
+        assert!(answer.contains("refused: reach_denied: "), "{answer}");
+        let p = hub_page_until(&rt, &hub, &c, |_| true)?;
+        assert!(
+            !hub_items(&p)
+                .iter()
+                .any(|i| i["kind"] == "user" && i["text"] == "selam c"),
+            "nothing went to C: {p}"
+        );
+        let card = reach_card_decided(&r)?;
+        assert_eq!(card["dec"], "Karar: Reddet", "{card}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A real hub's reach card left unanswered closes on the chat's page with no buttons, saying
+/// why; the agent is told no.
+#[test]
+fn a_reach_card_left_unanswered_is_drawn_closed_with_no_buttons() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_REACH_ASK_SECONDS", "1")]);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let to_b = format!(
+            "team-call send_message {}",
+            json!({"chat": b, "text": "selam b"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": to_b})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &to_b)?;
+        assert!(answer.contains("refused: reach_no_answer: "), "{answer}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm .dec", "text": "Reddedildi (cevap gelmedi)",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no closed card in B: {e}"))?;
+        let card = reach_card(&r)?;
+        assert_eq!(card["options"], json!([]), "{card}");
+        assert_eq!(card["dec"], "Karar: Reddedildi (cevap gelmedi)", "{card}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent is at work: a slow answer (the stand-in streams it for 30 s) under way.
 fn a_working_chat(r: &Run) -> Result<String, String> {
     let key = open_chat(r)?;
