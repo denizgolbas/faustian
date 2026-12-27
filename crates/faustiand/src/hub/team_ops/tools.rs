@@ -31,6 +31,12 @@
 //!   hub's `accounts.list` gives them, with only the fields of [`ACCOUNT_FIELDS`] (v2's: no
 //!   folder, email, token or sign-in command); one not signed in says so in words
 //!   (`signInNote`).
+//! - `team.projects {}` (`list_projects`) → `{projects: [{name, path, display, open?}]}`, as v2's
+//!   `projects.list`: the known projects (the folders the hub's chats work in, open or closed),
+//!   the open chats' first (`open: true`), each one a folder the caller's agent may start
+//!   agents in now (`start_agent` checks it as [`super::inside`] does: Faustian's own data, a
+//!   folder no longer there, the root and the home unless it works there, are left out);
+//!   `display` says the home as `~`.
 
 use super::{Answer, Hub, closed, limits, target, team_off};
 use crate::chats::Notice;
@@ -242,6 +248,37 @@ impl Hub {
         Answer::Now(json!({"accounts": rows}))
     }
 
+    /// `team.projects` for `me`: the known projects its agent may start agents in.
+    pub(in crate::hub) fn team_projects(&self, me: &str) -> Answer {
+        let (base, open, all) = {
+            let chats = self.chats.lock().unwrap();
+            let base = chats
+                .get(me)
+                .map(|e| e.chat.folder.clone())
+                .unwrap_or_default();
+            let mut open = std::collections::BTreeSet::new();
+            let mut all = std::collections::BTreeSet::new();
+            for e in chats.values() {
+                if !e.chat.closed {
+                    open.insert(e.chat.folder.clone());
+                }
+                all.insert(e.chat.folder.clone());
+            }
+            (base, open, all)
+        };
+        // Checked off the lock: each is read on the disk.
+        let home = crate::places::home();
+        let never = super::Never::new(home.as_deref(), &self.root);
+        let known: Vec<String> = all.iter().cloned().collect();
+        let rows: Vec<Value> = open
+            .iter()
+            .chain(all.iter().filter(|f| !open.contains(*f)))
+            .filter(|f| !f.is_empty() && super::inside(&base, f, &known, &never).is_ok())
+            .map(|f| project_row(f, open.contains(f), home.as_deref()))
+            .collect();
+        Answer::Now(json!({"projects": rows}))
+    }
+
     /// `team.option`: checked here, set by the agent later (an ACP request).
     pub(in crate::hub) fn team_option(
         self: &Arc<Self>,
@@ -372,4 +409,63 @@ fn setting(rows: &[Value], kind: &str, value: &str) -> Result<Option<String>, No
         return Ok(None);
     }
     Ok(Some(row["id"].as_str().unwrap_or("").to_string()))
+}
+
+/// A known project as `list_projects` gives it (v2's row): its last name, its path, the path
+/// with the home said as `~`, and `open` when an open chat works there.
+fn project_row(folder: &str, open: bool, home: Option<&std::path::Path>) -> Value {
+    let path = std::path::Path::new(folder);
+    let name = path
+        .file_name()
+        .map_or_else(|| folder.to_string(), |n| n.to_string_lossy().into_owned());
+    let display = home.and_then(|h| path.strip_prefix(h).ok()).map_or_else(
+        || folder.to_string(),
+        |rest| {
+            if rest.as_os_str().is_empty() {
+                "~".to_string()
+            } else {
+                format!("~{}{}", std::path::MAIN_SEPARATOR, rest.to_string_lossy())
+            }
+        },
+    );
+    let mut row = json!({"name": name, "path": folder, "display": display});
+    if open {
+        row["open"] = json!(true);
+    }
+    row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_row;
+    use serde_json::json;
+    use std::path::{MAIN_SEPARATOR as SEP, Path};
+
+    /// v2's row: the home said as `~`, `open` only when an open chat works there.
+    #[test]
+    fn a_known_projects_row_says_the_home_as_a_tilde() {
+        let home = Path::new(if cfg!(windows) {
+            r"C:\Users\u"
+        } else {
+            "/home/u"
+        });
+        let inner = home.join("code").join("app");
+        let inner = inner.to_str().unwrap();
+        assert_eq!(
+            project_row(inner, true, Some(home)),
+            json!({"name": "app", "path": inner, "display": format!("~{SEP}code{SEP}app"),
+                "open": true})
+        );
+        let far = if cfg!(windows) {
+            r"D:\work"
+        } else {
+            "/srv/work"
+        };
+        assert_eq!(
+            project_row(far, false, Some(home)),
+            json!({"name": "work", "path": far, "display": far})
+        );
+        let h = home.to_str().unwrap();
+        assert_eq!(project_row(h, false, Some(home))["display"], "~");
+    }
 }

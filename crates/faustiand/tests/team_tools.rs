@@ -473,6 +473,65 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
     stop(c, &root).await;
 }
 
+/// Faustian 2's `list_projects`: the known projects (the folders the hub's chats work in), the
+/// open chats' first and marked open, then a closed chat's; only those its agent may start
+/// agents in: a folder no longer there and Faustian's own data are left out. Each is v2's row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_team_agent_lists_the_known_projects_it_may_start_agents_in() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &dir.path().join("a"), "hello a", true).await;
+    start(&c, &dir.path().join("b"), "hello b", false).await;
+    let old = start(&c, &dir.path().join("old"), "hello old", false).await;
+    c.call_raw("chat.close", json!({"chat": old, "stop": true}))
+        .await
+        .unwrap();
+    start(&c, &dir.path().join("gone"), "hello gone", false).await;
+    std::fs::remove_dir_all(dir.path().join("gone")).unwrap();
+    // A chat working in Faustian's own data (the test hub's home is there).
+    start(
+        &c,
+        &root.path().join("home").join("inner"),
+        "hello data",
+        false,
+    )
+    .await;
+
+    let echo = said(&c, &a, &call("list_projects", json!({}))).await;
+    let got = result(&echo, "list_projects");
+    let rows = got["projects"].as_array().expect("{got}");
+    let names: Vec<&str> = rows.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["a", "b", "old"], "{got}");
+    for r in rows {
+        let path = r["path"].as_str().unwrap();
+        assert!(Path::new(path).is_absolute(), "{r}");
+        assert!(path.ends_with(r["name"].as_str().unwrap()), "{r}");
+        assert_eq!(r["display"], r["path"], "outside the home: {r}");
+    }
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.get("open").cloned())
+            .collect::<Vec<_>>(),
+        [Some(json!(true)), Some(json!(true)), None],
+        "a closed chat's folder is known, not open: {got}"
+    );
+    // What it lists, its agent starts agents in.
+    let old_folder = rows[2]["path"].as_str().unwrap();
+    let echo = said(
+        &c,
+        &a,
+        &call(
+            "start_agent",
+            json!({"prompt": "hello there", "folder": old_folder}),
+        ),
+    )
+    .await;
+    let started = result(&echo, "start_agent");
+    assert!(started["chat"].is_string(), "{echo}");
+    stop(c, &root).await;
+}
+
 /// A chat's option row `id` in a `list_chats` or page answer's options.
 fn current(options: &Value, id: &str) -> Value {
     options
