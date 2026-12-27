@@ -5867,13 +5867,22 @@ fn leave_question(r: &Run, after: u64) -> Result<Value, String> {
 
 /// Closing the window (its ✕, the menu's "Pencereyi kapat") while an agent works asks first, in
 /// the window: "1 ajan çalışıyor." with "Arka planda bitsin", "Durdur ve çık" and "Vazgeç", in
-/// a band under the top bar. The pages stay in sight under it, a little shorter. "Vazgeç"
-/// (Escape) leaves everything as it was: the window stays, its chat goes on, the pages are as
-/// tall as before.
+/// a band under the top bar. The pages stay in sight under it, a little shorter. In a narrow
+/// window its words wrap and its answers stay in the window. "Vazgeç" (Escape) leaves
+/// everything as it was: the window stays, its chat goes on, the pages are as tall as before.
 #[test]
 fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
     let s = Scratch::new();
     s.sign_in("claude");
+    // A narrow window (it fits a runner's 1024 x 768 screen): the band's words give way, its
+    // answers stay in the window.
+    let file = s.home().join("app").join("window.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"x": 0, "y": 40, "w": 900, "h": 640, "maximized": false}"#,
+    )
+    .unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
@@ -5924,6 +5933,18 @@ fn closing_while_an_agent_works_asks_first_and_cancel_keeps_everything() {
         let after = r.seq()?;
         r.call("menu.run", json!({"name": "Pencereyi kapat"}))?;
         leave_question(&r, after)?;
+        let wide = r.call("window.place", json!({}))?["w"]
+            .as_f64()
+            .ok_or("no width")?;
+        for b in ["finish", "stop", "cancel"] {
+            let at = r.call("query", json!({"test_id": format!("app.button.leave-{b}")}))?;
+            let bounds = &at[0]["bounds"];
+            let right = bounds[0].as_f64().unwrap_or(f64::MAX) + bounds[2].as_f64().unwrap_or(0.0);
+            assert!(
+                right <= wide,
+                "the {b} answer is out of the {wide} px window: {at}"
+            );
+        }
         let after = r.seq()?;
         r.call("click", json!({"test_id": "app.button.leave-cancel"}))?;
         assert_eq!(r.event("leave_chosen", after)?["choice"], "cancel");
