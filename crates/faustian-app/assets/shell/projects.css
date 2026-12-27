@@ -49,6 +49,10 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-sub > .ell { flex: 0 1 auto; min-width: 4em; }
 .fa-pj-sub > .nowrap { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fa-pj-sub .err { color: var(--err); }
+/* One that could not be read: its file and line, and under them why, as design/ draws it (the
+   reason is whole there: one line, cut at the row's end, with all of it in the details). */
+.fa-pj-sub:has(> .err) { flex-wrap: wrap; row-gap: 2px; }
+.fa-pj-sub > .err { flex: 1 0 100%; min-width: 0; }
 .fa-pj-sub svg { vertical-align: -1px; margin: 0 3px; }
 .fa-st { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--tx2); background: var(--bg3); }
 .fa-st .dot { width: 6px; height: 6px; border-radius: 50%; box-shadow: none; }
