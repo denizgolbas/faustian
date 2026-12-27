@@ -29,6 +29,9 @@
 // {data: {draft}} (the island manager destroys the web view once it came, fa-islands
 // IslandManager::saved). The next page's sys.init.state brings it back as {type: "draft"}. It
 // goes out each time it changes too, so a page loaded again after its process ended gets it.
+// And as chat.draft {text} (1 s after the last change, at once when the box empties or loses
+// focus), which the pane keeps on disk: the app's next page of the chat gets it back after a
+// crash or a quit.
 //
 // Messages posted before sys.init arrived wait and go out in order.
 //
@@ -597,7 +600,21 @@
     if (!env.b || env.b.state !== "freezing") return;
     kept = draftNow();
     B.send("sys.stateSave", { data: { draft: kept } });
+    toDisk(kept);
   });
+  // The box goes to the host as chat.draft {text} too, which the pane keeps on disk
+  // (fa_chat_pane::drafts), so a crash or a quit loses no typing: 1 s after the last change,
+  // at once when the box empties (sent, cleared) or loses focus.
+  const DISK_MS = 1000;
+  let onDisk = null;
+  let diskTimer = 0;
+  function toDisk(text) {
+    clearTimeout(diskTimer);
+    diskTimer = 0;
+    if (text === onDisk) return;
+    onDisk = text;
+    B.send("chat.draft", { text });
+  }
   // The half-typed message is saved as it changes too (typed, sent, put back), not only on a
   // freeze: a page whose web content process ended is loaded again (fa-island-host), and its
   // sys.init.state brings back what was saved last. At once, not after a pause: a freeze takes
@@ -609,9 +626,17 @@
     if (now === kept || (kept === null && !now)) return;
     kept = now;
     B.send("sys.stateSave", { data: { draft: now } });
+    if (!now) toDisk("");
+    else {
+      clearTimeout(diskTimer);
+      diskTimer = setTimeout(() => toDisk(draftNow()), DISK_MS);
+    }
   }
   document.addEventListener("input", (e) => {
     if (e.target && e.target.id === "input") keepDraft();
+  }, true);
+  document.addEventListener("blur", (e) => {
+    if (e.target && e.target.id === "input" && diskTimer) toDisk(draftNow());
   }, true);
   B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }).then(
     (init) => {

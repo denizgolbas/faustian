@@ -1,5 +1,6 @@
 use fa_chat_pane::{
     Call, ChatPane, HubIn, Out,
+    drafts::Drafts,
     model::{Applied, ChatModel, placeholder},
     page::{COMPAT_JS, PANE_CSS, Urls, chat_html},
     replay::{PLAYED, Replay},
@@ -196,6 +197,54 @@ fn what_the_page_sends_becomes_hub_calls() {
     assert!(pane.on_page(&blank).is_empty());
     let out = pane.on_page(&Envelope::event("chat.cancel", Some(json!({}))));
     assert_eq!(calls(&out)[0].op, "chat.stop");
+}
+
+/// The page's chat.draft is kept on disk, and the next pane of the chat (the app started
+/// again) gives it to its page once it is ready; a sent message, or an emptied box, is no
+/// longer kept. Without drafts nothing is kept or given.
+#[test]
+fn the_draft_the_page_sends_is_kept_and_given_to_the_next_page() {
+    let root = tempfile::tempdir().unwrap();
+    let drafts = || Some(Drafts::under(root.path()));
+    let draft = |text: &str| Envelope::event("chat.draft", Some(json!({ "text": text })));
+    let given = |out: &[Out]| -> Vec<Value> {
+        posts(out)
+            .into_iter()
+            .filter(|e| e.t == "chat.draft")
+            .map(|e| e.b.clone().unwrap())
+            .collect()
+    };
+    let mut pane = ChatPane::new(CHAT).keeping_drafts(drafts());
+    assert!(pane.on_page(&draft("yarım\nkalan")).is_empty());
+    let mut next = ChatPane::new(CHAT).keeping_drafts(drafts());
+    assert_eq!(
+        given(&next.on_page_ready()),
+        [json!({ "text": "yarım\nkalan" })]
+    );
+    // Another chat has none.
+    let mut other = ChatPane::new("w1:c2").keeping_drafts(drafts());
+    assert!(given(&other.on_page_ready()).is_empty());
+
+    // Sent: gone, even if the page never says the box is empty.
+    let send = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "yarım\nkalan", "attachments": [], "mode": "queue" })),
+    );
+    pane.on_page(&send);
+    let mut next = ChatPane::new(CHAT).keeping_drafts(drafts());
+    assert!(given(&next.on_page_ready()).is_empty());
+
+    // Emptied: gone too.
+    pane.on_page(&draft("again"));
+    pane.on_page(&draft(""));
+    let mut next = ChatPane::new(CHAT).keeping_drafts(drafts());
+    assert!(given(&next.on_page_ready()).is_empty());
+
+    // Without drafts: nothing kept.
+    let mut bare = ChatPane::new(CHAT);
+    bare.on_page(&draft("kept nowhere"));
+    let mut next = ChatPane::new(CHAT).keeping_drafts(drafts());
+    assert!(given(&next.on_page_ready()).is_empty());
 }
 
 /// Runs the pane against the replay until nothing is due; returns what was posted.

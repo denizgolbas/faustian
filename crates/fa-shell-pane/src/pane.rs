@@ -16,7 +16,7 @@
 //! redraw the page; `chat.gone` takes a shown chat that closed away (the open chat that did
 //! something last is shown instead, [`App::Show`]; [`App::Hide`] when none is left).
 
-use crate::state::{self, Account, Ask, Flag, Route, Shell, Start};
+use crate::state::{self, Account, Ask, Flag, PaneOp, Panes, Route, Shell, Start};
 use fa_chat_pane::attach::Attachments;
 use s1_bridge::envelope::Envelope;
 use serde_json::{Value, json};
@@ -66,6 +66,11 @@ pub enum App {
     /// The chat's place changed: there, or none (said once per change, not for the first
     /// "none yet").
     Slot(Option<Slot>),
+    /// Two chats side by side: their places, as the page laid them out (the shown one's, then
+    /// the one beside it), or none (no longer two); said once per change.
+    Slots(Option<[Slot; 2]>),
+    /// A side by side pane's head asked this of the window, for this chat (one of the two).
+    Pane { op: PaneOp, chat: String },
     /// The new agent dialog opened.
     Dialog,
     /// "Giriş yap" was pressed for this account: the dialog shows how to sign it in (the hub's
@@ -216,6 +221,8 @@ pub struct ShellPane {
     page_ready: bool,
     /// The slot last said ([`App::Slot`]); none before the page said one.
     slot: Option<Option<Slot>>,
+    /// The two panes' places last said ([`App::Slots`]): none before the page said them.
+    slots: Option<Option<[Slot; 2]>>,
     /// An `agent.start` is out.
     starting: bool,
     waiting: Vec<(u32, Waiting)>,
@@ -269,6 +276,7 @@ impl ShellPane {
             folder: folder.into(),
             page_ready: false,
             slot: None,
+            slots: None,
             starting: false,
             waiting: Vec::new(),
             next_tag: 1,
@@ -280,6 +288,23 @@ impl ShellPane {
             dialog_open: false,
             places_due: true,
         }
+    }
+
+    /// Two chats side by side, as the window has them (`chats`: the shown one, then the one
+    /// beside it; `focused`: the one at work, else the shown one), or one (fewer than two):
+    /// the page lays them out, each under its own head, and says where ([`App::Slots`]).
+    pub fn panes(&mut self, chats: Vec<String>, focused: Option<String>) -> Vec<Out> {
+        let panes = (chats.len() == 2).then(|| Panes {
+            focused: focused
+                .filter(|f| chats.contains(f))
+                .unwrap_or_else(|| chats[0].clone()),
+            chats,
+        });
+        if self.shell.panes == panes {
+            return vec![];
+        }
+        self.shell.panes = panes;
+        self.state().into_iter().collect()
     }
 
     /// The paths the window's file picker gave ("+ Dosya ya da görsel ekle"), each with what is
@@ -929,17 +954,27 @@ impl ShellPane {
             },
             ("shell.newChat", _) => Ask::NewAgent,
             ("shell.pageMsg", Some("layout")) => {
+                let mut out = Vec::new();
                 let slot = Slot::of(&b["msg"]["slot"]);
-                if self.slot == Some(slot) {
-                    return vec![];
-                }
                 // Said when the chat gets a place or loses it, not for the first "none yet".
-                let say = slot.is_some() || matches!(self.slot, Some(Some(_)));
-                self.slot = Some(slot);
-                return match say {
-                    true => vec![Out::App(App::Slot(slot))],
-                    false => vec![],
-                };
+                if self.slot != Some(slot) {
+                    if slot.is_some() || matches!(self.slot, Some(Some(_))) {
+                        out.push(Out::App(App::Slot(slot)));
+                    }
+                    self.slot = Some(slot);
+                }
+                // Two side by side: both places, or none; the same, said once.
+                let two = b["msg"]["slots"].as_array().and_then(|s| match &s[..] {
+                    [a, b] => Some([Slot::of(a)?, Slot::of(b)?]),
+                    _ => None,
+                });
+                if self.slots != Some(two) {
+                    if two.is_some() || matches!(self.slots, Some(Some(_))) {
+                        out.push(Out::App(App::Slots(two)));
+                    }
+                    self.slots = Some(two);
+                }
+                return out;
             }
             ("shell.pageMsg", Some("v2")) => state::ask(&b["msg"]),
             _ => Ask::Nothing,
@@ -1026,6 +1061,25 @@ impl ShellPane {
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
+            }
+            // Only for one of the two chats side by side. "Odakta aç" shows it (as its row
+            // would: the two change places), then the window lets the other go.
+            Ask::Pane { op, chat } => {
+                let key = self.key_of(&chat);
+                if !self
+                    .shell
+                    .panes
+                    .as_ref()
+                    .is_some_and(|p| p.chats.contains(&key))
+                {
+                    return vec![];
+                }
+                let mut out = match op {
+                    PaneOp::Expand => self.show(&key),
+                    PaneOp::Close => vec![],
+                };
+                out.push(Out::App(App::Pane { op, chat: key }));
+                out
             }
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();

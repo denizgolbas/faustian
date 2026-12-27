@@ -495,6 +495,19 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         (Some("set_chat_flag"), "message", true)
     );
     assert_eq!(check_args("chat.flag", Some(&flag)), "");
+    // The user's reach setting: the app's only, never an agent's tool.
+    let row = op("reach.set").unwrap();
+    assert_eq!((row.tool, row.grant, row.agents), (None, "ui", false));
+    let setting = serde_json::json!({"reach": "linked"});
+    assert_eq!(check_args("reach.set", Some(&setting)), "");
+    assert_eq!(check_data("reach.get", Some(&setting)), "");
+    assert_ne!(
+        check_args(
+            "reach.set",
+            Some(&serde_json::json!({"reach": "everything"}))
+        ),
+        ""
+    );
     assert_ne!(
         check_args(
             "chat.flag",

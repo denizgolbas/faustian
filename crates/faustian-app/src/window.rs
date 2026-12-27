@@ -379,6 +379,12 @@ pub struct AppWindow {
     side: Option<Pane>,
     /// The chat shown before the one shown now: the one ⌘\ puts beside it.
     before: Option<String>,
+    /// The two chats side by side as the shell pane was last told (`ShellIn::Panes`): the
+    /// shown one and the one beside it ([`AppWindow::tell_panes`]).
+    panes_told: (Option<String>, Option<String>),
+    /// Where the shell page laid the two out (`PaneApp::Slots`): the shown one's place, then
+    /// the one beside it's; none until it said, or with one chat.
+    slots: Option<[Slot; 2]>,
     /// The island area's width as last drawn (logical px): split, the panes reach its right
     /// edge ([`AppWindow::halves`]).
     area_w: Option<f64>,
@@ -643,6 +649,8 @@ impl AppWindow {
             slot: None,
             side: None,
             before: None,
+            panes_told: (None, None),
+            slots: None,
             area_w: None,
             pick_for_shell: false,
             pick_for_side: false,
@@ -767,6 +775,7 @@ impl AppWindow {
         }
         self.chat_step(false, cx);
         self.chat_step(true, cx);
+        self.tell_panes();
         self.smoke_shell_tick();
         // While the close question is asked, its buttons have the keyboard.
         if self.leaving.is_none() {
@@ -1123,6 +1132,10 @@ impl AppWindow {
         let r = self.slot.flatten()?;
         self.chat.as_ref()?.page.as_ref()?;
         self.side.as_ref()?.page()?;
+        // The shell page laid them out, each under its head.
+        if let Some([a, b]) = self.slots {
+            return Some(([a.x, a.y, a.w, a.h], [b.x, b.y, b.w, b.h]));
+        }
         let right = self
             .area_w
             .map_or(r.x + r.w, |w| (w - PANE_EDGE).max(r.x + r.w));
@@ -1208,6 +1221,32 @@ impl AppWindow {
                 let at = slot.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}));
                 report("chat_slot", json!({"ms": ms(self.started), "slot": at}));
                 self.slot = Some(slot);
+            }
+            // Where the page laid the two chats side by side out (none: one again).
+            PaneApp::Slots(two) => {
+                let at = two.map(|s| s.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})));
+                report("chat_slots", json!({"ms": ms(self.started), "slots": at}));
+                self.slots = two;
+                cx.notify();
+            }
+            // A side by side pane's head: "Yan sohbeti kapat" (the one beside goes), "Odakta aç"
+            // (that one alone: the pane showed it first, so the two changed places; the other
+            // goes).
+            PaneApp::Pane { op, chat } => {
+                let beside = self
+                    .side
+                    .as_ref()
+                    .and_then(Pane::chat)
+                    .is_some_and(|c| c.chat == chat);
+                let shown = self.chat.as_ref().is_some_and(|c| c.chat == chat);
+                let goes = match op {
+                    fa_shell_pane::PaneOp::Close => beside,
+                    fa_shell_pane::PaneOp::Expand => shown,
+                };
+                if goes && self.side.take().is_some() {
+                    report("chat_side", json!({"ms": ms(self.started), "chat": null}));
+                }
+                cx.notify();
             }
             PaneApp::Dialog => {
                 report("new_agent_dialog", json!({"ms": ms(self.started)}));
@@ -1433,6 +1472,31 @@ impl AppWindow {
             posts,
             seen: Seen::default(),
         })
+    }
+
+    /// The shell pane hears which two chats are side by side when that changed (a split, a swap,
+    /// one gone), so its page lays them out under their heads; with one again, its places go.
+    fn tell_panes(&mut self) {
+        let shown = self.chat.as_ref().map(|c| c.chat.clone());
+        let beside = self
+            .side
+            .as_ref()
+            .and_then(Pane::chat)
+            .map(|c| c.chat.clone());
+        let now = (shown, beside);
+        if now == self.panes_told {
+            return;
+        }
+        let chats = match &now {
+            (Some(a), Some(b)) => vec![a.clone(), b.clone()],
+            _ => {
+                self.slots = None;
+                Vec::new()
+            }
+        };
+        let focused = now.0.clone();
+        self.panes_told = now;
+        let _ = self.to_shell.send(ShellIn::Panes { chats, focused });
     }
 
     /// ⌘\ (`pane.split`, carried out with the tick after it): the chat shown before the one

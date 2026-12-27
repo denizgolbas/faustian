@@ -13,6 +13,7 @@ use s1_bridge::envelope::{Envelope, ErrorCode};
 use serde_json::{Map, Value, json};
 
 use crate::attach::Attachments;
+use crate::drafts::Drafts;
 use crate::model::{Applied, ChatModel};
 use crate::outcome;
 
@@ -103,6 +104,9 @@ pub struct ChatPane {
     /// Messages with images out to the hub, by tag: a refused one's text goes back in the
     /// message box (its images are gone; the page says to add them again).
     sending: Vec<(u32, String)>,
+    /// Where the chat's half-typed message is kept on disk ([`crate::drafts`]); none: only the
+    /// page holds it.
+    drafts: Option<Drafts>,
 }
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
@@ -531,6 +535,22 @@ impl ChatPane {
             reveal: None,
             attachments: Attachments::default(),
             sending: Vec::new(),
+            drafts: None,
+        }
+    }
+
+    /// The pane keeps the chat's half-typed message in `drafts` ([`crate::drafts`]): what the
+    /// page sends as `chat.draft`, until it is sent; the next page of the chat gets it back.
+    pub fn keeping_drafts(mut self, drafts: Option<Drafts>) -> Self {
+        self.drafts = drafts;
+        self
+    }
+
+    /// Keeps `text` as the chat's draft (empty: none). A folder that cannot be written to is
+    /// no error to the user: the page still has it.
+    fn keep_draft(&self, text: &str) {
+        if let Some(d) = &self.drafts {
+            let _ = d.keep(&self.chat, text);
         }
     }
 
@@ -640,10 +660,19 @@ impl ChatPane {
 
     /// The page's `sys.ready` (`fa_island_proto::Inbound::Ready`): it can take the chat now.
     /// A page made again (its island reloaded) says it again and gets the whole chat again.
+    /// The draft kept on disk goes back in the message box (v2 puts it there only when the box
+    /// is empty: what the page itself kept, a frozen page's draft, comes first).
     pub fn on_page_ready(&mut self) -> Vec<Out> {
         self.page_ready = true;
         self.page_waiting = true;
-        self.flush_full()
+        let mut out = self.flush_full();
+        if let Some(text) = self.drafts.as_ref().and_then(|d| d.load(&self.chat)) {
+            out.push(post(Envelope::event(
+                "chat.draft",
+                Some(json!({ "text": text })),
+            )));
+        }
+        out
     }
 
     /// The page is gone (its island frozen or closed). Until a new page says `sys.ready`, the
@@ -727,6 +756,8 @@ impl ChatPane {
                 if text.trim().is_empty() {
                     return vec![];
                 }
+                // Sent: no longer a draft, even if the app ends before the page says so.
+                self.keep_draft("");
                 let tokens: Vec<&str> = b["attachments"]
                     .as_array()
                     .into_iter()
@@ -811,7 +842,14 @@ impl ChatPane {
                 })],
                 None => vec![],
             },
-            // chat.rendered, chat.view, chat.draft: nothing for the hub in Ü0.
+            // What is in the message box, kept on disk.
+            "chat.draft" => {
+                if let Some(text) = b["text"].as_str() {
+                    self.keep_draft(text);
+                }
+                vec![]
+            }
+            // chat.rendered, chat.view: nothing for the hub in Ü0.
             _ => vec![],
         }
     }

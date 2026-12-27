@@ -34,6 +34,7 @@
 //!   v1, and the page skeleton.
 
 pub mod attach;
+pub mod drafts;
 pub mod model;
 pub mod notice;
 pub mod outcome;

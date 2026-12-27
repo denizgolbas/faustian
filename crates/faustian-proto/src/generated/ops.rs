@@ -806,6 +806,110 @@ pub struct ChatFlagData {
     pub on: bool,
 }
 
+/// `reach.get` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachGetArgs {
+}
+
+/// `reach.get` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachGetData {
+    /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
+    pub reach: ReachGetDataReach,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReachGetDataReach {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "linked")]
+    Linked,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ReachGetDataReach {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReachGetDataReach::Ask => "ask",
+            ReachGetDataReach::Linked => "linked",
+            ReachGetDataReach::All => "all",
+            ReachGetDataReach::Unknown => "",
+        }
+    }
+}
+
+/// `reach.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachSetArgs {
+    /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
+    pub reach: ReachSetArgsReach,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReachSetArgsReach {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "linked")]
+    Linked,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ReachSetArgsReach {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReachSetArgsReach::Ask => "ask",
+            ReachSetArgsReach::Linked => "linked",
+            ReachSetArgsReach::All => "all",
+            ReachSetArgsReach::Unknown => "",
+        }
+    }
+}
+
+/// `reach.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReachSetData {
+    /// ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking.
+    pub reach: ReachSetDataReach,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ReachSetDataReach {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "linked")]
+    Linked,
+    #[serde(rename = "all")]
+    All,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ReachSetDataReach {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ReachSetDataReach::Ask => "ask",
+            ReachSetDataReach::Linked => "linked",
+            ReachSetDataReach::All => "all",
+            ReachSetDataReach::Unknown => "",
+        }
+    }
+}
+
 /// `chat.unqueue` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatUnqueueArgs {
@@ -3965,6 +4069,46 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its nickname or its key." },
             ArgInfo { name: "flag", kind: "string", required: true, cli: false, description: "starred or important." },
             ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "Set the mark (true) or clear it (false)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "reach.get",
+        area: "chats",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's settings; the user's setting, not the CLI's"),
+        description: "The user's setting for whom agents may reach through the faustian MCP server: a chat on the same work (team, started by, the same folder) always; any other as this says. Saved in the data root (reach.json).",
+        args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "reach.set",
+        area: "chats",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"),
+        description: "Changes the user's setting for whom agents may reach (reach.get), saved at once. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+        args: &[
+            ArgInfo { name: "reach", kind: "string", required: true, cli: false, description: "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking." },
         ],
         has_data: true,
     },
