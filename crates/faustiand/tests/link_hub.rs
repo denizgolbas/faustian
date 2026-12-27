@@ -737,3 +737,131 @@ async fn the_hubs_log_says_each_client_that_connects_and_nothing_private() {
         );
     }
 }
+
+/// `hub.stop` is answered to a client that reads late: the hub ends once its answer is
+/// written, not a set time after it is queued. (Under load its writer came late, and the answer
+/// went with it: "the hub closed the connection".) Here the answer waits behind a heap of
+/// others the client has not read when the hub begins to stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
+    use faustian_proto::ndjson::{self, NdjsonDecoder};
+    use faustian_proto::{Auth, Call, ClientInfo, Hello, Msg, Role};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let line = |m: &Msg| {
+        let mut out = Vec::new();
+        ndjson::encode(m, &mut out).unwrap();
+        out
+    };
+    let call = |id: u64, op: &str| {
+        line(&Msg::Call(Call {
+            id,
+            op: op.into(),
+            args: Some(Default::default()),
+        }))
+    };
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    let cookie = std::fs::read(root.remote_dir().join("local.cookie")).unwrap();
+    let io = faustian_link::transport::Target::from(root.address())
+        .dial()
+        .await
+        .unwrap()
+        .io;
+    let (mut r, mut w) = tokio::io::split(io);
+    let mut dec = NdjsonDecoder::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let name = "faustian-cli";
+    w.write_all(&line(&Msg::Hello(Hello {
+        role: Role::Cli,
+        protocol: Some(4),
+        client: Some(ClientInfo {
+            name: name.into(),
+            version: Some("0".into()),
+            build: None,
+        }),
+        features: None,
+        token: None,
+        chat: None,
+        resume: None,
+    })))
+    .await
+    .unwrap();
+    let welcome = loop {
+        if let Some(m) = dec.next_msg() {
+            break m.unwrap();
+        }
+        let n = r.read(&mut buf).await.unwrap();
+        assert!(n > 0, "no welcome");
+        dec.push(&buf[..n]);
+    };
+    let Msg::Welcome(welcome) = welcome else {
+        panic!("not a welcome: {welcome:?}")
+    };
+    let nonce = welcome.nonce.expect("a local hub asks for the cookie");
+    let mac = faustian_link::auth::mac(&cookie, &nonce, name);
+    let mut out = line(&Msg::Auth(Auth { mac }));
+    // Answers the client does not read yet: far more than a socket holds.
+    const HEAP: u64 = 2000;
+    for id in 1..=HEAP {
+        out.extend(call(id, "hub.metrics"));
+    }
+    out.extend(call(HEAP + 1, "hub.stop"));
+    w.write_all(&out).await.unwrap();
+    w.flush().await.unwrap();
+    // The hub is stopping (it takes no new connection) while nothing is read here.
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            check.tick().await;
+            let j = faustian_hub_life::hub_json::read(&root.hub_json());
+            if !matches!(j, Ok(Some(ref j)) if j.state != faustian_hub_life::hub_json::HubState::Stopping)
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the hub stops");
+    // sleep-ok: negative check: the hub used to end 100 ms after its answer was queued; reading only later shows it waits for the answer to be written
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut answered = None;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            while let Some(m) = dec.next_msg() {
+                if let Ok(Msg::Result(res)) = m
+                    && res.id == HEAP + 1
+                {
+                    answered = Some(res);
+                }
+            }
+            if answered.is_some() {
+                break;
+            }
+            let n = r.read(&mut buf).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            dec.push(&buf[..n]);
+        }
+    })
+    .await
+    .expect("read to the end");
+    let answered = answered.expect("the answer to hub.stop came, behind the others");
+    assert!(answered.ok, "{answered:?}");
+    assert_eq!(answered.data, Some(json!({"stopping": true})));
+    drop((r, w));
+    c.close().await;
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
