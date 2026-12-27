@@ -11377,3 +11377,57 @@ fn a_streaming_answer_does_not_draw_the_shells_page_again() {
     })();
     r.end(steps, "quit");
 }
+
+/// A window that is not on screen (the driver's is hidden) resized after a while with nothing
+/// coming in: the chat island goes where the shell page now has its column, each time. Such a
+/// page has its new size but gets its `resize` event only with a rendering update, which a page
+/// not on screen does not get until something comes to it: the page said no new place, and the
+/// chat stayed where it was until the next call reached the page (the window now tells its
+/// pages they were resized, `nudge_islands`).
+#[test]
+fn a_resize_after_a_quiet_while_moves_the_chat_where_the_page_has_it() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        for _ in 0..2 {
+            let after = r.seq()?;
+            r.call("chat.start", json!({"account": "claude"}))?;
+            r.event("chat_ready", after)?;
+        }
+        let was = r.call("window.place", json!({}))?;
+        // From 1100 px (the rail 240 px wide) to 900 (the narrow rail) and back, twice.
+        for (w, x) in [
+            (1100.0, 261.0),
+            (900.0, 77.0),
+            (1100.0, 261.0),
+            (900.0, 77.0),
+        ] {
+            // Nothing comes in for a while: the window and its pages go quiet.
+            std::thread::sleep(std::time::Duration::from_millis(1500)); // sleep-ok: a page goes quiet only as time passes with nothing coming to it
+            let before = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "return innerWidth;"}),
+            )?;
+            let t = r.seq()?;
+            r.call("window.resize", json!({"w": w, "h": 700.0}))?;
+            let mut at = t;
+            loop {
+                let got = r
+                    .call(
+                        "wait_for",
+                        json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 8000}),
+                    )
+                    .map_err(|e| format!("from {before} px to {w}: no place for the chat: {e}"))?;
+                if got["event"]["data"]["slot"]["x"] == json!(x) {
+                    break;
+                }
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+        }
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
