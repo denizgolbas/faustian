@@ -3553,8 +3553,9 @@ impl Hub {
         Ok(json!({"account": row}))
     }
 
-    /// `accounts.remove {id}`: v2's Kaldır, once the app asked: its folder (a link there only as
-    /// the link) and its card go ([`crate::accounts::remove`]), and `accounts.changed` says it. An
+    /// `accounts.remove {id}`: v2's Kaldır, once the app asked: its folder goes to the root's trash
+    /// (a link there as the link) and its card goes ([`crate::accounts::remove`]); the answer says
+    /// where it went (`trash`), and `accounts.changed` says it is gone. An
     /// account with a chat that is not closed is refused (`account_busy`), as v2 refuses one with
     /// an open chat: that chat's next turn would make its folder again.
     fn remove_account(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -3579,7 +3580,7 @@ impl Hub {
                 ),
             ));
         }
-        crate::accounts::remove(&self.root, id).map_err(|e| match e {
+        let moved = crate::accounts::remove(&self.root, id).map_err(|e| match e {
             crate::accounts::RemoveError::BadId => bad(format!(
                 "accounts.remove: {id:?} is not an account (a plain folder name in accounts)"
             )),
@@ -3602,7 +3603,11 @@ impl Hub {
         // What its agents said of its sign-in was of the folder that is gone.
         self.auth.lock().unwrap().remove(id);
         self.accounts_looked(true);
-        Ok(json!({"id": id, "removed": true}))
+        let mut answer = json!({"id": id, "removed": true});
+        if let Some(at) = moved {
+            answer["trash"] = json!(at);
+        }
+        Ok(answer)
     }
 
     /// The closed chats' rows, newest first.
