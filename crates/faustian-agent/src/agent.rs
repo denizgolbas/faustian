@@ -308,6 +308,17 @@ struct Shared {
 
 impl Shared {
     /// Keeps `result`'s `configOptions` (a session/new, session/load or set answer) for `session`.
+    /// The session's mode setting (category `mode`) is `mode` now, as the agent said.
+    fn mode_now(&self, session: &str, mode: &str) {
+        let mut options = self.options.lock().unwrap();
+        let rows = options.get_mut(session).and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten() {
+            if row["category"] == "mode" {
+                row["currentValue"] = json!(mode);
+            }
+        }
+    }
+
     fn keep_options(&self, session: &str, result: &Value) {
         if let Some(o) = result.get("configOptions").filter(|o| o.is_array()) {
             self.options
@@ -455,10 +466,16 @@ impl Shared {
             },
             _ => {
                 // Settings changed by the agent itself (not by a subagent's tool call).
-                if kind == "config_option_update"
-                    && update["_meta"]["claudeCode"]["parentToolUseId"].is_null()
-                {
+                let own = update["_meta"]["claudeCode"]["parentToolUseId"].is_null();
+                if kind == "config_option_update" && own {
                     self.keep_options(&session.0, &update);
+                }
+                // The mode Claude Code went to by itself (Auto mode unavailable, a plan
+                // approved): said only so, not as a settings update.
+                if let ("current_mode_update", true, Some(mode)) =
+                    (kind, own, update["currentModeId"].as_str())
+                {
+                    self.mode_now(&session.0, mode);
                 }
                 AgentEvent::Other { session, update }
             }
