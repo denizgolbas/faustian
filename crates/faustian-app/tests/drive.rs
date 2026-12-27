@@ -2115,6 +2115,89 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
     r.end(steps, "quit");
 }
 
+/// A closed chat opens again from the history after the app was started again, its hub running
+/// on (the same process): its row is listed, a double click shows the chat with what was said
+/// in it, each item once, and its next message starts its agent again and is answered.
+#[test]
+fn a_closed_chat_opens_from_the_history_after_the_app_is_started_again() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut first = Run::start(&s, &drv);
+    let mut hub = None;
+    let steps = (|| {
+        chat(&first, "merhaba")?;
+        // Its turn over first: a chat at work is asked about before it closes.
+        first
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .list .it[aria-label*=\"Bitti\"]",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("its turn did not end: {e}"))?;
+        first.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .list .it button.x"}),
+        )?;
+        first
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan",
+                    "until": "return document.querySelectorAll('#root .ajan .list .it').length === 0 || null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("it is not closed: {e}"))?;
+        hub = Some(s.hub_pid().ok_or("no hub")?);
+        Ok(())
+    })();
+    // Ended at once: the hub it started runs on.
+    let _ = first.app.kill();
+    let _ = first.app.wait();
+    steps.unwrap_or_else(|e: String| panic!("{e}"));
+
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        assert_eq!(s.hub_pid(), hub, "the same hub");
+        go_to(&r, "history")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .hs-list .items", "text": "merhaba",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the closed chat is not in the history: {e}"))?;
+        let after = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "document.querySelector('#root .hs-list .items .hc')\
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true;"}),
+        )?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        let count = |text: &str| {
+            r.call(
+                "island.eval",
+                json!({"js": format!("return [...document.querySelectorAll('#log > *')]\
+                    .filter((e) => e.textContent.includes({text:?})).length;")}),
+            )
+        };
+        assert_eq!(count("echo: merhaba")?, 1, "the answer once");
+        send(&r, "tekrar")?;
+        drawn(&r, "echo: tekrar")?;
+        assert_eq!(count("echo: merhaba")?, 1, "the answer still once");
+        assert_eq!(count("echo: tekrar")?, 1);
+        // Its agent took up its session; what that replays (the stand-in's "replayed") is
+        // the chat's already and is not added again.
+        assert_eq!(
+            count("replayed")?,
+            0,
+            "the replayed history is not drawn again"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The history's period ("Bugün", "7 gün", "30 gün") filters its list: a closed chat last at
 /// work ten days ago is listed in 30 days only, one from today in all three, and "Hepsi" counts
 /// what is listed. The hub keeps no spending or turn counts yet, so no tiles of zeros are drawn:
