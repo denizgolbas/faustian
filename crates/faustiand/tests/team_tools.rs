@@ -372,6 +372,14 @@ async fn a_team_agent_marks_team_chats_for_the_user_and_no_others() {
     stop(c, &root).await;
 }
 
+/// The user's own `accounts.list` row of `id`.
+fn account_row<'a>(rows: &'a Value, id: &str) -> &'a Value {
+    rows["accounts"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == id))
+        .unwrap_or_else(|| panic!("no {id}: {rows}"))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private() {
     let dir = scratch();
@@ -450,7 +458,15 @@ async fn a_team_agent_lists_the_accounts_with_their_limits_and_nothing_private()
         json!([{"name": "win5h", "percent": 80.0, "resetsAt": 1_830_297_600_000_i64}]),
         "as v2's usage bars: {work}"
     );
+    // Past the first share of its limit: warned, as the user's own list says it.
+    let warned = &account_row(&hub_rows, "claude")["quotaWarn"];
+    assert!(warned.is_object(), "{hub_rows}");
+    assert_eq!(&work["quotaWarn"], warned, "{work}");
     let spare = rows.iter().find(|r| r["id"] == "spare").expect("{got}");
+    assert!(
+        spare.get("quotaWarn").is_none(),
+        "no use said, no warning: {spare}"
+    );
     assert_eq!(spare["signedIn"], false);
     assert!(
         spare["signInNote"]
