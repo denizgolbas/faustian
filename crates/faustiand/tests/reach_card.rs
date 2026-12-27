@@ -5,14 +5,15 @@
 //! op go and the next ones without a card; "Deny" refuses this one and the next ones for a while;
 //! "Always allow" is kept in the reach file and holds after the hub starts again. A card left
 //! unanswered is refused (`decidedBy: "timeout"`, a `reach_timeout` notice), and one open when
-//! the hub ended is refused when it starts again (`decidedBy: "restart"`).
+//! the hub ended is refused when it starts again (`decidedBy: "restart"`). The pairs allowed for
+//! good are said (`reach.changed`), and only the app takes one away (`reach.unlink`).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
-use faustian_link::LinkError;
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
 use faustian_proto::{ErrorCode, Role};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Duration;
 
@@ -154,6 +155,41 @@ fn refusal(r: Result<Value, LinkError>) -> (Option<ErrorCode>, Value) {
         ),
         other => panic!("not refused: {other:?}"),
     }
+}
+
+/// The next `reach.changed`'s data.
+async fn reach_changed(events: &mut EventStream) -> Value {
+    let got = tokio::time::timeout(Duration::from_secs(20), events.next())
+        .await
+        .expect("reach.changed in time")
+        .expect("the stream goes on");
+    match got {
+        StreamItem::Event(ev) => {
+            assert_eq!(ev.event, "reach.changed");
+            Value::Object(ev.data)
+        }
+        other => panic!("expected reach.changed, got {other:?}"),
+    }
+}
+
+/// The reach file's pairs, once the hub wrote `want` there.
+async fn saved_until(root: &Root, want: Value) {
+    let path = root.path().join("reach.json");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            check.tick().await;
+            if let Ok(b) = std::fs::read(&path) {
+                last = serde_json::from_slice::<Value>(&b).unwrap()["always"].clone();
+                if last == want {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("the file's pairs are {last}, not {want}"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -411,5 +447,100 @@ async fn a_card_that_outlives_its_chats_turn_keeps_the_chat_waiting_until_it_is_
     let echo = answered(&app, &a, &format!("echo: {read}")).await;
     assert!(echo.contains("\"text\":\"hello o\""), "{echo}");
     page_until(&app, &far, |p| p["meta"]["state"] == "idle").await;
+    stop(app, &root).await;
+}
+
+/// The pairs the user let reach each other for good are seen (`reach.get`, `reach.changed`) and
+/// only the app takes one away (`reach.unlink`): then the user is asked again. A deleted chat's
+/// pairs go with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_away() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+        .await
+        .unwrap();
+    let mut kinds = Map::new();
+    kinds.insert("kinds".into(), json!(["reach.changed"]));
+    let (_, mut events) = app.subscribe(Subscription::events(kinds)).await.unwrap();
+    let a = start(&app, &dir.path().join("a"), "hello a", true).await;
+    let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    let read = call("read_chat", json!({"chat": far}));
+
+    // "Always allow": the pair is said at once.
+    send(&app, &a, &read).await;
+    let (card, _) = open_card(&app, &far).await;
+    app.call_raw("permission.answer", answer(&far, &card, "allow_always"))
+        .await
+        .unwrap();
+    let pair = if a < far {
+        json!([[a, far]])
+    } else {
+        json!([[far, a]])
+    };
+    assert_eq!(
+        reach_changed(&mut events).await,
+        json!({"reach": "ask", "always": pair})
+    );
+    answered(&app, &a, &format!("echo: {read}")).await;
+    saved_until(&root, pair.clone()).await;
+
+    // Only the app takes it away.
+    for role in [Role::Cli, Role::Client, Role::Mcp] {
+        let c = HubClient::connect(opts(&root, role, "60")).await.unwrap();
+        let r = c.call_raw("reach.unlink", json!({"chats": [a, far]})).await;
+        assert_eq!(
+            refusal(r),
+            (Some(ErrorCode::Refused), json!("reach_ui_only")),
+            "{role:?}"
+        );
+        c.close().await;
+    }
+    for chats in [json!([a]), json!([a, a]), json!([a, far, a])] {
+        let r = app.call_raw("reach.unlink", json!({"chats": chats})).await;
+        assert_eq!(refusal(r).0, Some(ErrorCode::BadArgs), "{chats}");
+    }
+    let got = app.call_raw("reach.get", json!({})).await.unwrap();
+    assert_eq!(got["always"], pair, "still there");
+
+    // Either order; the file and reach.changed say it, and the next read asks again.
+    let left = app
+        .call_raw("reach.unlink", json!({"chats": [far, a]}))
+        .await
+        .unwrap();
+    assert_eq!(left, json!({"reach": "ask", "always": []}));
+    assert_eq!(reach_changed(&mut events).await, left);
+    saved_until(&root, json!([])).await;
+    let again = app
+        .call_raw("reach.unlink", json!({"chats": [a, far]}))
+        .await
+        .unwrap();
+    assert_eq!(again, left, "a pair that is not there is no change");
+    send(&app, &a, &read).await;
+    let (card, _) = open_card(&app, &far).await;
+
+    // A deleted chat's pairs go with it.
+    app.call_raw("permission.answer", answer(&far, &card, "allow_always"))
+        .await
+        .unwrap();
+    assert_eq!(reach_changed(&mut events).await["always"], pair);
+    answered(&app, &a, &format!("echo: {read}")).await;
+    app.call_raw("chat.forget", json!({"chat": far}))
+        .await
+        .unwrap();
+    assert_eq!(
+        reach_changed(&mut events).await,
+        json!({"reach": "ask", "always": []})
+    );
+    saved_until(&root, json!([])).await;
+
+    // The setting itself is said too.
+    app.call_raw("reach.set", json!({"reach": "linked"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        reach_changed(&mut events).await,
+        json!({"reach": "linked", "always": []})
+    );
     stop(app, &root).await;
 }

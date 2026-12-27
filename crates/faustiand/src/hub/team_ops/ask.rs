@@ -434,6 +434,7 @@ impl Hub {
         let _ = ask.tx.send(decision);
         if kind == "allow_always" {
             self.save_reach_soon();
+            self.reach_changed();
         }
         Ok(json!({"chat": e.chat.key, "decision": kind, "decidedBy": "you"}))
     }
@@ -464,6 +465,21 @@ impl Hub {
             }
             // Its sender dropped: the waiting call ends now.
             drop(ask.tx);
+        }
+    }
+
+    /// Chat `key` is deleted: the pairs it is in, allowed for good, go with it (the file and
+    /// `reach.changed` say so).
+    pub(in crate::hub) fn forget_pairs(&self, key: &str) {
+        let gone = {
+            let mut r = self.reach.lock().unwrap();
+            let before = r.saved.always.len();
+            r.saved.always.retain(|(a, b)| a != key && b != key);
+            r.saved.always.len() < before
+        };
+        if gone {
+            self.save_reach_soon();
+            self.reach_changed();
         }
     }
 

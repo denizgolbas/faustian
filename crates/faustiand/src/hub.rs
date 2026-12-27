@@ -1213,6 +1213,30 @@ fn refused(code: ErrorCode, n: Notice) -> HubError {
     e
 }
 
+/// The reach file could not be written: why, as the window can say it.
+fn reach_save_error(e: crate::reach_file::SaveError) -> HubError {
+    match e {
+        crate::reach_file::SaveError::Unreadable(why) => refused(
+            ErrorCode::Failed,
+            Notice::new(
+                "reach_file_unreadable",
+                json!({"error": why}),
+                format!(
+                    "The setting's file (reach.json) cannot be read, so it is left as it is: {why}. Until it is fixed or removed, the user is asked before an agent reaches a chat outside its work."
+                ),
+            ),
+        ),
+        crate::reach_file::SaveError::Io(e) => refused(
+            ErrorCode::Failed,
+            Notice::new(
+                "reach_save_failed",
+                json!({"error": e.to_string()}),
+                format!("The setting could not be saved: {e}."),
+            ),
+        ),
+    }
+}
+
 /// Another chat already has `nickname`.
 fn nickname_taken(nickname: &str) -> HubError {
     refused(
@@ -2457,6 +2481,7 @@ impl Hub {
                 .map_err(|e| HubError::new(ErrorCode::Failed, format!("the chat's file: {e}")))?;
         }
         self.cancel_cards(&mut chats, &key);
+        self.forget_pairs(&key);
         let mut e = chats.remove(&key).expect("found above");
         self.team_cut(&mut chats, &key, true);
         team_ops::starter_closed(&mut chats, &key, true);
@@ -3510,6 +3535,7 @@ impl Handler for Hub {
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
             "reach.get" => Ok(self.reach_now()),
             "reach.set" => self.set_reach(conn, &args),
+            "reach.unlink" => self.unlink_reach(conn, &args),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
@@ -3547,19 +3573,33 @@ impl Hub {
         json!({"reach": r.saved.reach.word(), "always": always})
     }
 
+    /// `reach.changed`: what `reach.get` gives now. Takes the reach lock and lets it go before
+    /// the events lock (the two are never held together).
+    fn reach_changed(&self) {
+        if let Value::Object(now) = self.reach_now() {
+            self.events.lock().unwrap().reach(now);
+        }
+    }
+
+    /// The reach setting's ops change it only for the app's own connection (role `ui`).
+    fn reach_ui_only(conn: &Conn) -> Result<(), HubError> {
+        if conn.role() == Role::Ui {
+            return Ok(());
+        }
+        Err(refused(
+            ErrorCode::Refused,
+            Notice::new(
+                "reach_ui_only",
+                json!({}),
+                "Only the user changes whom agents may reach, in Faustian's settings.",
+            ),
+        ))
+    }
+
     /// `reach.set`: the user's only. Refused to any connection but the app's own (role `ui`):
     /// an agent, the CLI or an MCP client never changes whom agents may reach.
     fn set_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
-        if conn.role() != Role::Ui {
-            return Err(refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "reach_ui_only",
-                    json!({}),
-                    "Only the user changes whom agents may reach, in Faustian's settings.",
-                ),
-            ));
-        }
+        Self::reach_ui_only(conn)?;
         let word = args.get("reach").and_then(Value::as_str).unwrap_or("");
         let reach = crate::reach::Reach::from_word(word).ok_or_else(|| {
             refused(
@@ -3579,28 +3619,40 @@ impl Hub {
             reach,
             ..self.reach.lock().unwrap().saved.clone()
         };
-        crate::reach_file::save(&self.root, &saved).map_err(|e| match e {
-            crate::reach_file::SaveError::Unreadable(why) => refused(
-                ErrorCode::Failed,
-                Notice::new(
-                    "reach_file_unreadable",
-                    json!({"error": why}),
-                    format!(
-                        "The setting's file (reach.json) cannot be read, so it is left as it is: {why}. Until it is fixed or removed, the user is asked before an agent reaches a chat outside its work."
-                    ),
-                ),
-            ),
-            crate::reach_file::SaveError::Io(e) => refused(
-                ErrorCode::Failed,
-                Notice::new(
-                    "reach_save_failed",
-                    json!({"error": e.to_string()}),
-                    format!("The setting could not be saved: {e}."),
-                ),
-            ),
-        })?;
+        crate::reach_file::save(&self.root, &saved).map_err(reach_save_error)?;
         self.reach.lock().unwrap().saved.reach = reach;
         (self.say)("reach.set", json!({"reach": word}));
+        self.reach_changed();
+        Ok(self.reach_now())
+    }
+
+    /// `reach.unlink {chats: [a, b]}`: the user's only, as `reach.set`. The pair the user let
+    /// reach each other for good is taken away; one that is not there is no change.
+    fn unlink_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        Self::reach_ui_only(conn)?;
+        let keys: Vec<&str> = args
+            .get("chats")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let [a, b] = keys[..] else {
+            return Err(bad("reach.unlink needs chats: the pair's two chats' keys"));
+        };
+        if a == b {
+            return Err(bad("reach.unlink needs two different chats"));
+        }
+        let pair = crate::reach_file::pair(a, b);
+        let _saving = team_ops::ask::SAVING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut saved = self.reach.lock().unwrap().saved.clone();
+        if !saved.always.remove(&pair) {
+            return Ok(self.reach_now());
+        }
+        crate::reach_file::save(&self.root, &saved).map_err(reach_save_error)?;
+        self.reach.lock().unwrap().saved.always.remove(&pair);
+        (self.say)("reach.unlink", json!({"chats": [pair.0, pair.1]}));
+        self.reach_changed();
         Ok(self.reach_now())
     }
 
