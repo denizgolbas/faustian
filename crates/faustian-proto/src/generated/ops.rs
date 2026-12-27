@@ -1163,6 +1163,59 @@ pub struct ProjectSnapshotData {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProjectSnapshotDataItemsCode {
+    #[serde(rename = "no_front_matter")]
+    NoFrontMatter,
+    #[serde(rename = "not_closed")]
+    NotClosed,
+    #[serde(rename = "nested")]
+    Nested,
+    #[serde(rename = "bad_line")]
+    BadLine,
+    #[serde(rename = "given_twice")]
+    GivenTwice,
+    #[serde(rename = "yaml_not_read")]
+    YamlNotRead,
+    #[serde(rename = "list_not_closed")]
+    ListNotClosed,
+    #[serde(rename = "unexpected_text")]
+    UnexpectedText,
+    #[serde(rename = "unclosed_quote")]
+    UnclosedQuote,
+    #[serde(rename = "bad_quote")]
+    BadQuote,
+    #[serde(rename = "id_not_file_name")]
+    IdNotFileName,
+    #[serde(rename = "unknown_status")]
+    UnknownStatus,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ProjectSnapshotDataItemsCode {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ProjectSnapshotDataItemsCode::NoFrontMatter => "no_front_matter",
+            ProjectSnapshotDataItemsCode::NotClosed => "not_closed",
+            ProjectSnapshotDataItemsCode::Nested => "nested",
+            ProjectSnapshotDataItemsCode::BadLine => "bad_line",
+            ProjectSnapshotDataItemsCode::GivenTwice => "given_twice",
+            ProjectSnapshotDataItemsCode::YamlNotRead => "yaml_not_read",
+            ProjectSnapshotDataItemsCode::ListNotClosed => "list_not_closed",
+            ProjectSnapshotDataItemsCode::UnexpectedText => "unexpected_text",
+            ProjectSnapshotDataItemsCode::UnclosedQuote => "unclosed_quote",
+            ProjectSnapshotDataItemsCode::BadQuote => "bad_quote",
+            ProjectSnapshotDataItemsCode::IdNotFileName => "id_not_file_name",
+            ProjectSnapshotDataItemsCode::UnknownStatus => "unknown_status",
+            ProjectSnapshotDataItemsCode::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProjectSnapshotDataItemsStatus {
     #[serde(rename = "todo")]
     Todo,
@@ -1299,6 +1352,18 @@ pub struct ProjectSnapshotDataItems {
     /// Its file, a full path (only on an item that cannot be read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// Its file from the project's folder (items/<id>.md); only on an item that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The line to blame (1 is the first), when one is; only on an item that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
+    /// Why it cannot be read, for a page to say in the user's language (error is v2's English): no_front_matter, not_closed, nested, bad_line {text}, given_twice {key}, yaml_not_read {text}, list_not_closed {key}, unexpected_text {text}, unclosed_quote, bad_quote, id_not_file_name {id}, unknown_status {status, valid}. Only on an item that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<ProjectSnapshotDataItemsCode>,
+    /// The code's args (see code).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Map<String, serde_json::Value>>,
     /// Its parent's id; null for the goal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,

@@ -45,17 +45,49 @@ impl Scalar {
     }
 }
 
+/// Why a file is not read: v2's English message, and a code with its args a page says in the
+/// user's language; the line (1 is the first) when one is to blame.
 #[derive(Debug, PartialEq)]
-pub struct FrontMatterError(pub String);
+pub struct FrontMatterError {
+    pub msg: String,
+    pub code: &'static str,
+    pub args: Box<serde_json::Value>,
+    pub line: Option<usize>,
+}
 
-impl fmt::Display for FrontMatterError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+impl FrontMatterError {
+    pub fn new(code: &'static str, args: serde_json::Value, msg: impl Into<String>) -> Self {
+        FrontMatterError {
+            msg: msg.into(),
+            code,
+            args: Box::new(args),
+            line: None,
+        }
+    }
+
+    /// The same, blamed on `line` unless a line is named already.
+    pub fn at(mut self, line: usize) -> Self {
+        self.line.get_or_insert(line);
+        self
     }
 }
 
-fn err<T>(msg: impl Into<String>) -> Result<T, FrontMatterError> {
-    Err(FrontMatterError(msg.into()))
+impl fmt::Display for FrontMatterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.msg)
+    }
+}
+
+fn err<T>(
+    code: &'static str,
+    args: serde_json::Value,
+    msg: impl Into<String>,
+) -> Result<T, FrontMatterError> {
+    Err(FrontMatterError::new(code, args, msg))
+}
+
+fn none() -> serde_json::Value {
+    serde_json::json!({})
 }
 
 /// JavaScript's `\s` (and what `String.prototype.trim` takes off).
@@ -99,7 +131,7 @@ fn read_scalar(t: &[char], mut i: usize, stops: &[char]) -> Result<Read, FrontMa
             j += if t[j] == '\\' { 2 } else { 1 };
         }
         if j >= t.len() {
-            return err("unclosed quote");
+            return err("unclosed_quote", none(), "unclosed quote");
         }
         let text: String = t[i..=j].iter().collect();
         return match serde_json::from_str::<String>(&text) {
@@ -108,7 +140,7 @@ fn read_scalar(t: &[char], mut i: usize, stops: &[char]) -> Result<Read, FrontMa
                 end: j + 1,
                 quoted: true,
             }),
-            Err(_) => err("a quoted value Faustian cannot read"),
+            Err(_) => err("bad_quote", none(), "a quoted value Faustian cannot read"),
         };
     }
     if t.get(i) == Some(&'\'') {
@@ -116,7 +148,7 @@ fn read_scalar(t: &[char], mut i: usize, stops: &[char]) -> Result<Read, FrontMa
         let mut out = String::new();
         loop {
             if j >= t.len() {
-                return err("unclosed quote");
+                return err("unclosed_quote", none(), "unclosed quote");
             }
             if t[j] == '\'' {
                 if t.get(j + 1) == Some(&'\'') {
@@ -145,7 +177,11 @@ fn read_scalar(t: &[char], mut i: usize, stops: &[char]) -> Result<Read, FrontMa
     let raw: String = t[i.min(j)..j].iter().collect();
     let raw = js_trim(&raw);
     if raw.starts_with(['&', '*', '!', '|', '>', '{']) {
-        return err(format!("YAML Faustian does not read: {}", head(raw, 20)));
+        return err(
+            "yaml_not_read",
+            serde_json::json!({"text": head(raw, 20)}),
+            format!("YAML Faustian does not read: {}", head(raw, 20)),
+        );
     }
     Ok(Read {
         value: plain(raw),
@@ -191,7 +227,11 @@ fn rest(t: &[char], i: usize) -> Result<(), FrontMatterError> {
     let after: String = t[i.min(t.len())..].iter().collect();
     let after = js_trim(&after);
     if !after.is_empty() && !after.starts_with('#') {
-        return err(format!("unexpected text: {}", head(after, 20)));
+        return err(
+            "unexpected_text",
+            serde_json::json!({"text": head(after, 20)}),
+            format!("unexpected text: {}", head(after, 20)),
+        );
     }
     Ok(())
 }
@@ -221,37 +261,70 @@ fn key_line(line: &str) -> Option<(&str, &str)> {
 }
 
 /// The front matter, in its order, and the body. Refuses anything outside the subset.
-pub fn parse(text: &str) -> Result<(Vec<(String, Scalar)>, String), FrontMatterError> {
+/// A front matter key with its value and its line (1 is the first, the opening `---`).
+pub type Field = (String, Scalar, usize);
+
+fn not_closed(key: &str, at: usize) -> FrontMatterError {
+    FrontMatterError::new(
+        "list_not_closed",
+        serde_json::json!({"key": key}),
+        format!("{key}: list is not closed"),
+    )
+    .at(at)
+}
+
+pub fn parse(text: &str) -> Result<(Vec<Field>, String), FrontMatterError> {
     let src = text.strip_prefix('\u{feff}').unwrap_or(text);
     let src = src.replace("\r\n", "\n");
     if !src.starts_with("---\n") {
-        return err("no front matter");
+        return Err(FrontMatterError::new("no_front_matter", none(), "no front matter").at(1));
     }
     let Some(close) = src[3..].find("\n---").map(|c| c + 3) else {
-        return err("front matter is not closed");
+        return Err(
+            FrontMatterError::new("not_closed", none(), "front matter is not closed").at(1),
+        );
     };
     if let Some(b) = src.as_bytes().get(close + 4)
         && *b != b'\n'
     {
-        return err("front matter is not closed");
+        return Err(
+            FrontMatterError::new("not_closed", none(), "front matter is not closed").at(1),
+        );
     }
     let block = if close > 4 { &src[4..close] } else { "" };
     let body = src.get(close + 5..).unwrap_or("");
     let body = body.strip_prefix('\n').unwrap_or(body).to_string();
-    let mut data: Vec<(String, Scalar)> = Vec::new();
-    for line in block.split('\n') {
+    let mut data: Vec<Field> = Vec::new();
+    for (n, line) in block.split('\n').enumerate() {
+        // The block starts on the second line.
+        let at = n + 2;
         let t = js_trim(line);
         if t.is_empty() || t.starts_with('#') {
             continue;
         }
         if line.starts_with(js_space) {
-            return err("nested or multi-line values are not read");
+            return Err(FrontMatterError::new(
+                "nested",
+                none(),
+                "nested or multi-line values are not read",
+            )
+            .at(at));
         }
         let Some((key, value)) = key_line(line) else {
-            return err(format!("a line Faustian cannot read: {}", head(line, 30)));
+            return Err(FrontMatterError::new(
+                "bad_line",
+                serde_json::json!({"text": head(line, 30)}),
+                format!("a line Faustian cannot read: {}", head(line, 30)),
+            )
+            .at(at));
         };
-        if data.iter().any(|(k, _)| k == key) {
-            return err(format!("{key} is given twice"));
+        if data.iter().any(|(k, _, _)| k == key) {
+            return Err(FrontMatterError::new(
+                "given_twice",
+                serde_json::json!({"key": key}),
+                format!("{key} is given twice"),
+            )
+            .at(at));
         }
         let v: Vec<char> = value.chars().collect();
         let scalar = if js_trim(value).starts_with('[') {
@@ -266,9 +339,9 @@ pub fn parse(text: &str) -> Result<(Vec<(String, Scalar)>, String), FrontMatterE
                     break;
                 }
                 if i >= v.len() {
-                    return err(format!("{key}: list is not closed"));
+                    return Err(not_closed(key, at));
                 }
-                let item = read_scalar(&v, i, &[',', ']'])?;
+                let item = read_scalar(&v, i, &[',', ']']).map_err(|e| e.at(at))?;
                 if item.value != Scalar::Null || item.quoted {
                     list.push(item.value.js_string());
                 }
@@ -282,17 +355,17 @@ pub fn parse(text: &str) -> Result<(Vec<(String, Scalar)>, String), FrontMatterE
                         i += 1;
                         break;
                     }
-                    _ => return err(format!("{key}: list is not closed")),
+                    _ => return Err(not_closed(key, at)),
                 }
             }
-            rest(&v, i)?;
+            rest(&v, i).map_err(|e| e.at(at))?;
             Scalar::List(list)
         } else {
-            let s = read_scalar(&v, 0, &[])?;
-            rest(&v, s.end)?;
+            let s = read_scalar(&v, 0, &[]).map_err(|e| e.at(at))?;
+            rest(&v, s.end).map_err(|e| e.at(at))?;
             s.value
         };
-        data.push((key.to_string(), scalar));
+        data.push((key.to_string(), scalar, at));
     }
     Ok((data, body))
 }
@@ -399,8 +472,8 @@ pub fn parse_body(body: &str) -> Body {
 mod tests {
     use super::*;
 
-    fn get<'a>(d: &'a [(String, Scalar)], k: &str) -> &'a Scalar {
-        &d.iter().find(|(x, _)| x == k).unwrap().1
+    fn get<'a>(d: &'a [Field], k: &str) -> &'a Scalar {
+        &d.iter().find(|(x, _, _)| x == k).unwrap().1
     }
 
     #[test]
@@ -430,7 +503,7 @@ mod tests {
 
     #[test]
     fn refuses_what_is_outside_the_subset() {
-        let no = |t: &str| parse(t).unwrap_err().0;
+        let no = |t: &str| parse(t).unwrap_err().msg;
         assert_eq!(no("id: x\n"), "no front matter");
         assert_eq!(no("---\nid: x\n"), "front matter is not closed");
         assert_eq!(no("---\nid: x\n---x\n"), "front matter is not closed");
@@ -447,6 +520,20 @@ mod tests {
         assert_eq!(no("---\na: \"x\" y\n---\n"), "unexpected text: y");
         assert_eq!(no("---\na: \"x\n---\n"), "unclosed quote");
         assert_eq!(no("---\n- x\n---\n"), "a line Faustian cannot read: - x");
+    }
+
+    #[test]
+    fn a_refusal_says_its_code_and_its_line() {
+        let e = parse("---\nid: x\ntitle: [a\n---\n").unwrap_err();
+        assert_eq!((e.code, e.line), ("list_not_closed", Some(3)));
+        assert_eq!(*e.args, serde_json::json!({"key": "title"}));
+        let e = parse("---\r\nid: x\r\nid: y\r\n---\r\n").unwrap_err();
+        assert_eq!((e.code, e.line), ("given_twice", Some(3)));
+        let e = parse("id: x\n").unwrap_err();
+        assert_eq!((e.code, e.line), ("no_front_matter", Some(1)));
+        let e = parse("---\na: \"x\" y\n---\n").unwrap_err();
+        assert_eq!((e.code, e.line), ("unexpected_text", Some(2)));
+        assert_eq!(*e.args, serde_json::json!({"text": "y"}));
     }
 
     #[test]

@@ -2653,7 +2653,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "An item as its file has it (v2's fields), with what the tree says of it. An item whose file cannot be read has only id, error and file.",
+              "description": "An item as its file has it (v2's fields), with what the tree says of it. An item whose file cannot be read has only id, error and file (as v2), and path, line, code and args (v3).",
               "properties": {
                 "id": {
                   "type": "string",
@@ -2666,6 +2666,38 @@
                 "file": {
                   "type": "string",
                   "description": "Its file, a full path (only on an item that cannot be read)."
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Its file from the project's folder (items/<id>.md); only on an item that cannot be read."
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The line to blame (1 is the first), when one is; only on an item that cannot be read."
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "no_front_matter",
+                    "not_closed",
+                    "nested",
+                    "bad_line",
+                    "given_twice",
+                    "yaml_not_read",
+                    "list_not_closed",
+                    "unexpected_text",
+                    "unclosed_quote",
+                    "bad_quote",
+                    "id_not_file_name",
+                    "unknown_status"
+                  ],
+                  "x-open-enum": true,
+                  "description": "Why it cannot be read, for a page to say in the user's language (error is v2's English): no_front_matter, not_closed, nested, bad_line {text}, given_twice {key}, yaml_not_read {text}, list_not_closed {key}, unexpected_text {text}, unclosed_quote, bad_quote, id_not_file_name {id}, unknown_status {status, valid}. Only on an item that cannot be read."
+                },
+                "args": {
+                  "type": "object",
+                  "description": "The code's args (see code)."
                 },
                 "parent": {
                   "type": "string",
