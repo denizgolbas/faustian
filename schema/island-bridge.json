@@ -119,6 +119,10 @@
     { "t": "term.input", "dir": "p2h", "body": "TermInput", "description": "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
     { "t": "term.resize", "dir": "p2h", "body": "TermSize", "description": "The page's emulator fits a new size (cells)." },
     { "t": "term.restart", "dir": "p2h", "body": "Empty", "description": "The program ended and the user asked for a new terminal." },
+    { "t": "term.tabs", "dir": "h2p", "body": "TermTabs", "description": "The drawer's tabs: the terminals it can show, in the hub's order, and the shown one." },
+    { "t": "term.pick", "dir": "p2h", "body": "TermPick", "description": "The user picked a tab: the drawer shows that terminal." },
+    { "t": "term.close", "dir": "p2h", "body": "TermPick", "description": "The user closed a tab (asked first while its program ran): the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal." },
+    { "t": "term.new", "dir": "p2h", "body": "Empty", "description": "The user asked for a new terminal (\"+\", Ctrl+Shift+`): the drawer opens one and shows it." },
     { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.type", "dir": "h2p", "req": true, "body": "TestType", "replyBody": "Any" },
@@ -575,6 +579,28 @@
         "title": { "type": "string", "maxLength": 200 },
         "code": { "type": "integer", "description": "exited: the program's exit code (absent when a signal ended it)." }
       }
+    },
+    "TermTabs": {
+      "type": "object",
+      "required": ["tabs"],
+      "properties": {
+        "tabs": { "type": "array", "items": { "$ref": "#/$defs/TermTab" }, "maxItems": 64 },
+        "shown": { "type": "string", "maxLength": 64, "description": "The shown terminal's id; absent when none is shown." }
+      }
+    },
+    "TermTab": {
+      "type": "object",
+      "required": ["term", "title", "ended"],
+      "properties": {
+        "term": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 200 },
+        "ended": { "type": "boolean", "description": "Its program ended." }
+      }
+    },
+    "TermPick": {
+      "type": "object",
+      "required": ["term"],
+      "properties": { "term": { "type": "string", "maxLength": 64 } }
     },
     "TermInput": {
       "type": "object",

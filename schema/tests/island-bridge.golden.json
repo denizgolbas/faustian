@@ -502,6 +502,28 @@
     "term.restart": {
       "b": {}
     },
+    "term.tabs": {
+      "b": {
+        "tabs": [
+          { "term": "t1", "title": "zsh", "ended": false },
+          { "term": "t2", "title": "İş", "ended": true }
+        ],
+        "shown": "t2"
+      }
+    },
+    "term.pick": {
+      "b": {
+        "term": "t1"
+      }
+    },
+    "term.new": {
+      "b": {}
+    },
+    "term.close": {
+      "b": {
+        "term": "t2"
+      }
+    },
     "test.query": {
       "b": {
         "selector": "#composer"

@@ -305,6 +305,20 @@ export interface TermState {
   /** exited: the program's exit code (absent when a signal ended it). */
   code?: number;
 }
+export interface TermTabs {
+  tabs: TermTab[];
+  /** The shown terminal's id; absent when none is shown. */
+  shown?: string;
+}
+export interface TermTab {
+  term: string;
+  title: string;
+  /** Its program ended. */
+  ended: boolean;
+}
+export interface TermPick {
+  term: string;
+}
 export interface TermInput {
   data: string;
 }
@@ -379,6 +393,9 @@ export interface PageToHost {
   "term.input": TermInput;
   "term.resize": TermSize;
   "term.restart": Empty;
+  "term.pick": TermPick;
+  "term.close": TermPick;
+  "term.new": Empty;
   "test.event": Any;
 }
 
@@ -405,6 +422,7 @@ export interface HostToPage {
   "term.output": TermBytes;
   "term.reset": TermReset;
   "term.state": TermState;
+  "term.tabs": TermTabs;
   "test.query": TestSelector;
   "test.click": TestSelector;
   "test.type": TestType;

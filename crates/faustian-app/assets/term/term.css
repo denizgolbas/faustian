@@ -1,5 +1,5 @@
 /* The terminal drawer (fpbz85; design/app/screens/terminal.js, its `drawer` and `term`): a
-   header with the terminal's title and the close button, the terminal under it. Dark values
+   header with a tab per terminal, "+" and the close button, the terminal under it. Dark values
    of the design's tokens, as the chat page's theme.css. */
 :root {
   --bg-1: #111114;
@@ -8,6 +8,9 @@
   --line: #27272d;
   --tx-1: #ededf2;
   --tx-2: #a3a3ad;
+  --ember: #ff6a3d;
+  --err: #ff7a8c;
+  --err-soft: #ff61781f;
   --sans: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
   color-scheme: dark;
 }
@@ -39,8 +42,135 @@ html, body {
   color: var(--tx-2);
   font: 600 11px ui-monospace, "Cascadia Mono", monospace;
 }
-.dr-h b {
+.dr-tabs {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  min-width: 0;
+  overflow: hidden;
+}
+.dr-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 230px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--tx-2);
+  font: 500 12px var(--sans);
+  white-space: nowrap;
+  position: relative;
+  cursor: pointer;
+}
+.dr-tab:hover {
+  color: var(--tx-1);
+}
+.dr-tab[aria-selected="true"] {
+  color: var(--tx-1);
   font-weight: 600;
+}
+.dr-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ember);
+}
+.dr-tab:focus-visible {
+  outline: 2px solid #6ea8fe;
+  outline-offset: -2px;
+}
+.dr-one {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  min-width: 0;
+}
+.dr-one .dr-tab {
+  padding-right: 4px;
+}
+.dr-x {
+  align-self: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tx-2);
+  font: 13px/1 var(--sans);
+  cursor: pointer;
+  opacity: 0;
+}
+.dr-one:hover .dr-x,
+.dr-one:focus-within .dr-x,
+.dr-one:has([aria-selected="true"]) .dr-x,
+.dr-x.asked {
+  opacity: 1;
+}
+.dr-x.asked {
+  background: var(--err-soft);
+  color: var(--err);
+}
+.dr-x:hover {
+  background: var(--bg-3);
+  color: var(--tx-1);
+}
+/* "Close it?" over the terminal. */
+.ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px 12px;
+  background: var(--bg-3);
+  border-bottom: 1px solid var(--line);
+}
+.ask[hidden] {
+  display: none;
+}
+.ask .ell {
+  flex: 1;
+}
+.btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg-2);
+  color: var(--tx-1);
+  font: 500 12px var(--sans);
+  cursor: pointer;
+}
+.btn.danger {
+  border-color: var(--err);
+  background: var(--err-soft);
+  color: var(--err);
+}
+.btn:focus-visible {
+  outline: 2px solid #6ea8fe;
+  outline-offset: 1px;
+}
+/* A tab whose program ended. */
+.dr-tab .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tx-2);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 .st {
   color: var(--tx-2);

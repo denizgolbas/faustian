@@ -16,6 +16,11 @@
 //! - "Giriş yap" ([`PageIn::SignIn`]): the hub's `accounts.signIn` opens the account's sign-in
 //!   in a terminal of its own (Claude Code in the account's folder; the hub's, as is what it
 //!   runs), and the drawer shows it. Its program ending, Enter gives the user's terminal back.
+//! - Tabs ([`tabs`]): one per terminal of the hub's the drawer can show (the user's, a
+//!   sign-in's), the shown one selected; the page says `term.pick {term}` for a tab,
+//!   `term.new` for a new terminal ("+", ⌃⇧`) and `term.close {term}` for a tab's ×, which
+//!   closes the terminal in the hub (the page asks first while its program runs). The tabs are
+//!   the hub's list, so a window opened again has them back.
 
 use std::sync::OnceLock;
 
@@ -227,6 +232,44 @@ pub fn pick(list: &Value) -> Option<(String, String)> {
         })
 }
 
+/// `term.tabs` for the page from a `term.list` answer: the user's terminals and the sign-ins',
+/// in the hub's order (the bridge's first 64), each with its title and whether its program
+/// ended; `shown` is the one the drawer shows.
+pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
+    let tabs: Vec<Value> = list["terms"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .filter(|t| t["purpose"] == "user" || t["purpose"] == "signin")
+                .take(64)
+                .map(|t| {
+                    json!({
+                        "term": t["term"],
+                        "title": t["title"],
+                        "ended": t.get("exit").is_some_and(|e| !e.is_null()),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut b = json!({ "tabs": tabs });
+    if let Some(shown) = shown {
+        b["shown"] = json!(shown);
+    }
+    Envelope::event("term.tabs", Some(b))
+}
+
+/// The first tab of a `term.list` answer ([`tabs`]) other than `but`: what the drawer shows
+/// after the shown tab was closed.
+fn first_tab(list: &Value, but: &str) -> Option<String> {
+    tabs(list, None).b?["tabs"]
+        .as_array()?
+        .iter()
+        .filter_map(|t| t["term"].as_str())
+        .find(|t| *t != but)
+        .map(str::to_string)
+}
+
 fn subscription(term: &str) -> Subscription {
     let mut args = Map::new();
     args.insert("term".into(), json!(term));
@@ -254,6 +297,15 @@ async fn find(
     if let Some(found) = pick(&app.hub().call_raw("term.list", json!({})).await?) {
         return Ok(found);
     }
+    open_new(app, folder, size).await
+}
+
+/// A new terminal of the user's in `folder` (the hub's home when none), of the page's size.
+async fn open_new(
+    app: &AppHub,
+    folder: Option<&str>,
+    size: (u64, u64),
+) -> Result<(String, String), LinkError> {
     let mut args = json!({ "cols": size.0, "rows": size.1 });
     if let Some(f) = folder {
         args["cwd"] = json!(f);
@@ -264,6 +316,24 @@ async fn find(
     let list = app.hub().call_raw("term.list", json!({})).await?;
     let title = title_of(&list, &term).unwrap_or_default();
     Ok((term, title))
+}
+
+/// `term.tabs` as the hub's list is now ([`tabs`]); none when the hub does not answer.
+async fn tabs_now(app: &AppHub, shown: Option<&str>) -> Option<Envelope> {
+    let list = app.hub().call_raw("term.list", json!({})).await.ok()?;
+    Some(tabs(&list, shown))
+}
+
+/// What the drawer shows next.
+enum Show {
+    /// The shown terminal again, else the user's ([`find`]).
+    Again,
+    /// "Giriş yap" of this account ([`sign_in`]).
+    SignIn(String),
+    /// The tab of this terminal.
+    Tab(String),
+    /// A new terminal of the user's.
+    New,
 }
 
 /// The hub calls of the page's input and sizes, in order: a key typed after another reaches the
@@ -299,17 +369,16 @@ pub async fn run(
         )]
     };
     loop {
-        // What to show next: the shown terminal again, the user's, or a sign-in's.
-        let mut show: Option<Option<String>> = None;
+        let mut show: Option<Show> = None;
         tokio::select! {
             got = page.recv() => match got {
                 Some(PageIn::Ready) => {
                     ready = true;
-                    show = Some(asked.take());
+                    show = Some(asked.take().map_or(Show::Again, Show::SignIn));
                 }
                 Some(PageIn::SignIn(account)) => {
                     if ready {
-                        show = Some(Some(account));
+                        show = Some(Show::SignIn(account));
                     } else {
                         asked = Some(account);
                     }
@@ -336,7 +405,36 @@ pub async fn run(
                             if let Some((t, _)) = term.take() {
                                 let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
                             }
-                            show = Some(None);
+                            show = Some(Show::Again);
+                        }
+                        "term.pick" => {
+                            if let Some(t) = b["term"].as_str()
+                                && term.as_ref().is_none_or(|(shown, _)| shown != t)
+                            {
+                                show = Some(Show::Tab(t.to_string()));
+                            }
+                        }
+                        "term.new" => show = Some(Show::New),
+                        "term.close" => {
+                            if let Some(t) = b["term"].as_str() {
+                                let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
+                                if term.as_ref().is_some_and(|(shown, _)| shown == t) {
+                                    // The shown one: the first tab left, else a new terminal.
+                                    events = None;
+                                    term = None;
+                                    let list = app.hub().call_raw("term.list", json!({})).await;
+                                    show = Some(
+                                        list.ok()
+                                            .and_then(|l| first_tab(&l, t))
+                                            .map_or(Show::Again, Show::Tab),
+                                    );
+                                } else if let Some(tabs) =
+                                    tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+                                    && !send(vec![tabs])
+                                {
+                                    break;
+                                }
+                            }
                         }
                         _ => {}
                     }
@@ -348,12 +446,20 @@ pub async fn run(
                 if matches!(item, StreamItem::End(_)) {
                     events = None;
                 }
+                let ended = matches!(&item, StreamItem::Event(ev) if ev.event == "term.exit");
                 if !send(on_item(&item, title)) {
+                    break;
+                }
+                // Its tab says so.
+                if ended
+                    && let Some(tabs) = tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+                    && !send(vec![tabs])
+                {
                     break;
                 }
             }
         }
-        let Some(account) = show else {
+        let Some(show) = show else {
             continue;
         };
         events = None;
@@ -363,12 +469,23 @@ pub async fn run(
         )]) {
             break;
         }
-        let shown = match (&account, term.clone()) {
+        let shown = match (show, term.clone()) {
             // "Giriş yap": the hub's terminal for the account's sign-in.
-            (Some(a), _) => sign_in(&app, a, size).await,
+            (Show::SignIn(a), _) => sign_in(&app, &a, size).await,
+            (Show::Tab(t), _) => match app.hub().call_raw("term.list", json!({})).await {
+                Ok(list) => {
+                    let title = title_of(&list, &t).unwrap_or_default();
+                    attach(&app, (t, title), size).await
+                }
+                Err(e) => Err(e),
+            },
+            (Show::New, _) => match open_new(&app, folder.as_deref(), size).await {
+                Ok(t) => attach(&app, t, size).await,
+                Err(e) => Err(e),
+            },
             // The shown terminal again, else the user's.
-            (None, Some(t)) => attach(&app, t, size).await,
-            (None, None) => open(&app, folder.as_deref(), size).await,
+            (Show::Again, Some(t)) => attach(&app, t, size).await,
+            (Show::Again, None) => open(&app, folder.as_deref(), size).await,
         };
         match shown {
             Ok((t, stream, envs)) => {
@@ -384,6 +501,11 @@ pub async fn run(
                     break;
                 }
             }
+        }
+        if let Some(tabs) = tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+            && !send(vec![tabs])
+        {
+            break;
         }
     }
     calling.abort();
@@ -512,6 +634,36 @@ mod tests {
         );
         assert_eq!(signed_in(&json!({}), &list, "claude"), None);
         assert_eq!(signed_in(&json!({"term": ""}), &list, "claude"), None);
+    }
+
+    /// The tabs are the user's terminals and the sign-ins', in the hub's order, each saying
+    /// whether its program ended; another purpose's are not shown, and no shown one is absent.
+    #[test]
+    fn the_tabs_are_the_users_and_the_sign_ins_terminals() {
+        let list = json!({"terms": [
+            {"term": "t1", "title": "zsh", "purpose": "user", "exit": null},
+            {"term": "t2", "title": "İş", "purpose": "signin", "exit": {"code": 0}},
+            {"term": "t3", "title": "pnpm test", "purpose": "agent"},
+            {"term": "t4", "title": "zsh", "purpose": "user"},
+        ]});
+        let env = tabs(&list, Some("t2"));
+        assert_eq!(env.t, "term.tabs");
+        assert_eq!(
+            env.b.unwrap(),
+            json!({"tabs": [
+                {"term": "t1", "title": "zsh", "ended": false},
+                {"term": "t2", "title": "İş", "ended": true},
+                {"term": "t4", "title": "zsh", "ended": false},
+            ], "shown": "t2"})
+        );
+        assert_eq!(
+            tabs(&json!({"terms": []}), None).b.unwrap(),
+            json!({"tabs": []})
+        );
+        // The shown tab closed: the first one left.
+        assert_eq!(first_tab(&list, "t1").as_deref(), Some("t2"));
+        assert_eq!(first_tab(&list, "t2").as_deref(), Some("t1"));
+        assert_eq!(first_tab(&json!({"terms": []}), "t1"), None);
     }
 
     /// A terminal's title is read off `term.list` by its id (the sign-in's is the account's
