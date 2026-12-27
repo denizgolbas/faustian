@@ -9871,6 +9871,17 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 "{layout}: larger than a cell: {page_at:?} {a:?}"
             );
             assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
+            // One not drawn has no picture, and the driver says so at once: WebView2 never
+            // answers a hidden web view's `CapturePreview`.
+            let none = r.call(
+                "island.snapshot",
+                json!({"island": "side", "path": s.dir.path().join("none.png"), "timeout_ms": 2000}),
+            )?;
+            assert_eq!(
+                (&none["path"], &none["place"]),
+                (&Value::Null, &Value::Null),
+                "{layout}: {none}"
+            );
         }
         let after = r.seq()?;
         r.call("key", json!({"keys": chord("alt-cmd-1", "alt-shift-1")}))?;
