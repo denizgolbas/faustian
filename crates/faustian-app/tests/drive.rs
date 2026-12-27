@@ -10354,3 +10354,88 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
     })();
     r.end(steps, "quit");
 }
+
+/// Faustian > "Ayarlar…" and ⌘, (`settings.open`, pressed with the keyboard in a chat) ask the
+/// shell pane for its settings page, with the message the page sends for a place of its rail
+/// (`route: "settings"`), and the keyboard goes to the shell. While the page has no settings
+/// place, the ask comes to nothing: the page stays where it was and answers the next ask (the
+/// projects place, then the chats again). Once it has one, the settings page is shown.
+#[test]
+fn the_settings_item_and_cmd_comma_ask_the_shell_for_its_settings_page() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+        let current = |route: &str| -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place(route)),
+                    "timeout_ms": 20000}),
+            )
+            .map(drop)
+            .map_err(|e| format!("not on {route}: {e}"))
+        };
+        current("chat")?;
+        let known = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return !!document.querySelector('{}');", place("settings").replace('"', "\\\""))}),
+        )? == true;
+        let keys = if cfg!(target_os = "macos") {
+            "cmd-,"
+        } else {
+            "ctrl-,"
+        };
+        for how in ["menu", "key"] {
+            let after = r.seq()?;
+            match how {
+                "menu" => r.call("menu.run", json!({"name": "Ayarlar…"}))?,
+                _ => r.call("key", json!({"keys": keys}))?,
+            };
+            let mut at = after;
+            loop {
+                let got = r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "action", "after": at}, "timeout_ms": 20000}),
+                )?;
+                if got["event"]["data"]["id"] == "settings.open" {
+                    break;
+                }
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+            r.event("settings_asked", after)?;
+            if known {
+                current("settings")?;
+                r.call(
+                    "island.click",
+                    json!({"island": "shell", "selector": place("chat")}),
+                )?;
+                current("chat")?;
+                continue;
+            }
+            // Nothing yet. The pane reads the page's asks in order after it: the projects
+            // place is shown, then the chats again.
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": place("projects")}),
+            )?;
+            current("projects")?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": place("chat")}),
+            )?;
+            current("chat")?;
+            assert_eq!(
+                r.call(
+                    "island.eval",
+                    json!({"island": "shell", "js": "return document.querySelectorAll('[role=\"alert\"]:not(:empty)').length;"}),
+                )?,
+                json!(0),
+                "{how}: nothing said"
+            );
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}

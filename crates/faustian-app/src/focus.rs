@@ -158,6 +158,8 @@ pub enum AppAction {
     OtherPane { back: bool },
     /// The panes laid out as a grid, a stack or one in focus.
     Layout(crate::panes::Layout),
+    /// The settings page (⌘,, Faustian > "Ayarlar…"), in the shell page.
+    Settings,
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
@@ -165,7 +167,7 @@ pub enum AppAction {
 /// table (`s1-focus/keys/`), not from here: in `klavye` these are ⌘. (`agent.stop`), ⌘W
 /// (`pane.close`), ⌘Q (`app.quit`), ⌘1…⌘9 (`agent.goto {index}`), ⌘N (`agent.new`), ⌘J
 /// or ⌘⇧J (`chat.new`), ⌘\ (`pane.split`), ⌥⌘→ / ⌥⌘← (`pane.focusNext` /
-/// `pane.focusPrev`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
+/// `pane.focusPrev`), ⌘, (`settings.open`); `chat.focusComposer` has no chord there (F6 into a chat lands in its
 /// composer instead), `plan03` binds it to ⌘J.
 ///
 /// With one window and one pane, closing the pane and quitting are both "close the window".
@@ -182,6 +184,7 @@ pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
         "chat.search" => Some(AppAction::Search),
         "pane.split" => Some(AppAction::Split),
         "drawer.toggle" => Some(AppAction::ToggleDrawer),
+        "settings.open" => Some(AppAction::Settings),
         "pane.focusNext" => Some(AppAction::OtherPane { back: false }),
         "pane.focusPrev" => Some(AppAction::OtherPane { back: true }),
         "layout.set" => args
@@ -213,6 +216,20 @@ pub fn search_msg() -> Envelope {
     Envelope::event(
         "shell.pageMsg",
         Some(json!({"page": "focus", "msg": {"search": true}})),
+    )
+}
+
+/// What asks the shell pane for the settings page ([`AppAction::Settings`]): the message its
+/// page sends for a place of the rail (`areaMsg {area: "ajanlar", msg: {op: "route", route:
+/// "settings"}}`), so the window and a click there do the same. A pane with no such place yet
+/// reads nothing from it.
+pub fn settings_msg() -> Envelope {
+    Envelope::event(
+        "shell.pageMsg",
+        Some(
+            json!({"page": "v2", "msg": {"type": "areaMsg", "area": "ajanlar",
+            "msg": {"op": "route", "route": "settings"}}}),
+        ),
     )
 }
 
@@ -701,6 +718,27 @@ mod tests {
     fn shell_parts(f: &mut Focus, parts: &[&str]) -> Vec<Effect> {
         let b = json!({"has": false, "editable": false, "parts": parts});
         page(f, SHELL, msg::CHANGED, b)
+    }
+
+    /// ⌘, and Faustian > "Ayarlar…" are the settings page's: what the window sends the shell
+    /// pane is the page's own message for a place of the rail, with "settings" for its route
+    /// (the same message with "projects" is read as the projects place).
+    #[test]
+    fn settings_ask_the_shell_pane_for_its_settings_place() {
+        assert_eq!(app_action("settings.open", None), Some(AppAction::Settings));
+        let m = settings_msg();
+        assert_eq!(m.t, "shell.pageMsg");
+        let b = m.b.unwrap_or_default();
+        assert_eq!(
+            (&b["page"], &b["msg"]["msg"]["route"]),
+            (&json!("v2"), &json!("settings"))
+        );
+        let mut projects = b["msg"].clone();
+        projects["msg"]["route"] = json!("projects");
+        assert_eq!(
+            fa_shell_pane::state::ask(&projects),
+            fa_shell_pane::Ask::Route(fa_shell_pane::Route::Projects)
+        );
     }
 
     #[test]

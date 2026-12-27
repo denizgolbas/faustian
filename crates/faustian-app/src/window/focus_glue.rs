@@ -452,6 +452,15 @@ impl AppWindow {
             }
             // The box is in the shell page's list column: the page puts focus in it, and the
             // keyboard goes to that column, where focus was last (the box, by then).
+            // The shell pane is asked for the settings page; the keyboard goes to the shell.
+            Some(AppAction::Settings) => {
+                report("settings_asked", json!({}));
+                let _ = self
+                    .to_shell
+                    .send(fa_shell_live::ShellIn::App(focus::settings_msg()));
+                let effects = self.focus_state.focus.focus_shell();
+                self.focus_state.pending.extend(effects);
+            }
             Some(AppAction::Search) => {
                 if let Some(shell) = self.shell.as_ref().filter(|p| p.ready) {
                     shell.island.post(&focus::search_msg().to_page_script());
