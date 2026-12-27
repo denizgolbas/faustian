@@ -10,22 +10,30 @@ use base64::Engine;
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
+use faustian_hub_wire::encode::Rejoin;
+use faustian_link::auth;
+use faustian_link::transport::{BoxIo, Target};
 use faustian_link::{EventStream, LinkError, Resume, StreamItem, Subscription};
-use faustian_proto::{ErrorCode, Role};
+use faustian_proto::{
+    Auth, Call, ClientInfo, ErrorCode, Event, Hello, Msg, NdjsonDecoder, Role, ndjson,
+};
 use serde_json::{Map, Value, json};
 use std::io::BufRead;
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 
 /// The probe program. Not a test of its own: without `FT_PROBE` it returns at once.
 #[test]
 fn probe() {
     match std::env::var("FT_PROBE").as_deref() {
         Ok("echo") => {}
-        // Ignores the hang-up a closed terminal sends, then waits.
-        #[cfg(unix)]
+        // Ignores the hang-up a closed terminal sends (Unix), then waits.
         Ok("stubborn") => {
             // SAFETY: setting a signal disposition; no handler code runs.
-            unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+            #[cfg(unix)]
+            unsafe {
+                libc::signal(libc::SIGHUP, libc::SIG_IGN)
+            };
             println!("ready");
             loop {
                 std::thread::park();
@@ -62,6 +70,41 @@ fn probe() {
             // SAFETY: as above.
             unsafe { libc::tcsetpgrp(0, libc::getpgrp()) };
             println!("back");
+            continue;
+        }
+        // Starts a stubborn child that is not the terminal's to end: it ignores the hang-up
+        // (Unix) and has no console to be closed with (Windows); only ending the whole tree, the
+        // group or the job, ends it.
+        if line == "child" {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["probe", "--exact", "--nocapture", "--test-threads=1", "-q"])
+                .env("FT_PROBE", "stubborn")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const DETACHED_PROCESS: u32 = 0x0000_0008;
+                child.creation_flags(DETACHED_PROCESS);
+            }
+            let mut child = child.spawn().unwrap();
+            println!("child={};", child.id());
+            // Reaped should it end while the probe runs.
+            std::thread::spawn(move || child.wait());
+            continue;
+        }
+        // Prints about `n` MB of lines, then `flooded`.
+        if let Some(n) = line.strip_prefix("flood ") {
+            use std::io::Write;
+            let row = format!("{}\n", "x".repeat(99));
+            let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+            for _ in 0..n.parse::<usize>().unwrap() * 1024 * 1024 / row.len() {
+                out.write_all(row.as_bytes()).unwrap();
+            }
+            writeln!(out, "flooded").unwrap();
+            out.flush().unwrap();
             continue;
         }
         println!("got:{line}");
@@ -616,4 +659,270 @@ async fn no_terminal_outlives_the_hub() {
     })
     .await
     .unwrap_or_else(|_| panic!("the terminal's program {pid} outlived the hub"));
+}
+
+/// The app's connection by hand, on the protocol's codecs: it reads only when the test says, as
+/// an app too busy to read its socket would. (faustian-link's client ends a stream it cannot
+/// keep up with, so it cannot be the slow viewer.)
+struct Raw {
+    r: ReadHalf<BoxIo>,
+    w: WriteHalf<BoxIo>,
+    nd: NdjsonDecoder,
+    rejoin: Rejoin,
+    buf: Vec<u8>,
+}
+
+impl Raw {
+    /// Connected to the hub at `root` as the app (`ui`), signed with the root's cookie.
+    async fn open(root: &Root) -> Raw {
+        let io = Target::from(root.address()).dial().await.unwrap().io;
+        let (r, w) = tokio::io::split(io);
+        let mut raw = Raw {
+            r,
+            w,
+            nd: NdjsonDecoder::new(),
+            rejoin: Rejoin::default(),
+            buf: vec![0; 64 * 1024],
+        };
+        let name = "faustian-app";
+        raw.send(&Msg::Hello(Hello {
+            role: Role::Ui,
+            protocol: Some(faustian_proto::PROTOCOL.into()),
+            client: Some(ClientInfo {
+                name: name.into(),
+                version: Some("0".into()),
+                build: None,
+            }),
+            features: None,
+            token: None,
+            chat: None,
+            resume: None,
+        }))
+        .await;
+        let Some(Msg::Welcome(w)) = raw.next().await else {
+            panic!("no welcome")
+        };
+        let nonce = w.nonce.expect("a local hub asks for its cookie");
+        let cookie = auth::read_cookie(&auth::cookie_path(root.path())).unwrap();
+        let mac = auth::mac(&cookie, &nonce, name);
+        raw.send(&Msg::Auth(Auth { mac })).await;
+        raw
+    }
+
+    async fn send(&mut self, msg: &Msg) {
+        let mut out = Vec::new();
+        ndjson::encode(msg, &mut out).unwrap();
+        self.w.write_all(&out).await.unwrap();
+        self.w.flush().await.unwrap();
+    }
+
+    /// The answer to a call.
+    async fn call(&mut self, id: u64, op: &str, args: Value) -> Value {
+        let Value::Object(args) = args else {
+            panic!("{args}")
+        };
+        self.send(&Msg::Call(Call {
+            id,
+            op: op.into(),
+            args: Some(args),
+        }))
+        .await;
+        loop {
+            match self.next().await.expect("the hub answers") {
+                Msg::Result(r) if r.id == id => {
+                    assert!(r.ok, "{op}: {:?}", r.error);
+                    return r.data.unwrap_or_default();
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The next event of stream `sub`.
+    async fn event(&mut self, sub: &str) -> Event {
+        loop {
+            match self.next().await.expect("the stream goes on") {
+                Msg::Event(ev) if ev.sub.as_deref() == Some(sub) => return ev,
+                _ => {}
+            }
+        }
+    }
+
+    /// The next message, chunks joined; `None` at the end of the connection.
+    async fn next(&mut self) -> Option<Msg> {
+        loop {
+            while let Some(m) = self.nd.next_msg() {
+                match m.unwrap() {
+                    Msg::Chunk(c) => {
+                        if let Some(m) = self.rejoin.add_msg(&c).unwrap() {
+                            return Some(m);
+                        }
+                    }
+                    m => return Some(m),
+                }
+            }
+            match self.r.read(&mut self.buf).await {
+                Ok(0) | Err(_) => return None,
+                Ok(n) => self.nd.push(&self.buf[..n]),
+            }
+        }
+    }
+}
+
+/// HUB-33, end to end: an app that stops reading its connection while its terminal prints far
+/// more than it can take is not queued the flood. Once it reads again it gets what was sent
+/// before, then `term.gap` from where that ended with a snapshot of the screen, then the output
+/// after the snapshot, with no byte missing in between.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    output_until(&mut events, screen(&first), "ready").await;
+    drop(events);
+
+    let mut slow = Raw::open(&root).await;
+    let first = slow.call(1, "term.subscribe", json!({"term": term})).await;
+    let sub = first["sub"].as_str().unwrap().to_string();
+    let mut reached = first["seq"].as_u64().unwrap();
+
+    // 16 MB while the slow viewer reads nothing; the screen says when it is all out.
+    app.call_raw("term.input", json!({"term": term, "data": "flood 16\r"}))
+        .await
+        .unwrap();
+    let mut look = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            look.tick().await;
+            let (now, _ev) = app.subscribe(subscription(&term, None)).await.unwrap();
+            if screen(&now).contains("flooded") {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the flood is out in time");
+
+    // It reads again: what came before, then the gap.
+    let (from, at, snapshot) = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let ev = slow.event(&sub).await;
+            match ev.event.as_str() {
+                "term.output" => {
+                    let at = ev.data["at"].as_u64().unwrap();
+                    assert_eq!(at, reached, "no byte missing before the gap");
+                    let len = base64::engine::general_purpose::STANDARD
+                        .decode(ev.data["data"].as_str().unwrap())
+                        .unwrap()
+                        .len() as u64;
+                    reached = at + len;
+                }
+                "term.gap" => {
+                    return (
+                        ev.data["from"].as_u64().unwrap(),
+                        ev.seq.unwrap(),
+                        ev.data["snapshot"].clone(),
+                    );
+                }
+                other => panic!("{other}: {:?}", ev.data),
+            }
+        }
+    })
+    .await
+    .expect("a term.gap in time");
+    assert_eq!(from, reached, "the gap starts where the output sent ended");
+    assert!(at > from, "something was skipped: {from}..{at}");
+    assert_eq!(snapshot["at"].as_u64(), Some(at), "{snapshot}");
+    let lines = screen(&json!({ "snapshot": snapshot }));
+    assert!(lines.contains("flooded"), "the screen at the gap: {lines}");
+    assert!(
+        reached < 16 * 1024 * 1024,
+        "the flood was queued for it: {reached} bytes"
+    );
+
+    // Then the output after the snapshot, from where it ends.
+    app.call_raw("term.input", json!({"term": term, "data": "after\r"}))
+        .await
+        .unwrap();
+    let mut text = String::new();
+    let mut next = at;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !text.contains("got:after") {
+            let ev = slow.event(&sub).await;
+            assert_eq!(ev.event, "term.output", "{:?}", ev.data);
+            assert_eq!(ev.data["at"].as_u64(), Some(next), "from the snapshot on");
+            let data = unb64(&ev.data["data"]);
+            next += data.len() as u64;
+            text.push_str(&data);
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no got:after in time; so far {text:?}"));
+    drop(slow);
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    stop(app, &root).await;
+}
+
+/// HUB-33: closing a terminal ends its program and everything it started, on every system: a
+/// child that ignores the hang-up and the console's close (it has none) ends with the
+/// program's process group (Unix) or job object (Windows).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_terminal_ends_every_process_it_started() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let pid = opened["pid"].as_u64().expect("a pid") as u32;
+    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    output_until(&mut events, screen(&first), "ready").await;
+    app.call_raw("term.input", json!({"term": term, "data": "child\r"}))
+        .await
+        .unwrap();
+    // The whole pid: it ends with ";" (the echo of the input has none).
+    let (text, _) = output_until(&mut events, String::new(), ";").await;
+    let child: u32 = text
+        .split("child=")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap();
+    assert!(pid_alive(child) && pid_alive(pid));
+
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let ended = tokio::time::timeout(Duration::from_secs(15), async {
+        while pid_alive(pid) || pid_alive(child) {
+            check.tick().await;
+        }
+    })
+    .await;
+    if ended.is_err() {
+        // Not left running when the test fails.
+        #[cfg(unix)]
+        // SAFETY: ends the child the probe started.
+        unsafe {
+            libc::kill(child as i32, libc::SIGKILL)
+        };
+        panic!(
+            "left running after the close: program {pid} {}, child {child} {}",
+            pid_alive(pid),
+            pid_alive(child)
+        );
+    }
+    stop(app, &root).await;
 }
