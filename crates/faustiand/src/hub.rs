@@ -3378,7 +3378,12 @@ impl Handler for Hub {
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             op if crate::projects::OPS.contains(&op) => tokio::task::block_in_place(|| {
-                crate::projects::call(op, &args, places::home().as_deref())
+                crate::projects::call(
+                    op,
+                    &args,
+                    places::home().as_deref(),
+                    conn.role() == Role::Ui,
+                )
             }),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
