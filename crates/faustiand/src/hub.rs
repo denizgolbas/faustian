@@ -9,8 +9,8 @@
 //!   (named `Chat N` when no nickname is given, `Sohbet N` in a hub started with
 //!   `FAUSTIAN_LANG=tr`; one another chat has is refused), in a new git
 //!   worktree of the folder's repository with `worktree: true` ([`crate::worktree`]; its folder
-//!   and branch are in the answer); with `team: true` its agent gets the team tools (saved
-//!   with the chat; [`crate::team`]); the agent starts in the background (ACP
+//!   and branch are in the answer); with `team: true` it is on the team (saved with the
+//!   chat; [`crate::team`]: on the team's work, every agent chat having the tools); the agent starts in the background (ACP
 //!   `initialize`, `session/new`), then the prompt is sent
 //! - `chat.send {chat, text}` → `{chat, status}`: a user item, then ACP `session/prompt`; a
 //!   message sent while the agent is starting or busy waits its turn (in the meta's `queued`),

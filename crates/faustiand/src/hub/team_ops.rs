@@ -1,5 +1,7 @@
-//! The hub's side of the team socket ([`crate::team`]): a team chat's token for each session,
-//! and the ops its agent calls through `faustiand mcp`.
+//! The hub's side of the team socket ([`crate::team`]): every agent chat's token for each
+//! session (on the team or not, as in v2), and the ops its agent calls through `faustiand mcp`.
+//! Whom it reaches is [`crate::reach`]'s: its own chat, those on its work (the team's among
+//! them) and others as the user's setting says.
 //!
 //! - `team.list {}` → `{chats: [{chat, nickname, state, account, folder, closed, you, starred,
 //!   important, team, canMessage, sameWork?, options?, startedBy?}]}`: the team chats (started
@@ -8,7 +10,7 @@
 //!   work ([`crate::reach`], by the user's setting: `reach.set`, the app's only). Of a chat
 //!   outside the team nothing written in it: its name, folder, account, state and marks only.
 //! - `team.send {chat, text, wait?, timeoutSeconds?}` → `{messageId, chat, nickname, status}`:
-//!   the text goes to another open team chat as a message, its user item saying whose
+//!   the text goes to another open chat as a message, its user item saying whose
 //!   (`label`: the sender's nickname, `from`: its key), waiting its turn as the user's would
 //!   (never into a running turn). The turn that takes it answers it: the answer comes back to
 //!   the sender as a message the same way; with `wait`, in this call (`status: "answered"`,
@@ -21,17 +23,18 @@
 //!   and no answer comes back to it; a message the user takes back says so (`team_taken_back
 //!   {chat}`).
 //! - `team.read {chat, tail?}` → `{chat, nickname, state, items: [{kind, text|title, from?}],
-//!   more}`: a team chat's latest messages (user and agent texts; a message another agent or
+//!   more}`: a chat's latest messages (user and agent texts; a message another agent or
 //!   the hub wrote says `from`) and the titles of its tool calls; never a permission question,
 //!   an attachment or a kept image's place. At most [`limits::READ_TAIL`] items and
 //!   [`limits::READ_CHARS`] characters; `more` when earlier ones were left out.
 //!
-//! An op naming a chat outside the team is refused `reach_not_yet {chat}` (asking the user to
-//! let an agent reach one is the next slice), one that does not exist `team_unknown_chat
-//! {chat}`.
+//! An op naming a chat the caller may not reach is refused `reach_refused {chat}` (the user lets
+//! agents reach only their own work) or `reach_not_yet {chat}` (the user would be asked: the card
+//! is the next slice); one that does not exist `team_unknown_chat {chat}`.
 //!
 //! - `team.start {prompt, folder?, wait?, timeoutSeconds?}` → `{messageId, chat, nickname,
-//!   status}` as `team.send`: a new team chat with the caller's account, in its folder or one
+//!   status}` as `team.send`: a new chat with the caller's account (on the team when the caller
+//!   is), in its folder or one
 //!   inside it (`folder`: a full path, or one inside the caller's folder; checked on the real
 //!   paths), started by it (`startedBy {chat, name}`, a `started_by {name, chat}` notice);
 //!   `prompt` goes to it as the caller's team message. Refused as `team.send` (`team_empty`,
@@ -45,9 +48,9 @@
 //!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
-//! The user's ops (the hub's own socket): `chat.team {chat, on}` turns a chat's team on (its
-//! agent gets the tools with its next session) or off (its token opens nothing at once, and its
-//! chain is cut as when it is closed); `team.stop {chat}` stops a chat and every open chat its
+//! The user's ops (the hub's own socket): `chat.team {chat, on}` puts a chat on the team (on the
+//! team's work at once) or off it (its token opens nothing at once, its chain is cut as when it
+//! is closed, and its next session's tools are a chat's outside the team); `team.stop {chat}` stops a chat and every open chat its
 //! agents started, down the chain: their turns stop, their chains are cut, their team is off.
 //!
 //! Its limits are [`crate::team::limits`]; a chain of agents' messages is counted as
@@ -70,7 +73,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncWriteExt, BufReader, WriteHalf};
 use tokio::sync::oneshot;
 
-/// Who a waiting message came from (another team chat), and the team message it is when an
+/// Who a waiting message came from (another agent's chat), and the team message it is when an
 /// answer is due (none: it is an answer).
 pub(super) struct From {
     pub key: String,
@@ -137,7 +140,7 @@ pub(super) enum Answer {
 pub(super) fn prompt_text(w: &Waiting) -> String {
     match &w.from {
         Some(f) if f.msg.is_some() => format!(
-            "[A message from {} ({}), another agent of your team; your answer goes back to it.]\n{}",
+            "[A message from {} ({}), another agent in Faustian; your answer goes back to it.]\n{}",
             f.name, f.key, w.text
         ),
         Some(f) => format!(
@@ -299,11 +302,12 @@ fn unknown_chat(chat: &str) -> Notice {
     Notice::new(
         "team_unknown_chat",
         json!({"chat": chat}),
-        format!("There is no team chat {chat:?}; list_chats gives them."),
+        format!("There is no chat {chat:?}; list_chats gives them."),
     )
 }
 
-/// The chat `token` is the token of: a team chat, open, whose session gave it.
+/// The chat `token` is the token of: an open chat whose session gave it (every agent chat gets
+/// one, [`Hub::team_servers`]).
 fn caller(chats: &BTreeMap<String, Entry>, token: &str) -> Option<String> {
     if token.is_empty() {
         return None;
@@ -311,8 +315,7 @@ fn caller(chats: &BTreeMap<String, Entry>, token: &str) -> Option<String> {
     chats
         .values()
         .find(|e| {
-            e.chat.team
-                && !e.chat.closed
+            !e.chat.closed
                 && e.session.agent.is_some()
                 && e.session
                     .team_token
@@ -322,35 +325,45 @@ fn caller(chats: &BTreeMap<String, Entry>, token: &str) -> Option<String> {
         .map(|e| e.chat.key.clone())
 }
 
-/// The team chat named `name` (its key or nickname).
-fn team_chat<'a>(chats: &'a BTreeMap<String, Entry>, name: &str) -> Option<&'a Entry> {
-    chats.get(name).filter(|e| e.chat.team).or_else(|| {
-        chats
-            .values()
-            .find(|e| e.chat.team && e.chat.nickname == name)
-    })
-}
-
-/// The team chat an op names; a chat outside the team is refused as one the team cannot reach
-/// yet (it is in `team.list`, so it is not said to be missing), one that is not there as such.
-fn target<'a>(chats: &'a BTreeMap<String, Entry>, name: &str) -> Result<&'a Entry, Notice> {
-    if let Some(e) = team_chat(chats, name) {
+/// The chat an op names (its key or nickname), when the caller `me` may reach it
+/// ([`crate::reach::can_message`] by the user's `setting`): its own chat, one on the same work,
+/// or any other as the setting says. Refused `reach_refused {chat}` (the setting lets agents
+/// reach only the same work), `reach_not_yet {chat}` (the user would be asked: the card is the
+/// next slice), `team_unknown_chat {chat}` when there is none.
+fn target<'a>(
+    chats: &'a BTreeMap<String, Entry>,
+    me: &str,
+    setting: reach::Reach,
+    name: &str,
+) -> Result<&'a Entry, Notice> {
+    let e = chats
+        .get(name)
+        .or_else(|| chats.values().find(|e| e.chat.nickname == name))
+        .ok_or_else(|| unknown_chat(name))?;
+    let key = e.chat.key.as_str();
+    if key == me {
         return Ok(e);
     }
-    let other = chats
-        .get(name)
-        .or_else(|| chats.values().find(|e| e.chat.nickname == name));
-    match other {
-        Some(e) => Err(Notice::new(
-            "reach_not_yet",
-            json!({"chat": e.chat.key}),
+    let views: Vec<reach::Chat> = chats.values().map(view).collect();
+    let mine = chats.get(me).map(view).ok_or_else(team_off)?;
+    match reach::can_message(setting, &views, &mine, &view(e)) {
+        Value::Bool(true) => Ok(e),
+        Value::Bool(false) => Err(Notice::new(
+            "reach_refused",
+            json!({"chat": key}),
             format!(
-                "{} is not on the team: Faustian does not ask the user yet to let you reach a chat \
-                 outside it. Ask the user to turn its team on, or to pass your words on.",
-                e.chat.key
+                "{key} is not on your work, and the user lets agents reach only chats on their \
+                 own work. Ask the user to pass your words on."
             ),
         )),
-        None => Err(unknown_chat(name)),
+        _ => Err(Notice::new(
+            "reach_not_yet",
+            json!({"chat": key}),
+            format!(
+                "{key} is not on your work: Faustian does not ask the user yet to let you reach \
+                 it. Ask the user to pass your words on, or to let agents reach every chat."
+            ),
+        )),
     }
 }
 
@@ -434,9 +447,14 @@ fn read_item(i: &Value) -> Option<Value> {
     }
 }
 
-fn read(chats: &BTreeMap<String, Entry>, args: &Map<String, Value>) -> Result<Value, Notice> {
+fn read(
+    chats: &BTreeMap<String, Entry>,
+    me: &str,
+    setting: reach::Reach,
+    args: &Map<String, Value>,
+) -> Result<Value, Notice> {
     let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
-    let e = target(chats, name)?;
+    let e = target(chats, me, setting, name)?;
     let tail = args
         .get("tail")
         .and_then(Value::as_u64)
@@ -487,20 +505,17 @@ fn error_of(n: &Notice) -> Value {
 }
 
 impl Hub {
-    /// Where the team socket listens: from now on team chats get the team tools.
+    /// Where the team socket listens: from now on agent chats get the tools.
     pub fn set_team_address(&self, address: Address) {
         let _ = self.team_address.set(address);
     }
 
-    /// A team chat's MCP servers for the session it opens now (with a new token, which
-    /// replaces any earlier one); none for any other chat, or when the team socket is not
-    /// there.
+    /// An agent chat's MCP servers for the session it opens now (with a new token, which
+    /// replaces any earlier one): every chat's, on the team or not, as in v2 (whom it reaches is
+    /// [`crate::reach`]'s); none when the team socket is not there.
     pub(super) fn team_servers(&self, key: &str) -> Vec<Value> {
-        let team = self.with_chat(key, |e| {
-            e.session.team_token = None;
-            e.chat.team
-        });
-        let Some(address) = self.team_address.get().filter(|_| team == Some(true)) else {
+        let there = self.with_chat(key, |e| e.session.team_token = None);
+        let Some(address) = self.team_address.get().filter(|_| there.is_some()) else {
             return Vec::new();
         };
         let (Ok(exe), Ok(token)) = (std::env::current_exe(), faustian_link::auth::new_nonce())
@@ -577,8 +592,13 @@ impl Hub {
     /// `team.list` for `me`: the folders are read off the lock, then the rows made under it (a
     /// chat that came meanwhile is compared by its folder as written).
     fn team_list(&self, me: &str) -> Value {
-        let setting = *self.reach.lock().unwrap();
+        let setting = self.setting();
         list(&self.chats.lock().unwrap(), me, setting)
+    }
+
+    /// The user's reach setting now (its lock is let go at once: never held with `chats`).
+    fn setting(&self) -> reach::Reach {
+        *self.reach.lock().unwrap()
     }
 
     /// A team op called with `token` (checked again at every call).
@@ -593,14 +613,17 @@ impl Hub {
         (self.say)("team.call", json!({"op": op, "from": me, "to": to}));
         match op {
             "team.list" => Ok(Answer::Now(self.team_list(&me))),
-            "team.read" => read(&self.chats.lock().unwrap(), args).map(Answer::Now),
+            "team.read" => {
+                let setting = self.setting();
+                read(&self.chats.lock().unwrap(), &me, setting, args).map(Answer::Now)
+            }
             "team.send" => self.team_send(&me, args),
             "team.start" => self.team_start(&me, args),
             "team.wait" => self.team_wait(&me, args),
             "team.stopTurn" => self.team_stop_turn(&me, args),
-            "team.flag" => self.team_flag(args),
+            "team.flag" => self.team_flag(&me, args),
             "team.accounts" => Ok(self.team_accounts()),
-            "team.option" => self.team_option(args),
+            "team.option" => self.team_option(&me, args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -651,8 +674,9 @@ impl Hub {
         check_text(text)?;
         let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
         let wait = wait_of(args);
+        let setting = self.setting();
         let mut chats = self.chats.lock().unwrap();
-        let target = target(&chats, name)?;
+        let target = target(&chats, me, setting, name)?;
         let to = target.chat.key.clone();
         if to == me {
             return Err(Notice::new(
@@ -691,12 +715,13 @@ impl Hub {
         self.deliver(me, &to, text, hops, wait)
     }
 
-    /// `team.start` from `me`: a new team chat its agent started, its first message `me`'s.
+    /// `team.start` from `me`: a new chat its agent started (on the team when `me` is), its first
+    /// message `me`'s.
     fn team_start(self: &Arc<Self>, me: &str, args: &Map<String, Value>) -> Result<Answer, Notice> {
         let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
         check_text(text)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
-        let (account, base, name, depth, hops) = {
+        let (account, base, name, depth, hops, team) = {
             let mut chats = self.chats.lock().unwrap();
             let e = chats.get(me).ok_or_else(team_off)?;
             if let Some(by) = starter(e)
@@ -750,6 +775,7 @@ impl Hub {
                 c.nickname.clone(),
                 depth,
                 hops,
+                c.team,
             )
         };
         let folder = inside(&base, asked)?;
@@ -771,7 +797,9 @@ impl Hub {
                 Vec::new(),
                 Vec::new(),
                 |c| {
-                    c.team = true;
+                    // On the team only when its starter is: a chat outside it does not bring
+                    // one onto the team's work by starting it (it is on its starter's anyway).
+                    c.team = team;
                     c.started_by = Some(by);
                     c.team_depth = depth;
                 },
@@ -793,7 +821,7 @@ impl Hub {
         self.deliver(me, &key, text, hops, wait_of(args))
     }
 
-    /// `text` goes from `me` to the team chat `to` as a team message, `hops` in its chain: it
+    /// `text` goes from `me` to the chat `to` as a team message, `hops` in its chain: it
     /// waits its turn there as the user's would, and its answer comes back (`wait`: to this
     /// call, when it comes within that many seconds).
     fn deliver(
@@ -809,10 +837,7 @@ impl Hub {
             .get(me)
             .map(|e| e.chat.nickname.clone())
             .ok_or_else(team_off)?;
-        let target = chats
-            .get(to)
-            .filter(|e| e.chat.team)
-            .ok_or_else(|| unknown_chat(to))?;
+        let target = chats.get(to).ok_or_else(|| unknown_chat(to))?;
         if target.chat.closed {
             return Err(closed(to));
         }
@@ -883,10 +908,7 @@ impl Hub {
         {
             return;
         }
-        let Some(e) = chats
-            .get_mut(&p.from)
-            .filter(|e| e.chat.team && !e.chat.closed)
-        else {
+        let Some(e) = chats.get_mut(&p.from).filter(|e| !e.chat.closed) else {
             return;
         };
         let hops = p.hops + 1;
@@ -989,8 +1011,8 @@ fn team_off_in(hub: &Hub, chats: &mut BTreeMap<String, Entry>, key: &str) {
 }
 
 impl Hub {
-    /// `chat.team {chat, on}`: the user turns a chat's team on (its agent gets the tools with
-    /// its next session) or off (at once).
+    /// `chat.team {chat, on}`: the user puts a chat on the team (at once; an agent whose token
+    /// a team off took gets the tools again with its next session) or off it (at once).
     pub(super) fn set_team(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let on = args
             .get("on")
