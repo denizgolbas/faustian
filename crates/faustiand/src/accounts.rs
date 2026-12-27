@@ -15,10 +15,12 @@
 //! nothing of the user's own Claude Code folder (its settings and skills) is linked into the new
 //! one: the hub does not touch the home's `~/.claude`.
 //!
-//! `accounts.remove` ([`remove`]) takes an account away as v2's Kaldır does: its folder, then its
-//! card. Only `<root>/accounts/<id>`: an id that is not a plain folder name is refused, and a link
-//! there is removed itself, never what it names. Unlike v2, the folder is deleted, not put in the
-//! system's trash.
+//! `accounts.remove` ([`remove`]) takes an account away as v2's Kaldır does: its folder goes to a
+//! trash, then its card. v2 put the folder in the system's trash; here it is moved to the data
+//! root's own `trash/accounts/<id>-<when>` (its sign-in and Claude Code's transcripts of that
+//! account are in it), from where it can be put back, and nothing empties it. Only
+//! `<root>/accounts/<id>`: an id that is not a plain folder name is refused, and a link there
+//! moves as the link, never what it names.
 
 use serde_json::{Value, json};
 use std::io::{self, Write as _};
@@ -165,10 +167,15 @@ pub enum RemoveError {
     Io(io::Error),
 }
 
-/// Removes account `id`: its folder `<root>/accounts/<id>` (a link there is removed itself, never
-/// what it names: v2's folder of the account, say; a real folder with all in it, links inside
-/// it removed as links), then its card. Every other card is kept as it was.
-pub fn remove(root: &Path, id: &str) -> Result<(), RemoveError> {
+/// The folder, in the data root, removed accounts are moved to.
+pub const TRASH: &str = "trash/accounts";
+
+/// Removes account `id`: its folder `<root>/accounts/<id>` is moved to
+/// `<root>/trash/accounts/<id>-<when>` (a rename, so a link there moves as the link, never what
+/// it names: v2's folder of the account, say), then its card goes. Every other card is kept as
+/// it was. Returns where the folder went, relative to the root with `/`; none when it had a card
+/// and no folder. Nothing empties the trash.
+pub fn remove(root: &Path, id: &str) -> Result<Option<String>, RemoveError> {
     if faustian_agent::check_account(id).is_err() || id.starts_with('.') {
         return Err(RemoveError::BadId);
     }
@@ -178,34 +185,41 @@ pub fn remove(root: &Path, id: &str) -> Result<(), RemoveError> {
         c["id"].as_str() == Some(id) && c["tool"].as_str().is_none_or(|t| t == "claude")
     };
     let dir = root.join("accounts").join(id);
-    let meta = dir.symlink_metadata();
-    if meta.is_err() && !cards.iter().any(own) {
+    let there = dir.symlink_metadata().is_ok();
+    if !there && !cards.iter().any(own) {
         return Err(RemoveError::NotFound);
     }
-    if let Ok(m) = meta {
-        if m.file_type().is_symlink() {
-            unlink(&dir).map_err(RemoveError::Io)?;
-        } else if m.is_dir() {
-            std::fs::remove_dir_all(&dir).map_err(RemoveError::Io)?;
-        } else {
-            std::fs::remove_file(&dir).map_err(RemoveError::Io)?;
-        }
-    }
+    let moved = if there {
+        Some(to_trash(root, &dir, id).map_err(RemoveError::Io)?)
+    } else {
+        None
+    };
     let before = cards.len();
     cards.retain(|c| !own(c));
     if cards.len() != before {
         let body = serde_json::to_vec_pretty(&cards).map_err(|e| RemoveError::Io(e.into()))?;
         write(root, &body).map_err(RemoveError::Io)?;
     }
-    Ok(())
+    Ok(moved)
 }
 
-/// Removes the link `path` itself. On Windows a link to a folder is removed as a folder.
-fn unlink(path: &Path) -> io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(e) if cfg!(windows) => std::fs::remove_dir(path).map_err(|_| e),
-        r => r,
+/// Moves `dir` into the trash as `<id>-<when, UTC>` (with `-2`, `-3`… when that is taken) and
+/// says where, relative to the root.
+fn to_trash(root: &Path, dir: &Path, id: &str) -> io::Result<String> {
+    let trash = root.join(TRASH);
+    faustian_hub_life::paths::ensure_private_dir(&root.join("trash"))?;
+    faustian_hub_life::paths::ensure_private_dir(&trash)?;
+    let when = jiff::Timestamp::now()
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let mut name = format!("{id}-{when}");
+    let mut n = 1;
+    while trash.join(&name).symlink_metadata().is_ok() {
+        n += 1;
+        name = format!("{id}-{when}-{n}");
     }
+    std::fs::rename(dir, trash.join(&name))?;
+    Ok(format!("{TRASH}/{name}"))
 }
 
 /// Writes `<root>/accounts.json` as a 0600 file, through a temporary file and a rename.
@@ -396,9 +410,10 @@ mod tests {
         assert_eq!(rows[4], row("claude-none"), "no card");
     }
 
-    /// Kaldır: the folder with all in it, then the card, the other cards as they were; a link
-    /// there is removed itself and what it names is left; what is not a plain folder name, or
-    /// not there, is refused and nothing is removed.
+    /// Kaldır: the folder with all in it moves to the trash, then the card goes, the other
+    /// cards as they were; a link there moves as the link and what it names is left; the same
+    /// id added again leaves the trash's copy; what is not a plain folder name, or not there, is
+    /// refused and nothing is moved.
     #[test]
     fn an_account_is_removed_and_only_its_own_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -416,25 +431,52 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(outside.join("kept"), work.join("projects/shared")).unwrap();
 
-        remove(&root, "claude-work").unwrap();
-        assert!(!work.exists(), "the folder and all in it");
+        let moved = remove(&root, "claude-work")
+            .unwrap()
+            .expect("its folder moved");
+        assert!(moved.starts_with("trash/accounts/claude-work-"), "{moved}");
+        assert!(!work.exists(), "not in the accounts any more");
+        let trashed = root.join(&moved);
+        assert!(trashed.join(".claude.json").exists(), "all in it, kept");
+        #[cfg(unix)]
+        assert!(
+            trashed
+                .join("projects/shared")
+                .symlink_metadata()
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "a link inside is still a link"
+        );
         assert_eq!(
             entries(&root),
             vec![kept.clone()],
             "its card; the other as it was"
         );
+        assert!(outside.join("kept/file").exists());
+
+        // Added again, then removed again: a new folder, and the trash's first copy is left.
+        add(&root, "Work").unwrap();
         assert!(
-            outside.join("kept/file").exists(),
-            "a link inside: removed as a link"
+            !root.join("accounts/claude-work/.claude.json").exists(),
+            "a fresh folder"
+        );
+        let again = remove(&root, "claude-work").unwrap().unwrap();
+        assert_ne!(again, moved);
+        assert!(
+            trashed.join(".claude.json").exists(),
+            "the first copy untouched"
         );
 
-        // A link where the folder is: the link goes, what it names stays.
+        // A link where the folder is: the link moves, what it names stays where it is.
         #[cfg(unix)]
         {
             let linked = root.join("accounts/claude-v2");
             std::os::unix::fs::symlink(&outside, &linked).unwrap();
-            remove(&root, "claude-v2").unwrap();
-            assert!(linked.symlink_metadata().is_err(), "the link");
+            let moved = remove(&root, "claude-v2").unwrap().unwrap();
+            assert!(linked.symlink_metadata().is_err());
+            let m = root.join(&moved).symlink_metadata().unwrap();
+            assert!(m.file_type().is_symlink(), "the link itself in the trash");
             assert!(outside.join("kept/file").exists(), "not what it names");
         }
 
@@ -455,16 +497,19 @@ mod tests {
         );
         assert_eq!(entries(&root), vec![kept]);
 
+        // A card with no folder: the card goes, nothing moves.
+        let cards = json!([{"id": "claude-gone", "tool": "claude", "label": "Gone"}]);
+        std::fs::write(root.join(FILE), serde_json::to_vec(&cards).unwrap()).unwrap();
+        assert_eq!(remove(&root, "claude-gone").unwrap(), None);
+        assert_eq!(entries(&root), Vec::<Value>::new());
+
         add(&root, "Home").unwrap();
         std::fs::write(root.join(FILE), "{not a list").unwrap();
         assert!(matches!(
             remove(&root, "claude-home"),
             Err(RemoveError::Unreadable)
         ));
-        assert!(
-            root.join("accounts/claude-home").is_dir(),
-            "nothing removed"
-        );
+        assert!(root.join("accounts/claude-home").is_dir(), "nothing moved");
     }
 
     #[test]
