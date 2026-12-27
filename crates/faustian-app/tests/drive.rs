@@ -9573,6 +9573,79 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     r.end(steps, "quit");
 }
 
+/// The projects view follows the project's files (dvvkc0's `projects.changed`): an item's file
+/// changed by hand (as v2, git or another window would) is drawn as it is now, with no click, its
+/// row and its detail. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_projects_view_follows_an_items_file_changed_by_hand() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
+        )?;
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{row} .fa-st"), "text": "Yapılacak",
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{row} .nm")}),
+        )?;
+        // The file changed by hand: done, a revision on, a new title.
+        let text = std::fs::read_to_string(&file).unwrap();
+        let changed = text
+            .replace("\nstatus: todo\n", "\nstatus: done\n")
+            .replace("\nrev: 1\n", "\nrev: 2\n")
+            .replace(
+                "title: \"Read only: list, overview, item\"",
+                "title: \"Read only: changed by hand\"",
+            );
+        assert_ne!(changed, text, "the fixture is as this test reads it");
+        std::fs::write(&file, changed).unwrap();
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{row} .fa-st"), "text": "Bitti",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the row did not follow its file: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj .fa-pj-det h2",
+                "text": "Read only: changed by hand", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the detail did not follow its file: {e}"))?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-changed-by-hand.png")}),
+        )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's status through the real hub (dvvkc0's
 /// `item.*` ops), into the item's file: "İncelemeye gönder" (toReview), "Kabul et" (accepted),
 /// "Yeniden aç" with what must change (reopened), "Bırak" (dropped) and "Geri al" (todo), each

@@ -128,6 +128,9 @@ pub enum HubIn {
     List(Vec<Value>),
     /// A chat left the open list (`chat.gone`: closed or deleted, by anyone).
     Gone(String),
+    /// A project's files changed (`projects.changed {project, items}`: in v2, by hand, by git
+    /// or by the hub's own status write): its id.
+    ProjectChanged(String),
     /// A tagged call's answer, or why it failed.
     Reply {
         tag: u32,
@@ -429,7 +432,7 @@ impl ShellPane {
         vec![
             Out::Hub(Call {
                 op: "events.subscribe",
-                args: json!({ "kinds": ["chat.list", "chat.gone"] }),
+                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed"] }),
                 tag: None,
             }),
             accounts,
@@ -1308,6 +1311,21 @@ impl ShellPane {
                 out
             }
             HubIn::Gone(chat) => self.hide(&chat),
+            // The project shown changed: its items are read again (all of them; the event's
+            // `items` only say which). Not while a read of it, or a status written to it, is
+            // waiting: that answer reads it, or is it. Another project, or another view: the
+            // view reads them when it opens.
+            HubIn::ProjectChanged(project) => {
+                let shown = self.shell.route == Route::Projects
+                    && self.shell.projects.pick.as_deref() == Some(project.as_str());
+                let waiting = self.waiting.iter().any(|(_, w)| {
+                    matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) if *p == project)
+                });
+                if !shown || waiting {
+                    return vec![];
+                }
+                vec![self.read_snapshot(project)]
+            }
             HubIn::NeedsConfirm { tag, text } => {
                 let close = self
                     .waiting

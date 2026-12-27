@@ -15,7 +15,7 @@
 //!
 //! | hub op | when | comes back as |
 //! |---|---|---|
-//! | `events.subscribe {kinds: ["chat.list", "chat.gone"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left |
+//! | `events.subscribe {kinds: ["chat.list", "chat.gone", "projects.changed"]}` | [`ShellPane::start`] | [`HubIn::List`] each time the list changes (its answer's list first; a reset's list); [`HubIn::Gone`]: a shown chat that left gives way to the open chat that did something last ([`App::Show`]), or [`App::Hide`] when none is left; [`HubIn::ProjectChanged`]: the project shown in the projects view is read again |
 //! | `accounts.list` | [`ShellPane::start`] | [`HubIn::Reply`] |
 //! | `agent.start {account, folder, prompt?, nickname?, attachments?, team?}` | the new agent dialog (`attachments`: the images pasted or dropped there, `newStart {files}`; `team`: its "Ekip" on, `newStart {team}`), [`ShellPane::start_agent`] | [`HubIn::Reply`]: [`App::Started`] and the chat shown |
 //! | `chat.close {chat, stop?}` | a row's `close`, [`ShellPane::close`] | when it was shown, the open chat that did something last is shown ([`App::Show`]), or [`App::Hide`] when none is left; [`App::Called`] with its error (`NEEDS_CONFIRM` for one at work without `stop`) |

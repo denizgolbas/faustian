@@ -435,7 +435,10 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
     let first = pane.start();
     let c = calls(&first);
     assert_eq!(c[0].op, "events.subscribe");
-    assert_eq!(c[0].args["kinds"], json!(["chat.list", "chat.gone"]));
+    assert_eq!(
+        c[0].args["kinds"],
+        json!(["chat.list", "chat.gone", "projects.changed"])
+    );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
     assert_eq!(c[1].op, "accounts.list");
     let accounts_tag = c[1].tag.expect("answered by tag");
@@ -3989,4 +3992,62 @@ fn the_projects_view_writes_an_items_status_with_the_revision_it_showed() {
         json!({"op": "itemStatus", "item": "k1", "to": "toReview"}),
     ));
     assert!(state_of(&out)["areaData"]["projects"]["note"].is_null());
+}
+
+/// A project's files changed (`projects.changed`): the one shown in the projects view is read
+/// again, once; not while a read of it or a status written to it waits, not another project, not
+/// in another view.
+#[test]
+fn the_project_shown_is_read_again_when_its_files_change() {
+    let mut p = showing();
+    // Not in the projects view: nothing.
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"},
+            {"id": "p1", "title": "o", "folder": "/o"}])),
+    });
+    let snap = calls(&out)[0].tag.unwrap();
+    // Its first read still waits: no second one.
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
+    let items =
+        json!({"id": "p2", "rootId": "r", "items": [{"id": "k1", "status": "todo", "rev": 1}]});
+    p.on_hub(HubIn::Reply {
+        tag: snap,
+        result: Ok(items.clone()),
+    });
+    // Another project: nothing.
+    assert!(p.on_hub(HubIn::ProjectChanged("p1".into())).is_empty());
+    // The one shown: read again, with the folders the view gives.
+    let out = p.on_hub(HubIn::ProjectChanged("p2".into()));
+    let again = calls(&out);
+    assert_eq!(again.len(), 1);
+    assert_eq!(
+        (again[0].op, &again[0].args),
+        (
+            "project.snapshot",
+            &json!({"project": "p2", "folders": ["/w"]})
+        )
+    );
+    // Twice before the answer: once.
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
+    let out = p.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(
+            json!({"id": "p2", "rootId": "r", "items": [{"id": "k1", "status": "done", "rev": 2}]}),
+        ),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["projects"]["snap"]["items"][0]["status"],
+        "done"
+    );
+    // A status being written: its answer reads it; the event does not.
+    p.on_page(&area(
+        json!({"op": "itemStatus", "item": "k1", "to": "accepted", "rev": 2}),
+    ));
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
+    // Another view: nothing.
+    p.route(Route::Chat);
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
 }
