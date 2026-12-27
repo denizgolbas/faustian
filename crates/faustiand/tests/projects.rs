@@ -231,7 +231,8 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
         }
         match (got, case.get("data"), case.get("error")) {
             (Ok(v), Some(want), None) => {
-                let v = normal(&v, &base.to_string_lossy(), op != "items.create");
+                let made_or_changed = ["items.create", "items.update"].contains(&op);
+                let v = normal(&v, &base.to_string_lossy(), !made_or_changed);
                 let mut v: Value = serde_json::from_str(&hide_ids(v.to_string(), &fresh)).unwrap();
                 if op == "project.snapshot" {
                     v3_adds_off(&mut v);
@@ -271,10 +272,29 @@ async fn the_hub_answers_as_v2_does_on_the_same_files() {
         }
         // An item's file after the call, as v2 writes it (v2's `updated` is another moment).
         let item_file = |id: &str| base.join(format!("repo/.faustian/project/items/{id}.md"));
-        if let (Some(id), Some(want)) = (case["file"].as_str(), case["text"].as_str()) {
-            let text = golden_text(&item_file(id), &["updated"], &fresh);
-            if text != want {
-                wrong.push(format!("{said}: the file is\n{text}\nv2 wrote\n{want}"));
+        // An item a batch made is named as the golden file names it; its created line is now.
+        let named = |id: &str| -> String {
+            let real = fresh.iter().find(|(_, n)| n == id).map(|(r, _)| r.as_str());
+            let keys: &[&str] = match real {
+                Some(_) => &["updated", "created"],
+                None => &["updated"],
+            };
+            golden_text(&item_file(real.unwrap_or(id)), keys, &fresh)
+        };
+        let files: Vec<&str> = match &case["file"] {
+            Value::String(id) => vec![id.as_str()],
+            Value::Array(l) => l.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let wants: Vec<&str> = match &case["text"] {
+            Value::String(t) => vec![t.as_str()],
+            Value::Array(l) => l.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        for (id, want) in files.iter().zip(&wants) {
+            let text = named(id);
+            if text != *want {
+                wrong.push(format!("{said}: {id}'s file is\n{text}\nv2 wrote\n{want}"));
             }
         }
         // The files a batch made, as v2 writes new items.
@@ -2168,4 +2188,120 @@ async fn items_are_made_and_deleted_with_their_logs_and_runtime() {
         }
     }
     assert!(items.join("t6v7w8.md").exists(), "the CLI deleted nothing");
+}
+
+/// Moving where two siblings' keys leave no room (written by hand): the siblings are numbered
+/// again as v2 numbers them (what v2 gives on the same files: gn, nb, tn), each written whose key
+/// changes (CRLF kept), and the move logged. A list of changes logs the keys each gave. Any
+/// connection but the app's is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_with_no_room_numbers_the_siblings_again() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let m = read("m0n1p2").replace("\norder: t\n", "\norder: w\n");
+    std::fs::write(items.join("m0n1p2.md"), m).unwrap();
+    let log = |id: &str| -> Value {
+        let text = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
+        serde_json::from_str(text.lines().last().unwrap()).unwrap()
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let moved = c
+        .call_raw("item.move", json!({"item": "h7j8k9", "after": "m0n1p2"}))
+        .await
+        .unwrap();
+    let updated = c
+        .call_raw(
+            "items.update",
+            json!({"items": [{"item": "t6v7w8", "title": "Windows, again", "size": "s"}]}),
+        )
+        .await
+        .unwrap();
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let cli_move = cli
+        .call_raw("item.move", json!({"item": "h7j8k9", "before": "m0n1p2"}))
+        .await;
+    let cli_update = cli
+        .call_raw(
+            "items.update",
+            json!({"items": [{"item": "h7j8k9", "size": "L"}]}),
+        )
+        .await;
+    cli.close().await;
+    stop(c, &root).await;
+
+    assert_eq!(
+        (&moved["number"], &moved["rev"]),
+        (&json!("3.2"), &json!(2))
+    );
+    let key = |id: &str| {
+        let t = read(id);
+        let order = t
+            .lines()
+            .find_map(|l| l.strip_prefix("order: "))
+            .unwrap()
+            .to_string();
+        let rev = t
+            .lines()
+            .find_map(|l| l.strip_prefix("rev: "))
+            .unwrap()
+            .to_string();
+        (order.trim_end().to_string(), rev.trim_end().to_string())
+    };
+    assert_eq!(
+        (key("m0n1p2"), key("h7j8k9")),
+        (
+            ("gn".to_string(), "5".to_string()),
+            ("nb".to_string(), "2".to_string())
+        )
+    );
+    // t6v7w8 renumbered (tn, rev 3), then updated (rev 4).
+    assert_eq!(key("t6v7w8"), ("tn".to_string(), "4".to_string()));
+    let crlf = read("t6v7w8");
+    assert!(
+        !crlf.replace("\r\n", "").contains('\n'),
+        "CRLF kept: {crlf:?}"
+    );
+    assert!(
+        crlf.contains("\r\ntitle: \"Windows, again\"\r\n") && crlf.contains("\r\nsize: S\r\n"),
+        "{crlf:?}"
+    );
+    let l = log("h7j8k9");
+    assert_eq!(
+        (&l["by"], &l["kind"], &l["from"], &l["to"]),
+        (
+            &json!("user"),
+            &json!("move"),
+            &json!("d4e5f6"),
+            &json!("d4e5f6")
+        )
+    );
+    assert_eq!(updated["items"][0]["title"], "Windows, again");
+    let l = log("t6v7w8");
+    assert_eq!(
+        (&l["kind"], &l["fields"]),
+        (&json!("edit"), &json!(["title", "size"]))
+    );
+    for (got, code) in [
+        (cli_move, "item_move_ui_only"),
+        (cli_update, "items_update_ui_only"),
+    ] {
+        match got {
+            Err(LinkError::Hub {
+                code: c, detail, ..
+            }) => {
+                assert_eq!(c, Some(faustian_proto::ErrorCode::Refused));
+                assert_eq!(detail.unwrap()["code"], code);
+            }
+            other => panic!("{code}: {other:?}"),
+        }
+    }
+    assert_eq!(key("h7j8k9").0, "nb", "the CLI moved nothing");
 }

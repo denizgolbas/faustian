@@ -1709,6 +1709,9 @@ pub struct ItemsUpdateArgs {
     pub project: Option<String>,
     /// Changes: { item, title?, description?, appendDescription?, criteria?: [text], size?: S|M|L, flags?: [word] }.
     pub items: Vec<serde_json::Value>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.claim` arguments.
@@ -1963,6 +1966,9 @@ pub struct ItemMoveArgs {
     /// Put it after this sibling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.delete` arguments.
@@ -4726,6 +4732,7 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "items", kind: "array", required: true, cli: false, description: "Changes: { item, title?, description?, appendDescription?, criteria?: [text], size?: S|M|L, flags?: [word] }." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },
@@ -5051,6 +5058,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "parent", kind: "string", required: false, cli: false, description: "The new parent (the same by default)." },
             ArgInfo { name: "before", kind: "string", required: false, cli: false, description: "Put it before this sibling." },
             ArgInfo { name: "after", kind: "string", required: false, cli: false, description: "Put it after this sibling." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
     },

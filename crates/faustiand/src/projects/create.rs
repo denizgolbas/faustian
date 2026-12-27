@@ -14,8 +14,8 @@
 //! For now the Faustian app's only, as [`super::edit`]'s: refused in [`super::call`] to any other
 //! connection. v2's limits for an agent's batches come with v2's permissions.
 
-use super::edit::{flag_word, size_word, text};
-use super::model::{self, Entry, Item, Items};
+use super::edit::{flag_word, size_word, text, with_items};
+use super::model::{self, Entry, Item};
 use super::write::{self, bad_coded, failed};
 use super::{Project, Projects, frontmatter, start};
 use faustian_hub_wire::HubError;
@@ -64,19 +64,6 @@ fn count(list: Option<&Value>, depth: usize) -> Result<usize, HubError> {
         };
     }
     Ok(n)
-}
-
-/// The project as it is with `items` instead of its own (the batch made so far in it).
-fn with_items(p: &Project, items: Items) -> Project {
-    Project {
-        id: p.id.clone(),
-        dir: p.dir.clone(),
-        folder: p.folder.clone(),
-        personal: p.personal,
-        config: p.config.clone(),
-        runtime: p.runtime.clone(),
-        items,
-    }
 }
 
 /// One new item's file and what it says.

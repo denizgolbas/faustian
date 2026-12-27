@@ -1756,7 +1756,7 @@
     "op": "item.edit",
     "args": {
       "item": "d4e5f6",
-      "description": "  New words.\n\nTwo paragraphs.  ",
+      "description": "  New words.\n\nTwo paragraphs.",
       "criteria": [
         "One",
         {
@@ -2151,5 +2151,274 @@
       "item": "nothing here"
     },
     "error": "no item nothing here"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "g0al00",
+      "parent": "d4e5f6"
+    },
+    "error": "the project's goal cannot be moved"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "d4e5f6",
+      "parent": "t6v7w8"
+    },
+    "error": "an item cannot move under itself"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "d4e5f6",
+      "parent": "d4e5f6"
+    },
+    "error": "an item cannot move under itself"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "a1b2c3",
+      "before": "t6v7w8"
+    },
+    "error": "before: not a sibling there"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "a1b2c3",
+      "after": "nothing here"
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "nothing here"
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "Loop b",
+      "before": "Draft child"
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "@ID7@",
+      "number": "3.4",
+      "title": "Loop b",
+      "status": "todo",
+      "flags": [],
+      "rev": 2,
+      "draft": true
+    },
+    "file": "@ID7@",
+    "text": "---\nid: @ID7@\nparent: d4e5f6\norder: x\ntitle: Loop b\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\n---\n"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "Draft child",
+      "parent": "Second new"
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "@ID5@",
+      "number": "5.1",
+      "title": "Draft child",
+      "status": "todo",
+      "flags": [],
+      "rev": 2,
+      "draft": true
+    },
+    "file": "@ID5@",
+    "text": "---\nid: @ID5@\nparent: @ID4@\norder: \"n\"\ntitle: Draft child\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\n---\n"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "d4e5f6",
+      "after": "Second new"
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "d4e5f6",
+      "number": "5",
+      "title": "Hub: projects service, edited",
+      "status": "running",
+      "flags": [
+        "needs-design",
+        "risky",
+        "p1"
+      ],
+      "rev": 10
+    },
+    "file": "d4e5f6",
+    "text": "---\nid: d4e5f6\nparent: g0al00\norder: zw\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [needs-design, risky, p1]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 10\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n"
+  },
+  {
+    "op": "item.move",
+    "args": {
+      "item": "Draft child"
+    },
+    "data": {
+      "project": "fixt01",
+      "id": "@ID5@",
+      "number": "4.1",
+      "title": "Draft child",
+      "status": "todo",
+      "flags": [],
+      "rev": 3,
+      "draft": true
+    },
+    "file": "@ID5@",
+    "text": "---\nid: @ID5@\nparent: @ID4@\norder: \"n\"\ntitle: Draft child\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 3\n---\n"
+  },
+  {
+    "op": "items.update",
+    "args": {
+      "items": "x"
+    },
+    "error": "items must be a list"
+  },
+  {
+    "op": "items.update",
+    "args": {
+      "items": [
+        5
+      ]
+    },
+    "error": "every change must be an object"
+  },
+  {
+    "op": "items.update",
+    "args": {
+      "items": [
+        {
+          "item": "nothing here"
+        }
+      ]
+    },
+    "error": "no item nothing here"
+  },
+  {
+    "op": "items.update",
+    "args": {
+      "items": [
+        {
+          "item": "d4e5f6",
+          "title": "  ",
+          "appendDescription": " More words. ",
+          "flags": [
+            "Updated"
+          ],
+          "size": "l",
+          "zzz": 1
+        },
+        {
+          "item": "g0al00",
+          "criteria": [
+            "Everything is read",
+            {
+              "text": "and written",
+              "done": true
+            }
+          ],
+          "description": "The goal."
+        },
+        {
+          "item": "Second new",
+          "title": "Second, renamed",
+          "appendDescription": "First words."
+        },
+        {
+          "item": "d4e5f6",
+          "size": ""
+        }
+      ]
+    },
+    "data": {
+      "items": [
+        {
+          "project": "fixt01",
+          "id": "d4e5f6",
+          "number": "5",
+          "title": "Hub: projects service, edited",
+          "status": "running",
+          "flags": [
+            "updated"
+          ],
+          "rev": 11
+        },
+        {
+          "project": "fixt01",
+          "id": "g0al00",
+          "number": "",
+          "title": "The goal, edited",
+          "status": "todo",
+          "flags": [],
+          "rev": 5
+        },
+        {
+          "project": "fixt01",
+          "id": "@ID4@",
+          "number": "4",
+          "title": "Second, renamed",
+          "status": "todo",
+          "flags": [],
+          "rev": 3
+        },
+        {
+          "project": "fixt01",
+          "id": "d4e5f6",
+          "number": "5",
+          "title": "Hub: projects service, edited",
+          "status": "running",
+          "flags": [
+            "updated"
+          ],
+          "rev": 12
+        }
+      ]
+    },
+    "file": [
+      "d4e5f6",
+      "g0al00",
+      "@ID4@"
+    ],
+    "text": [
+      "---\nid: d4e5f6\nparent: g0al00\norder: zw\ntitle: \"Hub: projects service, edited\"\nstatus: running\nflags: [updated]\nowner: agent Worker (d4e5f6)\nbranch: item/d4e5f6\ncreatedBy: agent Planner\ncreated: 2026-12-24T10:24:03Z\nupdated: @NOW@\nrev: 12\ntool: claude\n---\nNew words.\n\nTwo paragraphs.\n\nMore words.\n",
+      "---\nid: g0al00\norder: \"n\"\ntitle: \"The goal, edited\"\nstatus: todo\nflags: []\nowner: user\ncreatedBy: Planner\ncreated: 2026-12-23T20:03:58Z\nupdated: @NOW@\nrev: 5\naccount: example-account\neffort: medium\nmode: plan\nmodel: opus\ntool: claude\n---\nThe goal.\n\n## Acceptance\n\n- [ ] Everything is read\n- [x] and written\n",
+      "---\nid: @ID4@\nparent: g0al00\norder: zt\ntitle: \"Second, renamed\"\nstatus: todo\nflags: []\nowner: user\nblockedBy: [@ID1@, d4e5f6]\ncreatedBy: user\ncreated: @NOW@\nupdated: @NOW@\nrev: 3\n---\nFirst words.\n"
+    ]
+  },
+  {
+    "op": "items.update",
+    "args": {
+      "items": [
+        {
+          "item": "Loop a"
+        }
+      ]
+    },
+    "data": {
+      "items": [
+        {
+          "project": "fixt01",
+          "id": "@ID6@",
+          "number": "5.5",
+          "title": "Loop a",
+          "status": "todo",
+          "flags": [],
+          "rev": 3,
+          "draft": true
+        }
+      ]
+    },
+    "file": "@ID6@",
+    "text": "---\nid: @ID6@\nparent: d4e5f6\norder: z\ntitle: Loop a\nstatus: todo\nflags: []\nowner: user\nblockedBy: [@ID7@]\ncreatedBy: user\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 3\n---\n"
   }
 ]
