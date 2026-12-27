@@ -47,6 +47,7 @@ pub mod reach;
 pub mod reach_file;
 pub mod search;
 pub mod signins;
+pub mod sleep;
 pub mod store;
 pub mod subagents;
 pub mod team;

@@ -73,6 +73,10 @@
 //! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
 //! process works in (`/private/var/…` on macOS where the folder was given as `/var/…`), as
 //! Claude's adapter says it.
+//! One containing "spawn-child" leaves a process of its own running under it (itself, with
+//! `--linger`: it waits 20 s and ends; its pid in `child.pid`, in a scratch folder only), as a
+//! background shell does. One containing "schedule-wakeup" calls ScheduleWakeup (delaySeconds
+//! 600, completed), a timer inside the agent.
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -149,6 +153,11 @@ fn config_options(mode: &str, model: &str, effort: &str) -> Value {
 }
 
 fn main() {
+    // The process "spawn-child" leaves behind.
+    if std::env::args().nth(1).as_deref() == Some("--linger") {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        return;
+    }
     let here = std::env::current_dir().unwrap_or_default();
     if here.to_string_lossy().contains("exit-at-start") || here.join("exit-at-start").exists() {
         eprintln!("Error: Cannot find module '@anthropic-ai/claude-agent-sdk'");
@@ -611,6 +620,30 @@ fn main() {
                         "rawInput": {"file_path": "/work/notes.md", "old_string": "old", "new_string": "new"},
                         "locations": [{"path": "/work/notes.md", "line": 2}],
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
+                    );
+                }
+                if cue.contains("spawn-child")
+                    && let Ok(me) = std::env::current_exe()
+                    && let Ok(mut child) = std::process::Command::new(me)
+                        .arg("--linger")
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                {
+                    write_in_scratch(
+                        &here.to_string_lossy(),
+                        "child.pid",
+                        &child.id().to_string(),
+                    );
+                    // Reaped once it ends, so it does not stay under the stub as a zombie.
+                    std::thread::spawn(move || child.wait());
+                }
+                if cue.contains("schedule-wakeup") {
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_wake", "title": "ScheduleWakeup",
+                        "kind": "other", "status": "completed", "_meta": {"claudeCode": {"toolName": "ScheduleWakeup"}},
+                        "rawInput": {"delaySeconds": 600, "reason": "check again"}}),
                     );
                 }
                 if cue.contains("edit-here") {

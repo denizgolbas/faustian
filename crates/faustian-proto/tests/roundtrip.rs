@@ -443,6 +443,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     );
     let rows = serde_json::json!([{"key": "hub:1", "nickname": "Notes", "state": "idle", "sleeping": true}]);
     assert_eq!(check_data("chats.history", Some(&rows)), "");
+    // An idle chat asleep (chats.sleepAfterMinutes) is a row as any other: its key, state, sleeping.
+    let asleep: ChatSummary = serde_json::from_value(rows[0].clone()).unwrap();
+    assert_eq!(
+        (asleep.state.as_str(), asleep.sleeping),
+        ("idle", Some(true))
+    );
     // A chat stopped by the usage limit says when it opens again.
     let row = serde_json::json!({"key": "hub:1", "nickname": "Notes", "state": "idle",
         "outcome": "limit", "resetsAt": 1767225600000u64, "subagents": 2,
