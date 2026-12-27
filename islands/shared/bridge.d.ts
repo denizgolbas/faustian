@@ -454,6 +454,7 @@ export interface HostToPage {
   "term.output": TermBytes;
   "term.reset": TermReset;
   "term.state": TermState;
+  "term.give": Empty;
   "term.tabs": TermTabs;
   "term.ask": TermAsk;
   "test.query": TestSelector;

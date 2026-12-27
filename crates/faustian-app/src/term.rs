@@ -325,6 +325,10 @@ fn ended_badly(exit: &Value) -> bool {
 /// `chat.insert`, which the chat's page adds to its message box and never sends. Not the drawer's.
 pub const TO_CHAT: &str = "chat.insert";
 
+/// What the window tells the drawer's page on ⌘L (`agent.give`) while the terminal has the
+/// keyboard: the error band's "Hatayı ajana ver", when it shows one.
+pub const GIVE: &str = "term.give";
+
 /// A terminal's lines as they may go to a chat: the home folder's full path said as `~`, and
 /// the value of each environment variable whose name looks secret (a token, key, secret,
 /// password, credential) said as its name, `$NAME`.

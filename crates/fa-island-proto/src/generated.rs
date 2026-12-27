@@ -144,6 +144,7 @@ pub const MESSAGES: &[Message] = &[
     Message { t: "term.input", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermInput", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
     Message { t: "term.resize", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermSize", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The page's emulator fits a new size (cells)." },
     Message { t: "term.restart", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The program ended and the user asked for a new terminal." },
+    Message { t: "term.give", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "⌘L (agent.give) while the terminal has the keyboard: the page gives the error to an agent (term.toChat) when its error band shows; else nothing." },
     Message { t: "term.toChat", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermText", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "Give the error to an agent: the selected lines, or the last 100, as a fenced block with a heading. The host puts it in the message box of the chat in front (chat.insert), with no full home path and no secret-looking environment value; nothing is sent by itself." },
     Message { t: "term.rerun", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab." },
     Message { t: "term.tabs", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermTabs", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The drawer's tabs: the terminals it can show, in the hub's order, and the shown one." },
@@ -248,6 +249,7 @@ pub mod t {
     pub const TERM_INPUT: &str = "term.input";
     pub const TERM_RESIZE: &str = "term.resize";
     pub const TERM_RESTART: &str = "term.restart";
+    pub const TERM_GIVE: &str = "term.give";
     pub const TERM_TO_CHAT: &str = "term.toChat";
     pub const TERM_RERUN: &str = "term.rerun";
     pub const TERM_TABS: &str = "term.tabs";
@@ -1566,6 +1568,8 @@ pub enum HostToPage {
     TermReset(body::TermReset),
     /// `term.state`.
     TermState(body::TermState),
+    /// `term.give`.
+    TermGive(body::Empty),
     /// `term.tabs`.
     TermTabs(body::TermTabs),
     /// `term.ask`.
@@ -1606,6 +1610,7 @@ impl HostToPage {
             "term.output" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermOutput),
             "term.reset" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermReset),
             "term.state" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermState),
+            "term.give" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermGive),
             "term.tabs" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermTabs),
             "term.ask" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermAsk),
             "test.query" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestQuery),
@@ -1640,6 +1645,7 @@ impl HostToPage {
             Self::TermOutput(_) => "term.output",
             Self::TermReset(_) => "term.reset",
             Self::TermState(_) => "term.state",
+            Self::TermGive(_) => "term.give",
             Self::TermTabs(_) => "term.tabs",
             Self::TermAsk(_) => "term.ask",
             Self::TestQuery(_) => "test.query",
@@ -1673,6 +1679,7 @@ impl HostToPage {
             Self::TermOutput(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermReset(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermState(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermGive(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermTabs(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermAsk(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestQuery(b) => serde_json::to_value(b).expect("a body serializes"),

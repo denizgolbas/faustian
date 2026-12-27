@@ -83,6 +83,7 @@ const MESSAGES = {
   "term.input": {"dir":"p2h","req":false,"body":"TermInput","objectBody":true,"maxBytes":1048576},
   "term.resize": {"dir":"p2h","req":false,"body":"TermSize","objectBody":true,"maxBytes":1048576},
   "term.restart": {"dir":"p2h","req":false,"body":"Empty","objectBody":true,"maxBytes":1048576},
+  "term.give": {"dir":"h2p","req":false,"body":"Empty","objectBody":true,"maxBytes":1048576},
   "term.toChat": {"dir":"p2h","req":false,"body":"TermText","objectBody":true,"maxBytes":1048576},
   "term.rerun": {"dir":"p2h","req":false,"body":"Empty","objectBody":true,"maxBytes":1048576},
   "term.tabs": {"dir":"h2p","req":false,"body":"TermTabs","objectBody":true,"maxBytes":1048576},
