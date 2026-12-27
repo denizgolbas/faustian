@@ -1009,6 +1009,9 @@ impl Hub {
                 match detail.get("code").and_then(Value::as_str) {
                     Some("nickname_taken") => Notice::new("nickname_taken", args, e.message),
                     Some("nickname_too_long") => Notice::new("nickname_too_long", args, e.message),
+                    Some("account_parallel_full") => {
+                        Notice::new("account_parallel_full", args, e.message)
+                    }
                     _ => Notice::new(
                         "team_start_failed",
                         json!({"error": e.message}),
