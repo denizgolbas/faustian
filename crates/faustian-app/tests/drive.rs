@@ -9907,6 +9907,126 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
     r.end(steps, "quit");
 }
 
+/// Six chats side by side, each on its own account (F-CHAT-5): six accounts signed in under the
+/// test's own root, a chat started on each and put beside the others (⌘\), the grid lays out six
+/// panes, each drawn; in each pane its chat's agent says the account folder it runs with (the
+/// stand-in's "account?"), six different ones, and the hub has each chat on its account.
+#[test]
+fn six_chats_side_by_side_each_run_on_their_own_account() {
+    const ACCOUNTS: [&str; 6] = [
+        "claude", "claude-2", "claude-3", "claude-4", "claude-5", "claude-6",
+    ];
+    let s = Scratch::new();
+    for account in ACCOUNTS {
+        s.sign_in(account);
+    }
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        opening_size(&r)?;
+        // Every pane live (`ui.liveIslands` is 4 by default).
+        r.call("limits.set", json!({"key": "ui.liveIslands", "value": 6}))?;
+        let ready = r.event("hub_ready", 0)?;
+        assert_eq!(ready["accounts"], json!(ACCOUNTS), "{ready}");
+        let keys = if cfg!(target_os = "macos") {
+            "cmd-\\"
+        } else {
+            "ctrl-\\"
+        };
+        let mut chats = Vec::new();
+        for (n, account) in ACCOUNTS.into_iter().enumerate() {
+            let after = r.seq()?;
+            r.call("chat.start", json!({ "account": account }))?;
+            let chat = r.event("chat_started", after)?["chat"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            r.event("chat_ready", after)?;
+            send(&r, "account?")?;
+            drawn(&r, &format!("[account={account}]"))?;
+            chats.push((chat, account));
+            if n == 0 {
+                continue;
+            }
+            // ⌘\: the one shown before gets a pane beside it.
+            let after = r.seq()?;
+            r.call("key", json!({ "keys": keys }))?;
+            let side = r.event("chat_side", after)?;
+            assert_eq!(
+                side["panes"].as_array().map(Vec::len),
+                Some(n + 1),
+                "{side}"
+            );
+            // Its page is ready again where it goes.
+            if !side["chat"].is_null() {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_ready", "after": after}, "timeout_ms": 20000}),
+                )?;
+            }
+        }
+        // The page lays the six out, each drawn.
+        let mut at = 0;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": 20000}),
+            )?;
+            let slots = &got["event"]["data"]["slots"];
+            if slots
+                .as_array()
+                .is_some_and(|s| s.len() == 6 && s.iter().all(|x| !x.is_null()))
+            {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        // In each pane's page, the account its agent runs with: six different ones.
+        let mut seen = Vec::new();
+        for island in ["chat", "side", "side:2", "side:3", "side:4", "side:5"] {
+            let log = r
+                .call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "#log", "text": "[account=",
+                        "timeout_ms": 20000}),
+                )
+                .map_err(|e| format!("{island}: {e}"))?;
+            let text = log["text"].as_str().unwrap_or_default();
+            let account = text
+                .split("[account=")
+                .nth(1)
+                .and_then(|t| t.split(']').next())
+                .unwrap_or_default()
+                .to_string();
+            assert_eq!(
+                text.matches("[account=").count(),
+                1,
+                "{island}: one chat's answer: {text}"
+            );
+            seen.push(account);
+        }
+        seen.sort();
+        assert_eq!(seen, ACCOUNTS, "each pane on its own account");
+        let hub = s.client(&rt);
+        let listed = rt.block_on(hub.call_raw("chats.list", json!({})));
+        rt.block_on(hub.close());
+        let listed = listed.map_err(|e| e.to_string())?;
+        for (chat, account) in &chats {
+            let row = listed
+                .as_array()
+                .and_then(|a| a.iter().find(|c| c["key"] == json!(chat)).cloned())
+                .unwrap_or_default();
+            assert_eq!(row["account"], json!(account), "{row}");
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// More panes than `ui.liveIslands` (here 2, set as the limit registry will): the one used
 /// longest ago sleeps. Its picture is taken, its page saves its draft, its web view goes, and its
 /// place shows the picture with "duraklatıldı" (the window's own layer draws it). ⌥⌘→ shows it: it
