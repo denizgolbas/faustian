@@ -14,6 +14,11 @@
 //! it was. A file that is there but cannot be read as a list is not written over. Unlike v2,
 //! nothing of the user's own Claude Code folder (its settings and skills) is linked into the new
 //! one: the hub does not touch the home's `~/.claude`.
+//!
+//! `accounts.remove` ([`remove`]) takes an account away as v2's Kaldır does: its folder, then its
+//! card. Only `<root>/accounts/<id>`: an id that is not a plain folder name is refused, and a link
+//! there is removed itself, never what it names. Unlike v2, the folder is deleted, not put in the
+//! system's trash.
 
 use serde_json::{Value, json};
 use std::io::{self, Write as _};
@@ -146,6 +151,61 @@ pub fn add(root: &Path, label: &str) -> Result<String, AddError> {
     faustian_hub_life::paths::ensure_private_dir(&root.join("accounts")).map_err(AddError::Io)?;
     faustian_hub_life::paths::ensure_private_dir(&dir).map_err(AddError::Io)?;
     Ok(id)
+}
+
+/// Why `accounts.remove` did not remove.
+#[derive(Debug)]
+pub enum RemoveError {
+    /// Not a plain folder name (`..`, a path, a character an id has not).
+    BadId,
+    /// No folder and no Claude card has the id.
+    NotFound,
+    /// `accounts.json` is there but is not a list one can read.
+    Unreadable,
+    Io(io::Error),
+}
+
+/// Removes account `id`: its folder `<root>/accounts/<id>` (a link there is removed itself, never
+/// what it names: v2's folder of the account, say; a real folder with all in it, links inside
+/// it removed as links), then its card. Every other card is kept as it was.
+pub fn remove(root: &Path, id: &str) -> Result<(), RemoveError> {
+    if faustian_agent::check_account(id).is_err() || id.starts_with('.') {
+        return Err(RemoveError::BadId);
+    }
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut cards = read(root).map_err(|()| RemoveError::Unreadable)?;
+    let own = |c: &Value| {
+        c["id"].as_str() == Some(id) && c["tool"].as_str().is_none_or(|t| t == "claude")
+    };
+    let dir = root.join("accounts").join(id);
+    let meta = dir.symlink_metadata();
+    if meta.is_err() && !cards.iter().any(own) {
+        return Err(RemoveError::NotFound);
+    }
+    if let Ok(m) = meta {
+        if m.file_type().is_symlink() {
+            unlink(&dir).map_err(RemoveError::Io)?;
+        } else if m.is_dir() {
+            std::fs::remove_dir_all(&dir).map_err(RemoveError::Io)?;
+        } else {
+            std::fs::remove_file(&dir).map_err(RemoveError::Io)?;
+        }
+    }
+    let before = cards.len();
+    cards.retain(|c| !own(c));
+    if cards.len() != before {
+        let body = serde_json::to_vec_pretty(&cards).map_err(|e| RemoveError::Io(e.into()))?;
+        write(root, &body).map_err(RemoveError::Io)?;
+    }
+    Ok(())
+}
+
+/// Removes the link `path` itself. On Windows a link to a folder is removed as a folder.
+fn unlink(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if cfg!(windows) => std::fs::remove_dir(path).map_err(|_| e),
+        r => r,
+    }
 }
 
 /// Writes `<root>/accounts.json` as a 0600 file, through a temporary file and a rename.
@@ -334,6 +394,77 @@ mod tests {
         );
         assert_eq!(rows[3], row("codex-also"), "another tool's card");
         assert_eq!(rows[4], row("claude-none"), "no card");
+    }
+
+    /// Kaldır: the folder with all in it, then the card, the other cards as they were; a link
+    /// there is removed itself and what it names is left; what is not a plain folder name, or
+    /// not there, is refused and nothing is removed.
+    #[test]
+    fn an_account_is_removed_and_only_its_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("h");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(outside.join("kept")).unwrap();
+        std::fs::write(outside.join("kept/file"), "x").unwrap();
+        let kept = json!({"id": "codex-default", "tool": "codex", "label": "Codex", "extra": 1});
+        faustian_hub_life::paths::ensure_private_dir(&root).unwrap();
+        std::fs::write(root.join(FILE), serde_json::to_vec(&json!([kept])).unwrap()).unwrap();
+        add(&root, "Work").unwrap();
+        let work = root.join("accounts/claude-work");
+        std::fs::create_dir_all(work.join("projects")).unwrap();
+        std::fs::write(work.join(".claude.json"), "{}").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.join("kept"), work.join("projects/shared")).unwrap();
+
+        remove(&root, "claude-work").unwrap();
+        assert!(!work.exists(), "the folder and all in it");
+        assert_eq!(
+            entries(&root),
+            vec![kept.clone()],
+            "its card; the other as it was"
+        );
+        assert!(
+            outside.join("kept/file").exists(),
+            "a link inside: removed as a link"
+        );
+
+        // A link where the folder is: the link goes, what it names stays.
+        #[cfg(unix)]
+        {
+            let linked = root.join("accounts/claude-v2");
+            std::os::unix::fs::symlink(&outside, &linked).unwrap();
+            remove(&root, "claude-v2").unwrap();
+            assert!(linked.symlink_metadata().is_err(), "the link");
+            assert!(outside.join("kept/file").exists(), "not what it names");
+        }
+
+        for bad in ["..", ".", "../outside", "/tmp", "a/b", ".hidden", ""] {
+            assert!(
+                matches!(remove(&root, bad), Err(RemoveError::BadId)),
+                "{bad:?}"
+            );
+        }
+        assert!(outside.join("kept/file").exists());
+        assert!(matches!(
+            remove(&root, "claude-none"),
+            Err(RemoveError::NotFound)
+        ));
+        assert!(
+            matches!(remove(&root, "codex-default"), Err(RemoveError::NotFound)),
+            "another tool's card is not ours"
+        );
+        assert_eq!(entries(&root), vec![kept]);
+
+        add(&root, "Home").unwrap();
+        std::fs::write(root.join(FILE), "{not a list").unwrap();
+        assert!(matches!(
+            remove(&root, "claude-home"),
+            Err(RemoveError::Unreadable)
+        ));
+        assert!(
+            root.join("accounts/claude-home").is_dir(),
+            "nothing removed"
+        );
     }
 
     #[test]

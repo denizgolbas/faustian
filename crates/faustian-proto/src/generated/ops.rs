@@ -1037,6 +1037,21 @@ pub struct AccountsAddData {
     pub account: serde_json::Map<String, serde_json::Value>,
 }
 
+/// `accounts.remove` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsRemoveArgs {
+    /// The account's id (accounts.list id).
+    pub id: String,
+}
+
+/// `accounts.remove` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountsRemoveData {
+    pub id: String,
+    /// true
+    pub removed: bool,
+}
+
 /// `usage.history` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UsageHistoryArgs {
@@ -3828,6 +3843,27 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "label", kind: "string", required: true, cli: false, description: "Its name (trimmed, one line, at most 40 characters; not empty)." },
             ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "Its tool: claude (the only one so far; claude when not given)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "accounts.remove",
+        area: "accounts",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the accounts page's Kaldır only, after the app asked"),
+        description: "Removes an account, as Faustian 2's Kaldır does once the user said yes (the app asks): its folder accounts/<id> in the data root with all in it, then its card in accounts.json (the other cards as they were), then accounts.changed. Only that folder: an id that is not a plain folder name (.., a path) is BAD_ARGS, and where the folder is a link (to Faustian 2's folder of the account, say) the link is removed and what it names is left. Unlike v2 the folder is deleted, not put in the system's trash. An account none has is NOT_FOUND. A refusal carries detail {code, args}: account_busy {id, chats} (CONFLICT: chats of the account are not closed; close them first, as their next turn would make its folder again); accounts_file_unreadable {file} (REFUSED: accounts.json is there but is not a list of accounts; nothing is removed).",
+        args: &[
+            ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
         ],
         has_data: true,
     },

@@ -902,6 +902,32 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
         list.description
             .contains("Faustian 2 card's (accounts.json")
     );
+    // Kaldır: only a plain id; the refusals say why.
+    let remove = op("accounts.remove").unwrap();
+    assert!(remove.description.contains("account_busy {id, chats}"));
+    assert!(
+        remove
+            .description
+            .contains("the link is removed and what it names is left")
+    );
+    assert_eq!(
+        check_args(
+            "accounts.remove",
+            Some(&serde_json::json!({"id": "claude-work"}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args("accounts.remove", Some(&serde_json::json!({}))),
+        ""
+    );
+    assert_eq!(
+        check_data(
+            "accounts.remove",
+            Some(&serde_json::json!({"id": "claude-work", "removed": true}))
+        ),
+        ""
+    );
     // "Hesap ekle": a Claude account of its own; its row back.
     let add = op("accounts.add").unwrap();
     assert!(add.description.contains("account_exists {id}"));
