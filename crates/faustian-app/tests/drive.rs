@@ -301,6 +301,18 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
+/// drawn it, as a user waits for it to show: a slow machine draws the shell's chats view a moment
+/// after the chat's page is ready (no element yet, on the CI's).
+fn go_to(r: &Run, route: &str) -> Result<Value, String> {
+    let sel = format!("#root .ajan .fa-place[data-route=\"{route}\"]");
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": sel, "timeout_ms": 20000}),
+    )?;
+    r.call("island.click", json!({"island": "shell", "selector": sel}))
+}
+
 /// Waits until the chat page's transcript holds `text`; the transcript.
 fn drawn(r: &Run, text: &str) -> Result<String, String> {
     let drawn = r
@@ -2058,11 +2070,7 @@ fn the_historys_search_finds_a_closed_chat_by_what_its_agent_said() {
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("it is not closed: {e}"))?;
-        r.call(
-            "island.click",
-            json!({"island": "shell",
-                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         in_shell("#root .hs-list .items", "merhaba")?;
         // "echo" is in the agent's answer only: not the chat's title or name.
         r.call(
@@ -2127,16 +2135,7 @@ fn the_historys_period_filters_its_list_and_draws_no_figures_it_does_not_have() 
         };
         let hepsi =
             || shell("return document.querySelector('#root .hs-list .flt > span').textContent;");
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan button.fa-place[data-route=\"history\"]",
-                "timeout_ms": 20000}),
-        )?;
-        r.call(
-            "island.click",
-            json!({"island": "shell",
-                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         // 7 days at first.
         listed(json!(["bugünkü iş"]))?;
         assert_eq!(hepsi()?, "Hepsi · 1");
@@ -4040,11 +4039,7 @@ fn a_notice_that_no_longer_holds_is_not_shown() {
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .list .it button.x"}),
         )?;
-        r.call(
-            "island.click",
-            json!({"island": "shell",
-                "selector": "#root .ajan button.fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .hs-list .items .hc", "timeout_ms": 20000}),
@@ -10248,10 +10243,7 @@ fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
         )?;
 
         // A turn that says the use; the accounts are read again as it ends.
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"chat\"]"}),
-        )?;
+        go_to(&r, "chat")?;
         send(&r, "rate-windows")?;
         drawn(&r, "echo: rate-windows")?;
         accounts()?;
@@ -10339,10 +10331,7 @@ fn the_rail_has_the_places_the_projects_the_use_and_the_hub() {
             json!([false, "fa-hub lost", "hizmet bağlantısı koptu"])
         );
         // "Geçmiş" opens the history.
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"history\"]"}),
-        )?;
+        go_to(&r, "history")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .hs", "timeout_ms": 20000}),
@@ -10671,10 +10660,7 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         let said = r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj .fa-pj-empty h3",
@@ -10940,10 +10926,7 @@ fn the_projects_view_follows_an_items_file_changed_by_hand() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         r.call(
             "island.wait_for",
@@ -11022,10 +11005,7 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         r.call(
             "island.wait_for",
@@ -11233,12 +11213,7 @@ fn the_projects_detail_starts_an_items_agent_in_its_own_worktree() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        let projects = || {
-            r.call(
-                "island.click",
-                json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-            )
-        };
+        let projects = || go_to(&r, "projects");
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
         let pick = || -> Result<(), String> {
@@ -11497,10 +11472,7 @@ fn the_projects_place_shows_a_project_the_hub_reads_from_its_files() {
     let steps = (|| {
         open_chat(&r)?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": "#root .ajan .fa-place[data-route=\"projects\"]"}),
-        )?;
+        go_to(&r, "projects")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan.fa-pjpage .fa-pj",
