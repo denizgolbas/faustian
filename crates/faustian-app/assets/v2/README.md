@@ -133,3 +133,7 @@ again. v2 itself (`main`) is not touched.
   "Task" or "Agent", by its name or, with no name, a `think` call titled so) has its own verb,
   "Alt ajan başlattı" / "Started a subagent" (`vSubagentStart`), and its description, not the
   tool's name: v2 drew it as "Düşündü Task".
+- `steps.js` and `strings.json`, a tool's step says how long it took at its end (`.t`, the hub's
+  `endedAt` less the item's `time`): "0,3 sn", "12 sn", "2 dk 5 sn", "<0,1 sn" for less
+  (`tookSec`, `tookMin`; "0.3 s" in English); nothing while it runs or for an item from before
+  the hub said `endedAt`. `chat-pane.css` puts it at the line's right end, as design/ does.
