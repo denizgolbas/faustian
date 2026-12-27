@@ -9,7 +9,8 @@
 //!
 //! With `FAUSTIAN_LOOK_DIR` set, the window before and after ⌃` is saved there
 //! (`term-0-before.png`, `term-1-after.png`), and before the app closes and after it opens
-//! again (`term-2-before-restart.png`, `term-3-after-restart.png`).
+//! again (`term-2-before-restart.png`, `term-3-after-restart.png`), and before and after
+//! "Giriş yap" (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`).
 
 #![cfg(target_os = "macos")]
 
@@ -495,6 +496,91 @@ fn only_the_hub_answers_the_programs_queries() {
             "a fresh xterm.js answers these: {}",
             got[1]
         );
+        Ok(())
+    });
+}
+
+/// "Giriş yap" in the new agent dialog, for an account that is not signed in: the drawer opens
+/// on a terminal of its own for the sign-in (titled "Giriş · claude"), with the keyboard; once
+/// its shell has drawn its prompt, the hub's sign-in command is typed there once (not echoed
+/// again before the prompt) and run: the shell's next `$?` is the command's 0. (`claude` is the
+/// test's stand-in file, which does nothing; the hub finds programs in the test's folders only.)
+/// With `FAUSTIAN_LOOK_DIR` set, the window before "Giriş yap" and after it is saved there
+/// (`term-4-before-sign-in.png`, `term-5-after-sign-in.png`).
+#[test]
+fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
+    let s = Scratch::new();
+    std::fs::create_dir_all(s.home().join("accounts").join("claude")).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    // The shell's prompt is a plain one from the start (the system's start file puts the
+    // machine's and the user's names in it): the app types before the test could change it.
+    let rc = s.dir.path().join("shrc");
+    std::fs::write(&rc, "PS1='$ '\n").unwrap();
+    let mut env: Vec<(&str, String)> = quiet_shell(&s)
+        .into_iter()
+        .filter(|(k, _)| *k != "ENV")
+        .collect();
+    env.push(("ENV", rc.display().to_string()));
+    // No stand-in agent: what an agent runs on stands installed in the test's own folders, so
+    // that only the sign-in is missing.
+    env.push(("FAUSTIAN_TEST_ACP", String::new()));
+    for (k, v) in s.tools() {
+        env.push((k, v.to_string_lossy().into_owned()));
+    }
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        d.new_agent()?;
+        d.there("shell", ".na-modal textarea.txt")?;
+        let find = "[...document.querySelectorAll('.na-modal .foot button')]\
+             .find((b) => b.textContent.trim() === 'Giriş yap')";
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": WAIT_MS,
+                   "until": format!("return ({find}) ? true : null;")}),
+        )
+        .map_err(|e| format!("the dialog has no \"Giriş yap\": {e}"))?;
+        look(d, &dir, "term-4-before-sign-in.png", false)?;
+        let t = d.last_seq()?;
+        d.shell(&format!(
+            "const b = {find}; b.focus(); b.click(); return true;"
+        ))?;
+        d.event("sign_in", t)?;
+        d.event("drawer", t)?;
+        d.event("term_ready", t)?;
+        d.owner(t, "term")?;
+        in_term(d, WATCH_JS)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "term", "selector": "#title", "text": "Giriş · claude",
+                   "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("the drawer does not show the sign-in's terminal: {e}"))?;
+        shows(d, "CLAUDE_CONFIG_DIR=")?;
+        // The command is done once the shell's prompt is back, alone on its line.
+        line(d, "^\\$\\s*$")?;
+        run(d, "echo \"ran-$?\"")?;
+        let text = line(d, "^ran-\\d+$")?;
+        assert!(
+            text.lines().any(|l| l == "ran-0"),
+            "the command ran, with the stand-in's 0: {text}"
+        );
+        assert_eq!(
+            text.matches("CLAUDE_CONFIG_DIR=").count(),
+            1,
+            "the command is typed once, after the prompt: {text}"
+        );
+        let user = std::env::var("USER").unwrap_or_default();
+        assert!(
+            user.is_empty() || !text.contains(&user),
+            "the picture would show the machine's user name"
+        );
+        look(d, &dir, "term-5-after-sign-in.png", true)?;
         Ok(())
     });
 }
