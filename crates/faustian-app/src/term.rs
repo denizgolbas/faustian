@@ -252,8 +252,8 @@ pub fn pick(list: &Value) -> Option<(String, String)> {
 }
 
 /// `term.tabs` for the page from a `term.list` answer: the user's terminals and the sign-ins',
-/// in the hub's order (the bridge's first 64), each with its title and whether its program
-/// ended; `shown` is the one the drawer shows.
+/// in the hub's order (the bridge's first 64), each with its title, whether its program
+/// ended and whether with an error ([`ended_badly`]); `shown` is the one the drawer shows.
 pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
     let tabs: Vec<Value> = list["terms"]
         .as_array()
@@ -262,11 +262,15 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
                 .filter(|t| t["purpose"] == "user" || t["purpose"] == "signin")
                 .take(64)
                 .map(|t| {
-                    json!({
+                    let mut tab = json!({
                         "term": t["term"],
                         "title": t["title"],
                         "ended": t.get("exit").is_some_and(|e| !e.is_null()),
-                    })
+                    });
+                    if ended_badly(&t["exit"]) {
+                        tab["failed"] = json!(true);
+                    }
+                    tab
                 })
                 .collect()
         })
@@ -304,6 +308,14 @@ fn asks(list: Option<&Value>, term: &str) -> Option<Envelope> {
         b["program"] = json!(program.chars().take(64).collect::<String>());
     }
     Some(Envelope::event("term.ask", Some(b)))
+}
+
+/// Whether a program ended with an error, from the hub's `exit` (`{code, signal?, closed}`):
+/// a code other than 0 or a signal, unless the terminal was closed (the user's doing).
+fn ended_badly(exit: &Value) -> bool {
+    exit.is_object()
+        && exit["closed"] != true
+        && (exit["code"].as_i64().is_some_and(|c| c != 0) || exit["signal"].is_string())
 }
 
 /// The first tab of a `term.list` answer ([`tabs`]) other than `but`: what the drawer shows
@@ -688,7 +700,8 @@ mod tests {
     }
 
     /// The tabs are the user's terminals and the sign-ins', in the hub's order, each saying
-    /// whether its program ended; another purpose's are not shown, and no shown one is absent.
+    /// whether its program ended, and whether with an error (a code other than 0 or a signal;
+    /// not when the user closed it); another purpose's are not shown, and no shown one is absent.
     #[test]
     fn the_tabs_are_the_users_and_the_sign_ins_terminals() {
         let list = json!({"terms": [
@@ -696,6 +709,11 @@ mod tests {
             {"term": "t2", "title": "İş", "purpose": "signin", "exit": {"code": 0}},
             {"term": "t3", "title": "pnpm test", "purpose": "agent"},
             {"term": "t4", "title": "zsh", "purpose": "user"},
+            {"term": "t5", "title": "make", "purpose": "user", "exit": {"code": 2, "closed": false}},
+            {"term": "t6", "title": "vim", "purpose": "user",
+             "exit": {"code": 1, "signal": "Hangup", "closed": true}},
+            {"term": "t7", "title": "sleep", "purpose": "user",
+             "exit": {"code": 1, "signal": "Terminated", "closed": false}},
         ]});
         let env = tabs(&list, Some("t2"));
         assert_eq!(env.t, "term.tabs");
@@ -705,6 +723,9 @@ mod tests {
                 {"term": "t1", "title": "zsh", "ended": false},
                 {"term": "t2", "title": "İş", "ended": true},
                 {"term": "t4", "title": "zsh", "ended": false},
+                {"term": "t5", "title": "make", "ended": true, "failed": true},
+                {"term": "t6", "title": "vim", "ended": true},
+                {"term": "t7", "title": "sleep", "ended": true, "failed": true},
             ], "shown": "t2"})
         );
         assert_eq!(
@@ -933,6 +954,8 @@ mod tests {
             "Claude Code is not installed on this computer; signing in runs it.",
             "terminalinde ${p} çalışıyor. Kapatılsın mı?",
             "${p} is running in the ${t} terminal. Close it?",
+            "tabFailed: \"hata ile çıktı\"",
+            "tabFailed: \"exited with an error\"",
         ] {
             assert!(js.contains(w), "{w}");
         }
