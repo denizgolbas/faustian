@@ -126,6 +126,7 @@ fn the_live_cap_pauses_the_least_recently_shown_never_the_focused() {
 fn lowering_the_registry_limits_freezes_the_extra_islands() {
     let t0 = Instant::now();
     let mut reg = MemLimits::default();
+    reg.set("ui.liveIslands", 6).unwrap();
     let l = Limits::read(&reg, Platform::Linux).unwrap();
     assert_eq!(l.live, 6);
     let mut m = IslandManager::new(l, 60 * MB);
@@ -183,7 +184,7 @@ fn lowering_the_registry_limits_freezes_the_extra_islands() {
     m.check().unwrap();
 
     // Raised again: the paused islands are created again.
-    reg.reset("ui.liveIslands");
+    reg.set("ui.liveIslands", 6).unwrap();
     reg.reset("ui.islandMemoryBudget");
     m.set_limits(Limits::read(&reg, Platform::Linux).unwrap(), t1);
     let cmds = m.take_cmds();

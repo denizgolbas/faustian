@@ -586,3 +586,7 @@ draws" maddesinin yerine geçer (fpbz85).
 - Yalnız terminal adasının CSP'si `style-src` için `'unsafe-inline'`a izin verir (xterm.js stilini `<style>` ile
   yazar). `script-src 'self'` ve `connect-src 'none'` aynen kalır. Bağlantı eklentisi ve istek atan eklenti yüklenmez.
 - Programın terminal sorgularını yalnız hub cevaplar; xterm.js'in kendi cevapları kapalıdır.
+
+## Karar: `ui.liveIslands` öntanımı 4 (27 Aralık 2026)
+
+Koordinatör kararı (Uşak 100), 27 Ara, ölçüm: ikinci bölme ≈ +60 MB. `ui.liveIslands` öntanımı 6'dan 4'e iner, aralık 1–16 kalır; `ui.maxPanes` 6'da kalır (plan/18, 9k7wqw).

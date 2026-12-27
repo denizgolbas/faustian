@@ -2,7 +2,7 @@
 //!
 //! | Key | Default | Range | Unit |
 //! |---|---|---|---|
-//! | `ui.liveIslands` | 6 | 1–16 | islands |
+//! | `ui.liveIslands` | 4 | 1–16 | islands |
 //! | `ui.islandMemoryBudget` | plan/03's budget, per platform (below) | 128–4096 | MB |
 //!
 //! The registry itself is item 0zx3k0 (not written yet). The manager reads it only through
@@ -22,9 +22,12 @@
 use std::collections::HashMap;
 
 /// The cap on live islands (chat panes shown at full speed).
+///
+/// The default was plan/03's 6 until the coordinator lowered it to 4 (27 Dec, plan/13): each
+/// live chat island on macOS is ~56 MB more (Uşak 95's measure of the second pane, +60 MB).
 pub const LIVE_ISLANDS: Spec = Spec {
     key: "ui.liveIslands",
-    default: 6,
+    default: 4,
     min: 1,
     max: 16,
     unit: "islands",
@@ -205,7 +208,7 @@ mod tests {
         assert_eq!(
             l,
             Limits {
-                live: 6,
+                live: 4,
                 budget_kb: 195 * 1024
             }
         );
@@ -242,6 +245,6 @@ mod tests {
         let e = Limits::read(&m, Platform::Linux).unwrap_err();
         assert_eq!(e.to_string(), "ui.liveIslands: 0 is outside 1–16 islands");
         m.reset("ui.liveIslands");
-        assert_eq!(Limits::read(&m, Platform::Linux).unwrap().live, 6);
+        assert_eq!(Limits::read(&m, Platform::Linux).unwrap().live, 4);
     }
 }

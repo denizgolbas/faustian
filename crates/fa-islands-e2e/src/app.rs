@@ -12,7 +12,8 @@
 //!    cap freezes the one hidden longest), all six shown again.
 //! 4. `limits`: `ui.liveIslands` lowered to 3 (three shown chats are paused with a snapshot),
 //!    a chat hidden, `ui.islandMemoryBudget` lowered to 128 MB (the warm one is frozen, then
-//!    the breach is reported), out-of-range values refused, both reset to their defaults.
+//!    the breach is reported), out-of-range values refused, both back to the scene's (six live,
+//!    the default budget).
 //!
 //! After each step (a checkpoint): the scheduler is idle, every live shown island drew its
 //! page, the manager had a memory sample for each island it may freeze; then the host-truth
@@ -75,6 +76,8 @@ const WINDOW: (f32, f32) = (1280.0, 760.0);
 const TICK: Duration = Duration::from_millis(4);
 /// The scheduler runs once per drawn frame; if no frame comes for this long, it runs anyway.
 const NO_FRAME: Duration = Duration::from_millis(50);
+/// The scene's `ui.liveIslands`: its six chats all live (the registry's default is 4).
+const SCENE_LIVE: i64 = 6;
 /// What one more island is assumed to cost before it is measured (`IslandManager::new`):
 /// S3 measured ~56–66 MB per WebView2 chat island; WebKitGTK with one web process for all
 /// islands grows by less per island.
@@ -774,13 +777,15 @@ impl Driver {
             refused == 4 && kept.live == 3 && kept.budget_kb == 128 * 1024,
             json!({ "refused": refused, "live": kept.live, "budget_mb": kept.budget_kb / 1024 }),
         );
-        self.reg.reset(LIVE_ISLANDS.key);
+        self.reg
+            .set(LIVE_ISLANDS.key, SCENE_LIVE)
+            .map_err(reg_err)?;
         self.reg.reset(MEMORY_BUDGET.key);
         self.apply_limits();
         self.show(4);
-        let views = self.checkpoint("limits back to their defaults").await;
+        let views = self.checkpoint("limits back to the scene's").await;
         self.check(
-            "defaults again: the six shown chats are live",
+            "the scene's limits again: the six shown chats are live",
             truth::visible_chats(&views) == 6,
             json!({ "shown_chat_views": truth::visible_chats(&views) }),
         );
@@ -989,8 +994,9 @@ pub fn run(args: Args) -> i32 {
                 "window",
                 json!({ "width": layout.width, "height": layout.height, "scale": layout.scale }),
             );
-            let limits = Limits::read(&MemLimits::default(), limit_platform())
-                .expect("defaults are in range");
+            let reg = scene_registry();
+            let limits =
+                Limits::read(&reg, limit_platform()).expect("the scene's limits are in range");
             let now = Instant::now();
             let mut driver = Driver {
                 x: Exec {
@@ -1009,7 +1015,7 @@ pub fn run(args: Args) -> i32 {
                 },
                 mgr: IslandManager::new(limits, ESTIMATE_MB * 1024),
                 sched: Scheduler::default(),
-                reg: MemLimits::default(),
+                reg,
                 exec: cx.background_executor().clone(),
                 frames,
                 missed,
@@ -1069,9 +1075,29 @@ pub fn run(args: Args) -> i32 {
     EXIT_CODE.load(Ordering::SeqCst)
 }
 
+/// The registry the scene starts from: the defaults, but `ui.liveIslands` [`SCENE_LIVE`] so
+/// its six chats are all live (the registry's default is 4).
+fn scene_registry() -> MemLimits {
+    let mut reg = MemLimits::default();
+    reg.set(LIVE_ISLANDS.key, SCENE_LIVE)
+        .expect("the scene's cap is in range");
+    reg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The scene shows six chats and checks that all six are live: it starts with
+    /// `ui.liveIslands` at six, above the registry's default, and the memory budget as given.
+    #[test]
+    fn the_scene_keeps_its_six_chats_live_over_the_default_cap() {
+        let default = Limits::read(&MemLimits::default(), limit_platform()).unwrap();
+        let scene = Limits::read(&scene_registry(), limit_platform()).unwrap();
+        assert!(default.live < 6, "{default:?}");
+        assert_eq!(scene.live, 6);
+        assert_eq!(scene.budget_kb, default.budget_kb);
+    }
 
     /// The 16 ms check's detail says how many late frames the machine had made late
     /// already, beside the ones that are over: a stall of the runner is seen, not judged.

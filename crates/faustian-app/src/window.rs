@@ -39,6 +39,7 @@ use fa_island_host::{FileDrops, Inbox, Incoming, Island, Spec};
 
 mod focus_glue;
 pub(crate) mod menus;
+mod sleep;
 
 /// The top bar's colours, the design's title bar (`design/ui.css` `.titlebar`, `.crumb`,
 /// `.btn`): `--bg-0` with a `--line-1` under it, the crumb `--tx-2` and `--tx-3`, a button
@@ -255,6 +256,8 @@ struct ChatIsland {
     /// `sys.visibility {freezing}` went out then; the web view goes once the page saved or
     /// [`FREEZE_GRACE`] passed.
     freezing: Option<Instant>,
+    /// On its way to sleep since then (its picture asked; [`sleep`]); none while live.
+    asleep_at: Option<Instant>,
     chat: String,
     /// What the island said, to the pane (closing it ends the pane).
     to_pane: tmpsc::UnboundedSender<PageIn>,
@@ -328,7 +331,8 @@ impl ChatIsland {
         }
         report(
             "chat_frozen",
-            json!({"ms": ms(started), "saved": saved.is_some(), "wait_ms": at.elapsed().as_millis() as u64}),
+            json!({"ms": ms(started), "chat": self.chat, "saved": saved.is_some(),
+                "wait_ms": at.elapsed().as_millis() as u64}),
         );
         self.saved = saved;
         self.page = None;
@@ -384,6 +388,8 @@ pub struct AppWindow {
     rotate: Option<(String, bool)>,
     /// The chat shown before the one shown now: the one ⌘\ puts beside it.
     before: Option<String>,
+    /// Which panes are live and which asleep (`ui.liveIslands`, [`sleep`]).
+    sleep: sleep::Sleep,
     /// The chats in panes as the shell pane was last told (`ShellIn::Panes`), the shown one,
     /// and the layout ([`AppWindow::tell_panes`]).
     panes_told: (Vec<String>, Option<String>, panes::Layout),
@@ -675,6 +681,7 @@ impl AppWindow {
             layout: panes::Layout::Grid,
             rotate: None,
             before: None,
+            sleep: sleep::Sleep::new(),
             panes_told: (Vec::new(), None, panes::Layout::Grid),
             slots: None,
             area_w: None,
@@ -809,6 +816,7 @@ impl AppWindow {
         for at in 0..self.beside.len() {
             self.chat_step(Some(at), cx);
         }
+        self.sleep_step(window, cx);
         self.tell_panes();
         self.term_step(cx);
         self.smoke_shell_tick();
@@ -1285,11 +1293,13 @@ impl AppWindow {
     /// beside it, `None` for one not drawn (the stack's and focus's others). They go where the
     /// shell page laid them out, each under its head (`layout`'s `slots`); until it said where
     /// for these panes, they take the slot and what is right of it, up to [`PANE_EDGE`] from
-    /// the island area's edge ([`panes::places`]). None with one pane, without every page, or with no room for them.
+    /// the island area's edge ([`panes::places`]). None with one pane, or with no room for
+    /// them; a pane asleep keeps its place.
     fn places(&self) -> Option<Vec<Option<[f64; 4]>>> {
         let r = self.slot.flatten()?;
-        self.chat.as_ref()?.page.as_ref()?;
-        if self.beside.is_empty() || self.beside.iter().any(|p| p.page().is_none()) {
+        // A pane asleep has no page but keeps its place (its picture is drawn there).
+        self.chat.as_ref()?;
+        if self.beside.is_empty() {
             return None;
         }
         let n = self.beside.len() + 1;
@@ -1723,6 +1733,7 @@ impl AppWindow {
             page: Some(page),
             saved: None,
             freezing: None,
+            asleep_at: None,
             chat: chat_key.to_string(),
             to_pane,
             posts,
@@ -2500,8 +2511,53 @@ impl Render for AppWindow {
                 .h(px(r[3] as f32))
                 .child(view)
         };
+        // A pane asleep: its last picture where it was, "uyuyor" over it; a click shows it
+        // (it wakes as the shown one).
+        let asleep = |r: [f64; 4], c: &ChatIsland, cx: &mut Context<Self>| {
+            let chat = c.chat.clone();
+            div()
+                .absolute()
+                .left(px(r[0] as f32))
+                .top(px(r[1] as f32))
+                .w(px(r[2] as f32))
+                .h(px(r[3] as f32))
+                .overflow_hidden()
+                .bg(island_bg())
+                .children(self.sleep.picture(&c.chat).map(|p| {
+                    use gpui::StyledImage as _;
+                    gpui::img(p).size_full().object_fit(gpui::ObjectFit::Fill)
+                }))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(12.0))
+                        .left(px(12.0))
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(tok(T.bg_3))
+                        .text_xs()
+                        .text_color(tok(T.tx_2))
+                        .child(lang::say(
+                            "uyuyor · bellek için duraklatıldı · tıkla, uyansın",
+                            "asleep · paused to save memory · click to wake",
+                        )),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |w, _, _, cx| {
+                        report("pane_wake_click", json!({"chat": chat}));
+                        let _ = w.to_shell.send(ShellIn::Show(chat.clone()));
+                        cx.notify();
+                    }),
+                )
+        };
         let chat_view = self.chat.as_ref().and_then(|c| {
-            let view = c.page.as_ref()?.island.view.clone();
+            let Some(page) = c.page.as_ref() else {
+                let r = places.as_ref()?.first().copied().flatten()?;
+                return Some(asleep(r, c, cx));
+            };
+            let view = page.island.view.clone();
             match self.slot {
                 None => Some(div().absolute().size_full().child(view)),
                 Some(Some(r)) => match &places {
@@ -2515,7 +2571,13 @@ impl Render for AppWindow {
             .iter()
             .flat_map(|p| p.iter().skip(1))
             .zip(&self.beside)
-            .filter_map(|(r, pane)| Some(at((*r)?, pane.page()?.island.view.clone())))
+            .filter_map(|(r, pane)| {
+                let r = (*r)?;
+                match pane.page() {
+                    Some(page) => Some(at(r, page.island.view.clone())),
+                    None => Some(asleep(r, pane.chat()?, cx)),
+                }
+            })
             .collect();
         // The terminal drawer, under the island area, while it is open.
         let drawer = self.term.as_ref().filter(|t| t.open).map(|t| {
