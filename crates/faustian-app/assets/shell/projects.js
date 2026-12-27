@@ -32,6 +32,7 @@
     refresh: [['path', { d: 'M20 11a8 8 0 0 0-14.9-3.5L3 10' }], ['polyline', { points: '3 4 3 10 9 10' }], ['path', { d: 'M4 13a8 8 0 0 0 14.9 3.5L21 14' }], ['polyline', { points: '21 20 21 14 15 14' }]],
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
     // Lucide's pencil (ISC).
+    plus: [['line', { x1: 12, y1: 5, x2: 12, y2: 19 }], ['line', { x1: 5, y1: 12, x2: 19, y2: 12 }]],
     pencil: [['path', { d: 'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z' }], ['path', { d: 'm15 5 4 4' }]],
     alert: [['path', { d: 'M12 3l10 18H2z' }], ['line', { x1: 12, y1: 10, x2: 12, y2: 14 }], ['line', { x1: 12, y1: 17.5, x2: 12, y2: 17.6 }]],
     pr: [['circle', { cx: 6, cy: 6, r: 2.5 }], ['circle', { cx: 6, cy: 18, r: 2.5 }], ['circle', { cx: 18, cy: 18, r: 2.5 }], ['line', { x1: 6, y1: 8.5, x2: 6, y2: 15.5 }], ['path', { d: 'M18 15.5V9a3 3 0 0 0-3-3h-4' }], ['polyline', { points: '13 3.5 10.5 6 13 8.5' }]],
@@ -74,6 +75,13 @@
    * 'blockedBy'), sent: '' | 'posted' | 'writing'}. It stays open with its
    * text until the hub wrote it; refused, it is open again with the hub's words. */
   let editing = null;
+  /** An item being added (`items.create`): {parent, where: 'list' (the bar's "Yeni madde") |
+   * 'detail' (the item's "Alt iş ekle"), value, sent: '' | 'posted' | 'writing'}. */
+  let adding = null;
+  /** The item whose "Sil" is asked about: {item, sent: '' | 'posted' | 'writing'}. */
+  let deleting = null;
+  /** The item made last that the page has picked (`made`, from the pane). */
+  let madeSeen = null;
   /** The account "Ajan başlat" starts with, per item ('' : the one the item used last). */
   const startWith = new Map();
 
@@ -410,6 +418,13 @@
       box.setAttribute('role', 'alert');
       box.append(el('b', null, whereBad(it)), el('span', null, whyBad(it)));
       inner.append(box);
+      // One that cannot be read can still be deleted (the hub deletes its file all the same).
+      const acts = el('div', 'col fa-pj-acts');
+      if (pj.note && pj.note.item === it.id) { const n = el('p', 'fa-pj-note', pj.note.text); n.setAttribute('role', 'alert'); acts.append(n); }
+      const row = el('div', 'row wrap');
+      const d = deleter(it, sh, pj, post);
+      if (deleting && deleting.item === it.id) { acts.append(d); } else { row.append(d); acts.append(row); }
+      inner.append(acts);
       a.append(inner);
       return a;
     }
@@ -546,6 +561,102 @@
     return row;
   }
 
+  /** How many items are under `id`, at any depth (what "Sil" deletes with it). */
+  const underCount = (sh, id) => {
+    let n = 0;
+    for (const x of sh.byId.values()) {
+      for (let p = x.parent, hops = 0; p && hops < 64; p = (sh.byId.get(p) || {}).parent, hops++) { if (p === id) { n++; break; } }
+    }
+    return n;
+  };
+  /** Whether the add or the delete being sent is done with: written (the hub answered and said
+   * nothing), so it closes; refused, it stays open with the hub's words. */
+  const settled = (what, id, pj) => {
+    if (what.sent === 'posted' && pj.writing === id) { what.sent = 'writing'; }
+    if (what.sent === 'writing' && pj.writing !== id) {
+      if (pj.note && pj.note.item === id) { what.sent = ''; return false; }
+      return true;
+    }
+    return false;
+  };
+  /** The title of a new item (v2's "… altındaki yeni işin başlığı"), under `adding.parent`:
+   * "Ekle" sends it (`itemAdd`); "İptal" or Esc writes nothing. */
+  function adder(sh, pj, post) {
+    const parent = sh.byId.get(adding.parent);
+    const busy = !!pj.writing;
+    const box = el('div', 'fa-pj-ask fa-pj-adder');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', adding.where === 'list' ? 'Yeni madde' : 'Alt iş ekle');
+    const label = el('label', null, `${(parent && (parent.title || parent.id)) || 'Proje'} altındaki yeni işin başlığı`);
+    label.htmlFor = 'fa-pj-new';
+    const input = el('input');
+    input.id = 'fa-pj-new';
+    input.maxLength = 200;
+    input.value = adding.value;
+    const note = pj.note && pj.note.item === adding.parent && !adding.sent ? pj.note.text : '';
+    const ok = () => !busy && !adding.sent && !!adding.value.trim();
+    const go = button('fa-pj-btn primary fa-pj-go', adding.sent ? 'Ekleniyor…' : 'Ekle', () => {
+      if (!ok()) { return; }
+      adding.sent = 'posted';
+      post({ op: 'itemAdd', parent: adding.parent, title: adding.value.trim() });
+      FS.redraw();
+    });
+    const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { adding = null; FS.redraw(); });
+    go.disabled = !ok();
+    no.disabled = !!adding.sent;
+    input.addEventListener('input', () => { adding.value = input.value; go.disabled = !ok(); });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !adding.sent) { e.preventDefault(); e.stopPropagation(); adding = null; FS.redraw(); }
+      else if (e.key === 'Enter' && !e.target.closest('button') && !e.isComposing) { e.preventDefault(); go.click(); }
+    });
+    const acts = el('div', 'row fa-pj-askacts');
+    acts.append(no, go);
+    box.append(label, input);
+    if (note) { const n = el('p', 'fa-pj-note', note); n.setAttribute('role', 'alert'); box.append(n); }
+    box.append(acts);
+    if (adding.sent) { box.setAttribute('aria-busy', 'true'); }
+    const was = adding;
+    setTimeout(() => { if (adding === was && !adding.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); input.focus({ preventScroll: true }); } }, 0);
+    return box;
+  }
+  /** "Sil", or its question in its place (v2's "… silinsin mi?", with how many items go with
+   * it): "Sil" sends it (`itemDelete`), "Vazgeç" (in focus) writes nothing. */
+  function deleter(it, sh, pj, post) {
+    const n = underCount(sh, it.id);
+    const name = it.error ? it.id : (it.title || it.id);
+    if (!deleting || deleting.item !== it.id) {
+      const b = button('fa-pj-btn ghost danger fa-pj-del', 'Sil', () => { deleting = { item: it.id, sent: '' }; asking = null; adding = null; FS.redraw(); });
+      b.disabled = !!pj.writing;
+      return b;
+    }
+    const box = el('div', 'fa-pj-ask fa-pj-deleting');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-label', 'Maddeyi sil');
+    const q = el('p', 'fa-pj-q', n ? `${name} ve altındaki ${n} iş silinsin mi?` : `${name} silinsin mi?`);
+    q.id = 'fa-pj-del-q';
+    const more = el('p', 'meta', n ? 'Dosyaları ve kayıtları .faustian/project klasöründen silinir.' : 'Dosyası ve kaydı .faustian/project klasöründen silinir.');
+    box.setAttribute('aria-describedby', q.id);
+    const no = button('fa-pj-btn fa-pj-no', 'Vazgeç', () => { deleting = null; FS.redraw(); });
+    const go = button('fa-pj-btn danger fa-pj-go', deleting.sent ? 'Siliniyor…' : 'Sil', () => {
+      if (pj.writing || deleting.sent) { return; }
+      deleting.sent = 'posted';
+      post({ op: 'itemDelete', item: it.id, withChildren: n > 0 });
+      FS.redraw();
+    });
+    no.disabled = !!deleting.sent;
+    go.disabled = !!pj.writing || !!deleting.sent;
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !deleting.sent) { e.preventDefault(); e.stopPropagation(); deleting = null; FS.redraw(); }
+    });
+    const acts = el('div', 'row fa-pj-askacts');
+    acts.append(no, go);
+    box.append(q, more, acts);
+    if (deleting.sent) { box.setAttribute('aria-busy', 'true'); }
+    const was = deleting;
+    setTimeout(() => { if (deleting === was && !deleting.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); no.focus({ preventScroll: true }); } }, 0);
+    return box;
+  }
+
   /** The detail's buttons; the question of "Yeniden aç" or "Bırak" in their place; the hub's
    * refusal of the last one (the item changed meanwhile: it is read again) above them. */
   function actions(it, sh, pj, post) {
@@ -557,13 +668,16 @@
       reason = '';
       post({ op: 'itemStatus', item: it.id, to, comment: comment || '', rev: Number.isInteger(it.rev) ? it.rev : null });
     };
-    // Said in the editor while one is open on the item.
-    const note = pj.note && pj.note.item === it.id && !(editing && editing.item === it.id) ? pj.note.text : '';
+    // Said in the editor (or the new item's title) while one is open on the item.
+    const elsewhere = (editing && editing.item === it.id) || (adding && adding.where === 'detail' && adding.parent === it.id);
+    const note = pj.note && pj.note.item === it.id && !elsewhere ? pj.note.text : '';
     if (note) {
       const n = el('p', 'fa-pj-note', note);
       n.setAttribute('role', 'alert');
       box.append(n);
     }
+    if (adding && adding.where === 'detail' && adding.parent === it.id) { box.append(adder(sh, pj, post)); return box; }
+    if (deleting && deleting.item === it.id) { box.append(deleter(it, sh, pj, post)); return box; }
     if (asking && asking.item === it.id) {
       const reopen = asking.to === 'reopened';
       const q = el('div', 'fa-pj-ask');
@@ -602,6 +716,11 @@
       b.disabled = busy;
       row.append(b);
     }
+    // v2's "Alt iş ekle" and "Sil" (never the goal's).
+    const child = button('fa-pj-btn ghost fa-pj-child', 'Alt iş ekle', () => { adding = { parent: it.id, where: 'detail', value: '', sent: '' }; asking = null; deleting = null; editing = null; FS.redraw(); });
+    child.disabled = busy;
+    row.append(child);
+    if (it.id !== sh.rootId) { row.append(deleter(it, sh, pj, post)); }
     if (pj.writing === it.id) { row.setAttribute('aria-busy', 'true'); }
     box.append(row);
     return box;
@@ -645,20 +764,50 @@
     const snap = pj.snap;
     const shown = list.find((p) => p.id === pj.pick) || list[0];
     if (!snap) { meta.textContent = `${shown.title || shown.id} · maddeler okunuyor…`; col.append(empty('Maddeler okunuyor…', '', true)); return col; }
-    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; editing = null; }
+    if (shownProject !== snap.id) { shownProject = snap.id; view = 'all'; picked = null; asking = null; editing = null; adding = null; deleting = null; }
     const sh = shape(snap);
     const all = sh.phases.flatMap((p) => p.rows).concat(sh.loose, sh.bad);
+    // The page's choices changed while drawn (the key it was drawn for is the one before them):
+    // drawn once more, after this, for the key to be the new one; else a click back to what was
+    // picked before would not draw.
+    const before = key();
+    // An add or a delete the hub is done with closes; deleted, the item is gone.
+    if (adding && settled(adding, adding.parent, pj)) { adding = null; }
+    if (deleting && (settled(deleting, deleting.item, pj) || !all.some((it) => it.id === deleting.item))) { deleting = null; }
+    // The item made last, once read: picked, shown where it is.
+    let made = null;
+    if (pj.made && pj.made !== madeSeen && sh.byId.has(pj.made)) { madeSeen = pj.made; picked = pj.made; made = pj.made; }
+    if (key() !== before) { Promise.resolve().then(() => FS.redraw()); }
+    // "Yeni madde": under the phase in view, else under the goal.
+    if (sh.rootId) {
+      const inPhase = view.startsWith('phase:') ? sh.phases.find((p) => `phase:${p.item.id}` === view) : null;
+      const b = button('fa-pj-btn fa-pj-new', '', () => { adding = { parent: inPhase ? inPhase.item.id : sh.rootId, where: 'list', value: '', sent: '' }; deleting = null; FS.redraw(); });
+      b.append(icon('plus', 13), document.createTextNode('Yeni madde'));
+      b.disabled = !!pj.writing || !!(adding && adding.where === 'list');
+      if (!bar.querySelector('.grow')) { bar.append(el('span', 'grow')); }
+      bar.append(b);
+    }
+    const listAdd = adding && adding.where === 'list' ? adder(sh, pj, post) : null;
     const working = all.filter((it) => !it.error && it.status === 'running').length;
     const review = all.filter((it) => !it.error && it.status === 'toReview').length;
     meta.textContent = [snap.title || shown.title || snap.id, `${all.length} madde`, working ? `${working} çalışıyor` : '', review ? `${review} incelemede` : '', sh.bad.length ? `${sh.bad.length} okunamadı` : ''].filter(Boolean).join(' · ');
     if (!all.length) {
-      col.append(empty('Bu projede iş maddesi yok', 'Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur.'));
+      // design/'s empty project: "Madde ekle".
+      const e = empty('Bu projede iş maddesi yok', 'Maddeler projenin .faustian/project klasöründe düz dosyalardır; ajanlar ve CLI de okur. Bir madde ekle.');
+      if (listAdd) { e.append(listAdd); } else if (sh.rootId) {
+        const b = button('fa-pj-btn primary fa-pj-first', 'Madde ekle', () => { adding = { parent: sh.rootId, where: 'list', value: '', sent: '' }; FS.redraw(); });
+        b.disabled = !!pj.writing;
+        e.append(b);
+      }
+      col.append(e);
       return col;
     }
     // The view picked in the tree; one no longer there is "Hepsi".
     const phase = view.startsWith('phase:') ? sh.phases.find((p) => `phase:${p.item.id}` === view) : null;
     const test = (VIEWS.find(([k]) => k === view) || [])[3];
     if (!phase && !test) { view = 'all'; }
+    // Made where this view does not show it: "Hepsi".
+    if (made && !(phase ? phase.rows : test ? all.filter((it) => !it.error && test(it)) : all).some((it) => it.id === made)) { view = 'all'; return screen(pj, post); }
     let groups;
     if (phase) { groups = [{ title: '', rows: phase.rows }]; }
     else if (test) { groups = [{ title: '', rows: all.filter((it) => !it.error && test(it)) }]; }
@@ -675,6 +824,7 @@
       b.append(icon('alert', 14), el('span', null, `${sh.bad.length} madde okunamadı. Gizlenmedi; aşağıda hatasıyla duruyor. Ötekiler etkilenmedi.`));
       main.append(b);
     }
+    if (listAdd) { main.append(listAdd); }
     const scroll = el('div', 'fa-pj-scroll');
     scroll.append(rows.length ? table(groups, sh, sel && sel.id) : empty('Bu görünümde madde yok', ''));
     main.append(scroll);
@@ -685,7 +835,8 @@
 
   /** The page's own choices: the projects are drawn again when they change (an editor's text
    * is not one: it is not drawn again as it is typed). */
-  const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent]]);
+  const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
+    adding && [adding.parent, adding.where, adding.sent], deleting]);
 
   window.FaustianProjects = { screen, key };
 })();

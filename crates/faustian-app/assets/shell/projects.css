@@ -148,3 +148,13 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-wait input { flex: none; margin: 0; accent-color: var(--ember); }
 .fa-pj-wait input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .fa-pj-wait .grow { flex: 1; min-width: 0; }
+/* "Yeni madde" and "Alt iş ekle": a new item's title; "Sil" and its question (design/'s danger
+   button: the error's colour on a plain one). */
+.fa-pj-new { gap: 6px; height: 26px; padding: 0 10px; }
+.fa-pj-main > .fa-pj-adder { margin: 10px 14px 4px; flex: none; }
+.fa-pj-empty .fa-pj-adder { width: min(420px, 100%); text-align: left; }
+.fa-pj-adder input { height: 30px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx); font: 14px var(--sans); padding: 0 8px; }
+.fa-pj-adder input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-pj-btn.danger { color: var(--err); }
+.fa-pj-deleting .fa-pj-q { margin: 0; font-size: 13px; color: var(--tx); overflow-wrap: anywhere; }
+.fa-pj-deleting .meta { margin: 0; }

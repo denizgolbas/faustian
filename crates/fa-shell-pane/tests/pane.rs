@@ -5642,3 +5642,146 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
     let out = p.on_page(&area(json!({"op": "route", "route": "projects"})));
     assert_eq!(state_of(&out)["areaData"]["reviewFiles"], 3);
 }
+
+/// The projects view adds an item ("Yeni madde", "Alt iş ekle": `itemAdd`) under one of the
+/// project's items, the title trimmed, with the hub's `items.create`; made, `made` names it for
+/// the page to pick, and the project is read again. "Sil" (`itemDelete`) deletes one, one that
+/// could not be read too, never the goal, the items under it when asked. Refused: why, by the
+/// item asked about, in Turkish where the pane has words for it.
+#[test]
+fn the_projects_view_adds_and_deletes_items() {
+    let a = |m: Value| ask(&area_msg(m));
+    assert_eq!(
+        a(json!({"op": "itemAdd", "parent": "r", "title": "  Yeni iş  "})),
+        Ask::ItemAdd {
+            parent: "r".into(),
+            title: "Yeni iş".into()
+        }
+    );
+    let long = "x".repeat(300);
+    assert_eq!(
+        a(json!({"op": "itemAdd", "parent": "r", "title": long})),
+        Ask::ItemAdd {
+            parent: "r".into(),
+            title: "x".repeat(fa_shell_pane::state::ITEM_TITLE_MAX)
+        }
+    );
+    for m in [
+        json!({"op": "itemAdd", "parent": "r", "title": "  "}),
+        json!({"op": "itemAdd", "title": "a"}),
+        json!({"op": "itemDelete"}),
+    ] {
+        assert_eq!(a(m), Ask::Nothing);
+    }
+    assert_eq!(
+        a(json!({"op": "itemDelete", "item": "k1", "withChildren": true})),
+        Ask::ItemDelete {
+            item: "k1".into(),
+            with_children: true
+        }
+    );
+    assert_eq!(
+        a(json!({"op": "itemDelete", "item": "k1", "withChildren": "yes"})),
+        Ask::ItemDelete {
+            item: "k1".into(),
+            with_children: false
+        }
+    );
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = json!({"id": "p2", "rootId": "r", "items": [
+        {"id": "r", "status": "running", "rev": 1},
+        {"id": "k1", "parent": "r", "status": "todo", "title": "w", "rev": 4},
+        {"id": "bad", "error": "x"}]});
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(snap.clone()),
+    });
+    // Under an item it has not, or one that could not be read: nothing. The goal is not deleted.
+    for m in [
+        json!({"op": "itemAdd", "parent": "nope", "title": "a"}),
+        json!({"op": "itemAdd", "parent": "bad", "title": "a"}),
+        json!({"op": "itemDelete", "item": "r"}),
+        json!({"op": "itemDelete", "item": "nope"}),
+    ] {
+        assert!(p.on_page(&area(m)).is_empty());
+    }
+    let out = p.on_page(&area(
+        json!({"op": "itemAdd", "parent": "k1", "title": "Alt"}),
+    ));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "items.create",
+            &json!({"project": "p2", "parent": "k1", "items": [{"title": "Alt"}],
+                "folders": ["/w"]})
+        )
+    );
+    // One at a time.
+    assert!(
+        p.on_page(&area(json!({"op": "itemDelete", "item": "k1"})))
+            .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"items": [{"id": "n3w000", "title": "Alt", "number": "1.1"}]})),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!(
+        (&pj["writing"], &pj["made"], &pj["note"]),
+        (&Value::Null, &json!("n3w000"), &Value::Null)
+    );
+    let again = calls(&out)[0];
+    assert_eq!(again.op, "project.snapshot");
+    p.on_hub(HubIn::Reply {
+        tag: again.tag.unwrap(),
+        result: Ok(snap),
+    });
+
+    // One that could not be read is deleted too; the items under one when asked.
+    let out = p.on_page(&area(json!({"op": "itemDelete", "item": "bad"})));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "item.delete",
+            &json!({"project": "p2", "item": "bad", "withChildren": false, "folders": ["/w"]})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"deleted": ["bad"]})),
+    });
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+
+    // Refused: the hub's code in the page's words, by the item.
+    let out = p.on_page(&area(json!({"op": "itemDelete", "item": "k1"})));
+    let c = calls(&out)[0];
+    let out = p.on_hub(HubIn::Refused {
+        tag: c.tag.unwrap(),
+        text: "it has 2 items under it; give withChildren to delete them too".into(),
+        detail: json!({"code": "item_has_children", "args": {"count": 2}}),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    let text = if fa_shell_pane::state::language() == fa_shell_pane::state::Lang::En {
+        "it has 2 items under it; give withChildren to delete them too"
+    } else {
+        "Altında 2 madde var; onlarla birlikte silinmeli."
+    };
+    assert_eq!(pj["note"], json!({"item": "k1", "text": text}));
+    assert_eq!(
+        fa_shell_pane::state::item_add_refusal_in(
+            fa_shell_pane::state::Lang::Tr,
+            &json!({"code": "item_goal_kept", "args": {}})
+        )
+        .as_deref(),
+        Some("Projenin hedefi silinemez.")
+    );
+}

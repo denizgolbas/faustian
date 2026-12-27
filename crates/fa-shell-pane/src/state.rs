@@ -524,6 +524,9 @@ pub struct Projects {
     /// Why the last status written was refused: `{item, text}` (the item changed meanwhile, or
     /// the hub's words), until another is written or another project is shown.
     pub note: Option<Value>,
+    /// The id of the item made last (`items.create`'s answer): the page picks it once the
+    /// project read again has it.
+    pub made: Option<String>,
 }
 
 impl Projects {
@@ -537,6 +540,7 @@ impl Projects {
             "error": self.error,
             "writing": self.writing,
             "note": self.note,
+            "made": self.made,
         })
     }
 
@@ -1821,6 +1825,14 @@ pub enum Ask {
     /// `item.continue` gives the chat that worked on the item last, opened again when closed, or
     /// a new one taking its session up; that chat is shown.
     ItemContinue { item: String },
+    /// The projects view's "Yeni madde" or the detail's "Alt iş ekle" (`itemAdd {parent,
+    /// title}`): the hub's `items.create` of one item with that title (trimmed, not empty, at
+    /// most [`ITEM_TITLE_MAX`] characters) under `parent`, after its last child.
+    ItemAdd { parent: String, title: String },
+    /// The detail's "Sil", once asked (`itemDelete {item, withChildren}`): the hub's
+    /// `item.delete`, the items under it too when `with_children` (the hub refuses an item with
+    /// items under it without).
+    ItemDelete { item: String, with_children: bool },
     /// A pane's head: its "Bölmeyi kapat", "Odakta aç" or a click that takes the keyboard
     /// (`paneClose`, `paneExpand` or `paneFocus {chat}`).
     Pane { op: PaneOp, chat: String },
@@ -2051,6 +2063,25 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("itemContinue") => match text(&a["item"]) {
                     Some(item) => Ask::ItemContinue { item },
+                    None => Ask::Nothing,
+                },
+                Some("itemAdd") => match (text(&a["parent"]), text(&a["title"])) {
+                    (Some(parent), Some(title)) => Ask::ItemAdd {
+                        parent,
+                        title: title
+                            .chars()
+                            .take(ITEM_TITLE_MAX)
+                            .collect::<String>()
+                            .trim_end()
+                            .to_string(),
+                    },
+                    _ => Ask::Nothing,
+                },
+                Some("itemDelete") => match text(&a["item"]) {
+                    Some(item) => Ask::ItemDelete {
+                        item,
+                        with_children: a["withChildren"] == true,
+                    },
                     None => Ask::Nothing,
                 },
                 Some(op @ ("paneClose" | "paneExpand" | "paneFocus")) => match text(&a["chat"]) {
@@ -2370,6 +2401,30 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
                 format!("Maddenin worktree'si ve dalı açılamadı; hiçbir şey değişmedi. Git: {t}")
             }
         }
+        _ => return None,
+    })
+}
+
+/// Why `items.create` or `item.delete` was refused, in the user's language: no title, no
+/// parent, the project's goal, items under it. `None` for the rest ([`refusal`] then, else the
+/// hub's words).
+pub fn item_add_refusal(detail: &Value) -> Option<String> {
+    item_add_refusal_in(language(), detail)
+}
+
+/// [`item_add_refusal`] in `lang`.
+pub fn item_add_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(match detail["code"].as_str()? {
+        "item_title_needed" => "Bir başlık gerekli.".to_string(),
+        "item_no_parent" => "Altına eklenecek madde bulunamadı.".to_string(),
+        "item_goal_kept" => "Projenin hedefi silinemez.".to_string(),
+        "item_has_children" => match detail["args"]["count"].as_u64() {
+            Some(n) => format!("Altında {n} madde var; onlarla birlikte silinmeli."),
+            None => "Altında maddeler var; onlarla birlikte silinmeli.".to_string(),
+        },
         _ => return None,
     })
 }
