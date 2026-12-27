@@ -858,13 +858,16 @@ impl ShellPane {
             out = self.state().into_iter().collect();
             out.extend(self.read_accounts_again());
         }
-        // The settings open without what their last change said, and read the setting again.
+        // The settings open without what their last change said, and read the setting again,
+        // and the accounts: the models an account's agents offered may have come since the list
+        // was read (the hub says no accounts.changed for them).
         if route == Route::Settings {
             if self.shell.settings.busy.is_none() {
                 self.shell.settings.note = None;
             }
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
+            out.extend(self.read_accounts_again());
         }
         // The review reads what each open chat changed, the ones that did something since.
         if route == Route::Review {
@@ -1298,6 +1301,16 @@ impl ShellPane {
                     json!({ "chats": [a, b] }),
                     Waiting::ReachUnlink([a, b]),
                 ));
+                out
+            }
+            Ask::ReachMayStart(on) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "mayStart": on }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("reach.set", json!({ "mayStart": on }), Waiting::ReachSet));
                 out
             }
             Ask::AccountModel(id, model) => {
@@ -1789,6 +1802,7 @@ impl ShellPane {
                         if let Some(now) = settings.reach.as_mut() {
                             now["reach"] = v["reach"].clone();
                             now["always"] = v["always"].clone();
+                            now["mayStart"] = v["mayStart"].clone();
                         }
                         self.state().into_iter().collect()
                     }

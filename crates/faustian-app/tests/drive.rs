@@ -6503,9 +6503,19 @@ fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        // A chat of the account: its agent says which models it offers.
-        open_chat(&r)?;
+        // A chat of the account: its agent says which models it offers (the hub has them once
+        // its session is open; the settings read the accounts when they open).
+        let first = open_chat(&r)?;
         let hub = s.client(&rt);
+        hub_page_until(&rt, &hub, &first, |p| {
+            p["meta"]["options"].as_array().is_some_and(|o| {
+                o.iter().any(|x| {
+                    x["choices"]
+                        .as_array()
+                        .is_some_and(|c| c.iter().any(|c| c["value"] == "haiku"))
+                })
+            })
+        })?;
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let wait = |selector: &str, text: Option<&str>| {
             let mut w = json!({"island": "shell", "selector": selector, "timeout_ms": 20000});
@@ -6606,6 +6616,88 @@ fn the_settings_pick_the_model_an_accounts_new_chats_start_on() {
             Some("aracın varsayılanıyla başlar."),
         )?;
         assert_eq!(card()?.get("defaultModel"), None);
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The settings' "Ajanlar ajan başlatabilsin" with a real hub (g19yb1): on, as v2; off, the hub
+/// keeps it (`reach.set {mayStart: false}`) and a team agent's `start_agent` is refused
+/// `team_start_off`; on again, it is let. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_switch_keeps_agents_from_starting_agents() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let wait = |selector: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector}: {e}; the view: {page}")
+            })
+        };
+        let switch = "#root .fa-sx .fa-sx-start button[role=switch]";
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait(&format!("{switch}[aria-checked=true]:not(:disabled)"))?;
+        let mut n = 0;
+        let mut try_start = |what: &str| -> Result<String, String> {
+            n += 1;
+            let ask = format!(
+                "team-call start_agent {}",
+                json!({"prompt": format!("{what} {n}")})
+            );
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            hub_turn_answer(&rt, &hub, &a, &ask)
+        };
+
+        // Off: kept by the hub; an agent starts none.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&format!("{switch}[aria-checked=false]:not(:disabled)"))?;
+        let got = rt
+            .block_on(hub.call_raw("reach.get", json!({})))
+            .map_err(|e| format!("reach.get: {e}"))?;
+        assert_eq!(got["mayStart"], false, "{got}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-maystart.png")}),
+            )?;
+        }
+        let answer = try_start("off")?;
+        assert!(answer.contains("refused: team_start_off"), "{answer}");
+
+        // On again: it starts.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&format!("{switch}[aria-checked=true]:not(:disabled)"))?;
+        let answer = try_start("on")?;
+        assert!(!answer.contains("refused"), "{answer}");
         rt.block_on(hub.close());
         Ok(())
     })();

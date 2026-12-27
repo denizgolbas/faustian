@@ -1684,6 +1684,8 @@ pub enum Ask {
     ReachSet(String),
     /// The settings' "Kaldır" on a pair allowed for good (`reachUnlink {chats: [a, b]}`).
     ReachUnlink(String, String),
+    /// The settings' "Ajanlar ajan başlatabilsin" (`reachMayStart {on}`): `reach.set {mayStart}`.
+    ReachMayStart(bool),
     /// The settings' "Hesap başına varsayılan model": the model an account's new chats start on
     /// (`accountModel {id, model}`; `""`: the tool's own), its card's `defaultModel`.
     AccountModel(String, String),
@@ -1867,6 +1869,10 @@ pub fn ask(m: &Value) -> Ask {
                         _ => Ask::Nothing,
                     },
                     _ => Ask::Nothing,
+                },
+                Some("reachMayStart") => match a["on"].as_bool() {
+                    Some(on) => Ask::ReachMayStart(on),
+                    None => Ask::Nothing,
                 },
                 Some("accountModel") => match (text(&a["id"]), a["model"].as_str()) {
                     (Some(id), Some(m)) if m.chars().count() <= 100 => {
@@ -2122,7 +2128,11 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
             "Erişim ayarı dosyası okunamıyor ({}); üstüne yazılmadı. Dosyayı düzelt ya da sil.",
             why()?
         ),
-        "reach_save_failed" => format!("Ayar kaydedilemedi: {}.", why()?),
+        // One period, though the system's words may end with their own.
+        "reach_save_failed" => format!(
+            "Ayar kaydedilemedi: {}.",
+            why()?.trim_end().trim_end_matches('.')
+        ),
         // `chat.handover` with a summary, while the chat's turn runs.
         "handover_busy" => "Sohbet iş başında: turu bitince özetle devret, ya da şimdi dökümüyle \
                             devret."

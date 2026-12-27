@@ -801,6 +801,15 @@ impl Hub {
     /// `team.start` from `me`: a new chat its agent started (on the team when `me` is), its first
     /// message `me`'s.
     fn team_start(self: &Arc<Self>, me: &str, args: &Map<String, Value>) -> Result<Answer, Notice> {
+        // The user's switch (Settings > "Ajanlar ajan başlatabilsin", reach.json's mayStart):
+        // read alone, before the chats lock.
+        if !self.reach.lock().unwrap().saved.may_start {
+            return Err(Notice::new(
+                "team_start_off",
+                json!({}),
+                "The user has set Faustian not to let agents start agents (Settings, Agents and accounts).",
+            ));
+        }
         let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
         check_text(text)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");

@@ -1260,12 +1260,15 @@ pub struct AccountsChanged {
 }
 
 /// Event `reach.changed`.
-/// event reach.changed: the user's reach setting or its always pairs changed (reach.set, a card's "Always allow", reach.unlink, or a deleted chat's pairs going with it); reach and always are what reach.get gives now.
+/// event reach.changed: the user's reach setting or its always pairs changed (reach.set, a card's "Always allow", reach.unlink, or a deleted chat's pairs going with it), or whether agents may start agents; reach, always and mayStart are what reach.get gives now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReachChanged {
     pub reach: ReachChangedReach,
     /// Two chats' keys each, the smaller first.
     pub always: Vec<Vec<String>>,
+    /// Agents may start agents.
+    #[serde(rename = "mayStart")]
+    pub may_start: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
