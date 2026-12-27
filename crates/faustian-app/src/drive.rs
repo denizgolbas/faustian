@@ -118,6 +118,13 @@ mod on {
         /// The island calls whose page waits (it answered `pending`), and when it is next asked
         /// to look again ([`LOOK_AGAIN`]).
         waiting: HashMap<u64, Instant>,
+        /// The scripts of the `island.wait_for` calls in flight, with their island, to run
+        /// again when the page's answer is empty: WebView2's word for a script that did not run
+        /// to its end, as when the page under it goes while it loads. A wait only reads, so it
+        /// is asked again until its deadline.
+        waits: HashMap<u64, (Option<String>, String)>,
+        /// The waits whose script is to run again, and when ([`LOOK_AGAIN`] after it was cut).
+        rerun: HashMap<u64, Instant>,
         answers: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
@@ -183,6 +190,8 @@ mod on {
                 deadlines: HashMap::new(),
                 island: HashSet::new(),
                 waiting: HashMap::new(),
+                waits: HashMap::new(),
+                rerun: HashMap::new(),
                 answers: Answers::default(),
                 #[cfg(target_os = "macos")]
                 pump: None,
@@ -323,6 +332,8 @@ mod on {
             for re in due {
                 d.deadlines.remove(&re);
                 d.waiting.remove(&re);
+                d.waits.remove(&re);
+                d.rerun.remove(&re);
                 if d.island.remove(&re) {
                     d.send(Response::err(
                         re,
@@ -350,6 +361,33 @@ mod on {
             due
         })
         .unwrap_or_default();
+        // The waits whose script the page cut off run it again.
+        let rerun: Vec<(u64, Option<String>, String, Answers)> = with(|d| {
+            let due: Vec<u64> = d
+                .rerun
+                .iter()
+                .filter(|(_, at)| **at <= now)
+                .map(|(re, _)| *re)
+                .collect();
+            due.into_iter()
+                .filter_map(|re| {
+                    d.rerun.remove(&re);
+                    let (island, js) = d.waits.get(&re)?.clone();
+                    Some((re, island, js, d.answers.clone()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+        for (re, name, js, answers) in rerun {
+            let _ = this.update(cx, |w, _| {
+                if let Some(island) = w.island_named(name.as_deref()) {
+                    island.read(&js, move |v| {
+                        answers.lock().unwrap().push((re, v));
+                        faustian_app::wake::wake();
+                    });
+                }
+            });
+        }
         if !again.is_empty() {
             let _ = this.update(cx, |w, _| {
                 for island in ["shell", "chat"]
@@ -446,6 +484,10 @@ mod on {
                     return;
                 };
                 let js = script(&m, &p, re);
+                if m == "island.wait_for" {
+                    let island = p["island"].as_str().map(str::to_string);
+                    with(|d| d.waits.insert(re, (island, js.clone())));
+                }
                 // "island": "shell" | "chat" names one; without it, the one in front.
                 let sent = this.update(cx, |w, _| match w.island_named(p["island"].as_str()) {
                     Some(island) => {
@@ -811,7 +853,7 @@ mod on {
                         .to_string(),
                 };
                 return format!(
-                    "(() => {{ const sel = {sel}, want = {text}, t0 = performance.now(); \
+                    "(() => {{ try {{ const sel = {sel}, want = {text}, t0 = performance.now(); \
                        let evals = 0; \
                        const check = () => {{ evals++; {until} }}; \
                        const hit = check(); \
@@ -824,7 +866,8 @@ mod on {
                        o.observe(document.documentElement, {{subtree: true, childList: true, characterData: true, attributes: true}}); \
                        window.addEventListener('resize', again); \
                        (window.__faAgain = window.__faAgain || new Map()).set({re}, again); \
-                       return JSON.stringify({{pending: true}}); }})()"
+                       return JSON.stringify({{pending: true}}); \
+                     }} catch (e) {{ return JSON.stringify({{err: String(e)}}); }} }})()"
                 );
             }
         };
@@ -941,8 +984,13 @@ mod on {
                 self.waiting.insert(re, Instant::now() + LOOK_AGAIN);
                 return;
             }
+            if text.is_empty() && self.waits.contains_key(&re) {
+                self.rerun.insert(re, Instant::now() + LOOK_AGAIN);
+                return;
+            }
             self.island.remove(&re);
             self.waiting.remove(&re);
+            self.waits.remove(&re);
             let r = if let Some(err) = v["err"].as_str() {
                 Response::err(re, "island", err)
             } else if let Some(done) = v.get("done") {
