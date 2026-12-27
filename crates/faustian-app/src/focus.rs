@@ -112,6 +112,8 @@ pub enum AppAction {
     StopTurn,
     /// Close the window; the app ends with its last window.
     CloseWindow,
+    /// Close the shown chat's pane while the window is split; else close the window.
+    ClosePane,
     /// Put focus in the chat's composer.
     FocusComposer,
     /// Show the n-th chat of the shell's list, counted from 1 as the list is drawn.
@@ -123,12 +125,14 @@ pub enum AppAction {
     NewChat,
     /// Put focus in the shell's search box (the list's, or the history's while it is open).
     Search,
-    /// The chat shown before beside the one shown now; again, the shown one alone.
+    /// The chat shown before in a pane of its own beside the others.
     Split,
     /// The terminal drawer open, its terminal with the keyboard; again, closed.
     ToggleDrawer,
-    /// The keyboard to the other pane (next or previous: with two panes, the other one).
-    OtherPane,
+    /// The keyboard to the next pane, or the one before (`back`).
+    OtherPane { back: bool },
+    /// The panes laid out as a grid, a stack or one in focus.
+    Layout(crate::panes::Layout),
 }
 
 /// The app's answer to an action id of the key table; `None` for the actions it has nothing
@@ -145,14 +149,20 @@ pub enum AppAction {
 pub fn app_action(id: &str, args: Option<&Value>) -> Option<AppAction> {
     match id {
         "agent.stop" => Some(AppAction::StopTurn),
-        "pane.close" | "app.quit" => Some(AppAction::CloseWindow),
+        "pane.close" => Some(AppAction::ClosePane),
+        "app.quit" => Some(AppAction::CloseWindow),
         "chat.focusComposer" => Some(AppAction::FocusComposer),
         "agent.new" => Some(AppAction::NewAgent),
         "chat.new" => Some(AppAction::NewChat),
         "chat.search" => Some(AppAction::Search),
         "pane.split" => Some(AppAction::Split),
         "drawer.toggle" => Some(AppAction::ToggleDrawer),
-        "pane.focusNext" | "pane.focusPrev" => Some(AppAction::OtherPane),
+        "pane.focusNext" => Some(AppAction::OtherPane { back: false }),
+        "pane.focusPrev" => Some(AppAction::OtherPane { back: true }),
+        "layout.set" => args
+            .and_then(|a| a["mode"].as_str())
+            .and_then(crate::panes::Layout::parse)
+            .map(AppAction::Layout),
         "agent.goto" => args
             .and_then(|a| a["index"].as_u64())
             .filter(|n| *n >= 1)
@@ -805,7 +815,7 @@ mod tests {
             _ => None,
         };
         assert_eq!(action(&key(&mut f, "cmd-.")), Some(AppAction::StopTurn));
-        assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::CloseWindow));
+        assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::ClosePane));
         assert_eq!(action(&key(&mut f, "cmd-q")), Some(AppAction::CloseWindow));
         // ⌘1…⌘9: the n-th chat of the list.
         assert_eq!(action(&key(&mut f, "cmd-1")), Some(AppAction::GotoChat(1)));
@@ -827,14 +837,23 @@ mod tests {
         );
         // ⌘\: the chat shown before beside the shown one.
         assert_eq!(action(&key(&mut f, "cmd-\\")), Some(AppAction::Split));
-        // ⌥⌘→ and ⌥⌘←: the other pane.
+        // ⌥⌘→ and ⌥⌘←: the next pane, the one before.
         assert_eq!(
             action(&key(&mut f, "alt-cmd-right")),
-            Some(AppAction::OtherPane)
+            Some(AppAction::OtherPane { back: false })
         );
         assert_eq!(
             action(&key(&mut f, "alt-cmd-left")),
-            Some(AppAction::OtherPane)
+            Some(AppAction::OtherPane { back: true })
+        );
+        // ⌥⌘1 / ⌥⌘2 / ⌥⌘3: the panes' layout.
+        assert_eq!(
+            action(&key(&mut f, "alt-cmd-1")),
+            Some(AppAction::Layout(crate::panes::Layout::Grid))
+        );
+        assert_eq!(
+            action(&key(&mut f, "alt-cmd-3")),
+            Some(AppAction::Layout(crate::panes::Layout::Focus))
         );
         // Bound in the table, nothing in the app yet; and not bound at all.
         assert_eq!(action(&key(&mut f, "cmd-k")), None);
@@ -850,7 +869,7 @@ mod tests {
             action(&page(&mut f, CHAT, msg::CHORD, json!({"chord": "cmd-2"}))),
             Some(AppAction::GotoChat(2))
         );
-        assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::CloseWindow));
+        assert_eq!(action(&key(&mut f, "cmd-w")), Some(AppAction::ClosePane));
         assert_eq!(
             app_action("chat.focusComposer", None),
             Some(AppAction::FocusComposer)

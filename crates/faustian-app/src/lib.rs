@@ -35,6 +35,7 @@ pub mod hub;
 pub mod lang;
 pub mod last;
 pub mod leave;
+pub mod panes;
 pub mod place;
 pub mod seen;
 pub mod shell;
