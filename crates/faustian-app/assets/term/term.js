@@ -21,6 +21,9 @@
 // shows and its scrollback, as v2's log view searches: plain text with case ignored, or
 // /a regular expression/; Enter goes to the match above, Shift+Enter to the one below.
 //
+// ⌘C and ⌘V copy and paste; on Windows/Linux Ctrl+Shift+C and Ctrl+Shift+V, as in v2's
+// terminal (Ctrl+C and Ctrl+V are the program's there).
+//
 // The text reaches the page only through xterm.js's write(); the page sets no HTML from it.
 (() => {
   const B = window.faustianBridge;
@@ -409,6 +412,25 @@
   }
 
   term.open($("term"));
+
+  // Copy and paste as in v2's terminal (VS Code's). On macOS ⌘C and ⌘V come through the app's
+  // Edit menu as the page's copy and paste events, which xterm.js answers with the selection and
+  // by typing what was pasted. On Windows/Linux Ctrl+C and Ctrl+V are the program's, so
+  // Ctrl+Shift+C copies the selection (the same copy event) and Ctrl+Shift+V is left to the web
+  // view's own paste; xterm.js would send them to the program as ^C and ^V.
+  function clipKey(e, onMac) {
+    if (onMac || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return null;
+    return { KeyC: "copy", KeyV: "paste" }[e.code] || null;
+  }
+  term.attachCustomKeyEventHandler((e) => {
+    const what = clipKey(e, mac);
+    if (!what) return true;
+    if (what === "copy" && e.type === "keydown") {
+      e.preventDefault();
+      if (term.hasSelection()) document.execCommand("copy");
+    }
+    return false;
+  });
 
   // A web address in the lines the program printed, found as the user points at it. A line the
   // terminal wrapped is read with the rows it goes on to, so an address over two rows is one
@@ -831,7 +853,7 @@
 
   // The page's own handle for tests (automation builds drive it through island.eval).
   Object.defineProperty(window, "faustianTerm", {
-    value: Object.freeze({ term, refit, search: (q) => search(q).length }),
+    value: Object.freeze({ term, refit, search: (q) => search(q).length, clipKey }),
   });
 
   B.hello({ kind: "term", page: "faustian-app-term-0.1.0", caps: [] }).then(
