@@ -11935,10 +11935,11 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
                     break;
                 }
             }
-            // The page draws the rail again as the window crosses 960 px.
+            // The page draws the rail again as the window crosses 960 px (none while it draws
+            // it: `null`, read again).
             for _ in 0..500 {
                 let seen = shell(
-                    "const c = document.querySelector('#root .ajan .inbox'); \
+                    "const c = document.querySelector('#root .ajan .inbox'); if (!c) return null; \
                      const p = [...c.querySelectorAll('.fa-place')]; const d = c.querySelector('.it .fa-rdot'); \
                      return { w: Math.round(c.getBoundingClientRect().width), \
                        chat: Math.round(document.querySelector('#root .ajan .panel.chat').getBoundingClientRect().left), \
@@ -11948,7 +11949,7 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
                        row: (c.querySelector('.it') || {}).title || null };",
                 )?;
                 let narrow = w < 960.0;
-                if seen["names"][0].is_string() == narrow {
+                if !seen.is_null() && seen["names"][0].is_string() == narrow {
                     return Ok(seen);
                 }
             }
@@ -11985,14 +11986,18 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
         assert_eq!(narrow["row"], "Sohbet 1 · ✓ Bitti", "{narrow}");
-        // Its search widens it while it has focus.
+        // Its search widens it while in use: pressed, then focused, as a click does (a window
+        // without the system's focus gives its page no focus event: the press widens it).
         let wide = shell(
-            "document.querySelector('#root .ajan .search input').focus(); \
+            "const i = document.querySelector('#root .ajan .search input'); \
+             i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); \
              return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
         )?;
         assert_eq!(wide, 240, "the rail with its search in use");
+        // Left: its blur, sent too where the window has no focus to lose.
         let back = shell(
-            "document.querySelector('#root .ajan .search input').blur(); \
+            "const i = document.querySelector('#root .ajan .search input'); \
+             i.blur(); i.dispatchEvent(new FocusEvent('blur')); \
              return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
         )?;
         assert_eq!(back, 56, "the rail once its search is left");
