@@ -350,6 +350,33 @@ fn the_program_gets_only_the_environment_it_is_given() {
 }
 
 #[test]
+fn a_closed_viewer_gets_what_was_sent_then_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let t = Terminal::open(probe_spawn("echo", home.path())).unwrap();
+    let (start, v) = t.attach(Some(0));
+    read_until(&v, start, |s| s.contains("ready"));
+    let closer = v.closer();
+    let waiting = std::thread::spawn(move || {
+        // Blocks until the closer ends it, from the test's thread.
+        loop {
+            match v.recv_timeout(WAIT) {
+                Ok(_) => continue,
+                Err(e) => return e,
+            }
+        }
+    });
+    closer.close();
+    assert_eq!(
+        waiting.join().unwrap(),
+        std::sync::mpsc::RecvTimeoutError::Disconnected
+    );
+    // The terminal goes on for others.
+    let (start, other) = t.attach(None);
+    t.write(b"still\r").unwrap();
+    read_until(&other, start, |s| s.contains("got:still"));
+}
+
+#[test]
 fn faustian_variables_are_not_inherited() {
     let home = tempfile::tempdir().unwrap();
     let mut spawn = probe_spawn("nested", home.path());

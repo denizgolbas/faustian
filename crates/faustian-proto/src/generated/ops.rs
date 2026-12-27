@@ -2751,6 +2751,151 @@ pub struct EditorReleaseData {
     pub claimed: Option<u64>,
 }
 
+/// `term.open` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermOpenArgs {
+    /// The program; the user's login shell when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cmd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    /// A full path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Variables set on top (string values).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<serde_json::Map<String, serde_json::Value>>,
+    pub cols: u64,
+    pub rows: u64,
+    /// Shown on its tab; the program's name by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// user (default) or signin (an account's sign-in card).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<TermOpenArgsPurpose>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TermOpenArgsPurpose {
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "signin")]
+    Signin,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl TermOpenArgsPurpose {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TermOpenArgsPurpose::User => "user",
+            TermOpenArgsPurpose::Signin => "signin",
+            TermOpenArgsPurpose::Unknown => "",
+        }
+    }
+}
+
+/// `term.open` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermOpenData {
+    pub term: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+}
+
+/// `term.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermListArgs {
+}
+
+/// `term.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermListData {
+    pub terms: Vec<TermInfo>,
+}
+
+/// `term.subscribe` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermSubscribeArgs {
+    /// The terminal, as term.open gave it.
+    pub term: String,
+    /// Resume from this output offset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+}
+
+/// `term.subscribe` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermSubscribeData {
+    pub sub: String,
+    pub seq: u64,
+    pub term: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<TermSnapshot>,
+    /// Base64: the bytes from since on (instead of a snapshot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<TermExitInfo>,
+}
+
+/// `term.unsubscribe` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermUnsubscribeArgs {
+    pub sub: String,
+}
+
+/// `term.unsubscribe` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermUnsubscribeData {
+    pub sub: String,
+}
+
+/// `term.input` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermInputArgs {
+    /// The terminal, as term.open gave it.
+    pub term: String,
+    pub data: String,
+}
+
+/// `term.input` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermInputData {
+    pub term: String,
+}
+
+/// `term.resize` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermResizeArgs {
+    /// The terminal, as term.open gave it.
+    pub term: String,
+    pub cols: u64,
+    pub rows: u64,
+}
+
+/// `term.resize` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermResizeData {
+    pub term: String,
+}
+
+/// `term.close` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermCloseArgs {
+    /// The terminal, as term.open gave it.
+    pub term: String,
+}
+
+/// `term.close` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermCloseData {
+    pub term: String,
+}
+
 /// How the CLI reaches an op (plan/12 §6 `cli` block).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cli {
@@ -6320,6 +6465,162 @@ pub const OPS: &[OpInfo] = &[
         args: &[
             ArgInfo { name: "paths", kind: "array", required: true, cli: false, description: "The files." },
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.open",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "Start a terminal in the hub (HUB-33): the user's login shell, or cmd with args, on a PTY (ConPTY on Windows), in cwd (the home by default). It runs as long as the hub, whether or not a window watches: the app can close and open again. The environment is the hub's with the user's program folders on PATH (an app started from the desktop gets a short one), without Faustian's own variables, plus env.",
+        args: &[
+            ArgInfo { name: "cmd", kind: "string", required: false, cli: false, description: "The program; the user's login shell when absent." },
+            ArgInfo { name: "args", kind: "array", required: false, cli: false, description: "" },
+            ArgInfo { name: "cwd", kind: "string", required: false, cli: false, description: "A full path." },
+            ArgInfo { name: "env", kind: "object", required: false, cli: false, description: "Variables set on top (string values)." },
+            ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
+            ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
+            ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
+            ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.list",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "The hub's terminals, open or ended (an ended one stays until term.close).",
+        args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.subscribe",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "Watch a terminal: the result has where to start (a snapshot, or with since the bytes missed while they are still in its 8 MB ring), then term.output events carry its output in order (binary frames on a framed connection), term.gap a fresh snapshot when the watcher fell more than 2 MB behind, term.exit how it ended. Each event's seq is the output offset it reaches, so a reconnect resumes with since = the last seq. The hub answers the program's terminal queries itself: a watcher's emulator must not.",
+        args: &[
+            ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
+            ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume from this output offset." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.unsubscribe",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "Stop watching (term.subscribe); the terminal goes on.",
+        args: &[
+            ArgInfo { name: "sub", kind: "string", required: true, cli: false, description: "" },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.input",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "Type into a terminal: keys or pasted text, as the emulator gives them.",
+        args: &[
+            ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
+            ArgInfo { name: "data", kind: "string", required: true, cli: false, description: "" },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.resize",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "Change a terminal's size; with several watchers the last one wins.",
+        args: &[
+            ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
+            ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
+            ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.close",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: true,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel; the CLI's term commands come with HUB-36"),
+        description: "End a terminal: its program and everything it started in its process group get a hang-up, then a kill after 3 s (Windows: the console closes, then its job object ends). Its watchers get term.exit with closed true. The terminal leaves term.list.",
+        args: &[
+            ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
         ],
         has_data: true,
     },

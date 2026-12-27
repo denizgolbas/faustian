@@ -1,0 +1,331 @@
+//! `term.*`: a terminal lives in the hub. The app opens one, types in it and sees its output; the
+//! app goes away and comes back, and finds it again with a snapshot of its screen, or with the
+//! bytes it missed from its ring. Only the app's own connection (role `ui`) reaches terminals,
+//! and what is typed and printed in one never reaches the hub's log.
+//!
+//! No real shell: each terminal runs this test binary again as a small probe program
+//! (`FT_PROBE=echo`, the `probe` test below) that answers each line it reads with `got:<line>`.
+
+use base64::Engine;
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use faustian_link::{EventStream, LinkError, Resume, StreamItem, Subscription};
+use faustian_proto::{ErrorCode, Role};
+use serde_json::{Map, Value, json};
+use std::io::BufRead;
+use std::time::Duration;
+
+/// The probe program. Not a test of its own: without `FT_PROBE` it returns at once.
+#[test]
+fn probe() {
+    if std::env::var("FT_PROBE").as_deref() != Ok("echo") {
+        return;
+    }
+    println!("ready");
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let line = line.trim_end_matches('\r');
+        if line == "quit" {
+            std::process::exit(0);
+        }
+        println!("got:{line}");
+    }
+    std::process::exit(0);
+}
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("ft")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root, role: Role) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
+    o.link.role = role;
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+/// `term.open` of the probe, in `home`.
+fn open_args(home: &std::path::Path) -> Value {
+    let exe = std::env::current_exe().unwrap();
+    json!({
+        "cmd": exe.to_string_lossy(),
+        "args": ["probe", "--exact", "--nocapture", "--test-threads=1", "-q"],
+        "cwd": home.to_string_lossy(),
+        "env": {"FT_PROBE": "echo", "HOME": home.to_string_lossy()},
+        "cols": 80,
+        "rows": 24,
+        "title": "probe",
+    })
+}
+
+fn subscription(term: &str, since: Option<u64>) -> Subscription {
+    let mut args = Map::new();
+    args.insert("term".into(), json!(term));
+    if let Some(s) = since {
+        args.insert("since".into(), json!(s));
+    }
+    Subscription {
+        op: "term.subscribe".into(),
+        args,
+        resume: Resume::Seq,
+    }
+}
+
+fn unb64(v: &Value) -> String {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(v.as_str().expect("base64 text"))
+        .unwrap();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Reads `term.output` until the text so far has `want`; the text and the last seq.
+async fn output_until(events: &mut EventStream, mut text: String, want: &str) -> (String, u64) {
+    let mut seq = 0;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !text.contains(want) {
+            match events.next().await.expect("the stream goes on") {
+                StreamItem::Event(ev) if ev.event == "term.output" => {
+                    let at = ev.data["at"].as_u64().unwrap();
+                    let data = unb64(&ev.data["data"]);
+                    seq = ev.seq.unwrap();
+                    assert_eq!(seq, at + data.len() as u64, "seq is the offset reached");
+                    text.push_str(&data);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {want:?} in time; so far {text:?}"));
+    (text, seq)
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+
+    // The app opens a terminal, types in it, sees the answer.
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
+    assert_eq!(first["term"], term.as_str());
+    let snap = &first["snapshot"];
+    assert_eq!(
+        (snap["cols"].as_u64(), snap["rows"].as_u64()),
+        (Some(80), Some(24))
+    );
+    let shown = snap["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap().to_string());
+    let text: String = shown.collect::<Vec<_>>().join("\n");
+    let (_, _) = output_until(&mut events, text, "ready").await;
+    app.call_raw("term.input", json!({"term": term, "data": "hello\r"}))
+        .await
+        .unwrap();
+    let (_, seen_up_to) = output_until(&mut events, String::new(), "got:hello").await;
+
+    // The app goes away; the terminal goes on in the hub.
+    app.close().await;
+    drop(events);
+    drop(app);
+
+    let back = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let list = back.call_raw("term.list", json!({})).await.unwrap();
+    let row = &list["terms"][0];
+    assert_eq!(row["term"], term.as_str());
+    assert_eq!(row["title"], "probe");
+    assert_eq!(row["purpose"], "user");
+    assert!(row.get("exit").is_none(), "{row}");
+    assert!(row["offset"].as_u64().unwrap() >= seen_up_to);
+
+    // A snapshot of its screen, then what comes next.
+    let (again, mut events) = back.subscribe(subscription(&term, None)).await.unwrap();
+    let lines: Vec<&str> = again["snapshot"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_str().unwrap())
+        .collect();
+    assert!(lines.contains(&"got:hello"), "{lines:?}");
+    assert!(again["snapshot"]["ansi"].is_string());
+    back.call_raw("term.input", json!({"term": term, "data": "again\r"}))
+        .await
+        .unwrap();
+    output_until(&mut events, String::new(), "got:again").await;
+
+    // Coming back from where it left: the bytes it missed, from the ring.
+    let (missed, _ev) = back
+        .subscribe(subscription(&term, Some(seen_up_to)))
+        .await
+        .unwrap();
+    assert!(missed.get("snapshot").is_none());
+    assert!(unb64(&missed["replay"]).contains("got:again"), "{missed}");
+
+    // Closed: the watchers hear it, and it leaves the list.
+    back.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    let exit = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match events.next().await.expect("the stream goes on") {
+                StreamItem::Event(ev) if ev.event == "term.exit" => return ev,
+                StreamItem::Event(ev) if ev.event == "term.output" => {}
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("term.exit in time");
+    assert_eq!(exit.data["closed"], true, "{exit:?}");
+    let list = back.call_raw("term.list", json!({})).await.unwrap();
+    assert_eq!(list["terms"], json!([]));
+    stop(back, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_app_reaches_terminals() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    for role in [Role::Client, Role::Cli, Role::Mcp] {
+        let c = HubClient::connect(opts(&root, role)).await.unwrap();
+        for (op, args) in [
+            ("term.open", open_args(&home)),
+            ("term.list", json!({})),
+            ("term.input", json!({"term": "t1", "data": "x"})),
+        ] {
+            match c.call_raw(op, args).await {
+                Err(LinkError::Hub { code, .. }) => {
+                    assert_eq!(code, Some(ErrorCode::Refused), "{op} as {role:?}")
+                }
+                other => panic!("{op} as {role:?}: {other:?}"),
+            }
+        }
+        c.close().await;
+    }
+    // No agent reaches them either: the op table says so.
+    for op in faustian_proto::OPS.iter().filter(|o| o.area == "term") {
+        assert!(!op.agents && op.tool.is_none(), "{}", op.name);
+        assert_eq!(op.grant, "ui", "{}", op.name);
+    }
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    assert_eq!(
+        app.call_raw("term.list", json!({})).await.unwrap()["terms"],
+        json!([])
+    );
+    stop(app, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_terminal_shows_never_reaches_the_hub_log() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let marker = format!("fpbz85-typed-{}", std::process::id());
+
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let (_, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
+    app.call_raw(
+        "term.input",
+        json!({"term": term, "data": format!("{marker}\r")}),
+    )
+    .await
+    .unwrap();
+    output_until(&mut events, String::new(), &format!("got:{marker}")).await;
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    stop(app, &root).await;
+
+    let log = root.log_file();
+    let mut all = String::new();
+    for f in [
+        log.clone(),
+        log.with_extension("log.1"),
+        log.with_extension("log.2"),
+    ] {
+        all.push_str(&std::fs::read_to_string(&f).unwrap_or_default());
+    }
+    assert!(!all.is_empty(), "the hub wrote its log");
+    assert!(
+        !all.contains(&marker),
+        "the hub's log has the terminal's text"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut o = opts(&root, Role::Ui);
+    o.link.framing = faustian_proto::Framing::Framed;
+    let app = HubClient::connect(o).await.unwrap();
+    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    let term = opened["term"].as_str().unwrap().to_string();
+    let (first, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
+    assert!(first.get("replay").is_some());
+    app.call_raw("term.input", json!({"term": term, "data": "x\r"}))
+        .await
+        .unwrap();
+    // faustian-link reads binary frames only as result chunks: it counts the terminal's frames
+    // as dropped, and no term.output comes as a JSON event.
+    let mut look = tokio::time::interval(Duration::from_millis(20));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while app.link().stats().dropped == 0 {
+            look.tick().await;
+        }
+    })
+    .await
+    .expect("binary frames in time");
+    assert!(
+        tokio::time::timeout(Duration::ZERO, events.next())
+            .await
+            .is_err(),
+        "no JSON term.output on a framed connection"
+    );
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    stop(app, &root).await;
+}

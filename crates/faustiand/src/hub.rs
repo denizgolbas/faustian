@@ -371,6 +371,8 @@ pub struct Hub {
     conns: Mutex<HashMap<String, Conn>>,
     /// Hub-wide events and their subscribers (locked after `chats`, never before).
     events: Mutex<crate::events::Events>,
+    /// The terminals (`term.*`, [`crate::term`]).
+    terms: crate::term::Terms,
     /// Held while chats are written or deleted (before `chats`), so a save does not bring back
     /// the file of a chat deleted meanwhile.
     saving: Mutex<()>,
@@ -1184,6 +1186,10 @@ impl Hub {
             team: Mutex::new(team_ops::State::default()),
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
+            terms: crate::term::Terms::new(
+                faustian_agent::program_path(),
+                faustian_link::discover::home_from_env(),
+            ),
             saving: Mutex::new(()),
             save_wanted: Arc::new(tokio::sync::Notify::new()),
             changed: tokio::sync::Notify::new(),
@@ -3327,6 +3333,7 @@ impl Handler for Hub {
             "chats.list" => Ok(Value::Array(Self::summaries(&self.chats.lock().unwrap()))),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
+            op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -3344,6 +3351,7 @@ impl Handler for Hub {
             e.chat.subs.retain(|s| s.conn.id() != conn.id());
         }
         self.events.lock().unwrap().closed(conn);
+        self.terms.closed(conn);
     }
 }
 

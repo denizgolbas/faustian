@@ -559,6 +559,15 @@ impl Viewer {
         Ok(self.take(msg))
     }
 
+    /// A handle that ends this viewer from another thread: a `recv` waiting on it then returns
+    /// `Disconnected` (after what was sent before).
+    pub fn closer(&self) -> Closer {
+        Closer {
+            id: self.id,
+            shared: Arc::downgrade(&self.shared),
+        }
+    }
+
     /// Bytes sent to this viewer and not read yet.
     pub fn pending(&self) -> usize {
         self.pending.load(Ordering::SeqCst)
@@ -595,6 +604,22 @@ impl Viewer {
 impl Drop for Viewer {
     fn drop(&mut self) {
         self.shared.state().subs.retain(|s| s.id != self.id);
+    }
+}
+
+/// Ends a [`Viewer`] from elsewhere ([`Viewer::closer`]).
+#[derive(Clone)]
+pub struct Closer {
+    id: u64,
+    shared: std::sync::Weak<Shared>,
+}
+
+impl Closer {
+    /// Stops the output to the viewer; nothing more is sent to it.
+    pub fn close(&self) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared.state().subs.retain(|s| s.id != self.id);
+        }
     }
 }
 

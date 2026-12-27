@@ -2186,6 +2186,7 @@ dependencies = [
  "faustian-hub-wire",
  "faustian-link",
  "faustian-proto",
+ "faustian-term",
  "jiff",
  "notify",
  "regex",
