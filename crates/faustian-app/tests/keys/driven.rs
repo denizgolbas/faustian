@@ -120,13 +120,8 @@ impl Driven<'_> {
             .as_str()
             .unwrap_or("claude")
             .to_string();
-        let button = format!("app.button.account-{account}");
-        self.call(
-            "wait_for",
-            json!({"cond": {"test_id": button, "exists": true}, "timeout_ms": WAIT_MS}),
-        )?;
         let t = self.last_seq()?;
-        self.call("click", json!({"test_id": button}))?;
+        self.call("chat.start", json!({"account": account}))?;
         self.event("chat_ready", t)?;
         let t = self.owner(t, "chat")?;
         self.there("shell", "#root .inbox .list > .it.on")?;

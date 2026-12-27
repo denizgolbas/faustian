@@ -586,6 +586,18 @@ mod on {
                     })
                 })
             }
+            // A new chat with the defaults on `{account}` (the first account when none is
+            // named), as ⌘J starts one: the top bar has no account buttons to click.
+            "chat.start" => {
+                let account = p["account"].as_str().map(str::to_string);
+                let done = this.update(cx, |w, _| w.drive_start_chat(account));
+                with(|d| {
+                    d.send(match done {
+                        Ok(account) => Response::ok(re, json!({ "account": account })),
+                        Err(e) => Response::err(re, "gone", e.to_string()),
+                    })
+                })
+            }
             // The folder the system's picker would give after "Klasör seç…" (no panel opens
             // under the driver): `{path}`, or no path for a closed picker.
             "folder.pick" => {
