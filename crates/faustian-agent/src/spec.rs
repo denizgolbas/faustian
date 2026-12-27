@@ -504,16 +504,21 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
     if which_in("claude", &search).is_none() {
         needs.push(Need {
             what: "claude",
-            command: Some(if cfg!(windows) {
-                "irm https://claude.ai/install.ps1 | iex".into()
-            } else {
-                "curl -fsSL https://claude.ai/install.sh | bash".into()
-            }),
+            command: Some(claude_install_command().into()),
             url: None,
             looked: Some(LOOKED_IN),
         });
     }
     needs
+}
+
+/// The command that installs Claude Code (its own installer), for a terminal of this system.
+pub fn claude_install_command() -> &'static str {
+    if cfg!(windows) {
+        "irm https://claude.ai/install.ps1 | iex"
+    } else {
+        "curl -fsSL https://claude.ai/install.sh | bash"
+    }
 }
 
 /// No `node` found: what is missing and how to get it.

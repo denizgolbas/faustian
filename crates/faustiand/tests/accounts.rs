@@ -593,3 +593,138 @@ async fn an_account_is_removed_once_its_chats_are_closed() {
     );
     stop(c, &root).await;
 }
+
+/// "Giriş yap" (`accounts.signIn`): Claude Code with the account's folder in a terminal of the
+/// hub, which the card shows; once it has signed in, `accounts.changed` says so. The same
+/// account's terminal is given again while it runs; only the app opens one; no Claude Code is
+/// said with how to install it. Claude Code here is a script that signs in as `/login` would and
+/// waits.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_account_is_signed_in_in_a_terminal_of_the_hub() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let programs = dir.path().join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let claude = programs.join("claude");
+    std::fs::write(
+        &claude,
+        "#!/bin/sh\n\
+         printf '%s' '{\"oauthAccount\": {\"planDisplayName\": \"Test Plan\"}}' \
+           > \"$CLAUDE_CONFIG_DIR/.claude.json\"\n\
+         echo \"signed in: $CLAUDE_CONFIG_DIR\"\n\
+         exec /bin/cat\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let at = |role: faustian_proto::Role| {
+        let mut o = opts(&root);
+        o.link.role = role;
+        if let Some(p) = o.starter.program.take() {
+            o.starter.program = Some(p.env("FAUSTIAN_TEST_PROGRAM_DIRS", &programs));
+        }
+        o
+    };
+    let c = HubClient::connect(at(faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    c.call_raw("accounts.add", json!({"label": "Work"}))
+        .await
+        .unwrap();
+    let (_, mut events) = c
+        .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
+        .await
+        .unwrap();
+    let size = json!({"id": "claude-work", "cols": 80, "rows": 24});
+    let r = c.call_raw("accounts.signIn", size.clone()).await.unwrap();
+    let term = r["term"].as_str().expect("its terminal").to_string();
+    assert!(
+        r.get("then").is_none(),
+        "a fresh folder signs in by itself: {r}"
+    );
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let faustian_link::StreamItem::Event(ev) =
+                events.next().await.expect("the stream goes on")
+                && ev.event == "accounts.changed"
+                && ev.data["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|a| a["id"] == "claude-work" && a["signedIn"] == true)
+            {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("accounts.changed with it signed in, in time");
+    let w = account(&c, "claude-work").await;
+    assert_eq!(
+        (&w["signedIn"], &w["plan"]),
+        (&json!(true), &json!("Test Plan"))
+    );
+
+    let list = c.call_raw("term.list", json!({})).await.unwrap();
+    let row = list["terms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["term"] == term.as_str())
+        .unwrap_or_else(|| panic!("{list}"))
+        .clone();
+    assert_eq!(
+        (&row["purpose"], &row["account"], &row["title"]),
+        (&json!("signin"), &json!("claude-work"), &json!("Work")),
+        "{row}"
+    );
+    let again = c.call_raw("accounts.signIn", size.clone()).await.unwrap();
+    assert_eq!(
+        (&again["term"], &again["again"]),
+        (&json!(term), &json!(true)),
+        "{again}"
+    );
+
+    let refused = |c: HubClient, args: Value| async move {
+        let r = match c.call_raw("accounts.signIn", args).await {
+            Err(faustian_link::LinkError::Hub {
+                code: Some(code),
+                detail,
+                ..
+            }) => (code, detail.map(Value::Object)),
+            other => panic!("refused, not {other:?}"),
+        };
+        (c, r)
+    };
+    use faustian_proto::ErrorCode::{BadArgs, NotFound, Refused};
+    let cli = HubClient::connect(at(faustian_proto::Role::Cli))
+        .await
+        .unwrap();
+    let (cli, (code, _)) = refused(cli, size.clone()).await;
+    assert_eq!(code, Refused, "only the app");
+    cli.close().await;
+    let (c, (code, _)) = refused(c, json!({"id": "..", "cols": 80, "rows": 24})).await;
+    assert_eq!(code, BadArgs);
+    let (c, (code, _)) = refused(c, json!({"id": "claude-none", "cols": 80, "rows": 24})).await;
+    assert_eq!(code, NotFound);
+
+    c.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    std::fs::remove_file(&claude).unwrap();
+    let (c, (code, detail)) = refused(c, size).await;
+    let detail = detail.expect("its notice");
+    assert_eq!(
+        (code, &detail["code"]),
+        (Refused, &json!("sign_in_no_claude"))
+    );
+    assert!(
+        detail["args"]["command"]
+            .as_str()
+            .is_some_and(|c| c.contains("claude.ai/install")),
+        "{detail}"
+    );
+    stop(c, &root).await;
+}
