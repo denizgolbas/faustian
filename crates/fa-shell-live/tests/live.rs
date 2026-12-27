@@ -4,7 +4,7 @@
 //! dialog, starts an agent with a first message, and reads the `shell.state`s the island would
 //! get: the chat shows up in the list, shown, and its turn ends there. Then the list's calls on
 //! it: renamed, starred, closed at work (refused, then with stop), found in the history, opened
-//! again, deleted.
+//! again, deleted. Then the settings, which follow the hub's reach setting.
 //!
 //! One binary, three parts (no harness): run by cargo it is the test; with
 //! `FA_SHELL_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
@@ -208,7 +208,9 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
     std::fs::create_dir_all(&folder).unwrap();
     let folder = folder.display().to_string();
     let me = std::env::current_exe().unwrap();
+    // As the app connects (role `ui`): only it may change the reach setting.
     let mut opts = HubOpts::new(Root::from_flag(&home), "fa-shell-live-test").may_start(true);
+    opts.link.role = AppHub::opts_for(Root::from_flag(&home)).link.role;
     opts.starter.program = Some(
         HubProgram::new(&me)
             .own_home()
@@ -450,6 +452,30 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         state_until(&mut out_rx, &mut seen, |s| rows(s, "chats").is_empty()).await;
         let history = app.hub().call_raw("chats.history", json!({})).await.unwrap();
         assert_eq!(history, json!([]), "a deleted chat is not in the history");
+
+        // The settings (⌘,): they read the reach setting; changed elsewhere (`reach.changed`),
+        // they read it again.
+        to_shell.send(area(json!({"op": "route", "route": "settings"}))).unwrap();
+        let v = state_until(&mut out_rx, &mut seen, |s| {
+            s["areaData"]["settings"]["reach"].is_object()
+        })
+        .await;
+        let was = v["areaData"]["settings"]["reach"]["reach"].clone();
+        assert_eq!(v["areaData"]["settings"]["reach"]["always"], json!([]), "{v}");
+        let to = if was == "all" { "ask" } else { "all" };
+        // Another of the app's clients changes it; the pane hears `reach.changed`.
+        let other = HubClient::connect({
+            let mut o = HubOpts::new(Root::from_flag(&home), "fa-shell-live-other");
+            o.link.role = AppHub::opts_for(Root::from_flag(&home)).link.role;
+            o
+        })
+        .await
+        .unwrap();
+        other.call_raw("reach.set", json!({"reach": to})).await.unwrap();
+        state_until(&mut out_rx, &mut seen, |s| {
+            s["areaData"]["settings"]["reach"]["reach"] == to
+        })
+        .await;
 
         drop(to_shell);
         let _ = timeout(Duration::from_secs(10), pane).await;

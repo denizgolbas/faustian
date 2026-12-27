@@ -178,6 +178,9 @@ pub async fn run(
                         outs = pane.on_hub(HubIn::ProjectChanged(p.to_string()));
                     }
                 }
+                StreamItem::Event(ev) if ev.event == "reach.changed" => {
+                    outs = pane.on_hub(HubIn::ReachChanged);
+                }
                 // A new hub, or missed changes: its answer is the list from the start.
                 StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
                     outs = pane.on_hub(HubIn::List(list(&data)));
