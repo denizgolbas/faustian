@@ -500,8 +500,23 @@ async fn a_team_agent_lists_the_known_projects_it_may_start_agents_in() {
     c.call_raw("chat.close", json!({"chat": old, "stop": true}))
         .await
         .unwrap();
-    start(&c, &dir.path().join("gone"), "hello gone", false).await;
-    std::fs::remove_dir_all(dir.path().join("gone")).unwrap();
+    // A folder no longer there. Its chat's agent works in it, and Windows cannot remove a folder
+    // a live process works in: the chat is closed (its agent ends) and the folder removed once
+    // it is let go.
+    let gone = start(&c, &dir.path().join("gone"), "hello gone", false).await;
+    c.call_raw("chat.close", json!({"chat": gone, "stop": true}))
+        .await
+        .unwrap();
+    let folder = dir.path().join("gone");
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while folder.exists() {
+            let _ = std::fs::remove_dir_all(&folder);
+            tick.tick().await;
+        }
+    })
+    .await
+    .expect("the folder is let go within 10 s");
     // A chat working in Faustian's own data (the test hub's home is there).
     start(
         &c,
