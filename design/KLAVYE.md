@@ -37,7 +37,9 @@ Tablolar macOS tuşlarıyla yazıldı. Windows ve Linux'ta:
 2. **Faustian tuşları:** bu belge.
 3. **Kullanıcı:** `keymap.json`; çakışma denetimi Ayarlar › Klavye'de (ekran 19, durum "klavye").
 
-**Ayrılmış tuşlar** (web adası, editör ya da terminal odaktayken de uygulamanındır; plan 03 yalnız ada odağını sayar, genişletme "Plandan ayrılanlar" satır 6): ⌘K, ⌘⇧P, ⌘N, ⌘J, ⌘⇧J, ⌥⌘J, ⌘I, ⌘L, ⌘1…9, ⌃⌘1…7, ⌥⌘1…3, ⌘W, ⌘\\, ⌘⇧↵, ⌘., ⌘,, F6, ⇧F6, ⌘Q, ⌃\`. **Bu listedeki bir tuş Kod'da editör ya da terminal odaktayken de uygulamanındır; istisnası yoktur.** VS Code'un aynı tuştaki komutu "çakışmalar" tablosunda yazan yere taşınır.
+**Ayrılmış tuşlar** (web adası, editör ya da terminal odaktayken de uygulamanındır; plan 03 yalnız ada odağını sayar, genişletme "Plandan ayrılanlar" satır 6): ⌘K, ⌘⇧P, ⌘N, ⌘J, ⌘⇧J, ⌥⌘J, ⌘I, ⌘L, ⌘1…9, ⌃⌘1…7, ⌥⌘1…3, ⌘W, ⌘\\, ⌘⇧↵, ⌘., ⌘,, F6, ⇧F6, ⌘Q, ⌃\`. **Bu listedeki bir tuş Kod'da editör ya da terminal odaktayken de uygulamanındır; tek istisnası aşağıdaki "Terminal odaktayken" kuralıdır.** VS Code'un aynı tuştaki komutu "çakışmalar" tablosunda yazan yere taşınır.
+
+**Terminal odaktayken (Windows/Linux).** Terminalde çalışan program Ctrl + harfi okur: Ctrl+I Tab'dır, Ctrl+J yeni satır, Ctrl+W sözcük siler, Ctrl+L ekranı temizler, Ctrl+\\ programı durdurur. Bu yüzden terminal odaktayken Ctrl+I, Ctrl+J, Ctrl+K, Ctrl+L, Ctrl+N, Ctrl+Q, Ctrl+W ve Ctrl+\\ programındır; uygulamanın aynı eylemleri orada Shift eklenince çalışır: Ctrl+Shift+K palet, **Ctrl+Shift+N yeni ajan**, Ctrl+Shift+J yeni sohbet, Ctrl+Shift+I Bekleyenler, Ctrl+Shift+L ajana ver, Ctrl+Shift+W bölmeyi kapat, Ctrl+Shift+Q çık, Ctrl+Shift+\\ böl. Terminaldeyken yeni pencere menüden açılır (Ctrl+Shift+N orada yeni ajandır). Listedeki öteki ayrılmış tuşlar (Ctrl+Shift+P, Ctrl+1…9, Ctrl+Shift+1…7, Alt+Shift + rakam/ok, Ctrl+., Ctrl+,, F6, ⇧F6, Ctrl+\`) terminalde de uygulamanındır. macOS'ta değişen yoktur: ⌘ uygulamanın, ⌃ programındır. Uygulamada `faustian-app/src/focus.rs` `TERM_KEYS`.
 
 **Tek harfli tuşlar** (Y, A, N, S, R, J, K, O, M, T, 1…9): yalnız bir kart ya da liste odaktayken çalışır; yazı alanında asla. Yeni izin kartı odağı çalmaz, ekran okuyucuya duyurulur.
 
@@ -59,7 +61,7 @@ Tablolar macOS tuşlarıyla yazıldı. Windows ve Linux'ta:
 | ⌃⌘1 … ⌃⌘7 | Sayfalar: Pano · Ajanlar · Kod · İnceleme · Projeler · İşler · Önizleme |
 | ⌘, | Ayarlar |
 | ⌘O | Proje aç |
-| ⌘⇧N | Yeni pencere (plan 03 `window.new`) |
+| ⌘⇧N | Yeni pencere (plan 03 `window.new`); Windows/Linux'ta terminal odaktayken Ctrl+Shift+N yeni ajandır, yeni pencere menüden |
 | ⌃\` | Terminal çekmecesi aç/kapat |
 | F6 / ⇧F6 | Sonraki / önceki bölge (aşağıda) |
 | ⌘W | Odaktaki bölmeyi ya da sekmeyi kapat |
@@ -215,7 +217,7 @@ Bu tablodaki hiçbir şey karar değildir. Tasarım bunları önerir; sahip D-G 
 | 3 | `review.open` = ⌘⇧R (plan/03-ui-stack-deep §3.4 tablo) | İnceleme ⌃⌘4; ⌘⇧R = çöken bölmeyi yeniden yükle (⌘R "yenile" ailesi) | Sayfalar tek ailede (⌃⌘1…7); ⌘⇧R "yeniden yükle" anlamına daha yakın |
 | 4 | `preview.open` = ⌘⇧V (plan/03-ui-stack-deep §3.4 tablo) | ⌘⇧V kullanılmaz; Önizleme ⌃⌘7 | ⌘⇧V VS Code tabanında Markdown önizlemesidir; sayfalar tek ailede |
 | 5 | `chat.focusComposer` = ⌘J (plan/03-ui-stack-deep §3.4 tablo) **ile** ⌘J / ⌘⇧J yeni sohbet (plan/17 AYR-04; madde 00fyzh): **plan dosyaları birbirini tutmuyor** | ⌘J = yeni sohbet (plan/17 ve 00fyzh izlendi); yazma kutusuna odağın kendi tuşu yok (yeni sohbet zaten yazma kutusuna odaklar; var olan sohbette F6 ya da tıklama) | plan/17 v2 eşitlik denetimidir ve daha yenidir; "her v2 özelliği çalışır" ilkesi ⌘J'nin v2 anlamını korur |
-| 6 | Ayrılmış tuşlar: palet, ⌘N, ⌘I, ⌘1…9, ⌘0, ⌥⌘1–3, ⌘W, ⌘\\, ⌘⇧↵, ⌘., ⌃\`, F6, ⌘Q, ⌘, ; yalnız **ada** odaktayken (plan/03-ui-stack-deep §3.5 "Reserved chords") | ⌘0 çıkar; ⌘J, ⌘⇧J, ⌥⌘J, ⌘L, ⌃⌘1…7, ⇧F6 eklenir; **editör ve terminal** odaktayken de uygulamanındır | Bir tuşun tek anlamı olsun diye. **Bedeli:** Windows/Linux'ta terminal odaktayken kabuğun Ctrl+W (sözcük sil), Ctrl+L (temizle), Ctrl+K, Ctrl+N, Ctrl+J tuşları uygulamaya gider; kabuk için `keymap.json` gerekir |
+| 6 | Ayrılmış tuşlar: palet, ⌘N, ⌘I, ⌘1…9, ⌘0, ⌥⌘1–3, ⌘W, ⌘\\, ⌘⇧↵, ⌘., ⌃\`, F6, ⌘Q, ⌘, ; yalnız **ada** odaktayken (plan/03-ui-stack-deep §3.5 "Reserved chords") | ⌘0 çıkar; ⌘J, ⌘⇧J, ⌥⌘J, ⌘L, ⌃⌘1…7, ⇧F6 eklenir; **editör ve terminal** odaktayken de uygulamanındır | Bir tuşun tek anlamı olsun diye. **Bedeli:** Windows/Linux'ta terminal odaktayken kabuğun Ctrl+W (sözcük sil), Ctrl+L (temizle), Ctrl+K, Ctrl+N, Ctrl+J tuşları uygulamaya giderdi; bunun için "Terminal odaktayken" kuralı var: bu tuşlar programın, uygulamanın eylemleri orada Ctrl+Shift ile |
 | 7 | F6 / ⇧F6 bölgeleri: üst çubuk, ray, bölmeler, çekmece, bildirimler (plan/03-ui-stack-deep §6 Accessibility, "Focus order" altında "F6 / ⇧F6 cycle the regions") | En çok dört bölge: üst çubuk, ray, tuval, yan bölge (bağlam rafı ya da çekmece); bildirimler bölge değil | Bildirim merkezi kipli bir katmandır (⌥⌘U, odak içinde kalır); kısa duyuru odak çalmayan durum satırıdır |
 | 10 | ⌘⇧P kabukta komut çubuğu; Kod'da editör/terminal odaktayken VS Code'un listesi (plan/16-sahip-istekleri-beta22-tr "Klavye ve pano"; v2 böyle) | ⌘⇧P her yerde ayrılmış; her zaman palet `>` kipinde (VS Code eylemleri de bu listede) | Aynı tuşun odağa göre iki listesi olmasın; Kod'un VS Code eylemleri paletin `>` kipinde aranır |
 | 11 | Palette "Ajana iş ver: ‹metin›" satırı: ↵ görevi başlatır, ⌘↵ yeni ajan diyaloğunu açar (plan/03-ui-stack-deep §3.6) | Palette ↵ aç, ⌘↵ iş olarak ver, ⌥↵ bölmede aç | ⌘↵ her ekranda "birincil eylem"; ↵ her satırda aynı işi (aç) yapar |
