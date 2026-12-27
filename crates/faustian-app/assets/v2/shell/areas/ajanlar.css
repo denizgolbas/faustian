@@ -79,7 +79,10 @@
 .ajanlar.ajan .h-label.proj { text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--tx2); }
 .ajanlar.ajan .h-label.proj .cnt { color: var(--tx3); font-weight: 400; }
 .ajanlar.ajan .inbox .fa-rail-foot { margin-top: auto; padding: 8px 12px 10px; border-top: 1px solid var(--line); flex: none; display: flex; flex-direction: column; gap: 6px; }
-.ajanlar.ajan .fa-use { display: flex; flex-direction: column; gap: 6px; }
+.ajanlar.ajan .fa-use { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; margin: -4px -6px; padding: 4px 6px; border-radius: 7px; cursor: default; }
+.ajanlar.ajan .fa-use:hover, .ajanlar.ajan .fa-use[aria-current="page"] { background: var(--bg3); }
+.ajanlar.ajan .fa-use:focus-visible { outline: 2px solid var(--ember); outline-offset: 0; }
+.ajanlar.ajan .fa-u.fa-none { grid-template-rows: auto; }
 .ajanlar.ajan .fa-u { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; grid-template-rows: auto 4px; column-gap: 8px; row-gap: 4px; align-items: center; font-size: 11.5px; color: var(--tx2); }
 .ajanlar.ajan .fa-u svg { color: var(--tx3); }
 .ajanlar.ajan .fa-u .pc { font-variant-numeric: tabular-nums; color: var(--tx2); }

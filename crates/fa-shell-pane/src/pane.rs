@@ -169,6 +169,8 @@ enum Waiting {
     History,
     /// `project.list` for the projects view.
     Projects,
+    /// `accounts.add` for the accounts view's "Hesap ekle".
+    AccountAdd,
     /// `project.snapshot` of this project for the projects view.
     Snapshot(String),
     /// `usage.history` for the history's figures, for this period.
@@ -550,6 +552,22 @@ impl ShellPane {
         )]
     }
 
+    /// `accounts.list` again for the page's state (the rail's use, the accounts view), unless a
+    /// read is out already.
+    fn read_accounts_again(&mut self) -> Option<Out> {
+        let reading = self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::Accounts { .. }));
+        (!reading).then(|| {
+            self.call(
+                "accounts.list",
+                json!({}),
+                Waiting::Accounts { dialog: false },
+            )
+        })
+    }
+
     /// Deletes `chat` (open or closed).
     pub fn forget(&mut self, chat: &str) -> Vec<Out> {
         vec![self.call(
@@ -761,6 +779,15 @@ impl ShellPane {
         if route == Route::History {
             out.push(self.call("chats.history", json!({}), Waiting::History));
             out.push(self.read_usage());
+        }
+        // The accounts view opens without what its last "Hesap ekle" said; the accounts are
+        // read again (their use, a sign-in made meanwhile).
+        if route == Route::Accounts {
+            if !self.shell.accounts_view.adding {
+                self.shell.accounts_view = Default::default();
+            }
+            out = self.state().into_iter().collect();
+            out.extend(self.read_accounts_again());
         }
         // The projects are read again each time the view opens (the hub says no change yet).
         if route == Route::Projects {
@@ -1023,6 +1050,23 @@ impl ShellPane {
                 Waiting::TeamStop(chat),
             )],
             Ask::Route(r) => self.route(r),
+            // One at a time; the view says it is being added, then which, or why not.
+            Ask::AccountAdd(label) => {
+                if self.shell.accounts_view.adding {
+                    return vec![];
+                }
+                self.shell.accounts_view = state::AccountsView {
+                    adding: true,
+                    ..Default::default()
+                };
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "accounts.add",
+                    json!({ "label": label }),
+                    Waiting::AccountAdd,
+                ));
+                out
+            }
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
@@ -1107,19 +1151,11 @@ impl ShellPane {
                     .iter()
                     .filter(|o| busy(o))
                     .any(|o| !list.iter().any(|c| c["key"] == o["key"] && busy(c)));
-                let reading = self
-                    .waiting
-                    .iter()
-                    .any(|(_, w)| matches!(w, Waiting::Accounts { .. }));
                 self.shell.chats = list;
                 self.changes_due = Some(self.changes_due == Some(true));
                 let mut out: Vec<Out> = self.state().into_iter().collect();
-                if ended && !reading {
-                    out.push(self.call(
-                        "accounts.list",
-                        json!({}),
-                        Waiting::Accounts { dialog: false },
-                    ));
+                if ended {
+                    out.extend(self.read_accounts_again());
                 }
                 out
             }
@@ -1262,6 +1298,25 @@ impl ShellPane {
                     }
                     // The history stays as it was.
                     (Waiting::History, Err(_)) => vec![],
+                    // Added: its card says how to sign it in once the accounts are read again.
+                    (Waiting::AccountAdd, Ok(v)) => {
+                        // `{account: row}` (faustiand), or the row itself.
+                        let row = v.get("account").unwrap_or(&v);
+                        self.shell.accounts_view = state::AccountsView {
+                            added: row["id"].as_str().map(str::to_string),
+                            ..Default::default()
+                        };
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_accounts_again());
+                        out
+                    }
+                    (Waiting::AccountAdd, Err(e)) => {
+                        self.shell.accounts_view = state::AccountsView {
+                            error: Some(e),
+                            ..Default::default()
+                        };
+                        self.state().into_iter().collect()
+                    }
                     (Waiting::Projects, Ok(v)) => {
                         let pick = self.shell.projects.listed(&v, &self.folder);
                         let mut out: Vec<Out> = self.state().into_iter().collect();

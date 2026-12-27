@@ -270,6 +270,8 @@ pub struct Shell {
     pub detail: Value,
     /// `places.list`'s folders as the new agent dialog lists them ([`hub_places`]), as last read.
     pub places: Vec<Value>,
+    /// The accounts view's ([`Route::Accounts`]).
+    pub accounts_view: AccountsView,
     /// The projects view's ([`Route::Projects`]).
     pub projects: Projects,
     /// Folders picked in the dialog that are in a git repository (the host looked): v2 offers a
@@ -306,6 +308,7 @@ impl Default for Shell {
             found: None,
             detail: Value::Null,
             places: Vec::new(),
+            accounts_view: AccountsView::default(),
             projects: Projects::default(),
             git_picked: Vec::new(),
             real_paths: Vec::new(),
@@ -367,6 +370,18 @@ pub enum Route {
     History,
     /// The projects and their work items (design/'s `projeler`), beside the rail.
     Projects,
+    /// The accounts (design/'s `hesaplar`), beside the rail: each one's state and use, and
+    /// "Hesap ekle".
+    Accounts,
+}
+
+/// The accounts view's own (`areaData.accountsView`): an account being added (`accounts.add`
+/// is out), the one added last (its id), or why it was not.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountsView {
+    pub adding: bool,
+    pub added: Option<String>,
+    pub error: Option<String>,
 }
 
 /// The projects view's data: the hub's projects (`project.list`), the one picked and its work
@@ -767,12 +782,21 @@ impl Shell {
                     Route::Chat => "chat",
                     Route::History => "history",
                     Route::Projects => "projects",
+                    Route::Accounts => "accounts",
                 },
                 "chat": self.shown,
                 "held": [],
                 "detail": self.shown_detail(),
                 "history": match self.route {
                     Route::History => self.history_data(),
+                    _ => Value::Null,
+                },
+                "accountsView": match self.route {
+                    Route::Accounts => json!({
+                        "adding": self.accounts_view.adding,
+                        "added": self.accounts_view.added,
+                        "error": self.accounts_view.error,
+                    }),
                     _ => Value::Null,
                 },
                 "projects": match self.route {
@@ -1412,6 +1436,9 @@ pub enum Ask {
     Route(Route),
     /// Pick a closed chat in the history.
     HistoryPick(String),
+    /// The accounts view's "Hesap ekle" with this name (`accountAdd {label}`, trimmed, not
+    /// empty): `accounts.add`.
+    AccountAdd(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
     /// The history's period.
@@ -1537,8 +1564,16 @@ pub fn ask(m: &Value) -> Ask {
                     Some("chat") => Ask::Route(Route::Chat),
                     Some("history") => Ask::Route(Route::History),
                     Some("projects") => Ask::Route(Route::Projects),
+                    Some("accounts") => Ask::Route(Route::Accounts),
                     _ => Ask::Nothing,
                 },
+                Some("accountAdd") => a["label"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map_or(Ask::Nothing, |l| {
+                        Ask::AccountAdd(l.chars().take(80).collect())
+                    }),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
                 Some("historyPick") => text(&a["id"]).map_or(Ask::Nothing, Ask::HistoryPick),
                 Some("historyDays") => match a["days"].as_u64() {
@@ -1695,6 +1730,13 @@ pub fn refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         "folder_unreadable" => format!("\"{}\" klasörü okunamıyor: {}. {allow}", folder()?, why()?),
         // "Yeni worktree" (the dialog's "Çalışma yeri"): the folder is in no repository, or git
         // could not make one (its own words stay).
+        // "Hesap ekle" (`accounts.add`).
+        "account_exists" => "Bu adla bir hesap zaten var. Başka bir ad seç.".to_string(),
+        "accounts_file_unreadable" => format!(
+            "Hesap listesi okunamıyor ({}); hiçbir şey değişmedi. Dosyayı düzelt ya da \
+             yedeğinden geri al.",
+            args["file"].as_str()?
+        ),
         "worktree_no_repo" => format!(
             "\"{}\" bir git deposunda değil; ondan worktree açılamaz. \"Ana klasör\"ü seç ya \
              da bir depodaki klasörü seç.",
@@ -1967,6 +2009,22 @@ mod tests {
         ] {
             assert!(say(code, account.clone()).is_some(), "{code}");
         }
+        // "Hesap ekle".
+        assert_eq!(
+            say("account_exists", json!({"id": "claude-is"})).as_deref(),
+            Some("Bu adla bir hesap zaten var. Başka bir ad seç.")
+        );
+        assert_eq!(
+            say(
+                "accounts_file_unreadable",
+                json!({"file": "/d/accounts.json"})
+            )
+            .as_deref(),
+            Some(
+                "Hesap listesi okunamıyor (/d/accounts.json); hiçbir şey değişmedi. Dosyayı \
+                 düzelt ya da yedeğinden geri al."
+            )
+        );
         // An arg that is missing, a code that is not known, an English page: the hub's words.
         assert_eq!(say("folder_missing", json!({})), None);
         assert_eq!(say("a_new_code", json!({"folder": "/w/x"})), None);
