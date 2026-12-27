@@ -118,6 +118,8 @@ fn processes() -> Vec<Proc> {
     );
     sys.processes()
         .values()
+        // Linux lists a process's threads as processes under it: they are the process itself.
+        .filter(|p| p.thread_kind().is_none())
         .map(|p| Proc {
             pid: p.pid().as_u32(),
             ppid: p.parent().map_or(0, |pp| pp.as_u32()),
