@@ -8459,10 +8459,39 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
     r.end(steps, "quit");
 }
 
+/// A wait begun while the page has no element at all (a web view early in its load: WebView2 runs
+/// the driver's script then) waits for one instead of failing: the driver watched the
+/// `documentElement`, null then, and the browser threw "parameter 1 is not of type 'Node'".
+#[test]
+fn a_wait_begun_on_a_page_with_no_element_yet_waits_for_it() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The page takes its element out; it puts it back itself a moment later.
+        r.call(
+            "island.eval",
+            json!({"js": "const root = document.documentElement; document.removeChild(root); \
+                setTimeout(() => document.appendChild(root), 300); return true;"}),
+        )?;
+        let got = r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 10000,
+                "until": "return document.getElementById('log') ? 'back' : null;"}),
+        )?;
+        assert_eq!(got["text"], json!("back"), "{got}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A streaming answer's lines (the stand-in's "slow": a numbered line every 50 ms, one paragraph)
 /// are added to the page as they come: what the page builds over a turn grows with its lines, not
 /// with its lines times its updates. v2 built the whole paragraph again at each update (every
-/// line, every break), and the web view's memory grew by megabytes a turn.
+/// line, every break), and the web view's memory grew by megabytes a turn. (The answer's lines
+/// are read back by its breaks: a copy not in the page has no layout, so its `innerText` has no
+/// line ends in Chromium's web view, Windows'.)
 #[test]
 fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
     let s = Scratch::new();
@@ -8479,7 +8508,9 @@ fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
                   .observe(document.getElementById('log'), { childList: true, subtree: true }); return true;"}),
         )?;
         send(&r, "slow")?;
-        drawn(&r, "slow line 200")?;
+        // A hundred lines (5 s of the stand-in's stream): enough to tell lines from lines times
+        // updates, and well inside the wait on a loaded machine.
+        drawn(&r, "slow line 100")?;
         let built = r.call("island.eval", json!({"js": "return window.faBuilt;"}))?;
         let built = built.as_u64().ok_or(format!("not a count: {built}"))?;
         let lines = r.call(
@@ -8492,7 +8523,8 @@ fn a_streaming_answer_adds_its_new_lines_and_builds_nothing_again() {
             "island.eval",
             json!({"js": "const md = document.querySelector('#log .md'); \
                 const c = md.cloneNode(true); c.querySelectorAll('button.copy').forEach((b) => b.remove()); \
-                const text = (c.innerText || '').trim().split('\\n'); \
+                const t = c.cloneNode(true); t.querySelectorAll('br').forEach((b) => b.replaceWith('\\n')); \
+                const text = t.textContent.trim().split('\\n'); \
                 const fresh = document.createElement('div'); fresh.innerHTML = window.FaustianMarkdown.markdown(text.join('\\n')); \
                 return c.innerHTML === fresh.innerHTML || ('drawn ' + c.innerHTML.slice(-120) + ' / fresh ' + fresh.innerHTML.slice(-120));"}),
         )?;
