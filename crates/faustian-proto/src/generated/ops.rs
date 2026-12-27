@@ -5101,7 +5101,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "accept"]),
-        description: "Accept an item (the user, or a reviewer the user let accept).",
+        description: "Accept an item (the user, or a reviewer the user let accept). Its agent's last chat, when open, says so: a notice `accepted: <title>` (item_accepted), sent to no agent.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },

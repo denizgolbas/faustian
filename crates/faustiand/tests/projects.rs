@@ -2438,3 +2438,72 @@ async fn a_reopened_items_comment_goes_to_its_agent() {
     assert_eq!(unsent["notSent"]["detail"]["code"], "account_missing");
     assert_eq!(status_of("t6v7w8"), "reopened", "written all the same");
 }
+
+/// An accepted item says so in its agent's chat, as v2's notice does: `accepted: <title>`
+/// (`item_accepted {title}`) in its last worker chat while that is open, said to no agent. A
+/// closed chat gets nothing, nor does an item with no chat; each is accepted all the same.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accepted_item_says_so_in_its_agents_chat() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let _repo = in_git(&base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item 3.2").await;
+    let accepted = c
+        .call_raw("item.accept", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    let notices = |snap: &Value| -> Vec<Value> {
+        snap["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["kind"] == "notice" && i["code"] == "item_accepted")
+            .map(|i| json!({"text": i["text"], "args": i["args"]}))
+            .collect()
+    };
+    let (snap, _) = c.subscribe_chat(&chat).await.unwrap();
+    let said = notices(&snap);
+    // Closed, and accepted again: nothing more.
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "toReview"}),
+    )
+    .await
+    .unwrap();
+    let again = c
+        .call_raw("item.accept", json!({"item": "m0n1p2"}))
+        .await
+        .unwrap();
+    let no_chat = c
+        .call_raw("item.accept", json!({"item": "a1b2c3"}))
+        .await
+        .unwrap();
+    let (snap, _) = c.subscribe_chat(&chat).await.unwrap();
+    let after = notices(&snap);
+    stop(c, &root).await;
+
+    let title = accepted["title"].as_str().unwrap();
+    assert_eq!(
+        said,
+        [json!({"text": format!("accepted: {title}"), "args": {"title": title}})]
+    );
+    assert_eq!(after, said, "a closed chat gets nothing");
+    assert_eq!(
+        (&accepted["status"], &again["status"], &no_chat["status"]),
+        (&json!("accepted"), &json!("accepted"), &json!("accepted"))
+    );
+}

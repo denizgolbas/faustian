@@ -1932,6 +1932,44 @@ impl Hub {
         answer
     }
 
+    /// An accepted item's last worker chat says so, as v2's `deliver` of a notice does: a line
+    /// `accepted: <title>` (`item_accepted {title}`) in that chat when the hub has it open, said
+    /// to no agent. A chat closed, gone or never started gets nothing, as in v2.
+    fn tell_accepted(&self, args: &Map<String, Value>, answer: Value) -> Value {
+        use crate::projects::start;
+        let title = answer["title"].as_str().unwrap_or_default().to_string();
+        let home = places::home();
+        let last = tokio::task::block_in_place(|| {
+            let all = crate::projects::Projects::discover(
+                home.as_deref(),
+                &crate::projects::folders_of(args),
+            );
+            start::last_worker(&all, args)
+        });
+        if let Ok(start::Last {
+            chat: Some(key), ..
+        }) = last
+        {
+            let told = {
+                let mut chats = self.chats.lock().unwrap();
+                Self::find(&mut chats, &key)
+                    .filter(|e| !e.chat.closed)
+                    .map(|e| {
+                        e.chat.notice(&Notice::new(
+                            "item_accepted",
+                            json!({"title": title}),
+                            format!("accepted: {title}"),
+                        ))
+                    })
+                    .is_some()
+            };
+            if told {
+                self.poke();
+            }
+        }
+        answer
+    }
+
     /// One of the projects' ops ([`crate::projects::call`]), read and written off the hub's
     /// threads.
     fn projects_op(
@@ -3850,6 +3888,9 @@ impl Handler for Hub {
             op @ ("item.reopen" | "item.setStatus") => self
                 .projects_op(conn, op, &args)
                 .map(|answer| me.tell_reopened(op, &args, answer)),
+            "item.accept" => self
+                .projects_op(conn, "item.accept", &args)
+                .map(|answer| me.tell_accepted(&args, answer)),
             op if crate::projects::OPS.contains(&op) => self.projects_op(conn, op, &args),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
