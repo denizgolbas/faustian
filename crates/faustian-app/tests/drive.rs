@@ -1031,7 +1031,7 @@ fn files_dropped_on_the_chat_go_with_the_message_by_their_path() {
 /// `.gitignore` (the project's is left as it was). The agent's link and the sent message's chip
 /// say the copy's path from the folder (`@.faustian/attachments/…`). The chat deleted, its copies
 /// go, and nothing else in that folder does. (On Windows the island takes no drop: the file is
-/// pasted.)
+/// pasted.) A picture of the sent message goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn a_dropped_or_pasted_file_is_copied_into_the_chats_folder_which_git_ignores() {
     let s = Scratch::new();
@@ -1115,6 +1115,13 @@ fn a_dropped_or_pasted_file_is_copied_into_the_chats_folder_which_git_ignores() 
             ),
             "each by its path from the chat's folder"
         );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("attachments-copied.png")}),
+            )?;
+        }
         let names = |dir: &std::path::Path| {
             let mut n: Vec<String> = std::fs::read_dir(dir)
                 .map(|d| {
