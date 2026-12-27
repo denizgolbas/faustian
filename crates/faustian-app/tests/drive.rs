@@ -5420,7 +5420,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         r.event("chat_ready", after)?;
         drawn(
             &r,
-            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option]",
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_project]",
         )
         .map_err(|e| format!("the agent started without its team: {e}"))?;
         Ok(())
@@ -13070,6 +13070,174 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
             assert_eq!(draft(id), None, "{id} deleted");
         }
         assert_eq!(draft("pn0005"), Some(false), "not a draft: kept");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A planner's draft versions on the projects view through the real hub (dvvkc0's
+/// `plan.versions`, `plan.saveVersion`, `plan.dropVersion`), as v2's Planla keeps them: Phase A's
+/// drafts are its first version ("1. sürüm"); a draft written meanwhile (as a planner writes
+/// one) makes the second, marked "YENİ" in the list and in "önceki sürümle karşılaştır"; "Geri
+/// al" puts the drafts back as they were in the first, and the second is forgotten. Unlike v2,
+/// an item that is no draft under a draft ("Kept under a draft") is never deleted unasked:
+/// "Geri al" asks first ("İptal" keeps it, on disk); only drafts (Phase B's) go back unasked.
+/// Pictures go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-plan-versions.png`,
+/// `projects-plan-undo-ask.png`).
+#[test]
+fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects/plan");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/plid01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let items = work.join(".faustian/project/items");
+    // The drafts' titles under Phase A, as their files say.
+    let drafts = || -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(&items)
+            .unwrap()
+            .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+            .filter(|t| t.contains("\ndraft: true\n") && t.contains("\nparent: pa0001\n"))
+            .filter_map(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("title: ")
+                        .map(|v| v.trim_matches('"').to_string())
+                })
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(drafts(), ["Draft one", "Draft two"]);
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let plan = format!("{pj} .fa-pj-main > .fa-pj-plan");
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let box_ = shell(&format!(
+                    "const b = document.querySelector({}); return b ? b.innerText : null;",
+                    json!(plan)
+                ))
+                .unwrap_or_default();
+                format!("{sel} with {text:?}: {e}; the box: {box_}")
+            })
+        };
+        let click = |sel: String| {
+            shell(&format!(
+                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
+                json!(sel)
+            ))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
+        };
+        let gone = |sel: String| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(sel))}),
+            )
+            .map_err(|e| format!("{sel} still there: {e}"))
+        };
+        go_to(&r, "projects")?;
+        wait(format!("{pj} [data-view=\"phase:pa0001\"]"), "Phase A")?;
+        click(format!("{pj} [data-view=\"phase:pa0001\"]"))?;
+        // Its drafts now: the first version.
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        assert_eq!(
+            shell(&format!(
+                "return !!document.querySelector('{plan} .fa-pj-undo');"
+            ))?,
+            false,
+            "nothing before the first"
+        );
+
+        // A draft written meanwhile, as a planner writes one: the second.
+        let mut three = std::fs::read_to_string(items.join("pd0004.md")).unwrap();
+        three = three
+            .replace("id: pd0004", "id: pd0009")
+            .replace("title: Draft two", "title: Draft three")
+            .replace("order: v", "order: w");
+        std::fs::write(items.join("pd0009.md"), three).unwrap();
+        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
+        wait(
+            format!("{pj} tbody tr[data-item=\"pd0009\"] .fa-pj-pmark"),
+            "YENİ",
+        )?;
+        click(format!("{plan} .fa-pj-compare"))?;
+        wait(format!("{plan} .fa-pj-changes"), "Draft three")?;
+        wait(format!("{plan} .fa-pj-changes .fa-pj-pmark"), "YENİ")?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-plan-versions.png")}),
+        )?;
+
+        // "Geri al" would delete "Kept under a draft", no draft: asked first; "İptal" keeps it.
+        let kept = items.join("pk0003.md");
+        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
+        click(format!("{plan} .fa-pj-undo"))?;
+        wait(
+            format!("{plan} .fa-pj-q"),
+            "Geri al, altındaki taslak olmayan 1 işi de siler. Devam edilsin mi?",
+        )?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-plan-undo-ask.png")}),
+        )?;
+        click(format!("{plan} .fa-pj-no"))?;
+        gone(format!("{plan} .fa-pj-q"))?;
+        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
+        assert!(kept.is_file(), "İptal deletes nothing");
+        assert_eq!(drafts(), ["Draft one", "Draft three", "Draft two"]);
+        // Asked and answered: as they were in the first; the second forgotten.
+        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
+        click(format!("{plan} .fa-pj-undo"))?;
+        click(format!("{plan} .fa-pj-go"))?;
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        gone(format!("{plan} .fa-pj-undo"))?;
+        gone(format!("{pj} tbody tr[data-item=\"pd0009\"]"))?;
+        assert_eq!(drafts(), ["Draft one", "Draft two"]);
+        assert!(!kept.exists(), "deleted once asked");
+
+        // Phase B's: only drafts, gone back unasked (as v2's).
+        click(format!("{pj} [data-view=\"phase:pb0001\"]"))?;
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        let mut more = std::fs::read_to_string(items.join("pe0002.md")).unwrap();
+        more = more
+            .replace("id: pe0002", "id: pe0009")
+            .replace("title: \"Draft in B, too\"", "title: Draft in B, three");
+        std::fs::write(items.join("pe0009.md"), more).unwrap();
+        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
+        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
+        click(format!("{plan} .fa-pj-undo"))?;
+        wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
+        assert!(!items.join("pe0009.md").exists(), "the new draft is gone");
+        assert_eq!(
+            shell(&format!(
+                "return !!document.querySelector('{plan} .fa-pj-q');"
+            ))?,
+            false,
+            "nothing asked"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

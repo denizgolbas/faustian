@@ -47,8 +47,9 @@ use std::time::Duration;
 /// What an agent sees of an account (`list_accounts`), as v2 gave it: its name and card, its
 /// plan and models, and its usage limits (percent used, when they reset). Never its folder
 /// (the sign-in command names it), the words its sign-in says (an email, say) or what this
-/// computer lacks (`setup`, commands with paths).
-const ACCOUNT_FIELDS: [&str; 21] = [
+/// computer lacks (`setup`, commands with paths). `quotaWarn` too: the usage window past a share
+/// of its limit, from what its agents said of their use.
+const ACCOUNT_FIELDS: [&str; 22] = [
     "id",
     "label",
     "tool",
@@ -68,6 +69,7 @@ const ACCOUNT_FIELDS: [&str; 21] = [
     "resetsAt",
     "rateLimit",
     "usage",
+    "quotaWarn",
     "balanceEmpty",
     "balanceNote",
 ];
@@ -277,6 +279,62 @@ impl Hub {
             .map(|f| project_row(f, open.contains(f), home.as_deref()))
             .collect();
         Answer::Now(json!({"projects": rows}))
+    }
+
+    /// `team.createProject {folder, title, goal?, baseBranch?, personal?}` (`create_project`): a
+    /// work-item project made by the calling chat's agent, as v2's `createForAgent` makes it
+    /// ([`crate::projects::make::for_agent`]): only while the user lets agents make projects
+    /// (`mayCreateProjects`), in the caller's folder, one inside it, or a folder the hub's chats
+    /// work in. The answer is the project's snapshot; a refusal keeps its code
+    /// (`project_create_off`, `project_create_outside {folder, cwd}`, `project_create_home`,
+    /// `project_create_data {folder}`, `project_create_removed`, and the app's own
+    /// `project_folder_missing {folder}`, `project_title_needed`, `project_exists {folder, id}`),
+    /// any other v2's words (`project_create_refused`).
+    pub(in crate::hub) fn team_create_project(
+        &self,
+        me: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        use crate::projects::make;
+        let (key, nickname, cwd, known) = {
+            let chats = self.chats.lock().unwrap();
+            let (nickname, cwd) = chats
+                .get(me)
+                .map(|e| (e.chat.nickname.clone(), e.chat.folder.clone()))
+                .unwrap_or_default();
+            let known: Vec<String> = chats
+                .values()
+                .map(|e| e.chat.folder.clone())
+                .filter(|f| !f.is_empty())
+                .collect();
+            (me.to_string(), nickname, cwd, known)
+        };
+        let may = self.reach.lock().unwrap().saved.may_create_projects;
+        let home = crate::places::home();
+        let caller = make::Caller {
+            key: &key,
+            nickname: &nickname,
+            cwd: &cwd,
+        };
+        let made = tokio::task::block_in_place(|| {
+            make::for_agent(home.as_deref(), args, &caller, &known, &self.root, may)
+        });
+        made.map(Answer::Now).map_err(|e| {
+            let detail = e.detail.unwrap_or_default();
+            let code = match detail.get("code").and_then(Value::as_str) {
+                Some("project_create_off") => "project_create_off",
+                Some("project_create_outside") => "project_create_outside",
+                Some("project_create_home") => "project_create_home",
+                Some("project_create_data") => "project_create_data",
+                Some("project_create_removed") => "project_create_removed",
+                Some("project_folder_missing") => "project_folder_missing",
+                Some("project_title_needed") => "project_title_needed",
+                Some("project_exists") => "project_exists",
+                _ => "project_create_refused",
+            };
+            let args = detail.get("args").cloned().unwrap_or_else(|| json!({}));
+            Notice::new(code, args, e.message)
+        })
     }
 
     /// `team.option`: checked here, set by the agent later (an ACP request).

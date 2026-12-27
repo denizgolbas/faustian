@@ -6436,6 +6436,186 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
     assert_eq!(pj["writing"], Value::Null);
 }
 
+/// A planner's draft versions on the projects view (v2's Planla): an item's versions read once
+/// (`planVersions`), its drafts kept as a version when they are a new one and its planner is not
+/// in a turn, what the page shows of them, and "Geri al" (`planUndo`): the drafts deleted, the
+/// version before made again as drafts, the last version forgotten, the project read again.
+#[test]
+fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let draft = |id: &str, title: &str, order: &str| {
+        json!({"id": id, "title": title, "parent": "k1", "order": order, "draft": true,
+            "criteria": [{"text": "works", "done": false}], "blockedBy": []})
+    };
+    let snap = |drafts: Vec<Value>, planner: &str| {
+        let mut items = vec![
+            json!({"id": "r", "title": "Goal"}),
+            json!({"id": "k1", "title": "Phase", "parent": "r",
+                "runtime": {"chats": [{"role": "planner", "chat": planner}]}}),
+        ];
+        items.extend(drafts);
+        json!({"id": "p2", "rootId": "r", "items": items})
+    };
+    let one = snap(vec![draft("d1", "One", "a")], "w:p");
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(one.clone()),
+    });
+    let out = p.on_page(&area(json!({"op": "planVersions", "item": "k1"})));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "plan.versions",
+            &json!({"project": "p2", "item": "k1", "folders": ["/w"]})
+        )
+    );
+    // Once.
+    assert!(
+        p.on_page(&area(json!({"op": "planVersions", "item": "k1"})))
+            .is_empty()
+    );
+    // None kept yet: the drafts are kept as the first.
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"versions": []})),
+    });
+    let save = calls(&out)[0];
+    assert_eq!(save.op, "plan.saveVersion");
+    let first = json!([{"key": "d1", "title": "One", "description": "", "size": "",
+        "criteria": ["works"], "after": [], "children": []}]);
+    assert_eq!(save.args["items"], first);
+    assert_eq!(
+        state_of(&out)["areaData"]["projects"]["plans"]["k1"]["version"],
+        1
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: save.tag.unwrap(),
+        result: Ok(json!({"versions": [{"at": "t1", "items": first}]})),
+    });
+    let plan = state_of(&out)["areaData"]["projects"]["plans"]["k1"].clone();
+    assert_eq!(
+        (plan["version"].clone(), plan["canUndo"].clone()),
+        (json!(1), json!(false))
+    );
+
+    // The planner wrote another draft while in its turn: kept once the turn is over.
+    p.on_hub(HubIn::List(vec![json!({"key": "w:p", "state": "running"})]));
+    let two = snap(
+        vec![draft("d1", "One", "a"), draft("d2", "Two", "b")],
+        "w:p",
+    );
+    let out = p.on_hub(HubIn::ProjectChanged("p2".into()));
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(two.clone()),
+    });
+    assert!(
+        calls(&out).iter().all(|c| c.op != "plan.saveVersion"),
+        "not while its planner is in a turn"
+    );
+    let plan = state_of(&out)["areaData"]["projects"]["plans"]["k1"].clone();
+    assert_eq!(plan["version"], 2);
+    assert_eq!(plan["marks"], json!({"two": "new"}));
+    let out = p.on_hub(HubIn::List(vec![json!({"key": "w:p", "state": "idle"})]));
+    let save = *calls(&out)
+        .iter()
+        .find(|c| c.op == "plan.saveVersion")
+        .expect("kept once the turn is over");
+    let second = save.args["items"].clone();
+    p.on_hub(HubIn::Reply {
+        tag: save.tag.unwrap(),
+        result: Ok(
+            json!({"versions": [{"at": "t1", "items": first}, {"at": "t2", "items": second}]}),
+        ),
+    });
+
+    // "Geri al": deleted, the first made again as drafts, the second forgotten, read again.
+    let out = p.on_page(&area(json!({"op": "planUndo", "item": "k1"})));
+    let c = calls(&out)[0];
+    assert_eq!(c.op, "plan.discard");
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"items": 2})),
+    });
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "items.create",
+            &json!({"project": "p2", "parent": "k1", "draft": true,
+                "items": [{"title": "One", "criteria": ["works"]}], "folders": ["/w"]})
+        )
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"items": []})),
+    });
+    let c = calls(&out)[0];
+    assert_eq!(c.op, "plan.dropVersion");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"versions": [{"at": "t1", "items": first}]})),
+    });
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!(pj["writing"], Value::Null);
+    // Made again with new ids: the first version, nothing kept again.
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(snap(vec![draft("n1", "One", "a")], "w:p")),
+    });
+    assert!(calls(&out).iter().all(|c| c.op != "plan.saveVersion"));
+    let plan = state_of(&out)["areaData"]["projects"]["plans"]["k1"].clone();
+    assert_eq!(
+        (plan["version"].clone(), plan["canUndo"].clone()),
+        (json!(1), json!(false))
+    );
+    // Nothing before it: no "Geri al".
+    assert!(
+        p.on_page(&area(json!({"op": "planUndo", "item": "k1"})))
+            .is_empty()
+    );
+    // Not v2's: an item that is no draft under a draft is never deleted unasked.
+    let out = p.on_hub(HubIn::ProjectChanged("p2".into()));
+    let mut kept = snap(
+        vec![draft("n1", "One", "a"), draft("n2", "Two", "b")],
+        "w:p",
+    );
+    kept["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "k9", "title": "Kept", "parent": "n1"}));
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(kept),
+    });
+    let save = *calls(&out)
+        .iter()
+        .find(|c| c.op == "plan.saveVersion")
+        .expect("the two drafts kept");
+    let two = save.args["items"].clone();
+    p.on_hub(HubIn::Reply {
+        tag: save.tag.unwrap(),
+        result: Ok(json!({"versions": [{"at": "t1", "items": first}, {"at": "t3", "items": two}]})),
+    });
+    assert!(
+        p.on_page(&area(json!({"op": "planUndo", "item": "k1"})))
+            .is_empty(),
+        "not unasked"
+    );
+    let out = p.on_page(&area(
+        json!({"op": "planUndo", "item": "k1", "confirmed": true}),
+    ));
+    assert_eq!(calls(&out)[0].op, "plan.discard");
+}
+
 /// The detail moves an item ("Şunun altına taşı…", "Yukarı", "Aşağı": `itemMove`) with the
 /// hub's `item.move`: under another item, before or after one beside it; never the goal, nor
 /// to an item the project has not. Then the project is read again. Refused: why, by the item,

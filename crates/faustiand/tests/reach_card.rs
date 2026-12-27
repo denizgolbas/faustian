@@ -481,7 +481,8 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
     };
     assert_eq!(
         reach_changed(&mut events).await,
-        json!({"reach": "ask", "always": pair, "mayStart": true})
+        json!({"reach": "ask", "always": pair, "mayStart": true,
+            "mayCreateProjects": false})
     );
     answered(&app, &a, &format!("echo: {read}")).await;
     saved_until(&root, pair.clone()).await;
@@ -534,7 +535,8 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
         .unwrap();
     assert_eq!(
         left,
-        json!({"reach": "ask", "always": [], "mayStart": true})
+        json!({"reach": "ask", "always": [], "mayStart": true,
+            "mayCreateProjects": false})
     );
     assert_eq!(reach_changed(&mut events).await, left);
     saved_until(&root, json!([])).await;
@@ -568,7 +570,8 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
         .unwrap();
     assert_eq!(
         reach_changed(&mut events).await,
-        json!({"reach": "ask", "always": [], "mayStart": true})
+        json!({"reach": "ask", "always": [], "mayStart": true,
+            "mayCreateProjects": false})
     );
     saved_until(&root, json!([])).await;
 
@@ -578,7 +581,8 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
         .unwrap();
     assert_eq!(
         reach_changed(&mut events).await,
-        json!({"reach": "linked", "always": [], "mayStart": true})
+        json!({"reach": "linked", "always": [], "mayStart": true,
+            "mayCreateProjects": false})
     );
     stop(app, &root).await;
 }

@@ -606,3 +606,55 @@ async fn a_connection_is_opened_to_the_handler_once_it_is_let_in() {
     assert_eq!(*seen.0.lock().unwrap(), ["opened right", "call right echo"]);
     hub.stop();
 }
+
+/// `Conn::sent` ends once the answer is written to the system, not when it is queued: an answer
+/// larger than the socket holds is not sent while its client reads nothing, and is all written
+/// (nothing left queued) once the client has read it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_is_sent_once_it_is_written_not_when_it_is_queued() {
+    use faustian_hub_wire::{Conn, Handler};
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::mpsc;
+    struct Big {
+        replied: Mutex<Option<mpsc::UnboundedSender<()>>>,
+        sent: mpsc::UnboundedSender<usize>,
+    }
+    impl Handler for Big {
+        fn call(&self, conn: &Conn, call: faustian_proto::Call) {
+            conn.reply(call.id, Ok(json!({"text": "x".repeat(4 * MIB)})));
+            let (conn, sent) = (conn.clone(), self.sent.clone());
+            tokio::spawn(async move {
+                conn.sent().await;
+                let _ = sent.send(conn.queued());
+            });
+            if let Some(replied) = self.replied.lock().unwrap().take() {
+                let _ = replied.send(());
+            }
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let (replied_tx, mut replied) = mpsc::unbounded_channel();
+    let (sent_tx, mut sent) = mpsc::unbounded_channel();
+    let handler = Arc::new(Big {
+        replied: Mutex::new(Some(replied_tx)),
+        sent: sent_tx,
+    });
+    let hub = TestHub::start_at(root.address(), opts(), handler).await;
+    let mut c = Raw::open(&hub.target(), Framing::Ndjson).await;
+    c.hello(Role::Cli, Some(4), "faustian-cli", None).await;
+    c.call(1, "big", json!({})).await;
+    replied.recv().await.expect("answered");
+    // Queued, and the client reads nothing: 4 MiB is more than the socket holds.
+    assert!(sent.try_recv().is_err(), "sent before the client read it");
+    let Some(Msg::Result(r)) = c.next().await else {
+        panic!("no answer")
+    };
+    assert!(r.ok);
+    let left = tokio::time::timeout(Duration::from_secs(10), sent.recv())
+        .await
+        .expect("sent once read")
+        .unwrap();
+    assert_eq!(left, 0, "nothing left queued");
+    hub.stop();
+}

@@ -6,8 +6,14 @@
 //! whose project the user took off the list gets it back as it was (`restored`), never written
 //! over. The answer is the project's snapshot.
 //!
-//! For now the Faustian app's only (`project_create_ui_only` to any other connection, refused in
-//! [`super::call`]): which folders an agent may make a project in comes with v2's rules, later.
+//! The Faustian app makes one with `project.create` (`project_create_ui_only` to any other
+//! connection, refused in [`super::call`]). An agent makes one through the team socket
+//! ([`for_agent`], v2's `createForAgent`): only while the user lets agents make projects
+//! (`mayCreateProjects`, off unless the user turns it on), only in its own folder, one inside
+//! it, or a folder the user's chats work in (v2's `agentFolder`), never the home itself nor
+//! Faustian's own data, and never bringing back a project the user took off the list. Who made
+//! it is written as v2 writes it: `createdBy` in `project.json` and on the goal, the agent and
+//! its chat in the goal's log.
 
 use super::edit::text;
 use super::model;
@@ -57,24 +63,191 @@ fn hidden_in(base: &Path, folder: &Path) -> Option<(String, PathBuf, bool)> {
     None
 }
 
-/// `project.create`: the snapshot of the project made, or of the one brought back.
+/// An agent that makes a project (v2's `who`): its name, and its chat's key.
+pub struct Agent {
+    pub name: String,
+    pub chat: String,
+}
+
+/// `project.create`: the snapshot of the project made, or of the one brought back. A refusal
+/// keeps v2's words with a code for the page (`project_folder_missing {folder}`,
+/// `project_title_needed`, `project_exists {folder, id}`).
 pub fn call(home: Option<&Path>, args: &Map<String, Value>) -> Result<Value, HubError> {
     let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    make(home, args, None)
+}
+
+/// The chat that asks for a project (v2's `chat`): its key, nickname and folder.
+pub struct Caller<'a> {
+    pub key: &'a str,
+    pub nickname: &'a str,
+    pub cwd: &'a str,
+}
+
+fn not_allowed(code: &str, args: Value, why: impl std::fmt::Display) -> HubError {
+    let mut e = HubError::new(
+        faustian_proto::ErrorCode::Refused,
+        format!("not allowed: {why}"),
+    );
+    e.detail = json!({"code": code, "args": args}).as_object().cloned();
+    e
+}
+
+/// The real path of `p`, or `p` as written when it has none (v2's `realOf`).
+fn real_of(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| resolve(p))
+}
+
+/// The folder an agent asked for, or why it may not have it (v2's `agentFolder`): compared as
+/// the system does, links followed. `known`: the folders the user's chats work in; `data`:
+/// Faustian's own data, never a project.
+fn agent_folder(
+    raw: Option<&Value>,
+    chat: &Caller,
+    home: &Path,
+    known: &[String],
+    data: &Path,
+) -> Result<PathBuf, HubError> {
+    let text = frontmatter::js_trim(&super::edit::text(raw, 2000)).to_string();
+    if text.is_empty() {
+        return Err(bad("the folder is required"));
+    }
+    let expanded = match text.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
+        _ => PathBuf::from(&text),
+    };
+    let folder = crate::places::plain(resolve(&expanded));
+    let Ok(real) = std::fs::canonicalize(&folder) else {
+        return Err(bad(format!(
+            "the folder {text} does not exist; an agent cannot create folders for a project, so pick one that exists"
+        )));
+    };
+    if !real.is_dir() {
+        return Err(bad(format!("{text} is not a folder")));
+    }
+    let home_real = real_of(home);
+    if same_path(&real, &home_real) {
+        return Err(not_allowed(
+            "project_create_home",
+            json!({}),
+            "an agent may not make the home folder a project",
+        ));
+    }
+    let data_real = real_of(data);
+    if real.starts_with(&data_real) {
+        return Err(not_allowed(
+            "project_create_data",
+            json!({"folder": text}),
+            format!("{text} is Faustian's own data"),
+        ));
+    }
+    let own = real_of(Path::new(chat.cwd));
+    // A chat working in the home folder or a drive's root gets that folder itself only.
+    let broad = same_path(&own, &home_real) || own.parent().is_none();
+    let mine = same_path(&real, &own) || (!broad && real.starts_with(&own));
+    let is_known = known
+        .iter()
+        .any(|k| !k.is_empty() && same_path(&real_of(Path::new(k)), &real));
+    if !mine && !is_known {
+        return Err(not_allowed(
+            "project_create_outside",
+            json!({"folder": text, "cwd": chat.cwd}),
+            format!(
+                "an agent creates a project only in its own folder ({}) or a folder inside it, or in a folder open in Faustian (list_projects); {text} is neither",
+                chat.cwd
+            ),
+        ));
+    }
+    Ok(folder)
+}
+
+/// An agent's `project.create` (v2's `createForAgent`): refused while `may` (the user's
+/// `mayCreateProjects`) is off; the folder as [`agent_folder`] allows it; made as
+/// [`call`] makes it, the agent named as its maker.
+pub fn for_agent(
+    home: Option<&Path>,
+    args: &Map<String, Value>,
+    chat: &Caller,
+    known: &[String],
+    data: &Path,
+    may: bool,
+) -> Result<Value, HubError> {
+    if !may {
+        return Err(not_allowed(
+            "project_create_off",
+            json!({}),
+            "agents may not create projects (faustian.projects.agentsMayCreate is off)",
+        ));
+    }
+    if chat.cwd.is_empty() {
+        return Err(not_allowed(
+            "project_create_outside",
+            json!({}),
+            "only the user and the agents inside Faustian create projects",
+        ));
+    }
+    let home_dir = home.ok_or_else(|| failed("no home folder to keep the project's runtime in"))?;
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let folder = agent_folder(args.get("folder"), chat, home_dir, known, data)?;
+    let mut args = args.clone();
+    args.insert("folder".into(), json!(folder.to_string_lossy()));
+    let personal = args.get("personal").is_some_and(truthy);
+    args.insert("personal".into(), json!(personal));
+    let name =
+        frontmatter::js_trim(&super::edit::text(Some(&json!(chat.nickname)), 100)).to_string();
+    let name = if name.is_empty() {
+        if chat.key.is_empty() {
+            "agent".to_string()
+        } else {
+            chat.key.to_string()
+        }
+    } else {
+        name
+    };
+    let who = Agent {
+        name,
+        chat: chat.key.to_string(),
+    };
+    make(home, &args, Some(&who))
+}
+
+/// [`call`]'s and [`for_agent`]'s making, `who` the agent when one asks.
+fn make(
+    home: Option<&Path>,
+    args: &Map<String, Value>,
+    who: Option<&Agent>,
+) -> Result<Value, HubError> {
     let given = args.get("folder").and_then(Value::as_str).unwrap_or("");
     let folder = crate::places::plain(resolve(Path::new(&text(Some(&json!(given)), 10000))));
     // A folder, followed through a link as v2's statSync does.
     if given.is_empty() || !std::fs::metadata(&folder).is_ok_and(|m| m.is_dir()) {
-        return Err(bad("the folder does not exist"));
+        return Err(write::bad_coded(
+            "project_folder_missing",
+            json!({"folder": given}),
+            "the folder does not exist",
+        ));
     }
     let title = frontmatter::js_trim(&text(args.get("title"), 200)).to_string();
     if title.is_empty() {
-        return Err(bad("a project needs a title"));
+        return Err(write::bad_coded(
+            "project_title_needed",
+            json!({}),
+            "a project needs a title",
+        ));
     }
     let base = home
         .map(|h| h.join(".faustian").join("projects"))
         .ok_or_else(|| failed("no home folder to keep the project's runtime in"))?;
     // Taken off the list: back as it was, its files kept and the call's other arguments unused.
     if let Some((id, file, _)) = hidden_in(&base, &folder) {
+        if who.is_some() {
+            return Err(not_allowed(
+                "project_create_removed",
+                json!({}),
+                "this folder has a project the user removed from the list; only the user brings it back",
+            ));
+        }
         let old = plain::read(&file).ok();
         let mut r: Map<String, Value> = old
             .as_deref()
@@ -97,8 +270,12 @@ pub fn call(home: Option<&Path>, args: &Map<String, Value>) -> Result<Value, Hub
         return Ok(snap);
     }
     let all = Projects::discover(home, &[folder.to_string_lossy().into_owned()]);
-    if all.list.iter().any(|p| same_path(&p.folder, &folder)) {
-        return Err(bad("this folder already has a project"));
+    if let Some(p) = all.list.iter().find(|p| same_path(&p.folder, &folder)) {
+        return Err(write::bad_coded(
+            "project_exists",
+            json!({"folder": folder.to_string_lossy(), "id": p.id}),
+            "this folder already has a project",
+        ));
     }
     let mut taken: HashSet<String> = all.list.iter().map(|p| p.id.clone()).collect();
     if let Ok(rd) = std::fs::read_dir(&base) {
@@ -119,11 +296,14 @@ pub fn call(home: Option<&Path>, args: &Map<String, Value>) -> Result<Value, Hub
         .filter(|b| !b.is_empty())
         .unwrap_or_else(|| "main".into());
     // v2's keys in v2's order; what the call cannot give, v2's defaults.
-    let config = json!({
+    let mut config = json!({
         "v": 1, "id": id, "title": title, "root": root, "baseBranch": base_branch,
         "review": "always", "depsNeed": "accepted", "branching": "nested",
         "defaults": {"tool": "claude", "mode": "default"},
     });
+    if let Some(w) = who {
+        config["createdBy"] = json!({"agent": w.name, "chat": w.chat});
+    }
     let made = |e: std::io::Error| failed(format!("the project's folder could not be made: {e}"));
     if personal {
         faustian_hub_life::paths::ensure_private_dir(&base).map_err(made)?;
@@ -154,7 +334,7 @@ pub fn call(home: Option<&Path>, args: &Map<String, Value>) -> Result<Value, Hub
         ("status", json!("todo")),
         ("flags", json!([])),
         ("owner", json!("user")),
-        ("createdBy", json!("user")),
+        ("createdBy", json!(who.map_or("user", |w| w.name.as_str()))),
         ("created", json!(now)),
         ("updated", json!(now)),
         ("rev", json!(1)),
@@ -167,9 +347,13 @@ pub fn call(home: Option<&Path>, args: &Map<String, Value>) -> Result<Value, Hub
     let item = write::set_body(&write::set_fields("---\n---\n", &fields)?, &body)?;
     write::replace(&dir.join("items").join(format!("{root}.md")), None, &item)?;
     let mut entry = Map::new();
-    entry.insert("by".into(), json!("user"));
+    let by = who.map_or_else(|| "user".to_string(), |w| format!("agent {}", w.name));
+    entry.insert("by".into(), json!(by));
     entry.insert("kind".into(), json!("created"));
     entry.insert("title".into(), json!(title));
+    if let Some(w) = who.filter(|w| !w.chat.is_empty()) {
+        entry.insert("chat".into(), json!(w.chat));
+    }
     write::append_log(&dir, &root, entry)?;
     let all = Projects::discover(home, &[]);
     let p = all

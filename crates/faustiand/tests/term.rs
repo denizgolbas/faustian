@@ -9,7 +9,7 @@
 use base64::Engine;
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
-use faustian_hub_life::liveness::pid_alive;
+use faustian_hub_life::liveness::{pid_alive, process_start};
 use faustian_hub_wire::encode::Rejoin;
 use faustian_link::auth;
 use faustian_link::transport::{BoxIo, Target};
@@ -203,6 +203,68 @@ async fn output_until(events: &mut EventStream, mut text: String, want: &str) ->
     (text, seq)
 }
 
+/// Ends the hub of a test's own root should the test end without stopping it, as a failing test
+/// does: a running terminal keeps its hub, so the hub and its terminals would run on. Only the
+/// process that root's `hub.json` names, and only while it is that process (its start time);
+/// the hub ends its terminals as it goes.
+struct HubGuard(Root);
+
+impl Drop for HubGuard {
+    fn drop(&mut self) {
+        let Ok(Some(hub)) = faustian_hub_life::hub_json::read(&self.0.hub_json()) else {
+            return;
+        };
+        let ours = || {
+            pid_alive(hub.pid)
+                && hub
+                    .pid_start
+                    .is_none_or(|t| process_start(hub.pid) == Some(t))
+        };
+        if !ours() {
+            return;
+        }
+        end_process(hub.pid, false);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while ours() {
+            if std::time::Instant::now() > deadline {
+                end_process(hub.pid, true);
+                return;
+            }
+            // sleep-ok: polling another process's end in a drop, there is no event to wait on
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// Asks process `pid` to end (Unix: `SIGTERM`, or `SIGKILL` when `now`); Windows ends it at once,
+/// and its terminals' job objects end them with it.
+fn end_process(pid: u32, now: bool) {
+    #[cfg(unix)]
+    // SAFETY: a signal to a process this test started; a stale pid gives ESRCH.
+    unsafe {
+        libc::kill(
+            pid as libc::pid_t,
+            if now { libc::SIGKILL } else { libc::SIGTERM },
+        );
+    }
+    #[cfg(windows)]
+    {
+        let _ = now;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
+        };
+        // SAFETY: the handle is checked and closed here.
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if !h.is_null() {
+                TerminateProcess(h, 1);
+                CloseHandle(h);
+            }
+        }
+    }
+}
+
 async fn stop(c: HubClient, root: &Root) {
     let pid = faustian_hub_life::hub_json::read(&root.hub_json())
         .unwrap()
@@ -225,6 +287,7 @@ async fn stop(c: HubClient, root: &Root) {
 async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
 
@@ -355,6 +418,7 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
 async fn only_the_app_reaches_terminals() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     for role in [Role::Client, Role::Cli, Role::Mcp] {
@@ -391,6 +455,7 @@ async fn only_the_app_reaches_terminals() {
 async fn what_a_terminal_shows_never_reaches_the_hub_log() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let marker = format!("fpbz85-typed-{}", std::process::id());
@@ -431,6 +496,7 @@ async fn what_a_terminal_shows_never_reaches_the_hub_log() {
 async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = opts(&root, Role::Ui);
@@ -472,6 +538,7 @@ async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
 async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
@@ -536,6 +603,7 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
 async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -636,6 +704,7 @@ async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
 async fn no_terminal_outlives_the_hub() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -777,6 +846,7 @@ impl Raw {
 async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -877,6 +947,7 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
 async fn closing_a_terminal_ends_every_process_it_started() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -925,4 +996,51 @@ async fn closing_a_terminal_ends_every_process_it_started() {
         );
     }
     stop(app, &root).await;
+}
+
+/// A test that fails with a terminal open leaves nothing running: its hub and the terminal's
+/// program (one that ignores the hang-up, on Unix) end with the guard on its root.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failing_test_leaves_no_hub_and_no_terminal_running() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let failed = tokio::spawn(async move {
+        let _hub = HubGuard(root.clone());
+        let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+        let mut args = open_args(&home);
+        if cfg!(unix) {
+            args["env"]["FT_PROBE"] = json!("stubborn");
+        }
+        let opened = app.call_raw("term.open", args).await.unwrap();
+        let term = opened["term"].as_str().unwrap().to_string();
+        let (first, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
+        output_until(&mut events, unb64(&first["replay"]), "ready").await;
+        let hub = faustian_hub_life::hub_json::read(&root.hub_json())
+            .unwrap()
+            .expect("hub.json")
+            .pid;
+        tx.send((hub, opened["pid"].as_u64().unwrap() as u32))
+            .unwrap();
+        panic!("this test fails here on purpose, with its terminal open");
+    })
+    .await;
+    assert!(failed.unwrap_err().is_panic());
+    let (hub, program) = rx.recv().unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while pid_alive(hub) || pid_alive(program) {
+            check.tick().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "left running: hub {hub} {}, program {program} {}",
+            pid_alive(hub),
+            pid_alive(program)
+        )
+    });
 }

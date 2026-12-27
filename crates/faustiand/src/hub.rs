@@ -463,6 +463,8 @@ pub struct Hub {
     /// Whether the hub still takes new connections ([`Hub::not_listening`]): `hub.stop` is
     /// answered once it does not.
     listening: watch::Sender<bool>,
+    /// Whether the answer to `hub.stop` is written out ([`Hub::stop_answered`]).
+    stop_answered: watch::Sender<bool>,
     /// The watch of the projects' files ([`crate::projects::watch`]; none: the system gave
     /// none), and the folders the app last gave to look in; locked alone.
     projects_watch: Mutex<ProjectsWatch>,
@@ -1071,31 +1073,38 @@ struct RateTold {
 /// the highest share of `accounts.quotaWarn` told in it.
 type QuotaTold = HashMap<String, HashMap<String, (i64, i64)>>;
 
-/// A quota warning's words: "Work has used 82% of its 5-hour limit (the warning is at 80%); it
-/// resets at 2027-12-31 10:00 UTC."
-fn quota_words(label: &str, w: &Value) -> String {
+/// Whether a warning at share `at` is at the last of `shares` (accounts.quotaWarn's): the highest
+/// of two or more, near the limit; the lower, or the only one, is high use.
+fn quota_last(at: i64, shares: &[i64]) -> bool {
+    shares.len() > 1 && shares.iter().max() == Some(&at)
+}
+
+/// A quota warning's words, the same as the chat pane's (Uşak 93's): "The "Work" account, usage
+/// is high: 82% of the 5-hour limit is used. Resets 2027-12-31 10:00 UTC." At the last share
+/// ([`quota_last`]), "near the limit".
+fn quota_words(label: &str, w: &Value, shares: &[i64]) -> String {
     let window = match (w["name"].as_str(), w["group"].as_str()) {
         (Some("win5h"), None) => "5-hour".to_string(),
-        (Some("win5h"), Some(g)) => format!("5-hour {g}"),
-        (_, Some(g)) => format!("weekly {g}"),
+        (Some("win5h"), Some(g)) => format!("5-hour ({g})"),
+        (_, Some(g)) => format!("weekly ({g})"),
         _ => "weekly".to_string(),
     };
-    let percent = w["percent"].as_f64().unwrap_or(0.0).floor();
+    let level = if quota_last(w["at"].as_i64().unwrap_or(0), shares) {
+        "near the limit"
+    } else {
+        "usage is high"
+    };
     let mut words = format!(
-        "{label} has used {percent}% of its {window} limit (the warning is at {}%)",
-        w["at"]
+        "The \"{label}\" account, {level}: {}% of the {window} limit is used.",
+        w["percent"]
     );
     if let Some(at) = w["resetsAt"]
         .as_i64()
         .filter(|ms| *ms > 0)
         .and_then(|ms| Timestamp::from_millisecond(ms).ok())
     {
-        words.push_str(&format!(
-            "; it resets at {} UTC",
-            at.strftime("%Y-%m-%d %H:%M")
-        ));
+        words.push_str(&format!(" Resets {} UTC.", at.strftime("%Y-%m-%d %H:%M")));
     }
-    words.push('.');
     words
 }
 
@@ -1364,19 +1373,24 @@ fn nickname_arg(v: Option<&str>) -> Result<Option<&str>, HubError> {
     Ok(n)
 }
 
-/// A team refusal said on the hub's own socket: its text, its code and arguments in `detail`.
+/// A team refusal said on the hub's own socket, as [`refused`] says one: its text, and its code
+/// and arguments in `detail`.
 fn notice_error(n: Notice) -> HubError {
     let code = match n.code {
         "team_auto_mode" => ErrorCode::Refused,
         "team_option_failed" | "team_not_running" | "team_closed" => ErrorCode::Failed,
         _ => ErrorCode::BadArgs,
     };
-    let mut e = HubError::new(code, n.text);
-    let mut detail = Map::new();
-    detail.insert("notice".into(), json!(n.code));
-    detail.insert("args".into(), n.args);
-    e.detail = Some(detail);
-    e
+    refused(code, n)
+}
+
+/// Automatic approval asked of anyone but the app's own connection.
+fn auto_approve_ui_only() -> Notice {
+    Notice::new(
+        "auto_approve_ui_only",
+        json!({}),
+        "Only the Faustian app turns a chat's automatic approval on or off.",
+    )
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
@@ -1482,6 +1496,7 @@ impl Hub {
             clock_skew: std::sync::atomic::AtomicI64::new(0),
             auth: Mutex::new(BTreeMap::new()),
             listening: watch::channel(true).0,
+            stop_answered: watch::channel(false).0,
             projects_watch: Mutex::new(ProjectsWatch::default()),
             projects_seq: crate::projects::Seqs::default(),
         })
@@ -1544,6 +1559,13 @@ impl Hub {
     /// listener is gone, and `hub.stop` is answered.
     pub fn not_listening(&self) {
         self.listening.send_replace(false);
+    }
+
+    /// Once the answer to `hub.stop` is written to the system (at most `within`): what the
+    /// hub ends after it cannot lose the answer, however slowly its writer runs.
+    pub async fn stop_answered(&self, within: Duration) {
+        let mut answered = self.stop_answered.subscribe();
+        let _ = tokio::time::timeout(within, answered.wait_for(|on| *on)).await;
     }
 
     /// Test ops only: makes the chat `name` (no agent behind it) when there is none.
@@ -1659,8 +1681,8 @@ impl Hub {
 
     /// `key`'s agent said something new of its account's rate limit: each of the account's usage
     /// windows that passed a share of `accounts.quotaWarn` it was not yet warned of in this
-    /// period (its reset) is said once, in that chat (notice `quota_warn`), and in the hub's
-    /// log. A higher share in the same period is said again; a new period starts over.
+    /// period (its reset) is said once, in each open chat of the account (notice `quota_warn`),
+    /// and in the hub's log. A higher share in the same period is said again; a new period starts over.
     fn quota_heard(&self, key: &str) {
         let shares = self.quota_shares();
         let now = self.now_ms();
@@ -1706,13 +1728,15 @@ impl Hub {
         if new.is_empty() {
             return;
         }
-        let label = crate::accounts::entries(&self.root)
+        // Its card's name, when it has one (the pane says it, else the account's id).
+        let card = crate::accounts::entries(&self.root)
             .iter()
             .find(|c| c["id"] == account.as_str())
             .and_then(|c| c["label"].as_str())
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .map_or_else(|| account.clone(), str::to_string);
+            .map(str::to_string);
+        let label = card.clone().unwrap_or_else(|| account.clone());
         for w in new {
             (self.say)(
                 "accounts.quota_warn",
@@ -1720,10 +1744,21 @@ impl Hub {
             );
             let mut args = w.clone();
             args["account"] = json!(account);
-            let notice = Notice::new("quota_warn", args, quota_words(&label, &w));
-            self.with_chat(key, |e| {
+            if let Some(name) = &card {
+                args["label"] = json!(name);
+            }
+            args["last"] = json!(quota_last(w["at"].as_i64().unwrap_or(0), &shares));
+            let notice = Notice::new("quota_warn", args, quota_words(&label, &w, &shares));
+            // Every open chat of the account: the user looks at a chat, not at its account.
+            let mut chats = self.chats.lock().unwrap();
+            for e in chats
+                .values_mut()
+                .filter(|e| e.chat.account == account && !e.chat.closed)
+            {
                 e.chat.notice(&notice);
-            });
+            }
+            drop(chats);
+            self.poke();
         }
     }
 
@@ -3219,6 +3254,17 @@ impl Hub {
     /// them.
     fn chat_set_option(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
         let go = (|| {
+            // Automatic approval is no option here: it is `chat.autoApprove`, the app's alone.
+            let auto = args.contains_key("autoApprove")
+                || args.get("option").and_then(Value::as_str) == Some("autoApprove");
+            if auto && conn.role() != Role::Ui {
+                return Err(refused(ErrorCode::Refused, auto_approve_ui_only()));
+            }
+            if auto {
+                return Err(bad(
+                    "chat.setOption: automatic approval is chat.autoApprove's, not an option",
+                ));
+            }
             let why =
                 faustian_proto::check_args("chat.setOption", Some(&Value::Object(args.clone())));
             if !why.is_empty() {
@@ -4321,14 +4367,7 @@ impl Hub {
     /// notice in the chat (`auto_approve_on`, `auto_approve_off`).
     fn set_auto_approve(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         if conn.role() != Role::Ui {
-            return Err(refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "auto_approve_ui_only",
-                    json!({}),
-                    "Only the Faustian app turns a chat's automatic approval on or off.",
-                ),
-            ));
+            return Err(refused(ErrorCode::Refused, auto_approve_ui_only()));
         }
         let name = args
             .get("chat")
@@ -4467,6 +4506,8 @@ impl Handler for Hub {
                         let closed = listening.wait_for(|on| !*on);
                         let _ = tokio::time::timeout(Duration::from_secs(2), closed).await;
                         conn.reply(id, Ok(json!({"stopping": true})));
+                        let _ = tokio::time::timeout(Duration::from_secs(2), conn.sent()).await;
+                        me.stop_answered.send_replace(true);
                     });
                     return;
                 }
@@ -4601,7 +4642,8 @@ impl Hub {
             .iter()
             .map(|(a, b)| [a.as_str(), b.as_str()])
             .collect();
-        json!({"reach": r.saved.reach.word(), "always": always, "mayStart": r.saved.may_start})
+        json!({"reach": r.saved.reach.word(), "always": always, "mayStart": r.saved.may_start,
+            "mayCreateProjects": r.saved.may_create_projects})
     }
 
     /// `reach.get`: [`Hub::reach_now`] and the chats in its pairs (`chats: [{chat, nickname,
@@ -4650,9 +4692,9 @@ impl Hub {
         ))
     }
 
-    /// `reach.set {reach?, mayStart?}`: the user's only. Refused to any connection but the app's
-    /// own (role `ui`): an agent, the CLI or an MCP client never changes whom agents may reach,
-    /// nor lets agents start agents.
+    /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused to any
+    /// connection but the app's own (role `ui`): an agent, the CLI or an MCP client never
+    /// changes whom agents may reach, nor lets agents start agents or make projects.
     fn set_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         Self::reach_ui_only(conn)?;
         let reach = match args.get("reach") {
@@ -4678,8 +4720,15 @@ impl Hub {
                     .ok_or_else(|| bad("reach.set's mayStart is true or false"))?,
             ),
         };
-        if reach.is_none() && may_start.is_none() {
-            return Err(bad("reach.set needs reach or mayStart"));
+        let may_create = match args.get("mayCreateProjects") {
+            None => None,
+            Some(m) => Some(
+                m.as_bool()
+                    .ok_or_else(|| bad("reach.set's mayCreateProjects is true or false"))?,
+            ),
+        };
+        if reach.is_none() && may_start.is_none() && may_create.is_none() {
+            return Err(bad("reach.set needs reach, mayStart or mayCreateProjects"));
         }
         // One write at a time; the file gets the pairs the user allowed for good as they are.
         let _saving = team_ops::ask::SAVING
@@ -4688,11 +4737,13 @@ impl Hub {
         let mut saved = self.reach.lock().unwrap().saved.clone();
         saved.reach = reach.unwrap_or(saved.reach);
         saved.may_start = may_start.unwrap_or(saved.may_start);
+        saved.may_create_projects = may_create.unwrap_or(saved.may_create_projects);
         crate::reach_file::save(&self.root, &saved).map_err(reach_save_error)?;
         {
             let mut now = self.reach.lock().unwrap();
             now.saved.reach = saved.reach;
             now.saved.may_start = saved.may_start;
+            now.saved.may_create_projects = saved.may_create_projects;
         }
         let mut said = Map::new();
         if let Some(r) = reach {
@@ -4700,6 +4751,9 @@ impl Hub {
         }
         if let Some(m) = may_start {
             said.insert("mayStart".into(), json!(m));
+        }
+        if let Some(m) = may_create {
+            said.insert("mayCreateProjects".into(), json!(m));
         }
         (self.say)("reach.set", Value::Object(said));
         self.reach_changed();

@@ -634,15 +634,42 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "true or false"
     );
-    // With the pairs the user let reach each other for good, and whether agents may start agents.
-    let saved =
-        serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]], "mayStart": true});
+    // Whether agents may make work-item projects, alone: true or false.
+    assert_eq!(
+        check_args(
+            "reach.set",
+            Some(&serde_json::json!({"mayCreateProjects": true}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "reach.set",
+            Some(&serde_json::json!({"mayCreateProjects": "yes"}))
+        ),
+        "",
+        "true or false"
+    );
+    // With the pairs the user let reach each other for good, whether agents may start agents,
+    // and whether they may make projects.
+    let saved = serde_json::json!({"reach": "linked", "always": [["hub:1", "hub:3"]],
+        "mayStart": true, "mayCreateProjects": false});
     // reach.get names the pairs' chats, a closed one too.
     let mut seen = saved.clone();
     seen["chats"] = serde_json::json!([{"chat": "hub:1", "nickname": "Chat 1", "closed": false},
         {"chat": "hub:3", "nickname": "Docs", "closed": true}]);
     assert_eq!(check_data("reach.get", Some(&seen)), "");
     assert_ne!(check_data("reach.get", Some(&saved)), "", "chats is said");
+    let mut no_create = seen.clone();
+    no_create
+        .as_object_mut()
+        .unwrap()
+        .remove("mayCreateProjects");
+    assert_ne!(
+        check_data("reach.get", Some(&no_create)),
+        "",
+        "mayCreateProjects is said"
+    );
     let mut unsaid = seen.clone();
     unsaid.as_object_mut().unwrap().remove("mayStart");
     assert_ne!(
@@ -760,6 +787,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(limit.code.as_deref(), Some("usage_limit"));
     assert!(limit.args.unwrap()["resetsAt"].is_null());
+    // A quota warning: its account's id and card name, and whether it is at the last share.
+    let quota: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-q",
+            "text": "The \"Work\" account, near the limit: 96% of the 5-hour limit is used.",
+            "code": "quota_warn", "args": {"account": "claude", "label": "Work", "at": 95,
+            "last": true, "name": "win5h", "percent": 96, "resetsAt": null}}))
+        .unwrap();
+    let args = quota.args.unwrap();
+    assert_eq!(
+        (&args["label"], &args["last"]),
+        (&serde_json::json!("Work"), &serde_json::json!(true))
+    );
     // What the computer lacks for the agent, one step at a time: its command, or none.
     let lacks: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-3",
@@ -1208,8 +1247,9 @@ fn accounts_list_says_what_is_missing_to_run_an_agent() {
     );
     assert!(
         list.description
-            .contains("quotaWarn {at, name, group?, percent, resetsAt}")
-            && list.description.contains("80 and 95 by default"),
+            .contains("quotaWarn {at, name, group?, percent (a whole percent")
+            && list.description.contains("80 and 95 by default")
+            && list.description.contains("each open chat of the account"),
         "a quota warning: {}",
         list.description
     );

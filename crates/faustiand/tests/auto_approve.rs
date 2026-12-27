@@ -185,6 +185,18 @@ async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirme
                     "{role:?} {chat} {on}"
                 );
             }
+            // Nor as v2's `chat.setOption`, by name or as an option.
+            for args in [
+                json!({"chat": chat, "autoApprove": true}),
+                json!({"chat": chat, "option": "autoApprove", "value": "true", "confirmed": "yes"}),
+            ] {
+                let r = c.call_raw("chat.setOption", args.clone()).await;
+                assert_eq!(
+                    refusal(r),
+                    (Some(ErrorCode::Refused), json!("auto_approve_ui_only")),
+                    "{role:?} {args}"
+                );
+            }
         }
         c.close().await;
     }
@@ -222,6 +234,11 @@ async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirme
         let r = app.call_raw("chat.autoApprove", bad.clone()).await;
         assert_eq!(refusal(r).0, Some(ErrorCode::BadArgs), "{bad}");
     }
+    // Not an option, for the app either: it is `chat.autoApprove`.
+    let r = app
+        .call_raw("chat.setOption", json!({"chat": a, "autoApprove": true}))
+        .await;
+    assert_eq!(refusal(r).0, Some(ErrorCode::BadArgs));
     let r = app
         .call_raw("chat.autoApprove", auto("no-such-chat", true))
         .await;

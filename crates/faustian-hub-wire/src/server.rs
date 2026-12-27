@@ -158,6 +158,8 @@ pub(crate) struct ConnShared {
     pub(crate) enc: Encoder,
     pub(crate) outbox: Mutex<Outbox>,
     wake: Notify,
+    /// Told each time the writer has written a piece, and when it ends ([`Conn::sent`]).
+    sent: Notify,
     stop: watch::Sender<bool>,
     pub(crate) bytes_in: AtomicU64,
     pub(crate) msgs_in: AtomicU64,
@@ -336,6 +338,20 @@ impl Conn {
     pub fn is_closed(&self) -> bool {
         *self.0.stop.borrow()
     }
+
+    /// Once all that was queued is written to the system, or the connection has ended: an
+    /// answer the hub must not lose as it goes ends there, not in its queue.
+    pub async fn sent(&self) {
+        loop {
+            let told = self.0.sent.notified();
+            tokio::pin!(told);
+            told.as_mut().enable();
+            if self.queued() == 0 || self.is_closed() {
+                return;
+            }
+            told.await;
+        }
+    }
 }
 
 impl ConnShared {
@@ -453,6 +469,7 @@ impl Server {
             enc: Encoder::new(framing, protocol).with_chunk_bytes(opts.chunk_bytes),
             outbox: Mutex::new(Outbox::new((opts.cap)(hello.role), opts.grace)),
             wake: Notify::new(),
+            sent: Notify::new(),
             stop,
             bytes_in: AtomicU64::new(reader.bytes_in()),
             msgs_in: AtomicU64::new(1),
@@ -700,9 +717,11 @@ async fn write_loop(mut w: WriteHalf<BoxIo>, c: Arc<ConnShared>, tick: Duration)
                 c.outbox.lock().unwrap().written(c.clock.now());
                 c.bytes_out.fetch_add(len as u64, Ordering::Relaxed);
                 c.pieces_out.fetch_add(1, Ordering::Relaxed);
+                c.sent.notify_waiters();
             }
         }
     }
     c.outbox.lock().unwrap().close(ErrorCode::Draining);
     let _ = c.stop.send(true);
+    c.sent.notify_waiters();
 }

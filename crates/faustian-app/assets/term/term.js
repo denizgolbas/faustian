@@ -12,6 +12,15 @@
 // them too, and the program would read every answer twice, so the handlers below take those
 // sequences from xterm.js before its own do: they draw nothing, and nothing is sent.
 //
+// A web address in what the program prints (or an OSC 8 link to one) is a link: a click asks
+// where it goes, as v2's chat does (its link menu: "Tarayıcıda aç", "Adresi kopyala"; no
+// "Önizlemede aç", the app has no preview beside it). Nothing opens by itself; the window opens
+// http and https only (link.open).
+//
+// ⌘F (Ctrl+Shift+F on Windows/Linux, where Ctrl+F is the shell's) searches what the terminal
+// shows and its scrollback, as v2's log view searches: plain text with case ignored, or
+// /a regular expression/; Enter goes to the match above, Shift+Enter to the one below.
+//
 // The text reaches the page only through xterm.js's write(); the page sets no HTML from it.
 (() => {
   const B = window.faustianBridge;
@@ -47,6 +56,16 @@
       askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
       yes: "Kapat",
       no: "Vazgeç",
+      linkBrowser: "Tarayıcıda aç",
+      linkCopy: "Adresi kopyala",
+      linkCopied: "Adres kopyalandı",
+      findIn: "Terminalde ara",
+      findHint: "Ara: metin ya da /düzenli ifade/",
+      matches: (n) => `${n} eşleşme`,
+      noMatch: "Eşleşen satır yok.",
+      findOlder: "Önceki eşleşme",
+      findNewer: "Sonraki eşleşme",
+      findClose: "Aramayı kapat",
     },
     en: {
       terminal: "Terminal",
@@ -78,6 +97,16 @@
       askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
       yes: "Close",
       no: "Cancel",
+      linkBrowser: "Open In Browser",
+      linkCopy: "Copy Address",
+      linkCopied: "Address copied",
+      findIn: "Search the terminal",
+      findHint: "Search: text, or /a regular expression/",
+      matches: (n) => `${n} matches`,
+      noMatch: "No line matches.",
+      findOlder: "Previous match",
+      findNewer: "Next match",
+      findClose: "Close the search",
     },
   };
   const lang = boot.lang === "tr" ? "tr" : "en";
@@ -227,6 +256,111 @@
   });
   drawTabs();
 
+  // A web address with a host: http or https, nothing before the scheme, no space or control
+  // character (the window checks it again).
+  const webUrl = (u) =>
+    typeof u === "string" && u.length <= 8192 && /^https?:\/\/[^/?#\s]/i.test(u) && !/[\s\x00-\x1f\x7f]/.test(u);
+
+  // A link's menu, where it was clicked: its address, "Tarayıcıda aç" (the window opens the
+  // default browser) and "Adresi kopyala". Escape, a click elsewhere or a pick closes it; the
+  // keyboard goes back to the terminal.
+  const menu = $("menu");
+  function hideMenu() {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    menu.replaceChildren();
+    term.focus();
+  }
+  function askLink(e, url) {
+    if (e && e.preventDefault) e.preventDefault();
+    const title = document.createElement("h6");
+    title.id = "menu-title";
+    title.className = "ell";
+    title.textContent = url.length > 60 ? `${url.slice(0, 58)}…` : url;
+    title.title = url;
+    const item = (label, pick) => {
+      const it = document.createElement("div");
+      it.className = "it";
+      it.setAttribute("role", "menuitem");
+      it.tabIndex = -1;
+      it.textContent = label;
+      it.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        hideMenu();
+        pick();
+      });
+      return it;
+    };
+    menu.replaceChildren(
+      title,
+      item(W.linkBrowser, () => B.send("link.open", { url, where: "browser" })),
+      item(W.linkCopy, () => copyAddress(url)),
+    );
+    menu.hidden = false;
+    const x = e && typeof e.clientX === "number" ? e.clientX : 8;
+    const y = e && typeof e.clientY === "number" ? e.clientY : 8;
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - w - 8))}px`;
+    menu.style.top = `${y + 8 + h <= window.innerHeight - 8 ? y + 8 : Math.max(8, y - h - 8)}px`;
+    menu.querySelector(".it").focus();
+  }
+  menu.addEventListener("keydown", (e) => {
+    const items = [...menu.querySelectorAll(".it")];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === "Escape") hideMenu();
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const to = at + (e.key === "ArrowDown" ? 1 : -1);
+      items[(to + items.length) % items.length].focus();
+    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) items[at].click();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  window.addEventListener(
+    "mousedown",
+    (e) => {
+      if (!menu.hidden && !menu.contains(e.target)) hideMenu();
+    },
+    true,
+  );
+  // The address on the clipboard (the page's own copy, as the chat's page does), and the state
+  // line says so for a moment.
+  function copyAddress(url) {
+    const box = document.createElement("textarea");
+    box.value = url;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    document.body.append(box);
+    box.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (_) {
+      done = false;
+    }
+    box.remove();
+    if (!done && navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
+    const st = $("state");
+    const was = st.textContent;
+    st.textContent = W.linkCopied;
+    setTimeout(() => {
+      if (st.textContent === W.linkCopied) st.textContent = was;
+    }, 1500);
+    term.focus();
+  }
+
+  const THEME = {
+    background: "#111114",
+    foreground: "#ededf2",
+    cursor: "#ededf2",
+    selectionBackground: "#3a3a44",
+  };
+  // While the search box has the keyboard the terminal does not, so the match (the selection)
+  // is drawn in the inactive colour: an ember one then, plain again once the search closes.
+  const FINDING = { ...THEME, selectionInactiveBackground: "#7a3a24" };
+
   const term = new window.Terminal({
     allowProposedApi: false,
     cursorBlink: true,
@@ -236,12 +370,15 @@
     scrollback: 5000,
     // Option types the layout's third-level characters (@, €, …): no Meta from it.
     macOptionIsMeta: false,
-    theme: {
-      background: "#111114",
-      foreground: "#ededf2",
-      cursor: "#ededf2",
-      selectionBackground: "#3a3a44",
+    // An OSC 8 link asks as any web address does (below), instead of xterm.js's own question
+    // and window.open; one to anything but a web address does nothing.
+    linkHandler: {
+      activate: (e, url) => {
+        if (webUrl(url)) askLink(e, url);
+      },
+      allowNonHttpProtocols: false,
     },
+    theme: THEME,
   });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
@@ -272,6 +409,63 @@
   }
 
   term.open($("term"));
+
+  // A web address in the lines the program printed, found as the user points at it. A line the
+  // terminal wrapped is read with the rows it goes on to, so an address over two rows is one
+  // link. Characters that cannot be in an address end it; so do a sentence's last marks and a
+  // closing bracket the address did not open.
+  const ADDRESS = /https?:\/\/[^\s"'<>`\\^{}|]+/gi;
+  function trimAddress(u) {
+    const count = (c) => u.split(c).length - 1;
+    for (;;) {
+      const last = u[u.length - 1];
+      const open = { ")": "(", "]": "[" }[last];
+      if (/[.,;:!?'"*]/.test(last) || (open && count(last) > count(open))) u = u.slice(0, -1);
+      else return u;
+    }
+  }
+  // Each character of a line and the rows it wraps onto, with its cell: [col, row, width].
+  function logicalLine(row) {
+    const b = term.buffer.active;
+    let top = row;
+    while (top > 0 && b.getLine(top) && b.getLine(top).isWrapped) top--;
+    let text = "";
+    const at = [];
+    for (let y = top; y < b.length; y++) {
+      const line = b.getLine(y);
+      if (!line || (y > top && !line.isWrapped)) break;
+      for (let x = 0; x < line.length; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        const ch = cell.getChars() || " ";
+        for (const c of ch) {
+          text += c;
+          at.push([x, y, cell.getWidth()]);
+        }
+      }
+    }
+    return { text, at };
+  }
+  term.registerLinkProvider({
+    provideLinks(y, done) {
+      const row = y - 1;
+      const { text, at } = logicalLine(row);
+      const links = [];
+      for (const m of text.matchAll(ADDRESS)) {
+        const url = trimAddress(m[0]);
+        if (!webUrl(url)) continue;
+        const [sx, sy] = at[m.index];
+        const [ex, ey, ew] = at[m.index + url.length - 1];
+        if (ey < row || sy > row) continue;
+        links.push({
+          range: { start: { x: sx + 1, y: sy + 1 }, end: { x: ex + ew, y: ey + 1 } },
+          text: url,
+          activate: (e) => askLink(e, url),
+        });
+      }
+      done(links.length ? links : undefined);
+    },
+  });
 
   let ended = false;
   let sized = { cols: 0, rows: 0 };
@@ -454,8 +648,191 @@
     drawTabs();
   });
 
+  // ---- Searching the terminal, its scrollback too ----
+  // A query as v2's log view reads it: /a regular expression/ with its flags, else plain text
+  // with case ignored.
+  function pattern(q) {
+    if (!q) return null;
+    const m = /^\/(.+)\/([imsu]*)$/.exec(q);
+    if (m) {
+      try {
+        return new RegExp(m[1], `${m[2]}g`);
+      } catch (_) {
+        // As text.
+      }
+    }
+    return new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  }
+  // At most this many matches are kept (the count then says "+").
+  const MOST = 10000;
+  // The rows of the line that starts at `row` (it and the rows it wraps onto).
+  function rowsOf(b, row) {
+    const rows = [b.getLine(row)];
+    while (row + rows.length < b.length && b.getLine(row + rows.length).isWrapped) {
+      rows.push(b.getLine(row + rows.length));
+    }
+    return rows;
+  }
+  // Every match in the buffer, top to bottom: {row, at, len} (`at` in the line's text). Each
+  // row is read as text once; cells are looked at only for the match shown.
+  function search(q) {
+    const rx = pattern(q);
+    const hits = [];
+    if (!rx) return hits;
+    const b = term.buffer.active;
+    for (let row = 0; row < b.length; ) {
+      const rows = rowsOf(b, row);
+      const text = rows.map((l, i) => l.translateToString(i === rows.length - 1)).join("");
+      rx.lastIndex = 0;
+      let m;
+      while ((m = rx.exec(text))) {
+        if (!m[0].length) {
+          rx.lastIndex += 1;
+          continue;
+        }
+        hits.push({ row, at: m.index, len: m[0].length });
+        if (hits.length >= MOST) return hits;
+      }
+      row += rows.length;
+    }
+    return hits;
+  }
+  // The cell of the character at `index` of a line's text: [row, col, width].
+  function cellOf(b, row, index) {
+    const rows = rowsOf(b, row);
+    for (let r = 0; r < rows.length; r++) {
+      const line = rows[r];
+      for (let x = 0; x < line.length; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        const n = (cell.getChars() || " ").length;
+        if (index < n) return [row + r, x, cell.getWidth()];
+        index -= n;
+      }
+    }
+    return [row + rows.length - 1, Math.max(0, term.cols - 1), 1];
+  }
+  const finder = $("find");
+  const findQ = $("find-q");
+  const findN = $("find-n");
+  finder.setAttribute("aria-label", W.findIn);
+  findQ.placeholder = W.findHint;
+  findQ.setAttribute("aria-label", W.findHint);
+  for (const [id, label, keys] of [
+    ["find-up", W.findOlder, "Enter"],
+    ["find-down", W.findNewer, "⇧Enter"],
+    ["find-x", W.findClose, "Esc"],
+  ]) {
+    $(id).setAttribute("aria-label", label);
+    $(id).title = `${label} (${keys})`;
+  }
+  let hits = [];
+  let hitAt = -1;
+  let query = "";
+  // Bumped with each write xterm.js parsed: a search older than it is made again.
+  let writes = 0;
+  let searchedAt = -1;
+  term.onWriteParsed(() => {
+    writes += 1;
+  });
+  function show() {
+    if (!hits.length) {
+      findN.textContent = query ? W.noMatch : "";
+      term.clearSelection();
+      return;
+    }
+    const more = hits.length >= MOST ? "+" : "";
+    findN.textContent = `${hitAt + 1}/${W.matches(`${hits.length}${more}`)}`;
+    const h = hits[hitAt];
+    const b = term.buffer.active;
+    const [r0, c0] = cellOf(b, h.row, h.at);
+    const [r1, c1, w1] = cellOf(b, h.row, h.at + h.len - 1);
+    // Into view first: xterm.js draws a selection for the rows in view when it is made.
+    term.scrollToLine(Math.max(0, r0 - Math.floor(term.rows / 2)));
+    term.select(c0, r0, (r1 - r0) * term.cols + c1 + w1 - c0);
+  }
+  function runSearch() {
+    query = findQ.value;
+    hits = search(query);
+    searchedAt = writes;
+    hitAt = hits.length - 1;
+    show();
+  }
+  // To the match above (`up`) or below, round; a search the output went past is made again,
+  // from where it was.
+  function step(up) {
+    if (searchedAt !== writes && query) {
+      const was = hits[hitAt];
+      hits = search(query);
+      searchedAt = writes;
+      hitAt = was ? hits.findLastIndex((h) => h.row < was.row || (h.row === was.row && h.at <= was.at)) : -1;
+      if (hitAt < 0) hitAt = hits.length - 1;
+    }
+    if (!hits.length) return show();
+    hitAt = (hitAt + (up ? -1 : 1) + hits.length) % hits.length;
+    show();
+  }
+  function openFind() {
+    term.options.theme = FINDING;
+    finder.hidden = false;
+    findQ.focus();
+    findQ.select();
+  }
+  function closeFind() {
+    if (finder.hidden) return;
+    finder.hidden = true;
+    term.options.theme = THEME;
+    term.focus();
+  }
+  let typing = null;
+  findQ.addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(runSearch, 120);
+  });
+  findQ.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeFind();
+    else if (e.key === "Enter" || e.key === "F3") {
+      if (typing) {
+        clearTimeout(typing);
+        typing = null;
+        if (findQ.value !== query) {
+          runSearch();
+          e.preventDefault();
+          return;
+        }
+      }
+      step(!e.shiftKey);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  $("find-up").addEventListener("click", () => step(true));
+  $("find-down").addEventListener("click", () => step(false));
+  $("find-x").addEventListener("click", closeFind);
+  findQ.setAttribute("aria-keyshortcuts", mac ? "Meta+F" : "Control+Shift+F");
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      const open = mac
+        ? e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+        : e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey;
+      if (open && e.code === "KeyF") {
+        e.preventDefault();
+        e.stopPropagation();
+        openFind();
+      } else if (e.key === "F3" && !finder.hidden && document.activeElement !== findQ) {
+        e.preventDefault();
+        e.stopPropagation();
+        step(!e.shiftKey);
+      }
+    },
+    true,
+  );
+
   // The page's own handle for tests (automation builds drive it through island.eval).
-  Object.defineProperty(window, "faustianTerm", { value: Object.freeze({ term, refit }) });
+  Object.defineProperty(window, "faustianTerm", {
+    value: Object.freeze({ term, refit, search: (q) => search(q).length }),
+  });
 
   B.hello({ kind: "term", page: "faustian-app-term-0.1.0", caps: [] }).then(
     () => {

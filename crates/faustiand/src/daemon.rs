@@ -175,8 +175,8 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         let _ = hub.set_state(faustian_hub_life::hub_json::HubState::Stopping);
         ops.not_listening();
         if why == "hub.stop" {
-            // Let the answer to hub.stop leave first.
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            // The answer to hub.stop leaves first: the end below drops the writer with it.
+            ops.stop_answered(Duration::from_secs(3)).await;
         }
         // Together: the agents' and the terminals' grace times do not add up.
         tokio::join!(ops.stop_agents(), ops.close_terminals());

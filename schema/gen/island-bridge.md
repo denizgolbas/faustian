@@ -25,7 +25,7 @@ The web-island bridge, version 1 (plan/03-ui-stack-deep.md §4.3–4.4). One env
 | `chat` | `sys`, `focus`, `key`, `clip`, `attach`, `link`, `file`, `diff`, `ui`, `theme`, `locale`, `chat`, `test` |
 | `shell` | `sys`, `focus`, `key`, `clip`, `attach`, `link`, `file`, `diff`, `ui`, `theme`, `locale`, `shell`, `test` |
 | `viewer` | `sys`, `focus`, `key`, `clip`, `attach`, `link`, `file`, `diff`, `ui`, `theme`, `locale`, `viewer`, `test` |
-| `term` | `sys`, `focus`, `key`, `ui`, `theme`, `locale`, `term`, `test` |
+| `term` | `sys`, `focus`, `key`, `link`, `ui`, `theme`, `locale`, `term`, `test` |
 | `web` | none: no handler |
 
 Automation builds only: `test` (plan §4.1: the test probe is injected only in automation builds).

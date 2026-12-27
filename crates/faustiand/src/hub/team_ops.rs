@@ -59,7 +59,8 @@
 //!   naming both groups and the accounts it may use).
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
-//!   `team.accounts` (`list_accounts`) and `team.option` (`set_chat_option`): see [`tools`].
+//!   `team.accounts` (`list_accounts`), `team.option` (`set_chat_option`) and
+//!   `team.createProject` (`create_project`): see [`tools`].
 //!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
@@ -798,6 +799,7 @@ impl Hub {
             "team.accounts" => Ok(self.team_accounts()),
             "team.projects" => Ok(self.team_projects(&me)),
             "team.option" => self.team_option(&me, args),
+            "team.createProject" => self.team_create_project(&me, args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),

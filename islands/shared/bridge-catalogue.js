@@ -4,7 +4,7 @@
 'use strict';
 (function (g) {
 const BRIDGE = {"v":1,"proto":1,"maxMessage":1048576,"maxChatUpdate":4194304,"chatUpdateChunkItems":256,"ratePerSecond":500,"maxType":48,"maxErrMsg":500,"logPerSecond":20};
-const KINDS = {"chat":["sys","focus","key","clip","attach","link","file","diff","ui","theme","locale","chat","test"],"shell":["sys","focus","key","clip","attach","link","file","diff","ui","theme","locale","shell","test"],"viewer":["sys","focus","key","clip","attach","link","file","diff","ui","theme","locale","viewer","test"],"term":["sys","focus","key","ui","theme","locale","term","test"],"web":[]};
+const KINDS = {"chat":["sys","focus","key","clip","attach","link","file","diff","ui","theme","locale","chat","test"],"shell":["sys","focus","key","clip","attach","link","file","diff","ui","theme","locale","shell","test"],"viewer":["sys","focus","key","clip","attach","link","file","diff","ui","theme","locale","viewer","test"],"term":["sys","focus","key","link","ui","theme","locale","term","test"],"web":[]};
 const AUTOMATION_AREAS = ["test"];
 const ERROR_CODES = ["unknown_type","bad_body","denied","not_found","too_large","rate","failed"];
 const MESSAGES = {

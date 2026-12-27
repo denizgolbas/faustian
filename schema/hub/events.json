@@ -81,9 +81,10 @@
           "items": { "type": "array", "items": { "type": "string" } },
           "description": "Two chats' keys each, the smaller first."
         },
-        "mayStart": { "type": "boolean", "description": "Agents may start agents." }
+        "mayStart": { "type": "boolean", "description": "Agents may start agents." },
+        "mayCreateProjects": { "type": "boolean", "description": "Agents may make work-item projects." }
       },
-      "required": ["reach", "always", "mayStart"]
+      "required": ["reach", "always", "mayStart", "mayCreateProjects"]
     },
     "TermOutput": {
       "description": "event term.output (term.subscribe): output bytes from offset at. On a framed connection a binary frame whose header has t: term.output, sub, seq, term and at, and whose body is the bytes; on NDJSON an event with data in base64. seq is at plus the bytes' length.",
