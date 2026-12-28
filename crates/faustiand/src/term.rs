@@ -64,6 +64,8 @@ fn bad(msg: impl Into<String>) -> HubError {
 struct Entry {
     terminal: Arc<Terminal>,
     title: String,
+    /// The program it runs, by its file's name only ([`command_name`]).
+    command: String,
     purpose: String,
     /// The account a sign-in terminal signs in ([`Terms::open_sign_in`]).
     account: Option<String>,
@@ -350,6 +352,7 @@ impl Terms {
             Entry {
                 terminal: Arc::new(terminal),
                 title: o.title.clone(),
+                command: command_name(o.program.as_deref(), &o.env),
                 purpose: o.purpose.clone(),
                 account: o.account.clone(),
                 opening: o,
@@ -469,6 +472,7 @@ impl Terms {
                 let mut row = json!({
                     "term": term,
                     "title": e.title,
+                    "command": e.command,
                     "purpose": e.purpose,
                     "cols": size.cols,
                     "rows": size.rows,
@@ -724,6 +728,30 @@ pub(crate) fn size_arg(args: &Map<String, Value>) -> Result<Size, HubError> {
     })
 }
 
+/// The file name (no folder, no arguments) of what a terminal runs: `program`, else the login
+/// shell the PTY starts (`SHELL` on Unix, `ComSpec` on Windows; from `env` set on top, else the
+/// hub's own), as `CommandBuilder::new_default_prog` picks it.
+fn command_name(program: Option<&str>, env: &[(String, String)]) -> String {
+    let var = if cfg!(windows) { "ComSpec" } else { "SHELL" };
+    let fallback = if cfg!(windows) { "cmd.exe" } else { "sh" };
+    let from_env = || {
+        env.iter()
+            .rev()
+            .find(|(k, _)| k.eq_ignore_ascii_case(var))
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var(var).ok())
+            .filter(|v| !v.is_empty())
+    };
+    let path = program.map(str::to_string).or_else(from_env);
+    let path = path.as_deref().unwrap_or(fallback);
+    // Both separators: a Windows path read on any system.
+    path.rsplit(['/', '\\'])
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 /// The program's name, or the login shell's.
 fn default_title(program: Option<&str>) -> String {
     let shell = std::env::var("SHELL").ok();
@@ -773,6 +801,23 @@ mod tests {
         ] {
             assert!(size_arg(&args(bad.clone())).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_command_is_the_programs_file_name_only() {
+        assert_eq!(command_name(Some("/usr/local/bin/pwsh"), &[]), "pwsh");
+        assert_eq!(
+            command_name(Some(r"C:\Windows\System32\cmd.exe"), &[]),
+            "cmd.exe"
+        );
+        assert_eq!(command_name(Some("zsh"), &[]), "zsh");
+        let shell = if cfg!(windows) { "ComSpec" } else { "SHELL" };
+        let env = [(shell.to_string(), "/opt/bin/fish".to_string())];
+        assert_eq!(
+            command_name(None, &env),
+            "fish",
+            "the login shell set on top"
+        );
     }
 
     #[test]

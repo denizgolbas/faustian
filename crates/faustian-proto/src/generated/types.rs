@@ -2349,6 +2349,9 @@ pub struct TermInfo {
     /// With busy true: that program's name, when the system gives it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
+    /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.

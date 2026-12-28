@@ -2105,8 +2105,8 @@ fn the_selection_is_copied_and_a_paste_is_typed_into_the_program() {
 }
 
 /// Files dropped on the drawer are typed into the terminal by their paths, quoted as its shell
-/// reads them (as v2's terminal does: a name with a space or a `'` in single quotes), and not
-/// run: the user presses Enter. A name with a line break is not typed at all (it would press
+/// reads them (as v2's terminal does: a name with a space or a `'` in single quotes; by what it
+/// runs, not by its tab's name, here renamed "pwsh"), and not run: the user presses Enter. A name with a line break is not typed at all (it would press
 /// Enter). On Windows the host gives no paths, the page reads a drop itself.
 #[test]
 fn a_dropped_files_path_is_typed_quoted_and_not_run() {
@@ -2128,6 +2128,15 @@ fn a_dropped_files_path_is_typed_quoted_and_not_run() {
         open_drawer(d)?;
         shows(d, "$")?;
         plain_prompt(d)?;
+        // The tab named "pwsh": the quoting is still for what it runs, sh.
+        in_term(
+            d,
+            &format!(
+                "{FIRST_TAB}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }})); return true;"
+            ),
+        )?;
+        name_tab(d, "pwsh", "Enter")?;
+        tab_names(d, json!([["pwsh", true]]))?;
 
         // A line break in the name: nothing is typed.
         let after = d.last_seq()?;

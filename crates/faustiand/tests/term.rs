@@ -626,7 +626,8 @@ async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
 }
 
 /// `term.rename` gives a tab another name, without the spaces around it: `term.list` has it
-/// from then on (a window opened again shows it) and `term.rerun` keeps it; an empty name gives
+/// from then on (a window opened again shows it), with what the terminal runs still by the
+/// program's file name (`command`), and `term.rerun` keeps it; an empty name gives
 /// back the one it was opened with. A line break or another control character is refused, as an
 /// unknown terminal is. Every window of the app hears of each change (`term.list` on
 /// events.subscribe: opened, renamed, ended, started again, closed); a connection that is not
@@ -673,6 +674,10 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let again = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
     let list = again.call_raw("term.list", json!({})).await.unwrap();
     assert_eq!(list["terms"][0]["title"], "derleme 1", "{list}");
+    // What it runs is still said by the program's file name, not the tab's: no folder.
+    let exe = std::env::current_exe().unwrap();
+    let file = exe.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(list["terms"][0]["command"], file.as_str(), "{list}");
     again.close().await;
 
     let code = |r: Result<Value, LinkError>| match r {
