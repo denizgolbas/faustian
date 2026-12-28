@@ -107,6 +107,10 @@ pub enum App {
     /// The shown chat closed or was deleted and no other chat is open: its island goes (nothing
     /// is shown over the slot). With another open, that one is shown instead ([`App::Show`]).
     Hide(String),
+    /// "Yazı boyutu" (the limit registry's `ui.fontSize`, px) as the hub keeps it, read at the
+    /// start or when the settings open, or just set from them; said when it changes. The window
+    /// draws every page at it over 13 (the registry's default), the shell page with them.
+    FontSize(i64),
     /// A call on a chat was answered (`method`: `chat.close`, `chat.forget`, `chat.rename`,
     /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et", `chat.handover` with the chat
     /// handed over; the new one is shown, an [`App::Show`] follows): `error` as the hub said, none
@@ -2941,21 +2945,32 @@ impl ShellPane {
                     // say leaves the pages at the size they are; a refused change says why under
                     // the slider.
                     (Waiting::FontSize, Ok(v)) => {
-                        let now = state::font_size_of(&v["limits"][0]);
-                        if now.is_none() || now == self.shell.settings.font_size {
+                        let Some(px) = state::font_size_of(&v["limits"][0]) else {
+                            return vec![];
+                        };
+                        if Some(px) == self.shell.settings.font_size {
                             return vec![];
                         }
-                        self.shell.settings.font_size = now;
-                        self.state().into_iter().collect()
+                        self.shell.settings.font_size = Some(px);
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(Out::App(App::FontSize(px)));
+                        out
                     }
                     (Waiting::FontSize, Err(_)) => vec![],
                     (Waiting::FontSizeSet, Ok(v)) => {
                         let settings = &mut self.shell.settings;
                         settings.busy = None;
-                        if let Some(now) = state::font_size_of(&v["limit"]) {
-                            settings.font_size = Some(now);
+                        let now = state::font_size_of(&v["limit"]);
+                        let changed = now.is_some() && now != settings.font_size;
+                        if let Some(px) = now {
+                            settings.font_size = Some(px);
                         }
-                        self.state().into_iter().collect()
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(
+                            now.filter(|_| changed)
+                                .map(|px| Out::App(App::FontSize(px))),
+                        );
+                        out
                     }
                     (Waiting::FontSizeSet, Err(e)) => {
                         self.shell.settings.busy = None;

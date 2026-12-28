@@ -578,7 +578,9 @@
     input.min = '12';
     input.max = '18';
     input.step = '1';
-    input.value = String(px);
+    // The hub keeps 9 to 32 (the CLI may set any of them): the knob rests at the nearest end,
+    // the size beside it is the one kept.
+    input.value = String(Math.min(18, Math.max(12, px)));
     input.dataset.k = 'fontSize';
     input.setAttribute('aria-label', W.fontSize);
     input.setAttribute('aria-valuetext', `${px} px`);

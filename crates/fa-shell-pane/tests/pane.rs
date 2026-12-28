@@ -7768,10 +7768,11 @@ fn the_settings_connect_change_and_remove_an_mcp_client() {
     );
 }
 
-/// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize`, read at the start (every page is
-/// drawn at it, the state's `fontSize`, null until the hub said it) and again when the settings
-/// open (the CLI or another window may have set it); set from the settings' slider
-/// (`fontSizeSet {px}`, 12 to 18), one change at a time; a refusal said under it, the size kept.
+/// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize`, read at the start (the window
+/// is told, `App::FontSize`, and draws every page at it; nothing until the hub said it) and
+/// again when the settings open (the CLI or another window may have set it); set from the
+/// settings' slider (`fontSizeSet {px}`, 12 to 18), one change at a time; a refusal said under
+/// it, the size kept.
 #[test]
 fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
     for (px, ok) in [
@@ -7797,17 +7798,26 @@ fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
         .find(|c| c.op == "limits.list")
         .expect("read at the start");
     assert_eq!(read.args, json!({"key": "ui.fontSize"}));
+    let told = |out: &[Out]| {
+        apps(out)
+            .into_iter()
+            .filter_map(|a| match a {
+                App::FontSize(px) => Some(*px),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
     let out = p.on_page_ready();
+    assert_eq!(told(&out), Vec::<i64>::new(), "the default until it came");
     assert_eq!(
-        state_of(&out)["fontSize"],
-        Value::Null,
-        "the default until it came"
+        state_of(&out)["areaData"]["settings"]["fontSize"],
+        Value::Null
     );
     let out = p.on_hub(HubIn::Reply {
         tag: read.tag.unwrap(),
         result: Ok(json!({"limits": [row(15)]})),
     });
-    assert_eq!(state_of(&out)["fontSize"], 15);
+    assert_eq!(told(&out), [15]);
 
     // The settings opened: read again; set elsewhere meanwhile (the CLI, another window), the
     // pages follow; the same size, no state.
@@ -7827,7 +7837,7 @@ fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
     assert!(reread(&mut p, 15).is_empty());
     p.on_page(&area(json!({"op": "route", "route": "chat"})));
     let out = reread(&mut p, 14);
-    assert_eq!(state_of(&out)["fontSize"], 14);
+    assert_eq!(told(&out), [14]);
     assert_eq!(state_of(&out)["areaData"]["settings"]["fontSize"], 14);
 
     // Set: one change at a time; the same size, nothing.
@@ -7853,8 +7863,9 @@ fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
         tag: c[0].tag.unwrap(),
         result: Ok(json!({"limit": row(16)})),
     });
+    assert_eq!(told(&out), [16]);
     let st = state_of(&out);
-    assert_eq!(st["fontSize"], 16);
+    assert_eq!(st["areaData"]["settings"]["fontSize"], 16);
     assert_eq!(st["areaData"]["settings"]["busy"], Value::Null);
 
     // Refused: why, under it; the size stays.
@@ -7864,8 +7875,9 @@ fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
         tag,
         result: Err("ui.fontSize: no".into()),
     });
+    assert_eq!(told(&out), Vec::<i64>::new(), "the pages stay at 16");
     let st = state_of(&out);
-    assert_eq!(st["fontSize"], 16);
+    assert_eq!(st["areaData"]["settings"]["fontSize"], 16);
     assert_eq!(
         st["areaData"]["settings"]["note"],
         json!({"error": "ui.fontSize: no", "fontSize": true})

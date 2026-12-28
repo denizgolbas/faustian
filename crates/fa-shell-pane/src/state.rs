@@ -637,7 +637,7 @@ pub struct SettingsView {
     /// The hub's words when it could not be read.
     pub close_error: Option<String>,
     /// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize` (px) as `limits.list` gives
-    /// it, once it came; the whole app is drawn at it (the state's `fontSize`).
+    /// it, once it came; the whole app is drawn at it (the window is told, `App::FontSize`).
     pub font_size: Option<i64>,
 }
 
@@ -1264,9 +1264,6 @@ impl Shell {
             "accounts": accounts,
             // The app's own (firstrun.js): what to install before signing in.
             "setup": self.setup,
-            // The app's own (fontsize.js): "Yazı boyutu", the size every page is drawn at
-            // (null until the hub said it: the default).
-            "fontSize": self.settings.font_size,
             // The app's own (made.js): the projects agents made, told until opened or closed.
             "made": self.made,
             "questions": [],

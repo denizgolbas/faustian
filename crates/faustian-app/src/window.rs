@@ -1715,6 +1715,18 @@ impl AppWindow {
                 self.slots = all;
                 cx.notify();
             }
+            // "Yazı boyutu" as the hub keeps it: every page drawn at it over 13 (the registry's
+            // default), the chats' places with them.
+            PaneApp::FontSize(px) => {
+                let to = px as f64 / 13.0;
+                if (to - zoom()).abs() > f64::EPSILON {
+                    self.set_zoom(to, cx);
+                }
+                report(
+                    "font_size",
+                    json!({"ms": ms(self.started), "px": px, "zoom": to}),
+                );
+            }
             // The layout bar's "Izgara", "Yığın" or "Odak": as ⌥⌘1, ⌥⌘2, ⌥⌘3; its "Böl": as ⌘\.
             PaneApp::Layout(layout) => {
                 self.set_layout(panes::Layout::parse(layout.name()).unwrap_or_default());
