@@ -6,6 +6,9 @@
 // Above it, one tab per terminal the drawer can show (term.tabs from the window): a click says
 // term.pick, "+" and Ctrl+Shift+` say term.new, a tab's × (or Delete on it) says term.close. The
 // window answers term.ask while a program runs in it; the page asks, and yes says term.close sure.
+// A tab is renamed as in v2's terminal (VS Code's): a double click, F2, or "Yeniden adlandır" in
+// its menu (a right click) puts a field in its place; Enter says term.rename, Escape leaves it as
+// it was, an empty name gives back its first one. Every window's tabs follow (the hub's list).
 //
 // Only the hub answers the program's queries (where is the cursor, which terminal is this, which
 // colours): its own emulator sees the same bytes first and answers them. xterm.js would answer
@@ -55,6 +58,9 @@
       lastLines: (t) => `${t} terminalinin son satırları:`,
       fromTerm: (t) => `${t} terminalinden:`,
       closeTab: (t) => `${t} terminalini kapat`,
+      rename: "Yeniden adlandır",
+      renameField: (t) => `${t} terminalinin yeni adı`,
+      renameHint: "Enter: kaydet · Esc: vazgeç · boş bırakılırsa ilk adı",
       ask: (t) => `${t} terminalinde program çalışıyor. Kapatılsın mı?`,
       askProgram: (t, p) => `${t} terminalinde ${p} çalışıyor. Kapatılsın mı?`,
       yes: "Kapat",
@@ -96,6 +102,9 @@
       lastLines: (t) => `Last lines of the ${t} terminal:`,
       fromTerm: (t) => `From the ${t} terminal:`,
       closeTab: (t) => `Close the ${t} terminal`,
+      rename: "Rename",
+      renameField: (t) => `New name of the ${t} terminal`,
+      renameHint: "Enter: save · Esc: cancel · left empty: its first name",
       ask: (t) => `A program is running in the ${t} terminal. Close it?`,
       askProgram: (t, p) => `${p} is running in the ${t} terminal. Close it?`,
       yes: "Close",
@@ -188,9 +197,15 @@
         });
         if (!t.term) return b;
         b.addEventListener("keydown", (e) => {
-          if (e.key !== "Delete") return;
+          if (e.key === "Delete") closeTab(t);
+          else if (e.key === "F2") rename(t);
+          else return;
           e.preventDefault();
-          closeTab(t);
+        });
+        b.addEventListener("dblclick", () => rename(t));
+        b.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          showMenu(e, name, [[W.rename, () => rename(t)]]);
         });
         // The tab and its ×, side by side: a button cannot hold another.
         const x = document.createElement("button");
@@ -209,6 +224,48 @@
         return one;
       }),
     );
+  }
+
+  // Renaming a tab: a field in its place, its name selected. While it is open the tabs the window
+  // says are kept for after it.
+  let renaming = null;
+  function rename(t) {
+    const b = tablist.querySelector(`[role="tab"][data-term="${CSS.escape(t.term)}"]`);
+    if (!b || renaming) return;
+    const name = t.title || W.terminal;
+    const field = document.createElement("input");
+    field.className = "dr-name";
+    field.value = t.title;
+    field.maxLength = 200;
+    field.spellcheck = false;
+    field.setAttribute("aria-label", W.renameField(name));
+    field.title = W.renameHint;
+    renaming = t.term;
+    b.replaceWith(field);
+    field.focus();
+    field.select();
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      renaming = null;
+      const title = field.value.replace(/[\x00-\x1f\x7f-\x9f]/g, "").trim();
+      if (save && title !== t.title) {
+        B.send("term.rename", { term: t.term, title });
+        if (title) t.title = title;
+      }
+      drawTabs();
+      const back = tablist.querySelector(`[role="tab"][data-term="${CSS.escape(t.term)}"]`);
+      if (back) back.focus();
+    };
+    field.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    field.addEventListener("blur", () => finish(true));
   }
 
   // Closing a tab: the window closes it, or asks first (term.ask) while a program runs in it; the
@@ -276,11 +333,18 @@
   }
   function askLink(e, url) {
     if (e && e.preventDefault) e.preventDefault();
+    showMenu(e, url, [
+      [W.linkBrowser, () => B.send("link.open", { url, where: "browser" })],
+      [W.linkCopy, () => copyAddress(url)],
+    ]);
+  }
+  // A menu at the pointer: its title (cut at 60 characters, whole on hover) and [label, pick]s.
+  function showMenu(e, heading, picks) {
     const title = document.createElement("h6");
     title.id = "menu-title";
     title.className = "ell";
-    title.textContent = url.length > 60 ? `${url.slice(0, 58)}…` : url;
-    title.title = url;
+    title.textContent = heading.length > 60 ? `${heading.slice(0, 58)}…` : heading;
+    title.title = heading;
     const item = (label, pick) => {
       const it = document.createElement("div");
       it.className = "it";
@@ -294,11 +358,7 @@
       });
       return it;
     };
-    menu.replaceChildren(
-      title,
-      item(W.linkBrowser, () => B.send("link.open", { url, where: "browser" })),
-      item(W.linkCopy, () => copyAddress(url)),
-    );
+    menu.replaceChildren(title, ...picks.map(([label, pick]) => item(label, pick)));
     menu.hidden = false;
     const x = e && typeof e.clientX === "number" ? e.clientX : 8;
     const y = e && typeof e.clientY === "number" ? e.clientY : 8;
@@ -667,7 +727,11 @@
         failed: t.failed === true,
       }));
     if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
-    drawTabs();
+    // A tab being renamed is drawn anew when its field closes.
+    if (!renaming || !tabs.some((t) => t.term === renaming)) {
+      renaming = null;
+      drawTabs();
+    }
   });
 
   // ---- Searching the terminal, its scrollback too ----

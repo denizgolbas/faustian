@@ -6,7 +6,9 @@
 //! it said has passed (its row `allowed` again); `projects.changed
 //! {project, items}` when a project's files changed ([`crate::projects::watch`]): its id and the
 //! ids of its items that changed, none when its own file did (read it all), never what is in them;
-//! `reach.changed {reach, always}` when the user's reach setting or its always pairs change.
+//! `reach.changed {reach, always}` when the user's reach setting or its always pairs change;
+//! `term.list {terms}` when the hub's terminals change ([`crate::term`]), to the app's own
+//! connections (role `ui`) only, as the `term.*` ops are.
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -14,7 +16,7 @@
 //! `reset: true` and its list is the starting point.
 
 use faustian_hub_wire::{Conn, Lane};
-use faustian_proto::{Event, Msg};
+use faustian_proto::{Event, Msg, Role};
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 
@@ -33,9 +35,15 @@ fn wants(kinds: Option<&[String]>, event: &str) -> bool {
     kinds.is_none_or(|k| k.iter().any(|x| x == event))
 }
 
+/// Whether a connection of `role` gets `event`: the terminals' only the app's own, as the
+/// `term.*` ops are only its (an agent subscribing to every event learns of no terminal).
+fn may_see(role: Role, event: &str) -> bool {
+    !event.starts_with("term.") || role == Role::Ui
+}
+
 impl Sub {
     fn send(&self, seq: u64, event: &str, data: &Map<String, Value>) {
-        if !wants(self.kinds.as_deref(), event) {
+        if !wants(self.kinds.as_deref(), event) || !may_see(self.conn.role(), event) {
             return;
         }
         let msg = Msg::Event(Event {
@@ -110,6 +118,13 @@ impl Events {
         let mut data = Map::new();
         data.insert("accounts".into(), Value::Array(accounts));
         self.push("accounts.changed", data);
+    }
+
+    /// The hub's terminals changed: the `term.list` rows now.
+    pub fn terms(&mut self, terms: Vec<Value>) {
+        let mut data = Map::new();
+        data.insert("terms".into(), Value::Array(terms));
+        self.push("term.list", data);
     }
 
     /// Files of `project` changed: its `items` (none: read it all).

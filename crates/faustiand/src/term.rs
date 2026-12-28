@@ -25,6 +25,11 @@
 //!   system does not say it (Windows) and once the program has ended.
 //! - `term.rerun` starts a terminal whose program ended again as it was opened ([`Terms::rerun`]),
 //!   under the same id; what it was opened with is kept in memory only.
+//! - `term.rename` gives a tab another name ([`Terms::rename`]); an empty one gives back the name
+//!   it was opened with. A rerun keeps it.
+//! - When the list changes (a terminal opened, renamed, started again or closed, or its program
+//!   ended) the hub is told ([`Terms::new`]'s `changed`): the app's connections get `term.list`
+//!   on `events.subscribe`, so another window's tabs follow.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -105,6 +110,8 @@ pub struct Terms {
     home: Option<PathBuf>,
     /// Called when a terminal's program ends: the hub looks again whether it may stop.
     ended: Arc<dyn Fn() + Send + Sync>,
+    /// Called when the list changed ([`Terms::rows`] differs), never under this one's lock.
+    changed: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Terms {
@@ -112,12 +119,14 @@ impl Terms {
         path: Option<OsString>,
         home: Option<PathBuf>,
         ended: Arc<dyn Fn() + Send + Sync>,
+        changed: Arc<dyn Fn() + Send + Sync>,
     ) -> Terms {
         Terms {
             inner: Arc::default(),
             path,
             home,
             ended,
+            changed,
         }
     }
 
@@ -153,6 +162,7 @@ impl Terms {
             "term.resize" => self.resize(args),
             "term.close" => self.close(args),
             "term.rerun" => self.rerun(args),
+            "term.rename" => self.rename(args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),
@@ -321,8 +331,11 @@ impl Terms {
                 format!("the terminal did not start: {e}"),
             )
         })?;
-        let ended = self.ended.clone();
-        terminal.on_exit(move || ended());
+        let (ended, changed) = (self.ended.clone(), self.changed.clone());
+        terminal.on_exit(move || {
+            ended();
+            changed();
+        });
         Ok(terminal)
     }
 
@@ -342,6 +355,8 @@ impl Terms {
                 opening: o,
             },
         );
+        drop(inner);
+        (self.changed)();
         let mut data = json!({ "term": term });
         if let Some(pid) = pid {
             data["pid"] = json!(pid);
@@ -399,6 +414,8 @@ impl Terms {
             }
             !old_one
         });
+        drop(inner);
+        (self.changed)();
         let mut data = json!({ "term": term });
         if let Some(pid) = pid {
             data["pid"] = json!(pid);
@@ -407,8 +424,43 @@ impl Terms {
     }
 
     fn list(&self) -> Value {
+        json!({ "terms": self.rows() })
+    }
+
+    /// `term.rename`: the tab's name, trimmed; empty, the one it was opened with.
+    fn rename(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let term = str_arg(args, "term")?.ok_or_else(|| bad("term is required"))?;
+        let title = str_arg(args, "title")?.ok_or_else(|| bad("title is required"))?;
+        let title = title.trim();
+        if title.chars().any(char::is_control) {
+            return Err(bad(
+                "term.rename: a name has no line break or other control character",
+            ));
+        }
+        if title.chars().count() > 200 {
+            return Err(bad("term.rename: title is too long"));
+        }
+        let now = {
+            let mut inner = self.lock();
+            let e = inner
+                .terms
+                .get_mut(&term)
+                .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no terminal {term}")))?;
+            e.title = if title.is_empty() {
+                e.opening.title.clone()
+            } else {
+                title.to_string()
+            };
+            e.title.clone()
+        };
+        (self.changed)();
+        Ok(json!({ "term": term, "title": now }))
+    }
+
+    /// The `term.list` rows: each terminal as it is now.
+    pub fn rows(&self) -> Vec<Value> {
         let inner = self.lock();
-        let terms: Vec<Value> = inner
+        inner
             .terms
             .iter()
             .map(|(term, e)| {
@@ -443,8 +495,7 @@ impl Terms {
                 }
                 row
             })
-            .collect();
-        json!({ "terms": terms })
+            .collect()
     }
 
     fn subscribe(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
@@ -561,6 +612,7 @@ impl Terms {
                 inner.terms.remove(&term);
             }
         }
+        (self.changed)();
         // Its watchers keep their end of it until the exit reaches them.
         t.close();
         Ok(json!({ "term": term }))
@@ -752,7 +804,7 @@ mod tests {
         use faustian_term::Output;
         use std::time::Instant;
         let home = tempfile::tempdir().unwrap();
-        let terms = Terms::new(None, None, Arc::new(|| {}));
+        let terms = Terms::new(None, None, Arc::new(|| {}), Arc::new(|| {}));
         // A program that ignores the hang-up: closing it takes the whole grace time.
         let opened = terms
             .open(

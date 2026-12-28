@@ -2191,3 +2191,150 @@ fn regex_escape(s: &str) -> String {
         })
         .collect()
 }
+
+/// Waits until the drawer's tabs are `want` ([name, shown] each).
+fn tab_names(d: &Driven, want: Value) -> Result<(), String> {
+    let until = format!(
+        "const t = (() => {{ {TABS_JS} }})(); return JSON.stringify(t) === {} ? 1 : null;",
+        json!(want.to_string())
+    );
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| {
+        let seen = in_term(d, TABS_JS).unwrap_or_default();
+        format!("waiting for the tabs {want}: {e}; they are {seen}")
+    })?;
+    Ok(())
+}
+
+/// The rename field's name set to `name`, and `key` pressed in it.
+fn name_tab(d: &Driven, name: &str, key: &str) -> Result<(), String> {
+    in_term(
+        d,
+        &format!(
+            "const f = document.querySelector('.dr-name'); f.value = {}; \
+             f.dispatchEvent(new KeyboardEvent('keydown', {{ key: {}, bubbles: true, cancelable: true }})); \
+             return true;",
+            json!(name),
+            json!(key)
+        ),
+    )?;
+    Ok(())
+}
+
+/// The first tab: a double click, F2 or its menu's "Yeniden adlandır" opens the rename field.
+const FIRST_TAB: &str = "document.querySelector('#tabs [role=tab][data-term]')";
+/// The rename field: its name, whether it has the keyboard, what is selected, its label.
+const FIELD_JS: &str = "const f = document.querySelector('.dr-name'); \
+     return f ? [f.value, document.activeElement === f, f.selectionStart, f.selectionEnd, \
+       f.getAttribute('aria-label')] : null;";
+
+/// A tab is renamed as in v2's terminal (VS Code's): a double click, F2, or "Yeniden adlandır"
+/// in its menu (a right click) puts a field with its name in its place; Enter names it (without
+/// the spaces around), Escape leaves it as it was, an empty name gives back its first one. The
+/// name is the hub's: another window's rename shows here too, and the app opened again shows it.
+#[test]
+fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        tab_names(d, json!([["sh", true]]))?;
+
+        // A double click: the field, its name selected.
+        in_term(
+            d,
+            &format!(
+                "{FIRST_TAB}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }})); return true;"
+            ),
+        )?;
+        assert_eq!(
+            in_term(d, FIELD_JS)?,
+            json!(["sh", true, 0, 2, "sh terminalinin yeni adı"])
+        );
+        name_tab(d, "  derleme  ", "Enter")?;
+        tab_names(d, json!([["derleme", true]]))?;
+
+        // F2, then Escape: as it was, the keyboard back on the tab.
+        in_term(
+            d,
+            &format!(
+                "{FIRST_TAB}.focus(); {FIRST_TAB}.dispatchEvent(new KeyboardEvent('keydown', \
+                   {{ key: 'F2', bubbles: true, cancelable: true }})); return true;"
+            ),
+        )?;
+        assert_eq!(in_term(d, FIELD_JS)?[0], "derleme");
+        name_tab(d, "başka", "Escape")?;
+        let back = in_term(
+            d,
+            "return [document.querySelector('.dr-name') === null, \
+               document.activeElement.getAttribute('role'), document.activeElement.textContent];",
+        )?;
+        assert_eq!(back, json!([true, "tab", "derleme"]));
+        tab_names(d, json!([["derleme", true]]))?;
+
+        // Its menu: one item; an empty name gives back its first one.
+        let menu = in_term(
+            d,
+            &format!(
+                "{FIRST_TAB}.dispatchEvent(new MouseEvent('contextmenu', \
+                   {{ bubbles: true, cancelable: true, clientX: 40, clientY: 20 }})); \
+                 const m = document.getElementById('menu'); \
+                 return [m.hidden, m.querySelector('h6').textContent, \
+                   [...m.querySelectorAll('.it')].map((i) => i.textContent)];"
+            ),
+        )?;
+        assert_eq!(menu, json!([false, "derleme", ["Yeniden adlandır"]]));
+        in_term(
+            d,
+            "document.querySelector('#menu .it').click(); return true;",
+        )?;
+        assert_eq!(in_term(d, FIELD_JS)?[1], true, "the field has the keyboard");
+        name_tab(d, "", "Enter")?;
+        tab_names(d, json!([["sh", true]]))?;
+
+        // Another window of the app renames it (the app's other connection, role ui): this
+        // drawer's tab follows the hub's list.
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut o = faustian_hub_client::HubOpts::new(
+            faustian_hub_life::Root::new(s.home()),
+            "faustian-app",
+        );
+        o.link.role = faustian_proto::Role::Ui;
+        let other = rt
+            .block_on(faustian_hub_client::HubClient::connect(o))
+            .map_err(|e| e.to_string())?;
+        let list = rt
+            .block_on(other.call_raw("term.list", json!({})))
+            .map_err(|e| e.to_string())?;
+        let t = list["terms"][0]["term"].clone();
+        rt.block_on(other.call_raw("term.rename", json!({"term": t, "title": "öteki pencere"})))
+            .map_err(|e| e.to_string())?;
+        tab_names(d, json!([["öteki pencere", true]]))?;
+        rt.block_on(other.close());
+
+        // Named again, for the next app.
+        in_term(
+            d,
+            &format!(
+                "{FIRST_TAB}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }})); return true;"
+            ),
+        )?;
+        name_tab(d, "derleme 2", "Enter")?;
+        tab_names(d, json!([["derleme 2", true]]))?;
+        Ok(())
+    });
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        tab_names(d, json!([["derleme 2", true]]))?;
+        Ok(())
+    });
+}
