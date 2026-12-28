@@ -187,6 +187,16 @@ fn the_op_table_is_complete() {
         "{}",
         item_start.description
     );
+    // The app sets an item's own agent settings; an agent has no tool for it (dvvkc0).
+    let item_set = op("item.set").unwrap();
+    assert!(item_set.tool.is_none() && !item_set.agents);
+    assert!(
+        item_set
+            .description
+            .contains("one that is not right is refused, naming it"),
+        "{}",
+        item_set.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

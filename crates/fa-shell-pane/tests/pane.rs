@@ -5573,6 +5573,125 @@ fn the_projects_view_writes_an_items_title_description_and_criteria() {
     assert_eq!(rev, 9);
 }
 
+/// The projects view's detail writes an item's agent settings ("Ajan ayarları", `itemSet`):
+/// only the five (`tool`, `model`, `effort`, `mode`, `account`), each text trimmed and cut where
+/// the hub cuts it, an empty one kept (it takes the setting out), go to `item.set` with the
+/// project's folders and the revision shown; then the project is read again. Refused for a
+/// setting that is not right: why in Turkish, and each one by its field (`note.fields`), the
+/// page says it next to the field; nothing to set: said so; the next answer says no field.
+#[test]
+fn the_projects_view_sets_an_items_agent_settings() {
+    let a = |m: Value| ask(&area_msg(m));
+    let long = "c".repeat(250);
+    match a(json!({"op": "itemSet", "item": "k1", "rev": 4, "fields": {
+        "model": " opus ", "effort": "", "account": long, "title": "x", "mode": 3}}))
+    {
+        Ask::ItemSet { item, fields, rev } => {
+            assert_eq!((item.as_str(), rev), ("k1", Some(4)));
+            assert_eq!(
+                Value::Object(fields),
+                json!({"model": "opus", "effort": "", "account": "c".repeat(200)})
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // Nothing it may set, no item: nothing.
+    assert_eq!(
+        a(json!({"op": "itemSet", "item": "k1", "fields": {"title": "x"}})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "itemSet", "fields": {"model": "opus"}})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag: snap,
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1},
+            {"id": "k1", "parent": "r", "status": "todo", "title": "w", "rev": 4,
+                "settings": {"model": "sonnet"}}]})),
+    });
+    let out = p.on_page(&area(json!({"op": "itemSet", "item": "k1", "rev": 4,
+        "fields": {"model": "opus", "effort": ""}})));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "item.set",
+            &json!({"project": "p2", "item": "k1", "model": "opus", "effort": "",
+                "expectRev": 4, "folders": ["/w"]})
+        )
+    );
+    // While it is written, not another.
+    assert!(
+        p.on_page(&area(json!({"op": "itemSet", "item": "k1",
+            "fields": {"model": "haiku"}})))
+            .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"item": "k1", "rev": 5, "settings": {"model": "opus"}})),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["writing"], &pj["note"]), (&Value::Null, &Value::Null));
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+
+    let refused = |p: &mut ShellPane, detail: Value, text: &str| -> Value {
+        let out = p.on_page(&area(json!({"op": "itemSet", "item": "k1",
+            "fields": {"model": "gpt-9"}})));
+        let c = calls(&out)[0];
+        let out = p.on_hub(HubIn::Refused {
+            tag: c.tag.unwrap(),
+            text: text.into(),
+            detail,
+        });
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["writing"], &pj["note"]["item"]),
+            (&Value::Null, &json!("k1")),
+            "{pj}"
+        );
+        pj["note"].clone()
+    };
+    let note = refused(
+        &mut p,
+        json!({"code": "item_run_invalid", "args": {"errors": [
+            {"field": "model", "value": "gpt-9", "allowed": ["fable", "opus"],
+                "message": "model \"gpt-9\" is not one of claude's"},
+            {"field": "account", "value": "nobody", "allowed": ["claude"],
+                "message": "no account \"nobody\""}]}}),
+        "model \"gpt-9\" is not one of claude's",
+    );
+    let model = "model \"gpt-9\" bu araçta yok; olabilecekler: fable, opus, ya da tam bir model \
+                 adı (claude-opus-5-5 gibi)";
+    let account = "hesap \"nobody\" kullanılamaz; olabilecekler: claude";
+    assert_eq!(
+        note,
+        json!({"item": "k1", "text": format!("Ayarlar kaydedilmedi: {model}; {account}."),
+            "fields": {"model": model, "account": account}})
+    );
+    // Nothing to set: said so, with no field named; the hub's own words for the rest.
+    let note = refused(
+        &mut p,
+        json!({"code": "item_set_nothing", "args": {}}),
+        "nothing to set",
+    );
+    assert_eq!(note, json!({"item": "k1", "text": "Değişen bir ayar yok."}));
+    assert_eq!(
+        refused(&mut p, json!({}), "disk full"),
+        json!({"item": "k1", "text": "disk full"})
+    );
+}
+
 /// The detail writes an item's flags and what it waits for too (v2's "Etiketler" and "Neyi
 /// Bekliyor…"): the flags with a letter or a digit, at most as many as the hub keeps (it writes
 /// them its way); the ids it waits for trimmed, each once; none of them: both emptied.

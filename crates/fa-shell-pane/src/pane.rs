@@ -213,6 +213,8 @@ enum Waiting {
     ItemStart(String),
     /// `item.edit` for an item of this project (its title, description or criteria).
     ItemEdit(String),
+    /// `item.set` for an item of this project (its agent settings).
+    ItemSet(String),
     /// `item.continue` for an item of this project ("Sürdür", "Sohbete git").
     ItemContinue(String),
     /// `items.create` of an item in this project ("Yeni madde", "Alt iş ekle").
@@ -2111,6 +2113,36 @@ impl ShellPane {
                 out.push(self.call("item.edit", args, Waiting::ItemEdit(project)));
                 out
             }
+            Ask::ItemSet { item, fields, rev } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                for (k, v) in fields {
+                    args[k] = v;
+                }
+                if let Some(rev) = rev {
+                    args["expectRev"] = json!(rev);
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                self.shell.projects.refused_fields = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.set", args, Waiting::ItemSet(project)));
+                out
+            }
             Ask::ItemAdd { parent, title } => {
                 let pj = &self.shell.projects;
                 let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
@@ -2359,7 +2391,8 @@ impl ShellPane {
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
-                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemAdd(p)
+                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemSet(p)
+                        | Waiting::ItemAdd(p)
                         | Waiting::ItemDelete(p) | Waiting::ItemMove(p) | Waiting::Plan(p)
                         | Waiting::PlanUndo { project: p, .. }
                         if *p == project)
@@ -2434,6 +2467,7 @@ impl ShellPane {
                         Waiting::ItemStatus(_)
                             | Waiting::ItemStart(_)
                             | Waiting::ItemEdit(_)
+                            | Waiting::ItemSet(_)
                             | Waiting::ReviewDecide { .. }
                     )
                 };
@@ -2447,7 +2481,10 @@ impl ShellPane {
                     let of = self.waiting.iter().find(|(t, _)| *t == tag).map(|(_, w)| w);
                     match of {
                         Some(
-                            Waiting::ItemStatus(p) | Waiting::ItemStart(p) | Waiting::ItemEdit(p),
+                            Waiting::ItemStatus(p)
+                            | Waiting::ItemStart(p)
+                            | Waiting::ItemEdit(p)
+                            | Waiting::ItemSet(p),
                         ) if self.shell.projects.pick.as_deref() == Some(p.as_str()) => {
                             if let Some(snap) = self.shell.projects.snapshot.as_mut() {
                                 state::item_now(snap, current);
@@ -2476,6 +2513,14 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemEdit(_)));
+                // An item's settings refused: each one said by its field too.
+                let set = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemSet(_)));
+                if set {
+                    self.shell.projects.refused_fields = state::item_set_fields_refused(&detail);
+                }
                 let project_made = self
                     .waiting
                     .iter()
@@ -2519,6 +2564,8 @@ impl ShellPane {
                     why
                 } else if let Some(why) = edit.then(|| state::item_edit_refusal(&detail)).flatten()
                 {
+                    why
+                } else if let Some(why) = set.then(|| state::item_set_refusal(&detail)).flatten() {
                     why
                 } else if let Some(why) = made.then(|| state::item_add_refusal(&detail)).flatten() {
                     why
@@ -3078,12 +3125,14 @@ impl ShellPane {
                     (
                         Waiting::ItemStatus(project)
                         | Waiting::ItemEdit(project)
+                        | Waiting::ItemSet(project)
                         | Waiting::ItemMove(project)
                         | Waiting::Plan(project),
                         result,
                     ) => {
                         let pj = &mut self.shell.projects;
                         let item = pj.writing.take();
+                        let fields = pj.refused_fields.take();
                         if pj.pick.as_deref() != Some(project.as_str()) {
                             return vec![];
                         }
@@ -3092,7 +3141,13 @@ impl ShellPane {
                             Ok(v) => state::reopen_unsent(&v),
                             Err(text) => Some(text),
                         };
-                        pj.note = said.map(|text| json!({"item": item, "text": text}));
+                        pj.note = said.map(|text| {
+                            let mut n = json!({"item": item, "text": text});
+                            if let Some(f) = fields {
+                                n["fields"] = f;
+                            }
+                            n
+                        });
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         out.push(self.read_snapshot(project));
                         out

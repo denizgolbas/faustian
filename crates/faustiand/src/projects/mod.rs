@@ -27,6 +27,7 @@ pub mod plan;
 pub mod prompt;
 pub mod remove;
 pub mod roles;
+pub mod settings;
 pub mod start;
 pub mod watch;
 pub mod write;
@@ -512,6 +513,10 @@ impl Project {
                     );
                     m.insert("needsYou".into(), json!(self.needs_you(id)));
                     m.insert("runtime".into(), self.runtime_json(id));
+                    // v3's: what its agent starts with, for the page to set (`item.set`).
+                    if !it.settings.is_empty() {
+                        m.insert("settings".into(), Value::Object(it.settings.clone()));
+                    }
                     Value::Object(m)
                 }
             })

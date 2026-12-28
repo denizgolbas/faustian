@@ -50,6 +50,10 @@ pub struct Item {
     pub updated: String,
     pub rev: i64,
     pub body: frontmatter::Body,
+    /// The fields its agent starts with (`tool`, `model`, `effort`, `mode`, `account`) as its
+    /// file writes them, text or not ([`super::start::run`] checks them). v2 does not show
+    /// them; v3's snapshot does, for the page to set them (`item.set`).
+    pub settings: Map<String, Value>,
 }
 
 /// An item file: read, or the reason it cannot be.
@@ -179,6 +183,11 @@ fn read_item_inner(text: &str, id: &str) -> Result<Item, frontmatter::FrontMatte
             _ => 0,
         },
         body: frontmatter::parse_body(&body),
+        settings: data
+            .iter()
+            .filter(|(k, _, _)| super::start::RUN_FIELDS.contains(&k.as_str()))
+            .map(|(k, v, _)| (k.clone(), super::start::scalar(v)))
+            .collect(),
     })
 }
 

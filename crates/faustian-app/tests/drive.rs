@@ -14103,6 +14103,195 @@ fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_f
     r.end(steps, "quit");
 }
 
+/// The projects view's detail sets the picked item's agent settings through the real hub
+/// (dvvkc0's `item.set`), into the item's file: "Ajan ayarları" shows the five (araç, model,
+/// efor, mod, hesap), "Varsayılan" where the item writes none, and opens by a click on them. A
+/// model that is not right is refused: the editor stays open with why in Turkish under the
+/// model's field, and nothing is written. A right one and an effort are written, and shown; an
+/// effort emptied is taken out ("Varsayılan" again). Pictures go to `FAUSTIAN_LOOK_DIR` when it
+/// is set (`projects-item-settings-refused.png`, `projects-item-settings.png`).
+#[test]
+fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let read = || {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .replace("\r\n", "\n")
+    };
+    let field = |key: &str| -> Option<String> {
+        read()
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
+        let ed = format!("{det} .fa-pj-setting");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{row} .nm")}),
+        )?;
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        wait(format!("{det} h2"), "Read only")?;
+        // What the panel shows of each setting.
+        let shown = || {
+            shell(&format!(
+                "return [...document.querySelectorAll('{det} .fa-pj-setgrid dd')].map(d => d.textContent);"
+            ))
+        };
+        wait(format!("{det} .fa-pj-ed-settings"), "Ajan ayarları")?;
+        assert_eq!(
+            shown()?,
+            json!([
+                "Varsayılan",
+                "Varsayılan",
+                "Varsayılan",
+                "Varsayılan",
+                "Varsayılan"
+            ])
+        );
+        let open = || -> Result<(), String> {
+            shell(&format!(
+                "document.querySelector('{det} .fa-pj-ed-settings').scrollIntoView({{block: 'nearest'}}); return true;"
+            ))?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{det} .fa-pj-ed-settings > :first-child")}),
+            )?;
+            wait(ed.clone(), "")?;
+            Ok(())
+        };
+        let typed = |k: &str, text: &str| -> Result<(), String> {
+            r.call(
+                "island.type",
+                json!({"island": "shell", "selector": format!("{ed} #fa-pj-set-{k}"), "text": text}),
+            )?;
+            Ok(())
+        };
+        let save = || -> Result<(), String> {
+            shell(&format!(
+                "document.querySelector('{ed} .fa-pj-save').scrollIntoView({{block: 'nearest'}}); return true;"
+            ))?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{ed} .fa-pj-save")}),
+            )?;
+            Ok(())
+        };
+        let closed = || -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector('{ed}') ? null : true;")}),
+            )
+            .map_err(|e| {
+                let note = shell(&format!(
+                    "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+                ))
+                .unwrap_or_default();
+                format!("the editor did not close: {e}; it said {note}")
+            })?;
+            Ok(())
+        };
+
+        // A model that is not right: refused, said under its field; nothing written.
+        let before = read();
+        open()?;
+        typed("model", "gpt-9")?;
+        save()?;
+        wait(
+            format!("{ed} .fa-pj-set-model .fa-pj-fieldnote"),
+            "model \"gpt-9\" bu araçta yok; olabilecekler: fable, opus, sonnet, haiku",
+        )?;
+        let said = shell(&format!(
+            "const m = document.querySelector('{ed} #fa-pj-set-model'); \
+             return [m.value, m.getAttribute('aria-invalid'), \
+               document.querySelector('{ed} [role=alert]').textContent, \
+               document.querySelectorAll('{ed} .fa-pj-fieldnote').length];"
+        ))?;
+        assert_eq!(
+            said,
+            json!([
+                "gpt-9",
+                "true",
+                "Ayarlar kaydedilmedi: uygun olmayanlar alanlarının altında yazıyor.",
+                1
+            ])
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-settings-refused.png")}),
+        )?;
+        assert_eq!(read(), before, "nothing written when refused");
+
+        // A right model and an effort: written, and shown.
+        typed("model", "opus")?;
+        typed("effort", "high")?;
+        save()?;
+        closed()?;
+        wait(format!("{det} .fa-pj-setgrid .fa-pj-set-model"), "opus")?;
+        assert_eq!(
+            (field("model").as_deref(), field("effort").as_deref()),
+            (Some("opus"), Some("high"))
+        );
+        assert_eq!(
+            shown()?,
+            json!(["Varsayılan", "opus", "high", "Varsayılan", "Varsayılan"])
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-settings.png")}),
+        )?;
+
+        // The effort emptied: taken out of the file, the default again.
+        open()?;
+        typed("effort", "")?;
+        save()?;
+        closed()?;
+        wait(
+            format!("{det} .fa-pj-setgrid .fa-pj-set-effort"),
+            "Varsayılan",
+        )?;
+        assert_eq!(
+            (field("model").as_deref(), field("effort")),
+            (Some("opus"), None)
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's flags and what it waits for through the
 /// real hub (`item.edit`), into the item's file, with v2's words: "Etiketler" written with
 /// commas (the hub keeps them its way: "Risky" is "risky"), and "Neyi Bekliyor…" ticked among

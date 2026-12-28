@@ -264,7 +264,9 @@ fn hide_ids(text: String, fresh: &[(String, String)]) -> String {
 }
 
 /// What v3 adds to v2's snapshot, on purpose: an unreadable item's `path`, `line`, `code` and
-/// `args` (a page says why in the user's language); each must be there, then is left out.
+/// `args` (a page says why in the user's language); each must be there, then is left out. And
+/// a readable item's `settings` (what its agent starts with, for the page to set): its file's
+/// `tool`, `model`, `effort`, `mode` and `account` lines, then left out.
 const V3_ADDS: [&str; 4] = ["path", "line", "code", "args"];
 
 /// v2 shows a project it has just made from the goal item it holds, not from its file: that copy
@@ -303,6 +305,14 @@ fn v3_adds_off(snapshot: &mut Value) {
             }
             for k in V3_ADDS {
                 m.remove(k);
+            }
+        } else if let Some(Value::Object(set)) = it.as_object_mut().unwrap().remove("settings") {
+            assert!(!set.is_empty(), "{set:?}");
+            for k in set.keys() {
+                assert!(
+                    ["tool", "model", "effort", "mode", "account"].contains(&k.as_str()),
+                    "{k}"
+                );
             }
         }
     }
@@ -1314,7 +1324,6 @@ fn branches_and_worktrees(repo: &Path) -> (String, String) {
 }
 
 /// A refusal's code (`detail.code`).
-#[cfg(unix)]
 fn code_of(r: &Result<Value, LinkError>) -> Option<Value> {
     match r {
         Err(LinkError::Hub { detail, .. }) => detail.as_ref().and_then(|d| d.get("code")).cloned(),
@@ -1564,6 +1573,177 @@ async fn an_item_starts_its_agent_on_its_own_settings() {
     assert_eq!(
         second.last().unwrap()["warnings"],
         json!(["mode \"bypassPermissions\" is never taken from an item; started in default mode"])
+    );
+}
+
+/// An item's own agent settings set by the app (`item.set`), checked as `item.start` checks
+/// them: written in place (each line where it is, a new one after v2's, every other byte the
+/// same; t6v7w8's CRLF kept), then a `settings` line in its log; an empty one taken out (`null`
+/// in the log); the same again writes nothing. One that is not right is refused naming it
+/// (`item_run_invalid`), with the item's others too (a model written by hand is checked when
+/// the effort is set), and so is no setting (`item_set_nothing`), a stale revision (CONFLICT)
+/// and any connection but the app's (`item_set_ui_only`): none of them writes anything. The
+/// project's snapshot shows an item's settings (`settings`, v3's) for the page to set them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_settings_are_set_as_its_start_checks_them() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let set = |args: Value| c.call_raw("item.set", args);
+    let code = |r: &Result<Value, LinkError>| -> Option<Value> { code_of(r) };
+    let (before, log_before) = (read("m0n1p2"), log("m0n1p2"));
+    let made = set(
+        json!({"item": "m0n1p2", "model": "opus", "effort": " high ",
+        "mode": "plan", "account": "claude", "expectRev": 4}),
+    )
+    .await
+    .unwrap();
+    let after_set = (read("m0n1p2"), log("m0n1p2"));
+    let same = set(json!({"item": "m0n1p2", "model": "opus"}))
+        .await
+        .unwrap();
+    let after_same = (read("m0n1p2"), log("m0n1p2"));
+    let out = set(json!({"item": "m0n1p2", "effort": ""})).await.unwrap();
+    let after_out = (read("m0n1p2"), log("m0n1p2"));
+    let shown = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+
+    // Refused: nothing written.
+    let wrong = set(json!({"item": "m0n1p2", "model": "gpt-9", "account": "nobody"})).await;
+    let tool = set(json!({"item": "m0n1p2", "tool": "codex"})).await;
+    let none = set(json!({"item": "m0n1p2"})).await;
+    let stale = set(json!({"item": "m0n1p2", "model": "haiku", "expectRev": 4})).await;
+    let mut said = Vec::new();
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Runner] {
+        let mut o = opts(&root, &base.join("home"));
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("item.set", json!({"item": "m0n1p2", "model": "haiku"}))
+            .await;
+        said.push((format!("{role:?}"), code(&r)));
+        other.close().await;
+    }
+    let after_refused = (read("m0n1p2"), log("m0n1p2"));
+    // A model written by hand that is not right is checked when the effort is set.
+    let hand = items.join("m0n1p2.md");
+    std::fs::write(&hand, read("m0n1p2").replace("model: opus", "model: gpt-9")).unwrap();
+    let by_hand = read("m0n1p2");
+    let checked = set(json!({"item": "m0n1p2", "effort": "low"})).await;
+    let after_hand = read("m0n1p2");
+    // CRLF kept.
+    let crlf = read("t6v7w8");
+    set(json!({"item": "t6v7w8", "model": "haiku"}))
+        .await
+        .unwrap();
+    let crlf_after = read("t6v7w8");
+    stop(c, &root).await;
+
+    assert_eq!(
+        made,
+        json!({"item": "m0n1p2", "rev": 5, "settings": {"model": "opus", "effort": "high",
+            "mode": "plan", "account": "claude"}})
+    );
+    let lines = ["model", "effort", "mode", "account", "updated", "rev"];
+    assert_eq!(untouched(&after_set.0, &lines), untouched(&before, &lines));
+    for line in [
+        "model: opus",
+        "effort: high",
+        "mode: plan",
+        "account: claude",
+        "rev: 5",
+    ] {
+        assert!(
+            after_set.0.lines().any(|l| l == line),
+            "{line}: {}",
+            after_set.0
+        );
+    }
+    // A log line, its moment taken off (there, as each line has it).
+    let entry = |l: &str| -> Value {
+        let mut v: Value = serde_json::from_str(l).unwrap();
+        assert!(v.as_object_mut().unwrap().remove("at").is_some(), "{l}");
+        v
+    };
+    let added: Vec<Value> = after_set.1[log_before.len()..].lines().map(entry).collect();
+    assert_eq!(
+        added,
+        [
+            json!({"by": "user", "kind": "settings", "model": "opus", "effort": "high",
+            "mode": "plan", "account": "claude"})
+        ]
+    );
+    assert_eq!(same["rev"], 5, "the same again: {same}");
+    assert!(after_same == after_set, "the same again writes nothing");
+    assert_eq!(
+        out["settings"],
+        json!({"model": "opus", "mode": "plan", "account": "claude"})
+    );
+    assert!(!after_out.0.contains("effort:"), "{}", after_out.0);
+    let last = entry(after_out.1.lines().last().unwrap());
+    assert_eq!(
+        last,
+        json!({"by": "user", "kind": "settings", "effort": null})
+    );
+    // The page's snapshot shows them (v3's `settings`), only on an item that writes some.
+    let item = |id: &str| {
+        shown["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(item("m0n1p2")["settings"], out["settings"]);
+    assert!(item("h7j8k9").get("settings").is_none(), "{shown}");
+
+    let errors = |r: &Result<Value, LinkError>| -> Vec<Value> {
+        match r {
+            Err(LinkError::Hub {
+                detail: Some(d), ..
+            }) if d["code"] == "item_run_invalid" => d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["field"].clone())
+                .collect(),
+            other => panic!("not refused for its settings: {other:?}"),
+        }
+    };
+    assert_eq!(errors(&wrong), [json!("model"), json!("account")]);
+    assert_eq!(errors(&tool), [json!("tool")]);
+    assert_eq!(code(&none), Some(json!("item_set_nothing")), "{none:?}");
+    assert!(
+        matches!(
+            &stale,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::Conflict),
+                ..
+            })
+        ),
+        "{stale:?}"
+    );
+    for (role, c) in &said {
+        assert_eq!(c, &Some(json!("item_set_ui_only")), "{role}");
+    }
+    assert!(after_refused == after_out, "nothing written when refused");
+    assert_eq!(errors(&checked), [json!("model")]);
+    assert_eq!(after_hand, by_hand, "nothing written");
+    assert!(
+        crlf.contains("\r\n") && crlf_after.contains("model: haiku\r\n"),
+        "{crlf_after:?}"
     );
 }
 
@@ -3459,7 +3639,8 @@ async fn agent_answers(c: &HubClient, chat: &str, text: &str) -> String {
 /// `create_items` and `update_items`, the team tools of a chat's agent, as its item lets it: the
 /// chat `item.start` bound to its item makes items under it (no owner, made by `agent`, its
 /// name in their logs); a team chat no item's runtime names is refused (`items_not_allowed`)
-/// and writes nothing. A list of changes with one the agent may not make writes none of them
+/// and writes nothing. Its item settings (`tool`, `model`, `effort`, `mode`, `account`) are
+/// not read in either and never written. A list of changes with one the agent may not make writes none of them
 /// (v2 wrote those before it); a chat's items past 200, and more than 50 in one call, are
 /// refused when the user does not answer the card asking (`items_chat_limit`,
 /// `items_call_limit`, v2's words), with nothing made.
@@ -3519,7 +3700,19 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         &worker,
         &call(
             "create_items",
-            json!({"items": [{"title": "From the agent"}]}),
+            json!({"items": [{"title": "From the agent", "tool": "deepseek", "model": "opus",
+                "effort": "max", "mode": "bypassPermissions", "account": "other"}]}),
+        ),
+    )
+    .await;
+    let noted = agent_says(
+        &c,
+        &worker,
+        &call(
+            "update_items",
+            json!({"items": [{"item": "m0n1p2", "appendDescription": "Noted by the agent.",
+                "tool": "deepseek", "model": "opus", "effort": "max",
+                "mode": "bypassPermissions", "account": "other"}]}),
         ),
     )
     .await;
@@ -3579,6 +3772,19 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
     assert!(!text.lines().any(|l| l.starts_with("owner:")), "{text}");
+    // An agent never sets an item's agent settings (`item.set` is the user's): the keys
+    // are not read, as v2 read none it did not know, and no line of them is written.
+    let settings = ["tool:", "model:", "effort:", "mode:", "account:"];
+    for (name, text) in [("made", &text), ("its own", &mine.0)] {
+        assert!(
+            !text
+                .lines()
+                .any(|l| settings.iter().any(|k| l.starts_with(k))),
+            "{name}: {text}"
+        );
+    }
+    assert!(noted.contains("[team update_items: "), "{noted}");
+    assert!(mine.0.contains("Noted by the agent."), "{}", mine.0);
     let log = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
     let nickname = started["nickname"].as_str().unwrap();
     let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
