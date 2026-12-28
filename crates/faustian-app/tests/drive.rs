@@ -3532,6 +3532,101 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
     r.end(steps, "quit");
 }
 
+/// A message half typed, the box still focused, and another chat shown by its key (⌘1…⌘9, the
+/// key table's `agent.goto`) before the page's second has passed: shown again, the chat has it
+/// in its box (the page keeps its draft 1 s after the last key, at once when the box empties or
+/// loses focus; a key the window takes leaves the focus where it was). Emptied the same way, it
+/// comes back empty: the draft before is not given back.
+#[test]
+fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_comes_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let goto = |n: usize| {
+        let keys = if cfg!(target_os = "macos") {
+            format!("cmd-{n}")
+        } else {
+            format!("ctrl-{n}")
+        };
+        r.call("key", json!({ "keys": keys }))
+    };
+    let steps = (|| {
+        let a = open_chat(&r)?;
+        let after = r.seq()?;
+        r.call("chat.start", json!({"account": "claude"}))?;
+        let b = r.event("chat_ready", after)?["chat"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        assert_ne!(b, a);
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        turn_over(&r)?;
+        // The rows as drawn: which one is each chat (the shown one is B).
+        let rows = list_until(
+            &r,
+            "showed both chats",
+            "rows.length === 2 && rows.some((r) => r[1])",
+        )?;
+        let at_b = rows.iter().position(|(_, on)| *on).unwrap_or(0) + 1;
+        let at_a = 3 - at_b;
+        let draft = "yarım kalmış bir mesaj";
+        r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        let focused = r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.focus(); \
+                return document.activeElement === i;"}),
+        )?;
+        assert_eq!(focused, true, "the box has the focus");
+        // At once, well within the page's second.
+        let after = r.seq()?;
+        goto(at_a)?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(a), "{shown}");
+        let after = r.seq()?;
+        goto(at_b)?;
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(b), "{back}");
+        let kept = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#input", "timeout_ms": 10000, "until":
+                    "const v = document.getElementById('input').value; return v ? v : null;"}),
+            )
+            .map_err(|e| format!("the draft is gone: {e}"))?;
+        assert_eq!(kept["text"], draft, "{kept}");
+
+        // Emptied, the focus still in the box, and away at once: back, the box is empty.
+        let emptied = r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.focus(); i.value = ''; \
+                i.dispatchEvent(new Event('input', { bubbles: true })); \
+                return document.activeElement === i && i.value === '';"}),
+        )?;
+        assert_eq!(emptied, true, "the box is empty and has the focus");
+        let after = r.seq()?;
+        goto(at_a)?;
+        r.event("chat_ready", after)?;
+        // The pane's copy is gone (an emptied box goes there at once).
+        assert!(
+            draft_gone_within(&s.home(), draft, Duration::from_secs(10)),
+            "the draft is still kept on disk"
+        );
+        let after = r.seq()?;
+        goto(at_b)?;
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(b), "{back}");
+        drawn(&r, "echo: merhaba")?;
+        let boxed = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(boxed, "", "the draft before came back");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat handed over says at its head which chat it took the work over from, with v2's
 /// "Sohbeti aç": once the old chat has closed, the click opens it again and shows it, listed
 /// beside the new one, its agent not started by it. One deleted meanwhile: the shell's alert
@@ -7857,11 +7952,22 @@ fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     r.end(steps, "quit");
 }
 
+/// Whether no draft file under `home` holds `text` within `limit` ([`draft_kept_within`]'s).
+fn draft_gone_within(home: &std::path::Path, text: &str, limit: Duration) -> bool {
+    draft_on_disk_within(home, text, limit, false)
+}
+
 /// Whether a draft file under `home` (`app/drafts/*.txt`, `fa_chat_pane::drafts`) holds `text`
 /// within `limit`.
 fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> bool {
+    draft_on_disk_within(home, text, limit, true)
+}
+
+/// Waits until a draft file holds `text` (`kept`), or none does, at most `limit`; whether it
+/// came to that.
+fn draft_on_disk_within(home: &std::path::Path, text: &str, limit: Duration, kept: bool) -> bool {
     let dir = home.join("app").join("drafts");
-    let kept = || {
+    let there = || {
         std::fs::read_dir(&dir).ok().is_some_and(|files| {
             files.flatten().any(|f| {
                 f.path().extension().is_some_and(|e| e == "txt")
@@ -7876,7 +7982,7 @@ fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> boo
     rt.block_on(async {
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         tokio::time::timeout(limit, async {
-            while !kept() {
+            while there() != kept {
                 tick.tick().await;
             }
         })

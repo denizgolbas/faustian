@@ -383,6 +383,32 @@ impl ChatIsland {
     }
 }
 
+impl Drop for ChatIsland {
+    /// The island goes (another chat shown in its place, by a click or by ⌘1…⌘9; its pane
+    /// closed): what its page saved last goes to the pane, which keeps it on disk for the
+    /// chat's next page. The page sends its box there 1 s after the last key, or when the box
+    /// loses focus; a key the window takes leaves the focus where it was, and the web view went
+    /// before that second. It saves the box at once as it changes (`sys.stateSave`), so that
+    /// copy is the box as it was. An empty one is not sent: the page sends an emptied box at
+    /// once itself, and saves none for one too long to keep there, which only the disk has.
+    fn drop(&mut self) {
+        let state = self
+            .page
+            .as_ref()
+            .and_then(|p| p.bridge.state())
+            .or(self.saved.as_ref());
+        if let Some(text) = state
+            .and_then(|s| s["draft"].as_str())
+            .filter(|t| !t.is_empty())
+        {
+            let _ = self.to_pane.send(PageIn::App(Envelope::event(
+                "chat.draft",
+                Some(json!({ "text": text })),
+            )));
+        }
+    }
+}
+
 pub struct AppWindow {
     started: Instant,
     smoke: bool,
@@ -1690,7 +1716,7 @@ impl AppWindow {
                         if let Some(o) = self.order.iter_mut().find(|o| **o == old.chat) {
                             o.clone_from(&chat);
                         }
-                        self.before = Some(old.chat);
+                        self.before = Some(old.chat.clone());
                     }
                     self.open_chat(&chat, window, cx);
                 }
@@ -2169,7 +2195,7 @@ impl AppWindow {
             })
             .unwrap_or(0);
         let Pane::Chat(next) = self.beside.remove(i);
-        let gone = self.chat.replace(next).map(|c| c.chat);
+        let gone = self.chat.replace(next).map(|c| c.chat.clone());
         let next = self.chat.as_ref().map(|c| c.chat.clone());
         self.before = gone.clone();
         self.shown = None;
