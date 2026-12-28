@@ -1096,9 +1096,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "old": "13 pt", "new": "15 pt", "oldParts": [{"n": 13, "unit": "pt"}],
             "newParts": [{"n": 15, "unit": "pt"}], "approval": "none"}}))
         .unwrap();
+    let args = changed.args.unwrap();
     assert_eq!(
-        (changed.code.as_deref(), &changed.args.unwrap()["approval"]),
-        (Some("limit_set_by_agent"), &serde_json::json!("none"))
+        (
+            changed.code.as_deref(),
+            &args["approval"],
+            &args["newParts"][0]["n"]
+        ),
+        (
+            Some("limit_set_by_agent"),
+            &serde_json::json!("none"),
+            &serde_json::json!(15)
+        )
     );
     // A turn out of balance: the agent's words, the message again and the free model it lists.
     let balance: faustian_proto::generated::types::BalanceItem =
