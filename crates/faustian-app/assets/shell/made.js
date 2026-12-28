@@ -80,9 +80,20 @@
         width = `${Math.min(360, before)}px`;
       }
     }
+    const was = [box.style.left, box.style.right, box.style.width].join();
     box.style.left = left;
     box.style.right = right;
     box.style.width = width;
+    if (was === [left, right, width].join()) return;
+    // A changed place is laid out now, through a display cycle: macOS 15's WebKit kept a
+    // hidden page's box at its old place and width (its computed style too) until something
+    // else laid it out (a hidden window, the notices left over the chat). The button that had
+    // the focus keeps it.
+    const had = box.contains(document.activeElement) ? document.activeElement : null;
+    box.style.display = "none";
+    void box.offsetWidth;
+    box.style.display = "";
+    if (had && had.isConnected) had.focus({ preventScroll: true });
   }
   function draw() {
     const made = (F.made ? F.made() : []).filter((m) => m && typeof m.project === "string");

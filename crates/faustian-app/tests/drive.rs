@@ -9246,20 +9246,24 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
         // Out of the chat's place (the chat lies over the page there): right of it where there
         // is room for it (240 px and a margin), else left of it, over the rail (a window as
         // small as a macos-15 runner's screen gives, 1024 wide).
-        const CLEAR: &str = "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
+        // And drawn as wide as their style says: macOS 15's WebKit kept a hidden page's box at
+        // its old width, its style set (made.js `fit` lays a changed place out at once).
+        const CLEAR: &str = "const b = document.querySelector('body > .fa-made'); \
+            const n = b.getBoundingClientRect(); \
             const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
             const right = innerWidth - s.right - 24 >= 240; \
+            const w = parseFloat(b.style.width); \
             return [right ? n.left >= s.right : n.right <= s.left, n.left >= 0 && n.right <= innerWidth, \
-              n.width >= (right ? 240 : 200)];";
-        // Waited for: the notices fit themselves when the page's state or size changes (made.js
-        // `fit`), and on a slow page the chat's place may be laid out just after they were drawn
-        // (a macos-15 arm64 runner: read at once, they were still where the chat now is).
+              n.width >= (right ? 240 : 200), !(w > 0) || Math.abs(n.width - w) <= 1];";
+        // A short wait: the notices fit themselves again when the page's state or size changes
+        // (made.js `fit`), and on a slow page the chat's place may be laid out just after they
+        // were drawn.
         let clear = || -> Result<(), String> {
             r.call(
                 "island.wait_for",
                 json!({"island": "shell", "selector": "body > .fa-made",
-                    "until": format!("return JSON.stringify((() => {{ {CLEAR} }})()) === '[true,true,true]' || null;"),
-                    "timeout_ms": 20000}),
+                    "until": format!("return JSON.stringify((() => {{ {CLEAR} }})()) === '[true,true,true,true]' || null;"),
+                    "timeout_ms": 2000}),
             )
             .map(drop)
             .map_err(|e| {
@@ -9273,7 +9277,7 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
             return {t: Math.round(performance.now()), width: innerWidth, chat: f(s), notices: f(b), \
               style: [b.style.left, b.style.right, b.style.width], seen: window.__madeSeen};";
         let at_once = r.call("island.eval", json!({"island": "shell", "js": CLEAR}))?;
-        if at_once != json!([true, true, true]) {
+        if at_once != json!([true, true, true, true]) {
             let first = r.call("island.eval", json!({"island": "shell", "js": PLACES}));
             let waited = clear();
             let then = r.call("island.eval", json!({"island": "shell", "js": PLACES}));
