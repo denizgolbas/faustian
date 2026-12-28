@@ -4294,6 +4294,58 @@
     },
     {
       "area": "projects",
+      "name": "project.delete",
+      "grant": "projects",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the user's only, from the app (the Delete of the notice that an agent made a project)"
+      },
+      "description": "Deletes a project's own files, as Faustian 2 does after the user said yes: its .faustian/project in the repository (and the .faustian around it when nothing else is left in it), or a personal project's folder in the home, then its runtime folder in the home. The folder's other files, its worktrees and branches stay; no link is followed. The app's only: any other connection is refused project_delete_ui_only. Refused with detail {code, args}: project_missing {project} (no such project), project_delete_outside {project} (its files are not where Faustian keeps a project's; nothing is deleted).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project: its id, folder or title.",
+            "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.list's.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The project's id."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Its folder, a full path (still there)."
+          }
+        },
+        "required": [
+          "id",
+          "folder"
+        ]
+      }
+    },
+    {
+      "area": "projects",
       "name": "item.edit",
       "grant": "projects",
       "agents": true,

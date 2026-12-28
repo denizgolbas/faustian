@@ -2088,6 +2088,25 @@ pub struct ProjectCreateArgs {
     pub personal: Option<bool>,
 }
 
+/// `project.delete` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteArgs {
+    /// The project: its id, folder or title.
+    pub project: String,
+    /// Folders to look in as well (paths), as project.list's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `project.delete` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteData {
+    /// The project's id.
+    pub id: String,
+    /// Its folder, a full path (still there).
+    pub folder: String,
+}
+
 /// `item.edit` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemEditArgs {
@@ -5352,6 +5371,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "personal", kind: "boolean", required: false, cli: false, description: "Keep the files in ~/.faustian/projects instead of the repository (false by default)." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "project.delete",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the user's only, from the app (the Delete of the notice that an agent made a project)"),
+        description: "Deletes a project's own files, as Faustian 2 does after the user said yes: its .faustian/project in the repository (and the .faustian around it when nothing else is left in it), or a personal project's folder in the home, then its runtime folder in the home. The folder's other files, its worktrees and branches stay; no link is followed. The app's only: any other connection is refused project_delete_ui_only. Refused with detail {code, args}: project_missing {project} (no such project), project_delete_outside {project} (its files are not where Faustian keeps a project's; nothing is deleted).",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: true, cli: false, description: "The project: its id, folder or title." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.edit",

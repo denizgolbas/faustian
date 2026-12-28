@@ -2540,6 +2540,13 @@ impl Hub {
                         .then(|| crate::projects::folders_of(args)),
                 );
             }
+            // A project deleted: its files' watch sees no project to name, so the hub says it,
+            // with no items (read it all: it is gone).
+            if let (true, Ok(gone)) = (op == "project.delete", &r)
+                && let Some(id) = gone["id"].as_str()
+            {
+                self.events.lock().unwrap().projects(id, Vec::new());
+            }
             r
         })
     }
