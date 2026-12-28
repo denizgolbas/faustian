@@ -26,7 +26,13 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// The ops this module answers.
-pub const OPS: [&str; 4] = ["item.setStatus", "item.accept", "item.reopen", "item.drop"];
+pub const OPS: [&str; 5] = [
+    "item.setStatus",
+    "item.accept",
+    "item.reopen",
+    "item.drop",
+    "item.answer",
+];
 
 /// One write at a time in this hub (v2 queues them per project).
 pub(super) static WRITING: Mutex<()> = Mutex::new(());
@@ -622,6 +628,19 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
             let mut extra = Map::new();
             extra.insert("comment".into(), json!(c));
             set_status(all, p, it, "reopened", args, extra)
+        }
+        // v2's `item.answer`: the item's question is answered (its runtime says none), and its
+        // log says so; the answer goes to its agent's chat (the hub sends it).
+        "item.answer" => {
+            let file = all.base.join(&p.id).join("runtime.json");
+            let (old, mut runtime) = super::start::read_runtime(&file, &p.folder);
+            super::start::item_entry(&mut runtime, &it.id).insert("question".into(), Value::Null);
+            super::start::save_runtime(&file, old.as_deref(), &runtime)?;
+            let mut entry = Map::new();
+            entry.insert("by".into(), json!("user"));
+            entry.insert("kind".into(), json!("answer"));
+            append_log(&p.dir, &it.id, entry)?;
+            Ok(json!({}))
         }
         "item.drop" => {
             if it.id == p.root_id() {
