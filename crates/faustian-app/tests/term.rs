@@ -1399,11 +1399,11 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
         // (The keyboard stays the terminal's: its owner does not change, so no event says it.)
         press(d)?;
         state(d, "claude", "bitti, çıkış kodu 0")?;
-        let text = shows(d, &format!("giris: {}", account.display()))?;
-        assert!(
-            text.contains("İşlem bitti. Yeni terminal için Enter'a bas."),
-            "{text}"
-        );
+        // The line the drawer writes once the program has ended comes after the program's own
+        // (on a busy machine, later than the state line's word): the wait is for it.
+        let text = shows(d, "İşlem bitti. Yeni terminal için Enter'a bas.")?;
+        let giris = format!("giris: {}", account.display());
+        assert!(text.contains(&giris), "{text}");
         // Its tab beside the user's, said to have ended.
         let both = tabs(d, 2, 1)?;
         assert_eq!(both, json!([[SHELL_NAME, false], ["claude", true]]));
