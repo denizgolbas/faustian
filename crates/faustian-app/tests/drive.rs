@@ -6430,6 +6430,161 @@ fn a_link_in_an_answer_is_handed_to_the_browser() {
     r.end(steps, "quit");
 }
 
+/// 9m2nc5: what becomes a link in a chat, as v2's md.js makes it, and that nothing opens without
+/// a click. A plain web address (`http`, `https`) is a link, without the full stop after it, and
+/// one in `<…>` too; a Markdown link to `javascript:` or `data:`, and a `mailto:` address, stay
+/// plain text (v2 links only web addresses); a Markdown link to a `file:` is v2's link to open the
+/// file (no address, no browser); an address in a code block or in inline code stays code. Drawn,
+/// nothing opened. A click asks where it goes (v2's menu: "Tarayıcıda aç", "Adresi kopyala"; no
+/// "Önizlemede aç", the app has no preview beside the chat, and v2 remembers no choice); a click
+/// elsewhere closes it and "Adresi kopyala" opens nothing; only "Tarayıcıda aç" asks the window.
+#[test]
+fn a_plain_web_address_is_a_link_that_asks_before_it_opens_and_no_other_scheme_is() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let opened_since = |seq: u64| -> Result<Vec<Value>, String> {
+            let all = r.call("events", json!({}))?;
+            Ok(all
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|e| {
+                    e["seq"].as_u64() > Some(seq)
+                        && matches!(e["name"].as_str(), Some("open_link" | "open_link_refused"))
+                })
+                .cloned()
+                .collect())
+        };
+        let menu = || -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": "const m = document.getElementById('menu'); \
+                    return [m.hidden, [...m.querySelectorAll('.it')].map((e) => e.textContent.trim())];"}),
+            )
+        };
+        let click = |href: &str| {
+            r.call(
+                "island.click",
+                json!({"selector": format!("#log .step .md a[href=\"{href}\"]")}),
+            )
+        };
+        open_chat(&r)?;
+        let start = r.seq()?;
+        send(
+            &r,
+            "bak https://example.com/a. ve <https://example.com/b>\n\
+             [js](javascript:alert(1)) [veri](data:text/html,hi) mailto:biri@example.com \
+             [dosya](file:///tmp/notlar.txt) `https://example.com/satir-ici`\n\
+             ```\nhttps://example.com/blok\n```",
+        )?;
+        drawn(&r, "https://example.com/blok")?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
+                return JSON.stringify({ \
+                  links: [...md.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')), \
+                  path: [...md.querySelectorAll('a.path')].map((a) => [a.dataset.path, a.hasAttribute('href')]), \
+                  text: md.textContent, \
+                  code: [...md.querySelectorAll('code')].map((c) => [c.textContent, c.querySelectorAll('a').length]), \
+                  user: [...[...document.querySelectorAll('#log .user')].pop().querySelectorAll('a[href]')] \
+                    .map((a) => a.getAttribute('href')) });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        assert_eq!(
+            seen["links"],
+            json!(["https://example.com/a", "https://example.com/b"]),
+            "only the web addresses: {seen}"
+        );
+        let text = seen["text"].as_str().unwrap_or_default();
+        for plain in [
+            "[js](javascript:alert(1))",
+            "[veri](data:text/html,hi)",
+            "mailto:biri@example.com",
+            "https://example.com/a. ve",
+        ] {
+            assert!(text.contains(plain), "{plain:?} as text: {seen}");
+        }
+        assert_eq!(
+            seen["path"],
+            json!([["/tmp/notlar.txt", false]]),
+            "a file is v2's link to open it, no address: {seen}"
+        );
+        assert_eq!(
+            seen["code"],
+            json!([
+                ["https://example.com/satir-ici", 0],
+                ["https://example.com/blok", 0]
+            ]),
+            "code stays code: {seen}"
+        );
+        let user: Vec<&str> = seen["user"]
+            .as_array()
+            .map(|l| l.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        assert!(
+            user.iter()
+                .all(|h| h.starts_with("https://") && !h.contains('<')),
+            "the message's own line links only web addresses, each once: {seen}"
+        );
+        assert_eq!(
+            user.iter()
+                .filter(|h| **h == "https://example.com/b")
+                .count(),
+            1,
+            "an address in <…> is one link: {seen}"
+        );
+        assert_eq!(
+            opened_since(start)?,
+            Vec::<Value>::new(),
+            "drawn, nothing opened"
+        );
+
+        // A click asks; a click elsewhere closes it, and nothing opened.
+        click("https://example.com/a")?;
+        assert_eq!(
+            menu()?,
+            json!([false, ["Tarayıcıda aç", "Adresi kopyala"]]),
+            "v2's menu, no preview"
+        );
+        r.call("island.click", json!({"selector": "#log"}))?;
+        assert_eq!(menu()?[0], true, "a click elsewhere closes it");
+        // "Adresi kopyala": copied, nothing opened.
+        click("https://example.com/a")?;
+        let picked = r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('Adresi kopyala')); if (!it) return 'none'; it.click(); return 'ok';"}),
+        )?;
+        assert_eq!(picked, "ok");
+        assert_eq!(
+            opened_since(start)?,
+            Vec::<Value>::new(),
+            "nothing opened without asking"
+        );
+        // "Tarayıcıda aç": the window opens it (under the driver it only says so).
+        click("https://example.com/b")?;
+        let after = r.seq()?;
+        let picked = r.call(
+            "island.eval",
+            json!({"js": "const it = [...document.querySelectorAll('#menu .it')] \
+                .find((e) => e.textContent.includes('Tarayıcıda aç')); if (!it) return 'none'; it.click(); return 'ok';"}),
+        )?;
+        assert_eq!(picked, "ok");
+        let opened = r.event("open_link", after)?;
+        assert_eq!(
+            (&opened["url"], &opened["from"]),
+            (&json!("https://example.com/b"), &json!("chat")),
+            "{opened}"
+        );
+        assert_eq!(opened_since(start)?.len(), 1, "once, the one picked");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat the hub says is at work though its row did not ask first (`chat.close` without stop:
 /// the hub's NEEDS_CONFIRM) asks as v2 does, "Durdur ve kapat" or "Vazgeç", not a warning that
 /// it did not close: "Vazgeç" keeps it, "Durdur ve kapat" closes it with its turn stopped.
