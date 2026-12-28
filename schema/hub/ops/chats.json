@@ -142,7 +142,7 @@
             },
             "args": {
               "type": "object",
-              "description": "The card's args, as its item has them (more_items: what, count, most, fromName; set_limit: key, class, old, new, fromName)."
+              "description": "The card's args, as its item has them (more_items: what, count, most, fromName; set_limit: key, class, old, new, oldParts, newParts, fromName)."
             },
             "item": {
               "type": "string"

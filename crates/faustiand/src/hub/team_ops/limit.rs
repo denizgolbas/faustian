@@ -8,13 +8,14 @@
 //!   (in every part the way [`registry::LOOSE`] says lets less, [`registry::tighter`]): a line of
 //!   the limit history with `who: agent`, `from: mcp`, `approval: none`.
 //! - Every change an agent made (one that changed the value) leaves a line in its own chat, a
-//!   notice `limit_set_by_agent {key, class, old, new, approval: none | card}`; a refused one
-//!   leaves its card as it was decided (`reject_once`, `expired`, `cancelled`).
+//!   notice `limit_set_by_agent {key, class, old, new, oldParts, newParts, approval: none |
+//!   card}`; a refused one leaves its card as it was decided (`reject_once`, `expired`,
+//!   `cancelled`).
 //! - A protective (K) or security (G) limit made looser (or changed where no way is tighter)
 //!   waits for the owner: a card in the agent's own chat,
 //!   a permission item (`kind: "permission"`, `code: "set_limit"`, `args: {key, class, old, new,
-//!   fromName}`, its `title` the warning line: the class, the key, the value before and after in
-//!   their units, and for a security limit that only the owner allows it), with `allow`
+//!   oldParts, newParts, fromName}`, its `title` the warning line: the class, the key, the value
+//!   before and after in their units, and for a security limit that only the owner allows it), with `allow`
 //!   (allow_once) and `reject` (reject_once). While it is open the chat's state is `permission`.
 //!   Allowed, the change applies as asked, checked again against the values then (a line with
 //!   `approval: card`); denied, with no answer in [`ask_seconds`] (`expired`, `decidedBy:
@@ -22,7 +23,9 @@
 //!   "restart"`), it is refused (`limit_not_allowed {key}`) and nothing is written. Only the app's
 //!   own connection (role `ui`) answers it (`limit_answer_ui_only`).
 //!
-//! "The owner wrote it" (plan/18 §4) comes after.
+//! `old` and `new` are the values in the hub's English words ([`crate::limits::shown`]);
+//! `oldParts` and `newParts` the same in parts, for the window's own words
+//! ([`crate::limits::shown_parts`]). "The owner wrote it" (plan/18 §4) comes after.
 
 use super::ask::{self, ask_seconds};
 use super::{Answer, Hub};
@@ -81,6 +84,8 @@ fn changed(row: &registry::Row, old: &[i64], new: &[i64], approval: &str) -> Not
     Notice::new(
         "limit_set_by_agent",
         json!({"key": row.key, "class": row.class.word(), "old": was, "new": will,
+            "oldParts": crate::limits::shown_parts(row.key, old),
+            "newParts": crate::limits::shown_parts(row.key, new),
             "approval": approval}),
         format!(
             "This chat's agent changed {} from {was} to {will}: {how}.",
@@ -148,6 +153,8 @@ impl Hub {
             item.insert(
                 "args".into(),
                 json!({"key": row.key, "class": row.class.word(), "old": was, "new": will,
+                    "oldParts": crate::limits::shown_parts(row.key, &old),
+                    "newParts": crate::limits::shown_parts(row.key, &new),
                     "fromName": name}),
             );
             item.insert(

@@ -208,7 +208,9 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
     assert_eq!(
         k["args"],
         json!({"key": "agents.messagesPerHour", "class": "protective",
-            "old": "30 messages/h", "new": "100 messages/h", "fromName": nickname})
+            "old": "30 messages/h", "new": "100 messages/h",
+            "oldParts": [{"value": 30, "unit": "messages/h"}],
+            "newParts": [{"value": 100, "unit": "messages/h"}], "fromName": nickname})
     );
     assert_eq!(value(&c, "agents.messagesPerHour").await, 30);
     let answer =
@@ -263,11 +265,16 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
         changed_lines(&c, &chat).await,
         [
             json!({"key": "ui.fontSize", "class": "neutral", "old": "13 pt", "new": "15 pt",
+                "oldParts": [{"value": 13, "unit": "pt"}], "newParts": [{"value": 15, "unit": "pt"}],
                 "approval": "none"}),
             json!({"key": "agents.waitingReplies", "class": "protective",
-                "old": "4 messages", "new": "2 messages", "approval": "none"}),
+                "old": "4 messages", "new": "2 messages",
+                "oldParts": [{"value": 4, "unit": "messages"}],
+                "newParts": [{"value": 2, "unit": "messages"}], "approval": "none"}),
             json!({"key": "agents.messagesPerHour", "class": "protective",
-                "old": "30 messages/h", "new": "100 messages/h", "approval": "card"}),
+                "old": "30 messages/h", "new": "100 messages/h",
+                "oldParts": [{"value": 30, "unit": "messages/h"}],
+                "newParts": [{"value": 100, "unit": "messages/h"}], "approval": "card"}),
         ]
     );
     assert_eq!(

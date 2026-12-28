@@ -1093,7 +1093,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-l",
             "text": "This chat's agent changed ui.fontSize from 13 pt to 15 pt: a neutral limit, changed at once.",
             "code": "limit_set_by_agent", "args": {"key": "ui.fontSize", "class": "neutral",
-            "old": "13 pt", "new": "15 pt", "approval": "none"}}))
+            "old": "13 pt", "new": "15 pt", "oldParts": [{"value": 13, "unit": "pt"}],
+            "newParts": [{"value": 15, "unit": "pt"}], "approval": "none"}}))
         .unwrap();
     assert_eq!(
         (changed.code.as_deref(), &changed.args.unwrap()["approval"]),
