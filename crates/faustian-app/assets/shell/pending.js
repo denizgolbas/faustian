@@ -12,8 +12,8 @@
 // askedAt, writing, error}`, from the item's project. Its card is between v2's questionCard and
 // design/'s form: "Evet", "Hayır", or an answer written in its box ("Gönder", ⌘↵ / Ctrl↵), sent
 // as `pendingAnswer {project, item, text}` (the hub's `item.answer`, which gives it to the item's
-// agent). Nothing is sent empty or over 4000 (the pane does not send it either). A row's key is
-// `keyOf`'s: an item's id may be a permission's.
+// agent). Nothing is sent empty or over 4000, measured trimmed as it is sent (the pane does not
+// send it either). A row's key is `keyOf`'s: an item's id may be a permission's.
 //
 // Keys, only while the list or the picked one's card has the keyboard (never in a text box, and
 // the chat's own card keeps its keys): J / K or ↓ / ↑ move; Y allows once, N rejects (on a
@@ -220,9 +220,11 @@
       send.dataset.k = 'send';
       send.append(document.createTextNode(W.send), kbd(/Mac/.test(navigator.platform) ? '⌘↵' : 'Ctrl↵'));
       const long = el('span', 'fa-wq-long', '');
+      // Measured as it is sent, trimmed: the button and ⌘↵ go by one rule.
       const fit = () => {
-        send.disabled = !!q.writing || !sendable(box.value);
-        long.textContent = box.value.length > ANSWER_MAX ? W.tooLong : '';
+        const text = box.value.trim();
+        send.disabled = !!q.writing || !sendable(text);
+        long.textContent = text.length > ANSWER_MAX ? W.tooLong : '';
       };
       fit();
       box.addEventListener('input', () => { drafts.set(key, box.value); fit(); });

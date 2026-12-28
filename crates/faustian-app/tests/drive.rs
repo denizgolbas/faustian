@@ -16945,7 +16945,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
 /// and the question with its lines. Y answers it "Evet": the row goes, the hub's `item.answer`
 /// gives the answer to the item's chat under the item's title ("▣ …"), and its agent answers.
 /// A second question is answered in its box: "Gönder" stays off while the answer is empty or
-/// over 4000, and ⌘↵ sends it. The item's log has the two answers, no more. A picture goes to
+/// over 4000 (its white space around it not counted, as it is sent trimmed), and ⌘↵ sends it. The item's log has the two answers, no more. A picture goes to
 /// `FAUSTIAN_LOOK_DIR` when it is set (`pending-question.png`).
 #[test]
 fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() {
@@ -17116,6 +17116,17 @@ fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() 
             send_off("'x'.repeat(4001)")?,
             json!([true, "En çok 4000 karakter"]),
             "too long"
+        );
+        // Its own white space around it is not counted: it is sent trimmed.
+        assert_eq!(
+            send_off("'x'.repeat(4000) + '   '")?,
+            json!([false, ""]),
+            "4000 and spaces"
+        );
+        assert_eq!(
+            send_off("'x'.repeat(4001)")?,
+            json!([true, "En çok 4000 karakter"]),
+            "too long again"
         );
         // ⌘↵ with it too long sends nothing (the pane would not either).
         shell(&format!(
