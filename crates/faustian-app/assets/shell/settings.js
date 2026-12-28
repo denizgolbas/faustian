@@ -7,8 +7,11 @@
 // on a card, each with "Kaldır" (`reach.unlink`). Then "Ajanlar ajan başlatabilsin" (v2's
 // switch; `reachMayStart {on}`, reach.set's `mayStart`) and "Ajanlar proje açabilsin" (v2's
 // `faustian.projects.agentsMayCreate`; `reachMayCreate {on}`, reach.set's `mayCreateProjects`,
-// off until turned on here). The data is the pane's `areaData.settings`
-// ({reach: reach.get's {reach, always, chats}, error, busy, note}); a pair's names come from its
+// off until turned on here). Under them "Projeler": "Biten maddenin sohbeti kapansın" (v2's
+// `faustian.projects.closeFinishedChats`, on until turned off; `closeFinishedSet {on}`, the
+// limit registry's limits.set). The data is the pane's `areaData.settings`
+// ({reach: reach.get's {reach, always, chats}, error, busy, note, closeFinished,
+// closeError}); a pair's names come from its
 // `chats`. "MCP istemcileri" (HUB-31; v2's "Faustian: Connect An MCP Client" and "MCP
 // Clients"): `clients` (mcpClients.list's, never a token), "İstemci bağla" (`clientAdd {name,
 // grants}`), each client's grants (`clientGrants {client, grants}`) and "Kaldır", asked once more
@@ -47,6 +50,8 @@
         mayCreate: 'Ajanlar proje açabilsin',
         mayCreateHelp: 'Yalnız var olan bir klasörde: kendi klasöründe, onun içindeki bir klasörde ya da ulaşabildiği bir sohbetin klasöründe',
         on: 'Açık', off: 'Kapalı',
+        projects: 'Projeler', closeFinished: 'Biten maddenin sohbeti kapansın',
+        closeFinishedHelp: 'Madde incelemeye ya da bitti durumuna geçince, son turu bitmiş ve senden bir şey beklemeyen sohbeti kapanır; konuşma saklanır. Senin kendi sohbetlerin hiç kapanmaz.',
         mcp: 'MCP istemcileri',
         mcpHelp: "Faustian'ın dışındaki MCP istemcileri (Claude Desktop, terminaldeki Claude Code, Codex, Cursor) buradan bağlanır; her biri yalnız ona verdiklerini yapar.",
         connect: 'İstemci bağla', connecting: 'Bağlanıyor…', go: 'Bağla', cancel: 'Vazgeç',
@@ -95,6 +100,8 @@
         mayCreate: 'Agents may create projects',
         mayCreateHelp: 'Only in a folder that exists: their own, one inside it, or the folder of a chat they may reach',
         on: 'On', off: 'Off',
+        projects: 'Projects', closeFinished: "Close a finished item's chat",
+        closeFinishedHelp: 'When an item goes to review or done, its chat closes once its last turn has ended and nothing waits for you; the conversation is kept. Your own chats never close.',
         mcp: 'MCP clients',
         mcpHelp: 'MCP clients outside Faustian (Claude Desktop, Claude Code in a terminal, Codex, Cursor) connect here; each does only what you give it.',
         connect: 'Connect a client', connecting: 'Connecting…', go: 'Connect', cancel: 'Cancel',
@@ -600,7 +607,28 @@
         toggle(reach, v.busy, post, { key: 'mayCreateProjects', op: 'reachMayCreate', name: W.mayCreate, help: W.mayCreateHelp, cls: 'fa-sx-create', fallback: false }),
       );
     }
-    if (note && !ofModels) { inner.append(note); }
+    // "Projeler": "Biten maddenin sohbeti kapansın" (the limit registry's
+    // projects.closeFinishedChats, read on its own: shown when the reach setting is not), what a
+    // refused change of it said under it.
+    const closing = el('div', 'fa-sx-projects');
+    closing.append(el('h3', null, W.projects));
+    if (v.closeError) {
+      const e = el('p', 'fa-sx-err', v.closeError);
+      e.setAttribute('role', 'alert');
+      closing.append(e);
+    } else if (typeof v.closeFinished !== 'boolean') {
+      closing.append(el('p', 'quiet', W.reading));
+    } else {
+      closing.append(toggle({ closeFinishedChats: v.closeFinished }, v.busy, post, { key: 'closeFinishedChats', op: 'closeFinishedSet', name: W.closeFinished, help: W.closeFinishedHelp, cls: 'fa-sx-close', fallback: true }));
+    }
+    const ofClosing = !!(v.note && v.note.closeFinished);
+    if (note && ofClosing) {
+      const p = el('p', 'fa-sx-err', W.notSaved(v.note.error));
+      p.setAttribute('role', 'alert');
+      closing.append(p);
+    }
+    inner.append(closing);
+    if (note && !ofModels && !ofClosing) { inner.append(note); }
     main.append(inner);
     body.append(nav, main);
     root.append(bar, body);

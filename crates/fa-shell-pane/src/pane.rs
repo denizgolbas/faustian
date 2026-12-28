@@ -27,6 +27,10 @@ use serde_json::{Value, json};
 /// How many picked folders the dialog lists (v2 kept a short list of recent ones).
 const PICKED_MAX: usize = 8;
 
+/// The limit registry's key of "Biten maddenin sohbeti kapansın" (v2's
+/// `faustian.projects.closeFinishedChats`).
+const CLOSE_FINISHED: &str = "projects.closeFinishedChats";
+
 pub const BUSY: &str = "Başka bir ajan başlıyor; biraz sonra yeniden dene.";
 
 /// A hub call: `op` with `args`; a tagged one is answered as [`HubIn::Reply`] with its tag.
@@ -232,6 +236,10 @@ enum Waiting {
     },
     /// `reach.get` for the settings.
     Reach,
+    /// `limits.list {key: "projects.closeFinishedChats"}` for the settings.
+    CloseFinished,
+    /// `limits.set` of it from the settings.
+    CloseFinishedSet,
     /// `reach.set` from the settings.
     ReachSet,
     /// `reach.unlink` of this pair from the settings.
@@ -963,6 +971,7 @@ impl ShellPane {
             }
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
+            out.extend(self.read_close_finished());
             out.extend(self.read_accounts_again());
             out.extend(self.read_clients());
         }
@@ -1158,6 +1167,20 @@ impl ShellPane {
             return None;
         }
         Some(self.call("mcpClients.list", json!({}), Waiting::Clients))
+    }
+
+    /// `limits.list` of "Biten maddenin sohbeti kapansın" for the settings, unless one is
+    /// already out.
+    fn read_close_finished(&mut self) -> Option<Out> {
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::CloseFinished))
+        {
+            return None;
+        }
+        let args = json!({ "key": CLOSE_FINISHED });
+        Some(self.call("limits.list", args, Waiting::CloseFinished))
     }
 
     /// `reach.get` for the settings, unless one is already out (its answer is the newest).
@@ -1661,6 +1684,21 @@ impl ShellPane {
                     "reach.set",
                     json!({ "mayCreateProjects": on }),
                     Waiting::ReachSet,
+                ));
+                out
+            }
+            Ask::CloseFinished(on) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "closeFinishedChats": on }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                let choice = if on { "on" } else { "off" };
+                out.push(self.call(
+                    "limits.set",
+                    json!({ "key": CLOSE_FINISHED, "choice": choice }),
+                    Waiting::CloseFinishedSet,
                 ));
                 out
             }
@@ -2633,6 +2671,32 @@ impl ShellPane {
                     }
                     (Waiting::Reach, Err(e)) => {
                         self.shell.settings.error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    // "Biten maddenin sohbeti kapansın": the row as the hub has it, read or
+                    // just set; a refused change says why under the switch.
+                    (Waiting::CloseFinished, Ok(v)) => {
+                        let now = state::close_finished_of(&v["limits"][0]);
+                        self.shell.settings.close_finished = now;
+                        self.shell.settings.close_error = None;
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::CloseFinished, Err(e)) => {
+                        self.shell.settings.close_error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::CloseFinishedSet, Ok(v)) => {
+                        let settings = &mut self.shell.settings;
+                        settings.busy = None;
+                        if let Some(now) = state::close_finished_of(&v["limit"]) {
+                            settings.close_finished = Some(now);
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::CloseFinishedSet, Err(e)) => {
+                        self.shell.settings.busy = None;
+                        let note = json!({ "error": e, "closeFinished": true });
+                        self.shell.settings.note = Some(note);
                         self.state().into_iter().collect()
                     }
                     // Set or taken away: the answer is the setting now (`{reach, always}`; the
