@@ -1314,7 +1314,6 @@ fn branches_and_worktrees(repo: &Path) -> (String, String) {
 }
 
 /// A refusal's code (`detail.code`).
-#[cfg(unix)]
 fn code_of(r: &Result<Value, LinkError>) -> Option<Value> {
     match r {
         Err(LinkError::Hub { detail, .. }) => detail.as_ref().and_then(|d| d.get("code")).cloned(),
@@ -1564,6 +1563,160 @@ async fn an_item_starts_its_agent_on_its_own_settings() {
     assert_eq!(
         second.last().unwrap()["warnings"],
         json!(["mode \"bypassPermissions\" is never taken from an item; started in default mode"])
+    );
+}
+
+/// An item's own agent settings set by the app (`item.set`), checked as `item.start` checks
+/// them: written in place (each line where it is, a new one after v2's, every other byte the
+/// same; t6v7w8's CRLF kept), then a `settings` line in its log; an empty one taken out (`null`
+/// in the log); the same again writes nothing. One that is not right is refused naming it
+/// (`item_run_invalid`), with the item's others too (a model written by hand is checked when
+/// the effort is set), and so is no setting (`item_set_nothing`), a stale revision (CONFLICT)
+/// and any connection but the app's (`item_set_ui_only`): none of them writes anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_settings_are_set_as_its_start_checks_them() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let set = |args: Value| c.call_raw("item.set", args);
+    let code = |r: &Result<Value, LinkError>| -> Option<Value> { code_of(r) };
+    let (before, log_before) = (read("m0n1p2"), log("m0n1p2"));
+    let made = set(
+        json!({"item": "m0n1p2", "model": "opus", "effort": " high ",
+        "mode": "plan", "account": "claude", "expectRev": 4}),
+    )
+    .await
+    .unwrap();
+    let after_set = (read("m0n1p2"), log("m0n1p2"));
+    let same = set(json!({"item": "m0n1p2", "model": "opus"}))
+        .await
+        .unwrap();
+    let after_same = (read("m0n1p2"), log("m0n1p2"));
+    let out = set(json!({"item": "m0n1p2", "effort": ""})).await.unwrap();
+    let after_out = (read("m0n1p2"), log("m0n1p2"));
+
+    // Refused: nothing written.
+    let wrong = set(json!({"item": "m0n1p2", "model": "gpt-9", "account": "nobody"})).await;
+    let tool = set(json!({"item": "m0n1p2", "tool": "codex"})).await;
+    let none = set(json!({"item": "m0n1p2"})).await;
+    let stale = set(json!({"item": "m0n1p2", "model": "haiku", "expectRev": 4})).await;
+    let mut said = Vec::new();
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Runner] {
+        let mut o = opts(&root, &base.join("home"));
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("item.set", json!({"item": "m0n1p2", "model": "haiku"}))
+            .await;
+        said.push((format!("{role:?}"), code(&r)));
+        other.close().await;
+    }
+    let after_refused = (read("m0n1p2"), log("m0n1p2"));
+    // A model written by hand that is not right is checked when the effort is set.
+    let hand = items.join("m0n1p2.md");
+    std::fs::write(&hand, read("m0n1p2").replace("model: opus", "model: gpt-9")).unwrap();
+    let by_hand = read("m0n1p2");
+    let checked = set(json!({"item": "m0n1p2", "effort": "low"})).await;
+    let after_hand = read("m0n1p2");
+    // CRLF kept.
+    let crlf = read("t6v7w8");
+    set(json!({"item": "t6v7w8", "model": "haiku"}))
+        .await
+        .unwrap();
+    let crlf_after = read("t6v7w8");
+    stop(c, &root).await;
+
+    assert_eq!(
+        made,
+        json!({"item": "m0n1p2", "rev": 5, "settings": {"model": "opus", "effort": "high",
+            "mode": "plan", "account": "claude"}})
+    );
+    let lines = ["model", "effort", "mode", "account", "updated", "rev"];
+    assert_eq!(untouched(&after_set.0, &lines), untouched(&before, &lines));
+    for line in [
+        "model: opus",
+        "effort: high",
+        "mode: plan",
+        "account: claude",
+        "rev: 5",
+    ] {
+        assert!(
+            after_set.0.lines().any(|l| l == line),
+            "{line}: {}",
+            after_set.0
+        );
+    }
+    // A log line, its moment taken off (there, as each line has it).
+    let entry = |l: &str| -> Value {
+        let mut v: Value = serde_json::from_str(l).unwrap();
+        assert!(v.as_object_mut().unwrap().remove("at").is_some(), "{l}");
+        v
+    };
+    let added: Vec<Value> = after_set.1[log_before.len()..].lines().map(entry).collect();
+    assert_eq!(
+        added,
+        [
+            json!({"by": "user", "kind": "settings", "model": "opus", "effort": "high",
+            "mode": "plan", "account": "claude"})
+        ]
+    );
+    assert_eq!(same["rev"], 5, "the same again: {same}");
+    assert!(after_same == after_set, "the same again writes nothing");
+    assert_eq!(
+        out["settings"],
+        json!({"model": "opus", "mode": "plan", "account": "claude"})
+    );
+    assert!(!after_out.0.contains("effort:"), "{}", after_out.0);
+    let last = entry(after_out.1.lines().last().unwrap());
+    assert_eq!(
+        last,
+        json!({"by": "user", "kind": "settings", "effort": null})
+    );
+
+    let errors = |r: &Result<Value, LinkError>| -> Vec<Value> {
+        match r {
+            Err(LinkError::Hub {
+                detail: Some(d), ..
+            }) if d["code"] == "item_run_invalid" => d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["field"].clone())
+                .collect(),
+            other => panic!("not refused for its settings: {other:?}"),
+        }
+    };
+    assert_eq!(errors(&wrong), [json!("model"), json!("account")]);
+    assert_eq!(errors(&tool), [json!("tool")]);
+    assert_eq!(code(&none), Some(json!("item_set_nothing")), "{none:?}");
+    assert!(
+        matches!(
+            &stale,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::Conflict),
+                ..
+            })
+        ),
+        "{stale:?}"
+    );
+    for (role, c) in &said {
+        assert_eq!(c, &Some(json!("item_set_ui_only")), "{role}");
+    }
+    assert!(after_refused == after_out, "nothing written when refused");
+    assert_eq!(errors(&checked), [json!("model")]);
+    assert_eq!(after_hand, by_hand, "nothing written");
+    assert!(
+        crlf.contains("\r\n") && crlf_after.contains("model: haiku\r\n"),
+        "{crlf_after:?}"
     );
 }
 

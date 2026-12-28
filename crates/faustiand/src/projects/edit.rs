@@ -277,6 +277,11 @@ pub(super) fn read_now(p: &Project, id: &str) -> Result<Now, HubError> {
 }
 
 impl Now {
+    /// The item's file as it was read.
+    pub(super) fn text(&self) -> &str {
+        std::str::from_utf8(&self.old).expect("read as UTF-8")
+    }
+
     /// Writes `lines`, then `updated` and the next revision, and the body as `body` says when
     /// given; what the item says then.
     pub(super) fn write(

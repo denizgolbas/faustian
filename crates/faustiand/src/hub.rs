@@ -2400,6 +2400,27 @@ impl Hub {
         Ok(started.answer(&chat, &nickname))
     }
 
+    /// `item.set` ([`crate::projects::settings`]), the app's only for now: an agent does not set
+    /// its own item's model or account. Checked against the accounts as `item.start` checks
+    /// them, then written; read again after, so its own write counts once.
+    fn item_set(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "item_set_ui_only",
+                    json!({}),
+                    "Only the Faustian app sets an item's agent settings, for now.",
+                ),
+            ));
+        }
+        let home = places::home();
+        let accounts = self.accounts();
+        tokio::task::block_in_place(|| {
+            crate::projects::settings::call(home.as_deref(), args, &self.projects_seq, &accounts)
+        })
+    }
+
     /// `plan.start` and `review.start` ([`crate::projects::roles`]), the app's only: the item
     /// checked and its planner's or reviewer's first message made, the chat started in the
     /// project's folder (a reviewer's in the item's worktree when it is there), then written in
@@ -5128,6 +5149,7 @@ impl Handler for Hub {
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             "item.start" => me.item_start(conn, &args),
+            "item.set" => me.item_set(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
             op @ ("plan.start" | "review.start") => me.helper_start(conn, op, &args),
             // A reopened item's comment goes to its agent too.
