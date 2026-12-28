@@ -15,6 +15,8 @@
 //! - **One per data root:** `R/run/mcp.lock` held for its life; a second one finds it held and
 //!   ends. Its port and pid are in `R/run/mcp.json` (0600, written whole), never a token; one a
 //!   dead process left is replaced.
+//! - **For the hub** (`--hub`, [`super::keep`]): its first line out is `{"port": N}`, and it
+//!   ends when its input closes (the hub went away).
 //! - A token is kept only in memory, to keep its chat's team connection open; never in a file,
 //!   a log, an answer or an error.
 
@@ -48,8 +50,9 @@ fn lock_file(root: &Root) -> PathBuf {
     root.path().join("run").join("mcp.lock")
 }
 
-/// Runs the endpoint of `root` until it is stopped; the exit code.
-pub fn run(root: &Root) -> i32 {
+/// Runs the endpoint of `root` until it is stopped (or, `for_hub`, its input closes); the exit
+/// code.
+pub fn run(root: &Root, for_hub: bool) -> i32 {
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -60,7 +63,10 @@ pub fn run(root: &Root) -> i32 {
             return 1;
         }
     };
-    match rt.block_on(serve(root)) {
+    let served = rt.block_on(serve(root, for_hub));
+    // A read of the input may still wait on a thread of its own: not waited for.
+    rt.shutdown_timeout(Duration::from_millis(200));
+    match served {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("faustiand mcp serve: {e}");
@@ -69,7 +75,7 @@ pub fn run(root: &Root) -> i32 {
     }
 }
 
-async fn serve(root: &Root) -> io::Result<()> {
+async fn serve(root: &Root, for_hub: bool) -> io::Result<()> {
     let run = root.path().join("run");
     faustian_hub_life::paths::ensure_private_dir(&run)?;
     let lock = std::fs::OpenOptions::new()
@@ -89,6 +95,21 @@ async fn serve(root: &Root) -> io::Result<()> {
     let port = listener.local_addr()?.port();
     let info = json!({"port": port, "pid": std::process::id()});
     crate::private_file::write_private(&info_file(root), info.to_string().as_bytes())?;
+    // For the hub: ends when the hub's end of its input closes.
+    let mut gone: Pin<Box<dyn Future<Output = ()> + Send>> = if for_hub {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut out = tokio::io::stdout();
+        out.write_all(format!("{}\n", json!({"port": port})).as_bytes())
+            .await?;
+        out.flush().await?;
+        Box::pin(async {
+            let mut input = tokio::io::stdin();
+            let mut buf = [0u8; 64];
+            while matches!(input.read(&mut buf).await, Ok(n) if n > 0) {}
+        })
+    } else {
+        Box::pin(std::future::pending())
+    };
     let state = Arc::new(State {
         port,
         address: team::address_text(&team::address(root.path(), &root.address())),
@@ -101,6 +122,7 @@ async fn serve(root: &Root) -> io::Result<()> {
                 Err(_) => continue,
             },
             _ = tokio::signal::ctrl_c() => break,
+            _ = gone.as_mut() => break,
         };
         let state = state.clone();
         tokio::spawn(async move {

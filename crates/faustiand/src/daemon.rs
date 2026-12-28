@@ -96,6 +96,13 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             Ok(l) => {
                 ops.set_team_address(team_at);
                 tokio::spawn(ops.clone().serve_team(l));
+                // The one HTTP MCP endpoint of the team chats (HUB-31), kept while the hub
+                // runs; dropped with the runtime, which ends it.
+                if let Ok(exe) = std::env::current_exe() {
+                    let (port, _) = watch::channel(None);
+                    let keep = crate::mcp::keep::keep(exe, root.path().into(), say.clone(), port);
+                    tokio::spawn(keep);
+                }
             }
             Err(e) => (say)("team.unavailable", json!({"error": e.to_string()})),
         }

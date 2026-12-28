@@ -2,7 +2,8 @@
 //! root. Each chat calls it with its own team token and is answered as itself; what is not a
 //! team chat on this machine is refused (no or an unknown token 401, an `Origin` or another
 //! `Host` 403, a body over the limit 413). One runs per data root; its `run/mcp.json` says
-//! where, with no token, and one a dead process left is replaced.
+//! where, with no token, and one a dead process left is replaced. The hub keeps one while it
+//! runs, and it ends with the hub.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -155,6 +156,52 @@ fn end(child: Serve) {
     drop(child);
 }
 
+/// The endpoint the hub keeps: `run/mcp.json` once it names a live process other than `not`.
+async fn kept(root: &Root, not: Option<u64>) -> Value {
+    let file = root.path().join("run").join("mcp.json");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let info = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            if let Some(i) = info.filter(|i| {
+                let pid = i["pid"].as_u64().unwrap_or(0);
+                Some(pid) != not && pid_alive(pid as u32)
+            }) {
+                return i;
+            }
+        }
+    })
+    .await
+    .expect("the hub's endpoint within 20 s")
+}
+
+fn port_of(info: &Value) -> u16 {
+    u16::try_from(info["port"].as_u64().unwrap()).unwrap()
+}
+
+fn kill(pid: u64) {
+    #[cfg(unix)]
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/F", "/PID", &pid.to_string()])
+        .status();
+}
+
+async fn ends(pid: u64, what: &str) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid as u32) {
+            check.tick().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} ends within 10 s"));
+}
+
 /// One HTTP request to the endpoint, as it is written (`head`: the lines after the request
 /// line); its status and body.
 fn request(port: u16, line: &str, head: &[String], body: &[u8]) -> (u16, String) {
@@ -226,10 +273,9 @@ async fn one_serve_process_answers_twenty_team_chats_each_as_itself() {
         let key = start(&c, &folder).await;
         chats.push((key, token_of(&folder)));
     }
-    let err = dir.path().join("serve.err");
-    let child = serve(&root, &err);
-    let info = info_of(&root, child.id()).await;
-    let port = u16::try_from(info["port"].as_u64().unwrap()).unwrap();
+    // The one the hub keeps.
+    let info = kept(&root, None).await;
+    let (pid, port) = (info["pid"].as_u64().unwrap(), port_of(&info));
     // Where it listens, and nothing else: no token.
     let mut keys: Vec<&String> = info.as_object().unwrap().keys().collect();
     keys.sort();
@@ -278,17 +324,17 @@ async fn one_serve_process_answers_twenty_team_chats_each_as_itself() {
             .unwrap()
             .contains("already running"),
     );
-    assert_eq!(info_of(&root, child.id()).await["port"], port);
+    assert_eq!(info_of(&root, pid as u32).await["port"], port);
 
-    end(child);
-    let said = std::fs::read_to_string(&err).unwrap();
+    stop(c, &root).await;
+    // What it said is in the hub's log, with no token.
+    let said = std::fs::read_to_string(root.log_file()).unwrap();
     for (_, token) in &chats {
         assert!(
             !said.contains(token.as_str()),
             "a token in what it said: {said}"
         );
     }
-    stop(c, &root).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -299,9 +345,7 @@ async fn the_endpoint_refuses_what_is_not_a_team_chat_on_this_machine() {
     let folder = dir.path().join("w");
     let chat = start(&c, &folder).await;
     let token = token_of(&folder);
-    let err = dir.path().join("serve.err");
-    let child = serve(&root, &err);
-    let port = u16::try_from(info_of(&root, child.id()).await["port"].as_u64().unwrap()).unwrap();
+    let port = port_of(&kept(&root, None).await);
     let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
 
     let (status, _) = post(port, Some(&token), &list);
@@ -357,9 +401,6 @@ async fn the_endpoint_refuses_what_is_not_a_team_chat_on_this_machine() {
     let (status, _) = tool(port, &token, "list_chats", json!({}));
     assert_eq!(status, 401, "closed");
 
-    end(child);
-    let said = std::fs::read_to_string(&err).unwrap();
-    assert!(!said.contains(&token), "a token in what it said: {said}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -368,6 +409,8 @@ async fn the_endpoint_refuses_what_is_not_a_team_chat_on_this_machine() {
         assert_eq!(mode(&root.path().join("run")), 0o700);
     }
     stop(c, &root).await;
+    let said = std::fs::read_to_string(root.log_file()).unwrap();
+    assert!(!said.contains(&token), "a token in what it said: {said}");
 }
 
 /// A `run/mcp.json` a dead process left is replaced, and the lock is taken again after one ends.
@@ -391,4 +434,51 @@ async fn a_stale_mcp_json_is_replaced_and_the_lock_taken_again() {
     let info = info_of(&root, second.id()).await;
     assert_ne!(info["port"], 1, "{info}");
     end(second);
+}
+
+/// The hub keeps one endpoint: started with it (its port in the hub's log), started again when
+/// it ends, and ended with the hub, even one that was killed (its input closes then).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hub_keeps_one_endpoint_and_it_ends_with_the_hub() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let first = kept(&root, None).await;
+    let pid = first["pid"].as_u64().unwrap();
+    assert_eq!(post(port_of(&first), None, &list).0, 401, "it answers");
+    let log = std::fs::read_to_string(root.log_file()).unwrap();
+    assert!(
+        log.lines()
+            .any(|l| l.contains(" mcp.serve {")
+                && l.contains(&format!("\"port\":{}", first["port"]))),
+        "{log}"
+    );
+
+    // Ended: another comes.
+    kill(pid);
+    let again = kept(&root, Some(pid)).await;
+    let pid = again["pid"].as_u64().unwrap();
+    assert_eq!(post(port_of(&again), None, &list).0, 401, "it answers");
+
+    // The hub ends: so does it.
+    let hub = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    stop(c, &root).await;
+    ends(pid, "the endpoint of a hub that stopped").await;
+
+    // A hub killed: its endpoint ends too.
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let next = kept(&root, Some(pid)).await;
+    let pid = next["pid"].as_u64().unwrap();
+    let hub2 = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    assert_ne!(hub, hub2);
+    kill(u64::from(hub2));
+    ends(pid, "the endpoint of a hub that was killed").await;
+    drop(c);
 }
