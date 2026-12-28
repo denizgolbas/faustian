@@ -8,6 +8,7 @@
 //! | `chats.sleepAfterMinutes` | 15 | 0 (off)–1440 | min | N |
 //! | `projects.closeFinishedChats` | 1 (on) | 0 (off)–1 | choice | N |
 //! | `chat.dropMax` | 50 | 1–500 | MB | N |
+//! | `chat.draftMax` | 100,000 | 10,000–1,000,000 | characters | N |
 //!
 //! `accounts.quotaWarn`: the shares of a usage window (what an agent said of it) at which the
 //! account is warned, once each in a window's period (`Hub::quota_heard`).
@@ -106,6 +107,17 @@ pub const DROP_MAX: Spec = Spec {
     unit: "MB",
 };
 
+/// The most characters a message the user writes may have (v2's `DRAFT_MAX`, the most of a draft
+/// it kept): a longer one is refused, naming this row, never cut short (`chat.send`,
+/// `agent.start`).
+pub const DRAFT_MAX: Spec = Spec {
+    key: "chat.draftMax",
+    default: Some(100_000),
+    min: 10_000,
+    max: 1_000_000,
+    unit: "characters",
+};
+
 /// Whether a finished item's worker chat is closed on its own ([`crate::projects::close`]),
 /// v2's `faustian.projects.closeFinishedChats` (on by default): 1 on, 0 off.
 pub const CLOSE_FINISHED_CHATS: Spec = Spec {
@@ -156,12 +168,13 @@ pub const CONTEXT_CHARS: Spec = Spec {
 
 /// The one-value rows the hub applies (each checked against its registry row in the tests).
 #[cfg(test)]
-const ALL: [Spec; 10] = [
+const ALL: [Spec; 11] = [
     PARALLEL_PER_ACCOUNT,
     USAGE_INTERVAL,
     SLEEP_AFTER,
     SLEEP_CPU,
     DROP_MAX,
+    DRAFT_MAX,
     CLOSE_FINISHED_CHATS,
     ITEMS_PER_CALL,
     ITEMS_PER_CHAT,
@@ -346,6 +359,11 @@ pub fn sleep_cpu_limit(src: &dyn LimitSource) -> Result<u64, LimitError> {
 /// `chat.dropMax`: the most bytes a file dropped or pasted into a message may be.
 pub fn drop_max(src: &dyn LimitSource) -> Result<u64, LimitError> {
     Ok(read(src, DROP_MAX)?.unwrap_or(50) as u64 * 1024 * 1024)
+}
+
+/// `chat.draftMax`: the most characters a message the user writes may have.
+pub fn draft_max(src: &dyn LimitSource) -> Result<usize, LimitError> {
+    Ok(read(src, DRAFT_MAX)?.unwrap_or(100_000) as usize)
 }
 
 /// `projects.closeFinishedChats`: whether a finished item's chat is closed on its own.
@@ -872,6 +890,26 @@ mod tests {
         l.set_unchecked(DROP_MAX.key, 9000);
         assert!(
             drop_max(&l).is_err(),
+            "a stored value out of range is not run on"
+        );
+    }
+
+    #[test]
+    fn a_message_may_have_100_000_characters_until_another_most_is_set() {
+        let mut l = MemLimits::default();
+        assert_eq!(draft_max(&l), Ok(100_000), "v2's DRAFT_MAX");
+        l.set(DRAFT_MAX.key, 10_000).unwrap();
+        assert_eq!(draft_max(&l), Ok(10_000));
+        for out in [9_999, 1_000_001] {
+            assert!(
+                l.set(DRAFT_MAX.key, out).is_err(),
+                "{out}: refused, not clipped"
+            );
+        }
+        assert_eq!(draft_max(&l), Ok(10_000));
+        l.set_unchecked(DRAFT_MAX.key, 5);
+        assert!(
+            draft_max(&l).is_err(),
             "a stored value out of range is not run on"
         );
     }

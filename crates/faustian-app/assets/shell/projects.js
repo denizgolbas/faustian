@@ -10,7 +10,8 @@
 // another) shows the chat that worked on it last (`itemContinue`: the hub's `item.continue`
 // opens it again when closed, or starts a new one taking its session up).
 // The item's title, description and acceptance criteria are written in the detail too
-// (`itemEdit`: the hub's `item.edit`), each by its pencil or a click on it.
+// (`itemEdit`: the hub's `item.edit`), each by its pencil or a click on it; so are the agent
+// settings it starts with ("Ajan ayarları": `itemSet`, the hub's `item.set`).
 // Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
@@ -102,8 +103,6 @@
    * karşılaştır"); the versions asked of the pane, once per project and item; and the marks of
    * the drafts over the list (v2's YENİ, TAŞINDI, DEĞİŞTİ, "+N ÖLÇÜT"), by title in lower case. */
   let comparing = null;
-  /** The item whose "Geri al" asks first: it would delete items that are no drafts. */
-  let undoAsk = null;
   const versionsAsked = new Set();
   let rowMarks = {};
   const markWord = (m) => (m === 'new' ? 'YENİ' : m === 'moved' ? 'TAŞINDI' : m === 'changed' ? 'DEĞİŞTİ' : `${m} ÖLÇÜT`);
@@ -433,6 +432,142 @@
     return wrap;
   }
 
+  /** The item's agent settings (`item.set`): what its agent starts with, each by its words, and
+   * the suggestions offered for it (the hub's contract, schema/hub/item-run.json, decides; a
+   * full model name such as claude-opus-5-5 is taken too). */
+  const SETTINGS = [
+    ['tool', 'Araç', ['claude']],
+    ['model', 'Model', ['fable', 'opus', 'sonnet', 'haiku']],
+    ['effort', 'Efor', ['low', 'medium', 'high', 'xhigh', 'max']],
+    ['mode', 'Mod', ['default', 'acceptEdits', 'plan']],
+    ['account', 'Hesap', null],
+    // Its reviewer's (`review.start`): the tool is the same.
+    ['reviewModel', 'İnceleme modeli', ['fable', 'opus', 'sonnet', 'haiku']],
+    ['reviewAccount', 'İnceleme hesabı', null],
+  ];
+  const isAccount = (k) => k === 'account' || k === 'reviewAccount';
+  /** One of the item's settings as its file writes it ('' when it writes none). */
+  const settingOf = (it, k) => {
+    const v = it.settings && typeof it.settings === 'object' ? it.settings[k] : undefined;
+    return v === undefined || v === null ? '' : String(v);
+  };
+  /** "Ajan ayarları": the settings its agent and its reviewer start with, "Varsayılan" where the item
+   * writes none; by its pencil or a click, each written (an empty one takes it out) and saved
+   * with "Kaydet" (`itemSet`, only the ones changed). Refused, the editor stays open with the
+   * hub's words, each next to its field. */
+  function settingsPart(it, pj, post) {
+    const busy = !!pj.writing;
+    const accounts = (Array.isArray(pj.accounts) ? pj.accounts : []).filter((a) => a && a.id);
+    const accountName = (id) => { const a = accounts.find((x) => x.id === id); return (a && a.label) || id; };
+    if (editing && editing.item === it.id && editing.field === 'settings') {
+      const box = el('div', 'fa-pj-ask fa-pj-editor fa-pj-setting');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', 'Ajan ayarlarını düzenle');
+      const refused = pj.note && pj.note.item === it.id && !editing.sent ? pj.note : null;
+      const help = el('span', 'meta', 'Boş bırakılan, ajan başlarken varsayılanını alır.');
+      box.append(el('span', 'fa-pj-label', 'Ajan ayarları'), help);
+      let first = null;
+      for (const [k, words, offer] of SETTINGS) {
+        const id = `fa-pj-set-${k}`;
+        const label = el('label', null, words);
+        label.htmlFor = id;
+        let input;
+        if (isAccount(k)) {
+          input = el('select', 'fa-pj-acct');
+          const now = editing.value[k];
+          const opts = [['', 'Varsayılan'], ...accounts.map((a) => [a.id, `${a.label || a.id}${a.signedIn === false ? ' (oturum kapalı)' : ''}`])];
+          if (now && !accounts.some((a) => a.id === now)) { opts.push([now, `${now} (listede yok)`]); }
+          for (const [v, w] of opts) { const o = el('option', null, w); o.value = v; if (v === now) { o.selected = true; } input.append(o); }
+          input.addEventListener('change', () => { editing.value[k] = input.value; save.disabled = !ok(); });
+        } else {
+          input = el('input');
+          input.maxLength = 200;
+          input.value = editing.value[k];
+          input.placeholder = 'Varsayılan';
+          input.autocomplete = 'off';
+          input.spellcheck = false;
+          const list = el('datalist');
+          list.id = `${id}-offer`;
+          for (const v of offer) { const o = el('option'); o.value = v; list.append(o); }
+          input.setAttribute('list', list.id);
+          box.append(list);
+          input.addEventListener('input', () => { editing.value[k] = input.value; save.disabled = !ok(); });
+        }
+        input.id = id;
+        input.disabled = !!editing.sent;
+        const row = el('div', `col fa-pj-setrow fa-pj-set-${k}`);
+        row.append(label, input);
+        const why = refused && refused.fields && typeof refused.fields[k] === 'string' ? refused.fields[k] : '';
+        if (why) {
+          const n = el('p', 'fa-pj-note fa-pj-fieldnote', why);
+          n.id = `${id}-why`;
+          input.setAttribute('aria-invalid', 'true');
+          input.setAttribute('aria-describedby', n.id);
+          row.append(n);
+        }
+        box.append(row);
+        if (!first || why && !first.why) { first = { input, why: !!why }; }
+      }
+      const changed = () => {
+        const out = {};
+        for (const [k] of SETTINGS) { if (editing.value[k].trim() !== settingOf(it, k).trim()) { out[k] = editing.value[k].trim(); } }
+        return out;
+      };
+      const save = button('fa-pj-btn primary fa-pj-save', editing.sent ? 'Kaydediliyor…' : 'Kaydet', () => {
+        if (!ok()) { return; }
+        editing.sent = 'posted';
+        post({ op: 'itemSet', item: it.id, fields: changed(), rev: Number.isInteger(it.rev) ? it.rev : null });
+        FS.redraw();
+      });
+      const cancel = button('fa-pj-btn fa-pj-no', 'İptal', () => { editing = null; FS.redraw(); });
+      function ok() { return !busy && !editing.sent && Object.keys(changed()).length > 0; }
+      save.disabled = !ok();
+      cancel.disabled = !!editing.sent;
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !editing.sent) { e.preventDefault(); e.stopPropagation(); editing = null; FS.redraw(); }
+        else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); if (ok()) { save.click(); } }
+      });
+      // Refused: said under the fields; each one by its field when the hub named them.
+      const named = refused && refused.fields && Object.keys(refused.fields).length;
+      const said = !refused ? '' : named ? 'Ayarlar kaydedilmedi: uygun olmayanlar alanlarının altında yazıyor.' : refused.text;
+      if (said) { const n = el('p', 'fa-pj-note', said); n.setAttribute('role', 'alert'); box.append(n); }
+      const acts = el('div', 'row fa-pj-askacts');
+      acts.append(cancel, save);
+      box.append(acts);
+      if (editing.sent) { box.setAttribute('aria-busy', 'true'); }
+      setTimeout(() => { if (editing && editing.item === it.id && editing.field === 'settings' && !editing.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); if (first) { first.input.focus({ preventScroll: true }); } } }, 0);
+      return box;
+    }
+    const open = () => {
+      if (pj.writing) { return; }
+      const value = {};
+      for (const [k] of SETTINGS) { value[k] = settingOf(it, k); }
+      editing = { item: it.id, field: 'settings', value, sent: '' };
+      asking = null;
+      FS.redraw();
+    };
+    const shown = el('div', 'col fa-pj-settings');
+    shown.title = 'Düzenlemek için tıkla';
+    shown.append(el('span', 'fa-pj-label', 'Ajan ayarları'));
+    const grid = el('dl', 'fa-pj-setgrid');
+    for (const [k, words] of SETTINGS) {
+      const v = settingOf(it, k);
+      const dd = el('dd', `fa-pj-set-${k}${v ? ' mono' : ' meta'}`, v ? (isAccount(k) ? accountName(v) : v) : 'Varsayılan');
+      grid.append(el('dt', 'meta', words), dd);
+    }
+    shown.append(grid);
+    shown.addEventListener('click', (e) => { if (!e.target.closest('a, button') && !String(getSelection())) { open(); } });
+    const wrap = el('div', 'fa-pj-editable fa-pj-ed-settings');
+    wrap.dataset.field = 'settings';
+    const pen = button('fa-pj-pen', '', open);
+    pen.setAttribute('aria-label', 'Ajan ayarlarını düzenle');
+    pen.title = 'Ajan ayarlarını düzenle';
+    pen.append(icon('pencil', 13));
+    pen.disabled = busy;
+    wrap.append(shown, pen);
+    return wrap;
+  }
+
   /** `fn` once this draw is in the page and what else it queued has run (a scroll it keeps put
    *  back first): two microtasks on, so before any timer, even in a window that is hidden. */
   const afterDraw = (fn) => { Promise.resolve().then(() => Promise.resolve()).then(fn); };
@@ -488,6 +623,7 @@
     }
     inner.append(editable(it, 'criteria', crits, pj, post));
     if (it.result) { const col = el('div', 'col'); col.append(el('span', 'fa-pj-label', 'Sonuç'), el('p', 'desc', it.result)); inner.append(col); }
+    inner.append(settingsPart(it, pj, post));
     const w = worker(it);
     const had = lastWorker(it);
     if (w || had) {
@@ -630,15 +766,13 @@
     } else if (pv.version) {
       head.append(el('span', 'fa-pj-ver', `${pv.version}. sürüm`));
     }
-    if (pv && pv.canUndo && !(mine && mine.ask) && undoAsk !== it.id) {
+    if (pv && pv.canUndo && !(mine && mine.ask)) {
       head.append(el('span', 'grow'));
       const undoing = pj.writing === it.id && !(mine && mine.sent);
-      // Not v2's: "Geri al" deletes the drafts with what is under them, so where an item that is
-      // no draft sits under one it asks first; only drafts go back unasked.
+      // As v2's, unasked: only drafts are deleted (an item that is no draft under one moves up).
       const undo = button('fa-pj-btn ghost fa-pj-undo', undoing ? 'Geri alınıyor…' : 'Geri al', () => {
         if (pj.writing) { return; }
-        if (keptUnderDrafts(sh, it.id)) { undoAsk = it.id; planning = null; FS.redraw(); return; }
-        post({ op: 'planUndo', item: it.id, confirmed: false });
+        post({ op: 'planUndo', item: it.id });
       });
       undo.title = 'Taslak bir önceki sürümüne döner';
       // Not while its drafts are being kept as a version.
@@ -649,32 +783,6 @@
       head.append(undo, cmp);
     }
     box.append(head);
-    if (undoAsk === it.id && !(pv && pv.canUndo)) { undoAsk = null; }
-    if (undoAsk === it.id) {
-      const n = keptUnderDrafts(sh, it.id);
-      const q = el('p', 'fa-pj-q', `Geri al, altındaki taslak olmayan ${n} işi de siler. Devam edilsin mi?`);
-      q.id = 'fa-pj-undo-q';
-      box.setAttribute('role', 'alertdialog');
-      box.setAttribute('aria-describedby', q.id);
-      const close = () => { undoAsk = null; FS.redraw(); };
-      const no = button('fa-pj-btn fa-pj-no', 'İptal', close);
-      const go = button('fa-pj-btn danger fa-pj-go', 'Geri al', () => {
-        if (pj.writing) { return; }
-        undoAsk = null;
-        post({ op: 'planUndo', item: it.id, confirmed: true });
-        FS.redraw();
-      });
-      go.disabled = busy;
-      box.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      });
-      const qa = el('div', 'row wrap fa-pj-askacts');
-      qa.append(no, go);
-      box.append(q, qa);
-      // "İptal" takes the keyboard (not the button that deletes).
-      setTimeout(() => { if (undoAsk === it.id && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); no.focus({ preventScroll: true }); } }, 0);
-      return box;
-    }
     if (pv && pv.canUndo && comparing === it.id && !(mine && mine.ask)) { box.append(changes(it, sh, pv)); }
     const note = pj.note && pj.note.item === it.id && !(mine && mine.sent) ? pj.note.text : '';
     if (note) { const t = el('p', 'fa-pj-note', note); t.setAttribute('role', 'alert'); box.append(t); }
@@ -717,23 +825,6 @@
     box.append(acts);
     return box;
   }
-  /** How many items under `id` that are no drafts sit under a draft under it (the hub's
-   * `plan.discard` deletes them with it). */
-  const keptUnderDrafts = (sh, id) => {
-    let n = 0;
-    for (const x of sh.byId.values()) {
-      if (x.draft || x.id === id) { continue; }
-      let draft = false;
-      for (let p = x.parent, hops = 0; p && hops < 64; hops++) {
-        if (p === id) { if (draft) { n++; } break; }
-        const up = sh.byId.get(p);
-        if (!up) { break; }
-        draft = draft || !!up.draft;
-        p = up.parent;
-      }
-    }
-    return n;
-  };
   /** What changed from the version before (v2's marks, the criteria taken out, and "Önceki
    * sürümde vardı" with what was taken out). */
   function changes(it, sh, pv) {
@@ -1047,7 +1138,8 @@
 
   /** v2's question before a planner or a reviewer starts on `it`: which account ("Hangi hesap
    * planlasın?" / "Hangi hesap incelesin? (çalışandan başka biri)": the signed-in ones first,
-   * the item's worker's last for a reviewer) and, for a reviewer, whether it may accept or
+   * the item's worker's last for a reviewer, the item's own reviewAccount first when it writes
+   * one) and, for a reviewer, whether it may accept or
    * reopen ("Hayır" first, as v2's). "Başlat" sends it (`planStart` / `reviewStart`); "İptal"
    * or Esc starts nothing. */
   function helper(it, sh, pj, post) {
@@ -1061,14 +1153,20 @@
     const worker = h.review && it.runtime && typeof it.runtime.account === 'string' ? it.runtime.account : '';
     const rank = (a) => (out(a) ? 2 : 0) + (a.id === worker ? 1 : 0);
     const accounts = all.slice().sort((a, b) => rank(a) - rank(b));
-    if (!accounts.some((a) => a.id === h.account)) { h.account = accounts.length ? accounts[0].id : ''; }
+    // A reviewer on the item's own reviewAccount ("Ajan ayarları"), first: none is sent, the hub
+    // takes the item's (`review.start`).
+    const own = h.review ? settingOf(it, 'reviewAccount').trim() : '';
+    const ownName = own ? ((all.find((a) => a.id === own) || {}).label || own) : '';
+    // Until the user picks one, the item's own goes first whenever it writes one.
+    if (own && !h.picked) { h.account = ''; } else if (!(own && h.account === '') && !accounts.some((a) => a.id === h.account)) { h.account = accounts.length ? accounts[0].id : ''; }
     const id = 'fa-pj-helper-acct';
     const label = el('label', null, h.review ? 'Hangi hesap incelesin? (çalışandan başka biri)' : 'Hangi hesap planlasın?');
     label.htmlFor = id;
     box.append(label);
-    if (accounts.length) {
+    if (accounts.length || own) {
       const sel = el('select', 'fa-pj-acct');
       sel.id = id;
+      if (own) { const o = el('option', null, `Maddenin inceleme hesabı: ${ownName}`); o.value = ''; o.selected = h.account === ''; sel.append(o); }
       for (const a of accounts) {
         const said = [out(a) ? 'oturum kapalı' : '', a.id === worker ? 'çalışan' : ''].filter(Boolean).join(', ');
         const o = el('option', null, `${a.label || a.id}${said ? ` (${said})` : ''}`);
@@ -1077,7 +1175,7 @@
         sel.append(o);
       }
       sel.disabled = busy;
-      sel.addEventListener('change', () => { h.account = sel.value; });
+      sel.addEventListener('change', () => { h.account = sel.value; h.picked = true; });
       box.append(sel);
     } else {
       box.append(el('p', 'meta', 'Hesap yok: Hesaplar\'da bir hesap ekle.'));
@@ -1101,16 +1199,17 @@
       box.append(set);
     }
     const go = button('fa-pj-btn primary fa-pj-go', h.sent ? 'Başlatılıyor…' : 'Başlat', () => {
-      if (pj.writing || h.sent || !h.account) { return; }
+      if (pj.writing || h.sent || !(h.account || own)) { return; }
       h.sent = 'posted';
       h.answers = pj.startAnswers || 0;
-      const msg = { op: h.review ? 'reviewStart' : 'planStart', item: it.id, account: h.account };
+      const msg = { op: h.review ? 'reviewStart' : 'planStart', item: it.id };
+      if (h.account) { msg.account = h.account; }
       if (h.review) { msg.mayAccept = h.may; }
       post(msg);
       FS.redraw();
     });
     const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { helping = null; FS.redraw(); });
-    go.disabled = busy || !h.account;
+    go.disabled = busy || !(h.account || own);
     no.disabled = !!h.sent;
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !h.sent) { e.preventDefault(); e.stopPropagation(); helping = null; FS.redraw(); }
@@ -1413,7 +1512,7 @@
   const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
     adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent],
     making && making.sent, planning && [planning.item, planning.ask, planning.sent],
-    helping && [helping.item, helping.where, helping.review, helping.sent], comparing, undoAsk]);
+    helping && [helping.item, helping.where, helping.review, helping.sent], comparing]);
 
   window.FaustianProjects = { screen, key };
 })();

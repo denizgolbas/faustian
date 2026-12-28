@@ -47,8 +47,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 pub const TOKEN_ENV: &str = "FAUSTIAN_TEAM_TOKEN";
 /// The environment variable that carries the team socket's address to `faustiand mcp`.
 pub const ADDRESS_ENV: &str = "FAUSTIAN_TEAM_ADDRESS";
-/// The longest line either side reads.
-pub const LINE_MAX: usize = 256 * 1024;
+/// The longest line either side reads: a message of [`limits::TEXT_MAX`] fits whatever its
+/// characters, even with each written as a JSON escape (`\uXXXX`, six bytes for each unit).
+pub const LINE_MAX: usize = 1024 * 1024;
 
 /// The team's limits, in one place.
 pub mod limits {
@@ -67,8 +68,10 @@ pub mod limits {
     /// line ([`super::LINE_MAX`]): the oldest of the page go first, and `nextBefore` says where
     /// the rest is.
     pub const READ_CHARS: usize = 60_000;
-    /// The longest message `send_message` takes (characters).
-    pub const TEXT_MAX: usize = 20_000;
+    /// The longest message `send_message` takes, and `start_agent`'s first message: v2's
+    /// (`maxLength` of `chat.send`'s text and `agent.start`'s prompt), counted as v2 counted a
+    /// string's length (UTF-16 units).
+    pub const TEXT_MAX: usize = 100_000;
     /// The most messages a chat sends in [`RATE_SECONDS`].
     pub const RATE: usize = 10;
     pub const RATE_SECONDS: u64 = 60;

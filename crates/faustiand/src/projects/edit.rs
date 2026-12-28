@@ -251,13 +251,13 @@ fn brief_in(p: &Project, items: &Items, it: &Item) -> Value {
 
 /// An item's file as it is on disk now, not as the call began: its path, bytes and what it says.
 /// One that cannot be read is refused, and so never written over.
-struct Now {
+pub(super) struct Now {
     file: PathBuf,
     old: Vec<u8>,
-    item: Item,
+    pub(super) item: Item,
 }
 
-fn read_now(p: &Project, id: &str) -> Result<Now, HubError> {
+pub(super) fn read_now(p: &Project, id: &str) -> Result<Now, HubError> {
     write::writable(p, id)?;
     let file = p.dir.join("items").join(format!("{id}.md"));
     let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
@@ -277,9 +277,14 @@ fn read_now(p: &Project, id: &str) -> Result<Now, HubError> {
 }
 
 impl Now {
+    /// The item's file as it was read.
+    pub(super) fn text(&self) -> &str {
+        std::str::from_utf8(&self.old).expect("read as UTF-8")
+    }
+
     /// Writes `lines`, then `updated` and the next revision, and the body as `body` says when
     /// given; what the item says then.
-    fn write(
+    pub(super) fn write(
         self,
         mut lines: Vec<(&str, Value)>,
         body: Option<&frontmatter::Body>,
@@ -349,7 +354,7 @@ fn edit(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
 /// default), never under itself. Its order key goes between its new neighbours'; when there is no
 /// room between them (keys written by hand), the siblings are numbered again (v2's `spread`), and
 /// each whose key changes is written too.
-fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+pub(super) fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
     let root = p.root_id();
     let it = p.item_of(args.get("item").and_then(Value::as_str))?;
     if it.id == root {

@@ -2482,6 +2482,60 @@ pub struct ItemStartArgs {
     pub folders: Option<Vec<String>>,
 }
 
+/// `item.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemSetArgs {
+    /// The project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The item.
+    pub item: String,
+    /// The tool its agent runs with (claude so far); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// The model, as the tool names it (opus, or a full id such as claude-opus-5-5); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The effort (low, medium, high, xhigh, max); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The mode (default, acceptEdits, plan, auto; bypassPermissions is never taken from an item); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// The account, by its id or its name, one set up in Faustian; empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// The reviewer's model, as the tool names it; empty to take it out.
+    #[serde(rename = "reviewModel")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_model: Option<String>,
+    /// The reviewer's account, by its id or its name, one set up in Faustian; empty to take it out.
+    #[serde(rename = "reviewAccount")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_account: Option<String>,
+    /// The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started.
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `item.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemSetData {
+    /// The item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// Its revision now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<i64>,
+    /// Its own settings now: tool, model, effort, mode, account, reviewModel, reviewAccount, each that it writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 /// `item.continue` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemContinueArgs {
@@ -2543,6 +2597,16 @@ pub struct ProjectDeleteData {
     pub id: String,
     /// Its folder, a full path (still there).
     pub folder: String,
+}
+
+/// `project.forget` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectForgetArgs {
+    /// The project: its id, folder or title.
+    pub project: String,
+    /// Folders to look in as well (paths), as project.list's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
 }
 
 /// `item.edit` arguments.
@@ -2748,8 +2812,9 @@ pub struct ReviewStartArgs {
     pub project: Option<String>,
     /// The item.
     pub item: String,
-    /// The reviewer's account.
-    pub account: String,
+    /// The reviewer's account; none for the item's own reviewAccount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     /// Let this reviewer accept or reopen.
     #[serde(rename = "mayAccept")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4657,7 +4722,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["send"]),
-        description: "Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message. A message may have attachments (files, pasted files and images): see attachments; refused with detail {code, args}: attachment_too_many, attachment_missing, attachment_bad_type, attachment_bad_data, attachment_too_large, attachment_save_failed (FAILED). A waiting message with attachments goes as its own turn: chat.steer does not take it into a running one (REFUSED).",
+        description: "Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message. A message may have attachments (files, pasted files and images): see attachments; refused with detail {code, args}: attachment_too_many, attachment_missing, attachment_bad_type, attachment_bad_data, attachment_too_large, attachment_save_failed (FAILED). The user's message (text) may have at most chat.draftMax characters (100,000 unless set): a longer one is refused (BAD_ARGS) with detail {code: message_too_long, args: {length, max, setting}}, never cut short. A waiting message with attachments goes as its own turn: chat.steer does not take it into a running one (REFUSED).",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its nickname (or the last word of it) or its key (window:chat)." },
             ArgInfo { name: "text", kind: "string", required: true, cli: false, description: "The message." },
@@ -4749,7 +4814,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["start"]),
-        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so). Its other refusals carry detail {code, args} too: account_missing {}; account_invalid {account}; account_folder_failed {account, error} (FAILED); nickname_too_long {max}; nickname_taken {nickname} (CONFLICT); worktree_no_repo {folder}; worktree_failed {folder, error} (FAILED); account_parallel_full {account, most} (REFUSED): as many of the account's agents are at work (starting, in a turn, or asking) as its limit allows (accounts.parallelPerAccount in the limit registry; no limit by default). An account that is not signed in is no refusal: the chat starts and says so (notice sign_in_needed). attachments: the first message's, as chat.send takes them (see there). Without effort, the account's default effort (defaultEffort in list_accounts) or the tool's own is used.",
+        description: "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only. A folder an agent cannot work in is refused BAD_ARGS before anything is made, its message in English and detail {code, args} for the user's language: folder_none {}; folder_not_full_path {folder}; folder_missing {folder}; folder_unreachable {folder, error}; folder_is_file {folder}; folder_unreadable {folder, error} (error is \"permission denied\" when the system says so). Its other refusals carry detail {code, args} too: account_missing {}; account_invalid {account}; account_folder_failed {account, error} (FAILED); nickname_too_long {max}; nickname_taken {nickname} (CONFLICT); worktree_no_repo {folder}; worktree_failed {folder, error} (FAILED); account_parallel_full {account, most} (REFUSED): as many of the account's agents are at work (starting, in a turn, or asking) as its limit allows (accounts.parallelPerAccount in the limit registry; no limit by default). An account that is not signed in is no refusal: the chat starts and says so (notice sign_in_needed). attachments: the first message's, as chat.send takes them (see there); the first message, too, may have at most chat.draftMax characters (message_too_long, as chat.send). Without effort, the account's default effort (defaultEffort in list_accounts) or the tool's own is used.",
         args: &[
             ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The account's id or label (from list_accounts)." },
             ArgInfo { name: "folder", kind: "string", required: true, cli: false, description: "The folder the agent works in." },
@@ -5839,7 +5904,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "start"]),
-        description: "Start an item: a worktree and branch of its own, and an agent chat there with the item's context. An agent may start only its own children.",
+        description: "Start an item: a worktree and branch of its own, and an agent chat there with the item's context, on the tool, model, effort, mode and account the item's own front matter writes (each that is not right refused, naming it: detail.code item_run_invalid; the account given goes first). An agent may start only its own children.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
@@ -5849,6 +5914,37 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "item.set",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's only for now; the CLI's item set comes with the CLI's work (egt6g1)"),
+        description: "Set an item's own agent settings, in its front matter: the tool, model, effort, mode and account item.start starts its agent on, and the reviewModel and reviewAccount review.start starts its reviewer on. Each given is checked with the item's other settings as item.start and review.start check them; one that is not right is refused, naming it (detail.code item_run_invalid {errors}), and nothing is written. An empty one takes the field out (the agent starts on the default). Written in place, then one settings line in the item's log. The app's only for now: any other connection is refused item_set_ui_only. Refused item_set_nothing when no setting is given. With expectRev, a stale set is refused.",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
+            ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "The tool its agent runs with (claude so far); empty to take it out." },
+            ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model, as the tool names it (opus, or a full id such as claude-opus-5-5); empty to take it out." },
+            ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The effort (low, medium, high, xhigh, max); empty to take it out." },
+            ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "The mode (default, acceptEdits, plan, auto; bypassPermissions is never taken from an item); empty to take it out." },
+            ArgInfo { name: "account", kind: "string", required: false, cli: false, description: "The account, by its id or its name, one set up in Faustian; empty to take it out." },
+            ArgInfo { name: "reviewModel", kind: "string", required: false, cli: false, description: "The reviewer's model, as the tool names it; empty to take it out." },
+            ArgInfo { name: "reviewAccount", kind: "string", required: false, cli: false, description: "The reviewer's account, by its id or its name, one set up in Faustian; empty to take it out." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.continue",
@@ -5888,7 +5984,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "answer"]),
-        description: "Answer the question an item's agent asked; the answer goes to its chat.",
+        description: "Answer the question an item's agent asked; the answer goes to its chat. Only the user answers (an agent has no way to), and an empty answer is refused: the question stays open.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
@@ -5942,6 +6038,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
         ],
         has_data: true,
+    },
+    OpInfo {
+        name: "project.forget",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the user's only, from the app (the Remove of the Projeler page, its box for the files unticked)"),
+        description: "Takes a project off Faustian's list, as Faustian 2 does: no file is deleted. Its runtime file in the home says hidden, so the project is not listed nor read any more, and making a project in its folder again brings it back as it was, its items and their logs with it (project.create's restored). The answer is {id, folder, kept: true}; the list hears of it (projects.changed). The app's only: any other connection is refused project_forget_ui_only (v2's \"only the user removes projects from the list\"). Refused with detail {code, args}: project_missing {project} (no such project).",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: true, cli: false, description: "The project: its id, folder or title." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
+        ],
+        has_data: false,
     },
     OpInfo {
         name: "item.edit",
@@ -6157,7 +6275,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("agents' work-item tools and the app in v2"),
-        description: "Remove every draft under an item.",
+        description: "Remove every draft under an item. An item under a draft that is not a draft moves up first, with everything under it, to the nearest parent that stays, at the end of its children there (its log says move).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
@@ -6246,11 +6364,11 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("agents' work-item tools and the app in v2"),
-        description: "Start a reviewer chat on a done item, in its worktree; with mayAccept, its verdict is applied.",
+        description: "Start a reviewer chat on a done item, in its worktree; with mayAccept, its verdict is applied. The reviewer starts on the item's own reviewModel and reviewAccount (its front matter, 7yk7kf's contract): the account given first, else the item's; neither, refused account_missing. One that is not right is refused, naming it (detail.code item_run_invalid {errors}), and nothing is started. A reviewer on the worker's model and account starts all the same, with a warning in the item's log (warnings).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
-            ArgInfo { name: "account", kind: "string", required: true, cli: false, description: "The reviewer's account." },
+            ArgInfo { name: "account", kind: "string", required: false, cli: false, description: "The reviewer's account; none for the item's own reviewAccount." },
             ArgInfo { name: "mayAccept", kind: "boolean", required: false, cli: false, description: "Let this reviewer accept or reopen." },
         ],
         has_data: false,
@@ -6270,7 +6388,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("no v2 command"),
-        description: "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself.",
+        description: "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. The app's only: another connection is refused project_commit_ui_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
         ],

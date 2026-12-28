@@ -80,30 +80,56 @@ impl Hub {
             };
             // Not seen before: nothing to compare with (v2 has no snapshot before it).
             let Some(was) = was else { continue };
-            if !now.last_worker {
-                continue;
-            }
-            // Sent back to work (reopened by a review): its chat is working again.
-            if WORKING.contains(&now.status.as_str()) {
-                self.finished.lock().unwrap().closing.remove(&chat);
-                continue;
-            }
-            if !FINISHED.contains(&now.status.as_str())
-                || !WORKING.contains(&was.as_str())
-                || !self.close_finished()
-            {
-                continue;
-            }
-            let open = self.with_chat(&chat, |e| !e.chat.closed).unwrap_or(false);
-            if !open {
-                continue;
-            }
-            (self.say)(
-                "projects.finished_chat",
-                json!({"chat": chat, "item": item, "status": now.status}),
-            );
-            self.close_soon(&chat);
+            self.item_went(&chat, &item, &now, &was);
         }
+    }
+
+    /// The agent of `chat` changed its item with its reply's `ITEM:` lines, the item `was` so
+    /// before: whether it went from working to finished is told here, at the end of the turn,
+    /// as v2's window sees each change its agent makes. The files' next burst may hold the
+    /// change before it too (a review's comment, and the agent's quick done), and so would not
+    /// show it working before.
+    pub(super) fn went_by_lines(self: &Arc<Self>, chat: &str, was: &str) {
+        let Some(b) = self.item_chats.lock().unwrap().get(chat).cloned() else {
+            return;
+        };
+        let home = places::home();
+        let now = tokio::task::block_in_place(|| close::item_now(home.as_deref(), &b, chat));
+        let Some(now) = now else { return };
+        self.finished
+            .lock()
+            .unwrap()
+            .was
+            .insert(chat.to_string(), now.status.clone());
+        self.item_went(chat, b.item(), &now, was);
+    }
+
+    /// The item of `chat` (its last worker chat, or not) went from `was` to `now`: a chat whose
+    /// item finished is closed soon, one whose item is working again is not.
+    fn item_went(self: &Arc<Self>, chat: &str, item: &str, now: &ItemNow, was: &str) {
+        if !now.last_worker {
+            return;
+        }
+        // Sent back to work (reopened by a review): its chat is working again.
+        if WORKING.contains(&now.status.as_str()) {
+            self.finished.lock().unwrap().closing.remove(chat);
+            return;
+        }
+        if !FINISHED.contains(&now.status.as_str())
+            || !WORKING.contains(&was)
+            || !self.close_finished()
+        {
+            return;
+        }
+        let open = self.with_chat(chat, |e| !e.chat.closed).unwrap_or(false);
+        if !open {
+            return;
+        }
+        (self.say)(
+            "projects.finished_chat",
+            json!({"chat": chat, "item": item, "status": now.status}),
+        );
+        self.close_soon(chat);
     }
 
     /// The hub started again: the item chats it bound before are bound again, as the items'

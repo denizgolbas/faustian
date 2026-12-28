@@ -50,8 +50,31 @@ const V3_ADDS = {
 };
 // Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
 const V3_CHANGES = {
+  'plan.discard': 'v3 decided (coordinator, 28 Dec): kullanıcının işi taslakla silinmez. An item that is not a draft but sits under a discarded draft moves up to the nearest parent that stays, where v2 deleted it with the draft.',
+  'item.answer': 'v3 decided (coordinator, 28 Dec): an empty answer is refused and the question stays open, where v2 cleared it and sent nothing.',
+  'item.start': 'v3 decided (coordinator, 28 Dec): an item starts its agent on the tool, model, effort, mode and account its own front matter writes (7yk7kf\'s contract), each refused, naming it, when it is not right, where v2 ignored them.',
+  'review.start': 'v3 decided (coordinator, 28 Dec): a reviewer starts on the reviewModel and reviewAccount its item\'s own front matter writes (7yk7kf\'s contract), each refused, naming it, when it is not right; the account may be left out for the item\'s own, and a reviewer on the worker\'s model and account is warned of in the item\'s log, where v2 ignored them.',
+  'project.commit': 'v3 decided (coordinator, 28 Dec): only the Faustian app commits a project, where v2 let the user\'s terminal too, and git\'s refusals (a hook, no identity, no repository) come back with codes in plain words; the index is put back when git does not commit.',
   'chat.close': 'v3 decided (coordinator, 26 Dec): a closed chat leaves the open list and comes back with chat.resume, and closing one at work needs stop: true (the window asks the same), else NEEDS_CONFIRM.',
 };
+// Arguments v2 requires that a V3_CHANGES op lets be left out (its description saying when): each
+// must be there, not required, and its op's change says why.
+const V3_OPTIONAL = {
+  'review.start': ['account'], // the item's own reviewAccount
+};
+for (const [name, args] of Object.entries(V3_OPTIONAL)) {
+  assert.ok(V3_CHANGES[name], `${name}: V3_OPTIONAL needs its op in V3_CHANGES, saying why`);
+  assert.ok(args.length > 0, name);
+}
+/** v3's spec `mine` of argument `n` of `name` as v2's `theirs` when V3_OPTIONAL lets it be left
+ * out: not required (checked), its description free; else as it is. */
+function v2Optional(name, n, mine, theirs) {
+  if (!(V3_OPTIONAL[name] || []).includes(n)) return mine;
+  assert.ok(!mine.required, `${name}.${n}: V3_OPTIONAL says v3 lets it be left out, but it is required`);
+  const out = { ...mine, description: theirs.description };
+  if (theirs.required) out.required = theirs.required; else delete out.required;
+  return out;
+}
 for (const [name, why] of Object.entries(V3_CHANGES)) {
   assert.ok(typeof why === 'string' && why.trim().split(/\s+/).length >= 8, `${name}: V3_CHANGES needs a sentence saying why`);
 }
@@ -144,8 +167,10 @@ test('every op: the same arguments, in the same order, with the same types and l
   for (const op of v2.OPS) {
     const j = table.ops.find((o) => o.name === op.name);
     const v2Args = Object.entries(op.args).map(([n, s]) => [n, clean(v2Arg(s))]);
+    const theirs = Object.fromEntries(v2Args);
     const jArgs = withoutAdds(op.name, Object.entries(j.args.properties), j.args.required)
-      .map(([n, s]) => [n, clean(jsonArg(n, s, j.args.required))]);
+      .map(([n, s]) => [n, clean(jsonArg(n, s, j.args.required))])
+      .map(([n, s]) => [n, theirs[n] ? v2Optional(op.name, n, s, theirs[n]) : s]);
     assert.deepEqual(jArgs, v2Args, op.name);
     assert.equal(j.args.additionalProperties, false, op.name);
     args += v2Args.length;
@@ -164,7 +189,7 @@ test('the generated JS table (schema/gen/proto.js) is the same table', () => {
     assert.deepEqual(gArgs.map(([n]) => n), Object.keys(op.args), op.name);
     for (const [n, s] of Object.entries(op.args)) {
       const want = clean({ ...s, maxLength: s.type === 'string' ? (s.maxLength || 10000) : undefined });
-      assert.deepEqual(clean(g.args[n]), want, `${op.name}.${n}`);
+      assert.deepEqual(clean(v2Optional(op.name, n, g.args[n], want)), want, `${op.name}.${n}`);
     }
   }
 });

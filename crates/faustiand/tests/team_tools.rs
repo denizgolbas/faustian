@@ -607,7 +607,7 @@ async fn a_team_agent_lists_the_known_projects_it_may_start_agents_in() {
         &a,
         &call(
             "start_agent",
-            json!({"prompt": "hello there", "folder": old_folder}),
+            json!({"account": "claude", "prompt": "hello there", "folder": old_folder}),
         ),
     )
     .await;
@@ -737,7 +737,8 @@ async fn a_chat_a_team_agent_starts_never_works_in_a_mode_that_acts_without_aski
         &a,
         &call(
             "start_agent",
-            json!({"prompt": "hi", "folder": "auto-mode", "mode": "bypassPermissions"}),
+            json!({"account": "claude", "prompt": "hi", "folder": "auto-mode",
+                "mode": "bypassPermissions"}),
         ),
     )
     .await;

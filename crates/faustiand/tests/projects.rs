@@ -211,7 +211,8 @@ fn made_ids(list: &Value, out: &mut Vec<String>) {
 /// An item's file as the golden file has it: the first line of each of `keys` as `<key>: @NOW@`
 /// (v2's moment is another), and each id a batch made as the name it was given.
 fn golden_text(file: &Path, keys: &[&str], fresh: &[(String, String)]) -> String {
-    let text = std::fs::read_to_string(file).unwrap();
+    let text = std::fs::read_to_string(file)
+        .unwrap_or_else(|e| panic!("{} v2 has, v3 not: {e}", file.display()));
     let mut seen = Vec::new();
     let text: Vec<String> = text
         .split('\n')
@@ -239,6 +240,16 @@ fn hide_quoted_ids(text: String, fresh: &[(String, String)]) -> String {
     hide_ids(text, fresh)
 }
 
+/// A file the golden file names (a case's `paths`), its text with each fresh id as its name: an
+/// item's file (`.md`) as [`golden_text`] names them, in quotes too; JSON keeps its quotes.
+fn golden_path_text(at: &str, text: String, fresh: &[(String, String)]) -> String {
+    if at.ends_with(".md") {
+        hide_quoted_ids(text, fresh)
+    } else {
+        hide_ids(text, fresh)
+    }
+}
+
 /// A path the golden file names, each fresh id's name back as the id it stands for.
 fn hide_ids_back(path: &str, fresh: &[(String, String)]) -> String {
     fresh.iter().fold(path.to_string(), |t, (id, name)| {
@@ -253,7 +264,9 @@ fn hide_ids(text: String, fresh: &[(String, String)]) -> String {
 }
 
 /// What v3 adds to v2's snapshot, on purpose: an unreadable item's `path`, `line`, `code` and
-/// `args` (a page says why in the user's language); each must be there, then is left out.
+/// `args` (a page says why in the user's language); each must be there, then is left out. And
+/// a readable item's `settings` (what its agent starts with, for the page to set): its file's
+/// `tool`, `model`, `effort`, `mode` and `account` lines, then left out.
 const V3_ADDS: [&str; 4] = ["path", "line", "code", "args"];
 
 /// v2 shows a project it has just made from the goal item it holds, not from its file: that copy
@@ -292,6 +305,23 @@ fn v3_adds_off(snapshot: &mut Value) {
             }
             for k in V3_ADDS {
                 m.remove(k);
+            }
+        } else if let Some(Value::Object(set)) = it.as_object_mut().unwrap().remove("settings") {
+            assert!(!set.is_empty(), "{set:?}");
+            for k in set.keys() {
+                assert!(
+                    [
+                        "tool",
+                        "model",
+                        "effort",
+                        "mode",
+                        "account",
+                        "reviewModel",
+                        "reviewAccount"
+                    ]
+                    .contains(&k.as_str()),
+                    "{k}"
+                );
             }
         }
     }
@@ -361,14 +391,55 @@ async fn answers_as_v2(set: &Path, cases: usize) {
     let seqs = faustiand::projects::Seqs::default();
     let home = base.join("home");
     let folders = [base.join("repo").to_string_lossy().into_owned()];
-    for case in &golden {
+    for (n, case) in golden.iter().enumerate() {
         let op = case["op"].as_str().unwrap();
         let args_text = serde_json::to_string(&case["args"])
             .unwrap()
             .replace("@REPO@", &repo);
         let args: Value = serde_json::from_str(&args_text).unwrap();
-        // A case `as` a chat is its agent's call (`create_items`, `update_items`), by its key.
+        // A case `as` a chat is its agent's call (`create_items`, `update_items`), by its key;
+        // `turn.end`, the end of its turn with the reply `reply`, the notices it is told (a
+        // planner's block made as the hub makes it, its own `items.create`, past no limit).
+        let mut planned = Value::Null;
         let got: Result<Value, String> = match case["as"]["chat"].as_str() {
+            Some(chat) if op == "turn.end" => {
+                let turn = tokio::task::block_in_place(|| {
+                    faustiand::projects::lines::turn_ended(
+                        Some(&home),
+                        &folders,
+                        chat,
+                        &format!("turn-{n}"),
+                        args["reply"].as_str().unwrap(),
+                        &seqs,
+                    )
+                });
+                let mut said = turn.said.clone();
+                if let Some(plan) = &turn.plan {
+                    let made = tokio::task::block_in_place(|| {
+                        faustiand::projects::agent::call(
+                            Some(&home),
+                            &folders,
+                            chat,
+                            "items.create",
+                            &plan.args,
+                            &counts,
+                            &seqs,
+                            faustiand::projects::agent::Allowed::default(),
+                            faustiand::projects::Limits::default(),
+                        )
+                    });
+                    let refused = made.as_ref().err().map(|e| e.message.clone());
+                    if let Ok(v) = made {
+                        planned = v["items"].clone();
+                    }
+                    said.extend(faustiand::projects::lines::planned(
+                        plan,
+                        refused.as_deref(),
+                    ));
+                }
+                let texts: Vec<&str> = said.iter().map(|s| s.text.as_str()).collect();
+                Ok(json!({"said": texts}))
+            }
             Some(chat) => tokio::task::block_in_place(|| {
                 faustiand::projects::agent::call(
                     Some(&home),
@@ -390,6 +461,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
         };
         let said = format!("{op} {}", case["args"]);
         let mut made = Vec::new();
+        made_ids(&planned, &mut made);
         if let (Ok(v), "items.create") = (&got, op) {
             made_ids(&v["items"], &mut made);
         }
@@ -441,6 +513,20 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                         }
                     }
                 }
+                // v3 sends the answer itself: where it went comes with v2's answer, which says
+                // what to send (`deliver`) instead.
+                if op == "item.answer" {
+                    let o = v.as_object_mut().unwrap();
+                    if o.remove("sent").is_none() && o.remove("notSent").is_none() {
+                        wrong.push(format!("{said}: neither sent nor notSent"));
+                    }
+                    o.remove("notSent");
+                }
+                let mut want = want.clone();
+                if op == "item.answer" {
+                    want.as_object_mut().unwrap().remove("deliver");
+                }
+                let want = &want;
                 // v3 opens the chat itself: the chat to open, and how it was taken up.
                 if op == "item.continue" {
                     let o = v.as_object_mut().unwrap();
@@ -510,11 +596,24 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                     text.replace_range(i..end, "@NOW@");
                     from = i;
                 }
+                // A question's moment in a runtime file, in ms.
+                let key = r#""at": "#;
+                let mut from = 0;
+                while let Some(i) = text[from..].find(key).map(|i| from + i + key.len()) {
+                    let end = text[i..]
+                        .find(|c: char| !c.is_ascii_digit())
+                        .map_or(text.len(), |e| i + e);
+                    if end > i {
+                        text.replace_range(i..end, r#""@NOW@""#);
+                    }
+                    from = i;
+                }
                 text
             };
             for (p, want) in paths.iter().zip(want) {
                 let at = hide_ids_back(p.as_str().unwrap(), &fresh);
                 let text = std::fs::read_to_string(base.join(&at)).unwrap_or_default();
+                let text = without_lines_read(&text);
                 let text = hide_root(&at_now(&text), &base.to_string_lossy());
                 // A runtime file's folder in JSON, its separators as v2's on a Mac.
                 let text = if cfg!(windows) {
@@ -522,7 +621,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                 } else {
                     text
                 };
-                let text = hide_ids(text, &fresh);
+                let text = golden_path_text(&at, text, &fresh);
                 if text != want.as_str().unwrap() {
                     wrong.push(format!("{said}: {at} is\n{text}\nv2 wrote\n{want}"));
                 }
@@ -555,9 +654,41 @@ async fn answers_as_v2(set: &Path, cases: usize) {
     assert!(wrong.is_empty(), "differs from v2:\n{}", wrong.join("\n"));
 }
 
+/// A runtime file without the reply each chat's row says v3 read last (`linesRead`, v3's
+/// own: v2 has no such key); any other file as it is.
+fn without_lines_read(text: &str) -> String {
+    let Ok(mut runtime) = serde_json::from_str::<Value>(text) else {
+        return text.to_string();
+    };
+    let Some(items) = runtime.get_mut("items").and_then(Value::as_object_mut) else {
+        return text.to_string();
+    };
+    let mut had = false;
+    for r in items.values_mut() {
+        for c in r
+            .get_mut("chats")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            had |= c
+                .as_object_mut()
+                .and_then(|c| c.remove("linesRead"))
+                .is_some();
+        }
+    }
+    if had {
+        serde_json::to_string_pretty(&runtime).unwrap()
+    } else {
+        text.to_string()
+    }
+}
+
 /// An item file whose fresh id needs quotes (a random id may read as a number: `12e345`) is
 /// named as the golden file names it, so the golden cases do not fail now and then on such an
-/// id (an_agent_makes_and_changes_items_as_v2_lets_it, seen once in a full run).
+/// id (an_agent_makes_and_changes_items_as_v2_lets_it, seen once in a full run): read by a
+/// batch's `texts` and by a case's `paths` alike (projects_are_made_as_v2_makes_them, a
+/// project's goal `e12345`, seen once); a JSON file keeps its quotes.
 #[test]
 fn a_fresh_id_written_in_quotes_is_named_as_the_golden_file_names_it() {
     let dir = scratch();
@@ -575,6 +706,17 @@ fn a_fresh_id_written_in_quotes_is_named_as_the_golden_file_names_it() {
     assert_eq!(
         golden_text(&file, &["updated"], &fresh),
         "---\nid: @ID5@\nparent: @ID4@\nblockedBy: [@ID6@, @ID4@]\nupdated: @NOW@\n---\n"
+    );
+    let goal = "---\nid: \"e12345\"\ntitle: Goal\n---\n".to_string();
+    let named = [("e12345".to_string(), "@ID2@".to_string())];
+    assert_eq!(
+        golden_path_text("repo/.faustian/project/items/e12345.md", goal, &named),
+        "---\nid: @ID2@\ntitle: Goal\n---\n"
+    );
+    let json = r#"{"root": "e12345"}"#.to_string();
+    assert_eq!(
+        golden_path_text("repo/.faustian/project/project.json", json, &named),
+        r#"{"root": "@ID2@"}"#
     );
 }
 
@@ -1191,7 +1333,6 @@ fn branches_and_worktrees(repo: &Path) -> (String, String) {
 }
 
 /// A refusal's code (`detail.code`).
-#[cfg(unix)]
 fn code_of(r: &Result<Value, LinkError>) -> Option<Value> {
     match r {
         Err(LinkError::Hub { detail, .. }) => detail.as_ref().and_then(|d| d.get("code")).cloned(),
@@ -1288,6 +1429,481 @@ async fn a_start_is_refused_before_anything_is_made() {
         branches_and_worktrees(&repo),
     );
     assert!(before == after, "nothing is made or written");
+}
+
+/// An item starts its agent on its own settings, written in its front matter (7yk7kf's
+/// contract): its `model` and `mode` set before its first message goes, its own `account` the one
+/// it starts with when none is given. A mode never taken from an item (bypassPermissions) is
+/// not set, and its log's start says so. Settings that are not right are refused before anything
+/// is made, each saying which and why, all in one (`item_run_invalid {errors}`): a tool other
+/// than Claude Code's, a model, an effort or a mode the tool does not have, an account not set
+/// up. No file, branch, worktree or chat is left by them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_starts_its_agent_on_its_own_settings() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let file = repo.join(".faustian/project/items/m0n1p2.md");
+    let plain = std::fs::read_to_string(&file).unwrap();
+    // The stand-in agent says its mode and model in its answer to a message asking "options?".
+    let with = |lines: &str| {
+        let text = plain
+            .replacen("\nstatus: done\n", &format!("\nstatus: done\n{lines}"), 1)
+            .replacen("bump rev.", "bump rev. options?", 1);
+        std::fs::write(&file, text).unwrap();
+    };
+    let log = || std::fs::read_to_string(file.with_extension("log.jsonl")).unwrap_or_default();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let start = || c.call_raw("item.start", json!({"item": "m0n1p2"}));
+    let refused = |r: &Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            code: Some(ErrorCode::BadArgs),
+            message,
+            detail: Some(d),
+            ..
+        }) if d["code"] == "item_run_invalid" => {
+            let fields: Vec<Value> = d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["field"].clone())
+                .collect();
+            (message.clone(), fields)
+        }
+        other => panic!("not refused for its settings: {other:?}"),
+    };
+
+    with("tool: codex\n");
+    let before = (
+        files(&base.join("home")),
+        log(),
+        branches_and_worktrees(&repo),
+    );
+    let codex = start().await;
+    with("model: gpt-9\neffort: turbo\nmode: yolo\naccount: nobody\n");
+    let wrong = start().await;
+    let after = (
+        files(&base.join("home")),
+        log(),
+        branches_and_worktrees(&repo),
+    );
+    let none = c.call_raw("chats.list", json!({})).await.unwrap();
+
+    with("model: opus\nmode: plan\naccount: claude\n");
+    let started = start().await.unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item").await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let first_log = log();
+
+    with("mode: bypassPermissions\naccount: claude\n");
+    let again = start().await.unwrap();
+    let chat = again["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item").await;
+    let bypass = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(
+        refused(&codex),
+        (
+            "tool \"codex\" does not start an item's agent: only claude (Claude Code) runs \
+             chats in Faustian so far"
+                .to_string(),
+            vec![json!("tool")]
+        )
+    );
+    let (message, fields) = refused(&wrong);
+    assert_eq!(
+        fields,
+        [
+            json!("model"),
+            json!("effort"),
+            json!("mode"),
+            json!("account")
+        ]
+    );
+    for said in [
+        "model \"gpt-9\" does not fit the tool claude",
+        "effort \"turbo\" does not fit the tool claude",
+        "mode \"yolo\" does not fit the tool claude",
+        "account \"nobody\" is not an account set up in Faustian",
+    ] {
+        assert!(message.contains(said), "{said}: {message}");
+    }
+    assert!(before == after, "nothing is made or written");
+    assert_eq!(none, json!([]), "no chat");
+
+    // Its own model and mode, set before its first message went; its own account.
+    let answer = |page: &Value| -> String {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|i| i["kind"] == "agent")
+            .and_then(|i| i["text"].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    assert!(
+        answer(&page).contains(" [mode=plan model=opus]"),
+        "{}",
+        answer(&page)
+    );
+    assert_eq!(started["account"], "claude");
+    let starts = |text: &str| -> Vec<Value> {
+        text.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["start"] == true)
+            .collect()
+    };
+    let first = starts(&first_log);
+    assert_eq!(first.len(), 1, "{first_log}");
+    assert_eq!(first[0]["account"], "claude");
+    assert!(first[0].get("warnings").is_none(), "{}", first[0]);
+    // A mode never taken from an item: the agent's own, said in the log's start.
+    assert!(
+        answer(&bypass).contains(" [mode=default model=default]"),
+        "{}",
+        answer(&bypass)
+    );
+    let second = starts(&log());
+    assert_eq!(
+        second.last().unwrap()["warnings"],
+        json!(["mode \"bypassPermissions\" is never taken from an item; started in default mode"])
+    );
+}
+
+/// An item's reviewer starts on its own settings, written in its front matter (7yk7kf's
+/// contract for a reviewer): its `reviewModel` set before its first message goes, its own
+/// `reviewAccount` the one it starts with when none is given. None given and none written: today's
+/// refusal (`account_missing`). Settings that are not right are refused before anything is
+/// started, each saying which and why, all in one (`item_run_invalid {errors}`), and nothing is
+/// written. A reviewer on the worker's model and account starts all the same, its log's start
+/// saying so in one line (plan/15 asks for another).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewer_starts_on_its_items_own_review_settings() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let file = repo.join(".faustian/project/items/m0n1p2.md");
+    let plain = std::fs::read_to_string(&file).unwrap();
+    // The stand-in agent says its mode and model in its answer to a message asking "options?":
+    // the reviewer's first message names the item's title.
+    let with = |lines: &str| {
+        let text = plain
+            .replacen("\nstatus: done\n", &format!("\nstatus: done\n{lines}"), 1)
+            .replacen("Write the status", "Write the status options?", 1);
+        std::fs::write(&file, text).unwrap();
+    };
+    let log = || std::fs::read_to_string(file.with_extension("log.jsonl")).unwrap_or_default();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let review = |args: Value| c.call_raw("review.start", args);
+    let answer_of = |page: &Value| -> String {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|i| i["kind"] == "agent")
+            .and_then(|i| i["text"].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+
+    with("reviewModel: gpt-9\nreviewAccount: nobody\n");
+    let before = (files(&base.join("home")), log());
+    let wrong = review(json!({"item": "m0n1p2"})).await;
+    with("");
+    let missing = review(json!({"item": "m0n1p2"})).await;
+    let after = (files(&base.join("home")), log());
+    let none = c.call_raw("chats.list", json!({})).await.unwrap();
+
+    // Its own model and account.
+    with("reviewModel: haiku\nreviewAccount: claude\n");
+    let started = review(json!({"item": "m0n1p2"})).await.unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are reviewing item").await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let own_log = log();
+
+    // On the worker's account and model (neither writes one): started, and said.
+    with("account: claude\n");
+    let same = review(json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let same_log = log();
+    stop(c, &root).await;
+
+    match &wrong {
+        Err(LinkError::Hub {
+            code: Some(ErrorCode::BadArgs),
+            message,
+            detail: Some(d),
+            ..
+        }) if d["code"] == "item_run_invalid" => {
+            let fields: Vec<&Value> = d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| &e["field"])
+                .collect();
+            assert_eq!(fields, [&json!("reviewModel"), &json!("reviewAccount")]);
+            for said in [
+                "reviewModel \"gpt-9\" does not fit the tool claude",
+                "reviewAccount \"nobody\"",
+            ] {
+                assert!(message.contains(said), "{said}: {message}");
+            }
+        }
+        other => panic!("not refused for its settings: {other:?}"),
+    }
+    assert_eq!(
+        code_of(&missing),
+        Some(json!("account_missing")),
+        "{missing:?}"
+    );
+    assert!(before == after, "nothing is started or written");
+    assert_eq!(none, json!([]), "no chat");
+
+    assert_eq!(started["account"], "claude");
+    assert!(
+        answer_of(&page).contains("model=haiku]"),
+        "{}",
+        answer_of(&page)
+    );
+    let reviews = |text: &str| -> Vec<Value> {
+        text.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["kind"] == "review started")
+            .collect()
+    };
+    let first = reviews(&own_log);
+    assert_eq!(first.len(), 1, "{own_log}");
+    assert_eq!(first[0]["account"], "claude");
+    assert!(first[0].get("warnings").is_none(), "{}", first[0]);
+    assert_eq!(same["account"], "claude");
+    assert_eq!(
+        reviews(&same_log).last().unwrap()["warnings"],
+        json!(["the reviewer runs with the same model and account as the writer"])
+    );
+}
+
+/// An item's own agent settings set by the app (`item.set`), checked as `item.start` checks
+/// them: written in place (each line where it is, a new one after v2's, every other byte the
+/// same; t6v7w8's CRLF kept), then a `settings` line in its log; an empty one taken out (`null`
+/// in the log); the same again writes nothing. One that is not right is refused naming it
+/// (`item_run_invalid`), with the item's others too (a model written by hand is checked when
+/// the effort is set), and so is no setting (`item_set_nothing`), a stale revision (CONFLICT)
+/// and any connection but the app's (`item_set_ui_only`): none of them writes anything. The
+/// reviewer's (`reviewModel`, `reviewAccount`) are checked as `review.start` checks them. The
+/// project's snapshot shows an item's settings (`settings`, v3's) for the page to set them.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_settings_are_set_as_its_start_checks_them() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let read = |id: &str| std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    let log = |id: &str| {
+        std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap_or_default()
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let set = |args: Value| c.call_raw("item.set", args);
+    let code = |r: &Result<Value, LinkError>| -> Option<Value> { code_of(r) };
+    let (before, log_before) = (read("m0n1p2"), log("m0n1p2"));
+    let made = set(
+        json!({"item": "m0n1p2", "model": "opus", "effort": " high ",
+        "mode": "plan", "account": "claude", "expectRev": 4}),
+    )
+    .await
+    .unwrap();
+    let after_set = (read("m0n1p2"), log("m0n1p2"));
+    let same = set(json!({"item": "m0n1p2", "model": "opus"}))
+        .await
+        .unwrap();
+    let after_same = (read("m0n1p2"), log("m0n1p2"));
+    let out = set(json!({"item": "m0n1p2", "effort": ""})).await.unwrap();
+    let after_out = (read("m0n1p2"), log("m0n1p2"));
+    // The reviewer's: checked as review.start checks them.
+    let review_wrong = set(json!({"item": "m0n1p2", "reviewModel": "gpt-9"})).await;
+    let review = set(json!({"item": "m0n1p2", "reviewModel": "haiku", "reviewAccount": "claude"}))
+        .await
+        .unwrap();
+    let after_review = read("m0n1p2");
+    set(json!({"item": "m0n1p2", "reviewModel": "", "reviewAccount": ""}))
+        .await
+        .unwrap();
+    let after_back = (read("m0n1p2"), log("m0n1p2"));
+    let shown = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+
+    // Refused: nothing written.
+    let wrong = set(json!({"item": "m0n1p2", "model": "gpt-9", "account": "nobody"})).await;
+    let tool = set(json!({"item": "m0n1p2", "tool": "codex"})).await;
+    let none = set(json!({"item": "m0n1p2"})).await;
+    let stale = set(json!({"item": "m0n1p2", "model": "haiku", "expectRev": 4})).await;
+    let mut said = Vec::new();
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Runner] {
+        let mut o = opts(&root, &base.join("home"));
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("item.set", json!({"item": "m0n1p2", "model": "haiku"}))
+            .await;
+        said.push((format!("{role:?}"), code(&r)));
+        other.close().await;
+    }
+    let after_refused = (read("m0n1p2"), log("m0n1p2"));
+    // A model written by hand that is not right is checked when the effort is set.
+    let hand = items.join("m0n1p2.md");
+    std::fs::write(&hand, read("m0n1p2").replace("model: opus", "model: gpt-9")).unwrap();
+    let by_hand = read("m0n1p2");
+    let checked = set(json!({"item": "m0n1p2", "effort": "low"})).await;
+    let after_hand = read("m0n1p2");
+    // CRLF kept.
+    let crlf = read("t6v7w8");
+    set(json!({"item": "t6v7w8", "model": "haiku"}))
+        .await
+        .unwrap();
+    let crlf_after = read("t6v7w8");
+    stop(c, &root).await;
+
+    assert_eq!(
+        made,
+        json!({"item": "m0n1p2", "rev": 5, "settings": {"model": "opus", "effort": "high",
+            "mode": "plan", "account": "claude"}})
+    );
+    let lines = ["model", "effort", "mode", "account", "updated", "rev"];
+    assert_eq!(untouched(&after_set.0, &lines), untouched(&before, &lines));
+    for line in [
+        "model: opus",
+        "effort: high",
+        "mode: plan",
+        "account: claude",
+        "rev: 5",
+    ] {
+        assert!(
+            after_set.0.lines().any(|l| l == line),
+            "{line}: {}",
+            after_set.0
+        );
+    }
+    // A log line, its moment taken off (there, as each line has it).
+    let entry = |l: &str| -> Value {
+        let mut v: Value = serde_json::from_str(l).unwrap();
+        assert!(v.as_object_mut().unwrap().remove("at").is_some(), "{l}");
+        v
+    };
+    let added: Vec<Value> = after_set.1[log_before.len()..].lines().map(entry).collect();
+    assert_eq!(
+        added,
+        [
+            json!({"by": "user", "kind": "settings", "model": "opus", "effort": "high",
+            "mode": "plan", "account": "claude"})
+        ]
+    );
+    assert_eq!(same["rev"], 5, "the same again: {same}");
+    assert!(after_same == after_set, "the same again writes nothing");
+    assert_eq!(
+        out["settings"],
+        json!({"model": "opus", "mode": "plan", "account": "claude"})
+    );
+    assert!(!after_out.0.contains("effort:"), "{}", after_out.0);
+    let last = entry(after_out.1.lines().last().unwrap());
+    assert_eq!(
+        last,
+        json!({"by": "user", "kind": "settings", "effort": null})
+    );
+    // The page's snapshot shows them (v3's `settings`), only on an item that writes some.
+    let item = |id: &str| {
+        shown["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(item("m0n1p2")["settings"], out["settings"]);
+    assert!(item("h7j8k9").get("settings").is_none(), "{shown}");
+
+    let errors = |r: &Result<Value, LinkError>| -> Vec<Value> {
+        match r {
+            Err(LinkError::Hub {
+                detail: Some(d), ..
+            }) if d["code"] == "item_run_invalid" => d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["field"].clone())
+                .collect(),
+            other => panic!("not refused for its settings: {other:?}"),
+        }
+    };
+    assert_eq!(errors(&wrong), [json!("model"), json!("account")]);
+    assert_eq!(errors(&tool), [json!("tool")]);
+    assert_eq!(code(&none), Some(json!("item_set_nothing")), "{none:?}");
+    assert!(
+        matches!(
+            &stale,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::Conflict),
+                ..
+            })
+        ),
+        "{stale:?}"
+    );
+    for (role, c) in &said {
+        assert_eq!(c, &Some(json!("item_set_ui_only")), "{role}");
+    }
+    assert!(after_refused == after_back, "nothing written when refused");
+    assert_eq!(errors(&review_wrong), [json!("reviewModel")]);
+    assert!(
+        !after_back.0.contains("reviewModel:") && !after_back.0.contains("reviewAccount:"),
+        "taken out again: {}",
+        after_back.0
+    );
+    assert_eq!(
+        review["settings"],
+        json!({"model": "opus", "mode": "plan", "account": "claude", "reviewModel": "haiku",
+            "reviewAccount": "claude"})
+    );
+    for line in ["reviewModel: haiku", "reviewAccount: claude"] {
+        assert!(
+            after_review.lines().any(|l| l == line),
+            "{line}: {after_review}"
+        );
+    }
+    assert_eq!(errors(&checked), [json!("model")]);
+    assert_eq!(after_hand, by_hand, "nothing written");
+    assert!(
+        crlf.contains("\r\n") && crlf_after.contains("model: haiku\r\n"),
+        "{crlf_after:?}"
+    );
 }
 
 /// A step of an item's start that fails takes back the ones before it. The chat cannot start
@@ -3118,6 +3734,21 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
     answers_as_v2(&fixture().join("agent"), 19).await;
 }
 
+/// The `ITEM:` lines an item's agent ends its reply with, as v2's window takes them at the end
+/// of its turn (lines/: the agent/ fixture's worker, planner and reviewer, and a chat no row
+/// names): only the closing lines, each an operation on the chat's own item made as its agent
+/// (`done` to review with its result, `review` with its note, `ask` the item's question,
+/// `flag`), judged by its role (a reviewer's done refused, in v2's words, and logged); a
+/// planner's and an unbound chat's lines do nothing; a malformed line is said; a reopened item
+/// running again once its agent answered. A planner's `faustian-items` block makes its item's
+/// draft: the items it had made that are no drafts (accepted, running, done) stay as they were,
+/// and the user's item under a draft moves up (v3's). The same notices, files, logs and runtime
+/// as v2's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_agent_acts_with_its_replys_item_lines_as_v2_reads_them() {
+    answers_as_v2(&fixture().join("lines"), 29).await;
+}
+
 /// A hub whose cards wait `seconds` for the user's answer.
 #[cfg(unix)]
 fn asks_for(mut o: HubOpts, seconds: u64) -> HubOpts {
@@ -3167,10 +3798,11 @@ async fn agent_answers(c: &HubClient, chat: &str, text: &str) -> String {
 /// `create_items` and `update_items`, the team tools of a chat's agent, as its item lets it: the
 /// chat `item.start` bound to its item makes items under it (no owner, made by `agent`, its
 /// name in their logs); a team chat no item's runtime names is refused (`items_not_allowed`)
-/// and writes nothing. A list of changes with one the agent may not make writes none of them
-/// (v2 wrote those before it); a chat's items past 200, and more than 50 in one call, are
-/// refused when the user does not answer the card asking (`items_chat_limit`,
-/// `items_call_limit`, v2's words), with nothing made.
+/// and writes nothing. Its item settings (`tool`, `model`, `effort`, `mode`, `account`,
+/// `reviewModel`, `reviewAccount`) are not read in either and never written. A list of changes
+/// with one the agent may not make writes none of them (v2 wrote those before it); a chat's
+/// items past 200, and more than 50 in one call, are refused when the user does not answer the
+/// card asking (`items_chat_limit`, `items_call_limit`, v2's words), with nothing made.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
@@ -3227,7 +3859,21 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         &worker,
         &call(
             "create_items",
-            json!({"items": [{"title": "From the agent"}]}),
+            json!({"items": [{"title": "From the agent", "tool": "deepseek", "model": "opus",
+                "effort": "max", "mode": "bypassPermissions", "account": "other",
+                "reviewModel": "haiku", "reviewAccount": "other"}]}),
+        ),
+    )
+    .await;
+    let noted = agent_says(
+        &c,
+        &worker,
+        &call(
+            "update_items",
+            json!({"items": [{"item": "m0n1p2", "appendDescription": "Noted by the agent.",
+                "tool": "deepseek", "model": "opus", "effort": "max",
+                "mode": "bypassPermissions", "account": "other",
+                "reviewModel": "haiku", "reviewAccount": "other"}]}),
         ),
     )
     .await;
@@ -3287,6 +3933,27 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
     assert!(!text.lines().any(|l| l.starts_with("owner:")), "{text}");
+    // An agent never sets an item's agent settings (`item.set` is the user's): the keys
+    // are not read, as v2 read none it did not know, and no line of them is written.
+    let settings = [
+        "tool:",
+        "model:",
+        "effort:",
+        "mode:",
+        "account:",
+        "reviewModel:",
+        "reviewAccount:",
+    ];
+    for (name, text) in [("made", &text), ("its own", &mine.0)] {
+        assert!(
+            !text
+                .lines()
+                .any(|l| settings.iter().any(|k| l.starts_with(k))),
+            "{name}: {text}"
+        );
+    }
+    assert!(noted.contains("[team update_items: "), "{noted}");
+    assert!(mine.0.contains("Noted by the agent."), "{}", mine.0);
     let log = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
     let nickname = started["nickname"].as_str().unwrap();
     let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
@@ -3951,7 +4618,9 @@ fn a_planners_and_a_reviewers_context_is_what_v2_gives_them() {
 /// the item's runtime entry with its role (a reviewer's `mayAccept` too) and v3's `chat`, and
 /// the item's log saying the start (`plan`, `review started`), then the chat. Each is an agent of
 /// its account: past the account's limit of agents at work (`accounts.parallelPerAccount`) it is
-/// refused (`account_parallel_full`), and nothing is written.
+/// refused (`account_parallel_full`), and nothing is written. (The planner's stand-in says its
+/// prompt back, whose example `faustian-items` block the hub reads: its row keeps the reply read,
+/// and the item's draft is replaced.)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
     let dir = scratch();
@@ -4046,6 +4715,9 @@ async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
         );
     }
     assert_eq!(review["label"], "▣ Review 3 Phase C, done");
+    // The stand-in says its prompt back: the planner's ends with the example block, which the
+    // hub reads as its answer (the item's draft replaced). Waited for, so nothing writes after.
+    notices(&c, plan["chat"].as_str().unwrap(), "item_drafts_made").await;
     stop(c, &root).await;
     let runtime: Value = serde_json::from_slice(
         &std::fs::read(base.join("home/.faustian/projects/plid01/runtime.json")).unwrap(),
@@ -4083,13 +4755,25 @@ async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
             keys.push("mayAccept");
         }
         keys.push("chat");
+        // The reply the hub read (v3's own key).
+        if role == "planner" {
+            keys.push("linesRead");
+        }
         assert_eq!(row.keys().map(String::as_str).collect::<Vec<_>>(), keys);
         assert_eq!(row["role"], role);
         assert_eq!(row["account"], "claude");
         assert_eq!(row["chat"], answer["chat"]);
         assert_eq!(row["nickname"], answer["nickname"]);
         assert!(row["started"].is_u64() && row["ended"].is_null());
-        let said = log(id);
+        let mut said = log(id);
+        // The planner's block discarded the item's draft after the chat started.
+        if role == "planner" {
+            let discarded = said.pop().unwrap();
+            assert_eq!(
+                (&discarded["kind"], &discarded["items"]),
+                (&json!("plan discarded"), &json!(2))
+            );
+        }
         let kinds: Vec<&str> = said.iter().map(|e| e["kind"].as_str().unwrap()).collect();
         let last = &said[said.len() - 1];
         assert_eq!(last["role"], role);
@@ -4323,6 +5007,763 @@ async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() 
     stop(c, &root).await;
 }
 
+/// The notices with `code` in chat `chat`, once there is one (at most 15 s): the hub says
+/// them just after the turn's end.
+async fn notices(c: &HubClient, chat: &str, code: &str) -> Vec<Value> {
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            check.tick().await;
+            let page = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+                .await
+                .unwrap();
+            let said: Vec<Value> = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["code"] == code)
+                .cloned()
+                .collect();
+            if !said.is_empty() {
+                return said;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{chat} was told no {code}"))
+}
+
+/// The item `id`'s status and result now, as `item.get` gives them.
+#[cfg(unix)]
+async fn status_and_result(c: &HubClient, id: &str) -> (String, String) {
+    let d = c.call_raw("item.get", json!({"item": id})).await.unwrap();
+    let s = |k: &str| d[k].as_str().unwrap_or("").to_string();
+    (s("status"), s("result"))
+}
+
+/// Waits (at most 15 s) until item `id`'s status is `to`.
+#[cfg(unix)]
+async fn until_status(c: &HubClient, id: &str, to: &str) {
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while status_and_result(c, id).await.0 != to {
+            check.tick().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{id} did not go to {to}"));
+}
+
+/// An item's agent says it is done with its reply's closing `ITEM: done:` line, as v2's
+/// window reads it at the end of the turn: the item goes to review with its result, and its
+/// chat is closed (`projects.closeFinishedChats` on), or stays open (off). Only the agent's own
+/// reply is read: the user's message with an `ITEM:` line does nothing, and a line it does not
+/// understand is said in the chat (`item_line_not_read`). The same reply read again (a hub
+/// started again reads it from the files, with nothing in memory) does nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_agent_that_says_done_closes_its_chat_as_the_switch_says() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &a, "You are working on item 3.2").await;
+    settled(&mut events).await;
+
+    // The user's own line is not the agent's: its echo does not end with it.
+    agent_says(&c, &a, "ITEM: done: Said by the user.").await;
+    // One the agent ends with but v2 does not read is said in the chat.
+    agent_says(&c, &a, "Hm.\nITEM: nonsense").await;
+    let said = notices(&c, &a, "item_line_not_read").await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(
+        said[0]["args"],
+        json!({"problem": "not understood: ITEM: nonsense"})
+    );
+    assert_eq!(
+        said[0]["text"],
+        "Work item: not read: not understood: ITEM: nonsense"
+    );
+    settled(&mut events).await;
+    assert_eq!(status_and_result(&c, "m0n1p2").await.0, "running");
+
+    // Sent back by the review (Faustian's message, so the chat is not the user's), its agent
+    // says done: to review, with its result, and the chat is closed.
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "m0n1p2", "comment": "Fixed.\nITEM: done: Fixed the status line."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "m0n1p2", "toReview").await;
+    assert_eq!(
+        status_and_result(&c, "m0n1p2").await.1,
+        "Fixed the status line."
+    );
+    until_closed(&c, &a).await;
+
+    // Read again, as a hub started again would read it: nothing is done twice.
+    let page = c
+        .call_raw("chat.page", json!({"chat": a, "tail": 50}))
+        .await
+        .unwrap();
+    let last = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "agent")
+        .unwrap()
+        .clone();
+    let log = || std::fs::read_to_string(items.join("m0n1p2.log.jsonl")).unwrap();
+    let before = log();
+    let again = tokio::task::block_in_place(|| {
+        faustiand::projects::lines::turn_ended(
+            Some(&base.join("home")),
+            &[repo.to_string_lossy().into_owned()],
+            &a,
+            last["id"].as_str().unwrap(),
+            last["text"].as_str().unwrap(),
+            &faustiand::projects::Seqs::default(),
+        )
+    });
+    assert_eq!(again, faustiand::projects::lines::Turn::default());
+    assert_eq!(log(), before, "the reply read again changed the log");
+    // Another reply is read: done again in review, its new result is written (v2 shows it at
+    // once, and writes it with the item's next change).
+    let other = tokio::task::block_in_place(|| {
+        faustiand::projects::lines::turn_ended(
+            Some(&base.join("home")),
+            &[repo.to_string_lossy().into_owned()],
+            &a,
+            "another-turn",
+            "Better.\nITEM: done: Fixed the status line twice.",
+            &faustiand::projects::Seqs::default(),
+        )
+    });
+    assert_eq!(other.was.as_deref(), Some("toReview"));
+    assert_eq!(
+        status_and_result(&c, "m0n1p2").await,
+        ("toReview".into(), "Fixed the status line twice.".into())
+    );
+
+    // The user's switch off: the agent of another item says done, and its chat stays open.
+    // On again, the first item's chat, sent back and done after it, is closed: the second was
+    // looked at and kept.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let started_b = c
+        .call_raw("item.start", json!({"item": "t6v7w8", "account": "claude"}))
+        .await
+        .unwrap();
+    let b = started_b["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &b, "You are working on item").await;
+    settled(&mut events).await;
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "t6v7w8", "comment": "Look.\nITEM: done: Looked again."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "t6v7w8", "toReview").await;
+    settled(&mut events).await;
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "on"}),
+    )
+    .await
+    .unwrap();
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "m0n1p2", "comment": "Once more.\nITEM: done: Once more."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "m0n1p2", "toReview").await;
+    until_closed(&c, &a).await;
+    assert!(
+        open_chats(&c).await.contains(&b),
+        "closed while the setting was off"
+    );
+    stop(c, &root).await;
+}
+
+/// A reviewer ends its reply with its findings and verdict (`ITEM: finding:`, `ITEM: verdict:`),
+/// sent together as v2's window sends them (`review.submit`): one that may accept applies its
+/// reopen, says so in its chat (`item_review_applied`), and the comment goes to the item's last
+/// worker chat as Faustian's message labelled `Review → <the worker's nickname>`, as a reopen
+/// the user makes does. The worker takes it up: the item is running again.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewers_verdict_reopens_its_item_and_its_comment_goes_to_the_worker() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &a, "You are working on item 3.2").await;
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    let review = c
+        .call_raw(
+            "review.start",
+            json!({"item": "m0n1p2", "account": "claude", "mayAccept": true}),
+        )
+        .await
+        .unwrap();
+    let r = review["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &r, review["prompt"].as_str().unwrap()).await;
+    assert_eq!(status_and_result(&c, "m0n1p2").await.0, "toReview");
+
+    agent_says(
+        &c,
+        &r,
+        "Not yet.\nITEM: finding: high src/a.rs:7 Off by one.\nITEM: verdict: reopen: Show the error.",
+    )
+    .await;
+    let said = notices(&c, &r, "item_review_applied").await;
+    assert_eq!(
+        (&said[0]["args"], &said[0]["text"]),
+        (
+            &json!({"status": "reopened"}),
+            &json!("Review applied: Reopened.")
+        )
+    );
+    // The worker is told, and takes it up.
+    agent_answers(&c, &a, "Show the error.").await;
+    until_status(&c, "m0n1p2", "running").await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": a, "tail": 50}))
+        .await
+        .unwrap();
+    let told: Vec<(Value, Value)> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user" && i["text"] == "Show the error.")
+        .map(|i| (i["text"].clone(), i["label"].clone()))
+        .collect();
+    let label = format!("Review → {}", started["nickname"].as_str().unwrap());
+    assert_eq!(told, [(json!("Show the error."), json!(label))]);
+    stop(c, &root).await;
+    let log: Vec<Value> = std::fs::read_to_string(items.join("m0n1p2.log.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let reviewed = log.iter().rfind(|e| e["kind"] == "review").unwrap();
+    assert_eq!(
+        (
+            &reviewed["verdict"],
+            &reviewed["comment"],
+            &reviewed["applied"]
+        ),
+        (&json!("reopen"), &json!("Show the error."), &json!(true))
+    );
+    assert_eq!(
+        reviewed["findings"],
+        json!([{"severity": "high", "file": "src/a.rs", "line": 7, "text": "Off by one."}])
+    );
+}
+
+/// A planner ends its reply with a `faustian-items` block, as v2's window reads it: the block's
+/// items replace the item's draft (the drafts under it go first, as the user's discard), made as
+/// the planner's own `items.create`, and its chat says how many (`item_drafts_made {count}`, v2's
+/// words). Past a limit (more than 50 in it) the user is asked in the chat's card, as for
+/// `create_items`, and the drafts are made once allowed. Another item's drafts and items stay as
+/// they were. A reply is read once.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planners_items_block_becomes_its_items_draft_within_the_users_limits() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out_set(&fixture().join("plan"), &base);
+    let items = base.join("repo/.faustian/project/items");
+    let drafts = || -> Vec<String> {
+        let mut titles: Vec<String> = std::fs::read_dir(&items)
+            .unwrap()
+            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap_or_default())
+            // pb0001's drafts and those under them: the fixture's others (pd…) are another's.
+            .filter(|t| t.contains("\ndraft: true\n") && !t.contains("\nid: pd"))
+            .map(|t| {
+                t.lines()
+                    .find_map(|l| l.strip_prefix("title: "))
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(drafts().len(), 2, "the fixture's drafts");
+    // Another item's (pa0001's): its drafts and the items not drafts, under them or beside them.
+    let others = [
+        "pd0001", "pd0002", "pd0004", "pk0003", "pn0005", "pa0001", "pc0001",
+    ];
+    let others_now = || -> Vec<Option<Vec<u8>>> {
+        others
+            .iter()
+            .map(|id| std::fs::read(items.join(format!("{id}.md"))).ok())
+            .collect()
+    };
+    let others_before = others_now();
+    assert!(others_before.iter().all(Option::is_some));
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let plan = c
+        .call_raw("plan.start", json!({"item": "pb0001", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = plan["chat"].as_str().unwrap().to_string();
+    // The stand-in says its prompt back: the example block in it is the planner's answer.
+    agent_answers(&c, &chat, plan["prompt"].as_str().unwrap()).await;
+    let said = notices(&c, &chat, "item_drafts_made").await;
+    assert_eq!(
+        (&said[0]["args"], &said[0]["text"]),
+        (
+            &json!({"count": 3}),
+            &json!(
+                "3 draft items were added to the project. Accept the plan in the Projects view."
+            )
+        )
+    );
+    assert_eq!(drafts(), ["Auth API", "Form validation", "Login page"]);
+
+    // 51 in the block: asked in the chat's card, allowed, made.
+    let steps: Vec<String> = (1..=51).map(|i| format!("- Step {i:02}")).collect();
+    let many = format!("Many.\n```faustian-items\n{}\n```", steps.join("\n"));
+    c.call_raw("chat.send", json!({"chat": chat, "text": many}))
+        .await
+        .unwrap();
+    let (card, state) = more_card(&c, &chat).await;
+    assert_eq!(
+        (&card["args"]["what"], &card["args"]["count"], &state),
+        (&json!("call"), &json!(51), &json!("permission"))
+    );
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": chat, "item": card["id"], "option": "allow"}),
+    )
+    .await
+    .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    let said = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            check.tick().await;
+            let said = notices(&c, &chat, "item_drafts_made").await;
+            if said.len() == 2 {
+                return said;
+            }
+        }
+    })
+    .await
+    .expect("the second block's drafts said");
+    assert_eq!(said[1]["args"], json!({"count": 51}));
+    let made = drafts();
+    assert_eq!(made.len(), 51);
+    assert_eq!(
+        (made[0].as_str(), made[50].as_str()),
+        ("Step 01", "Step 51")
+    );
+    // Only pb0001's draft was replaced: another item's are as they were.
+    assert!(
+        others_now() == others_before,
+        "another item's files changed"
+    );
+
+    // Read again, as a hub started again would read it: nothing is made twice.
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let last = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "agent")
+        .unwrap()
+        .clone();
+    stop(c, &root).await;
+    let again = tokio::task::block_in_place(|| {
+        faustiand::projects::lines::turn_ended(
+            Some(&base.join("home")),
+            &[base.join("repo").to_string_lossy().into_owned()],
+            &chat,
+            last["id"].as_str().unwrap(),
+            last["text"].as_str().unwrap(),
+            &faustiand::projects::Seqs::default(),
+        )
+    });
+    assert_eq!(again, faustiand::projects::lines::Turn::default());
+    assert_eq!(drafts().len(), 51);
+}
+
+/// `op` `item.answer` with `args` on a team connection opened with `token`, as `faustiand mcp`
+/// opens one: the hub's answer to it.
+#[cfg(unix)]
+async fn team_answer(root: &Root, token: &str, args: Value) -> Value {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let address = faustiand::team::address(root.path(), &root.address());
+    let io = faustian_link::transport::Target::from(address)
+        .dial()
+        .await
+        .unwrap()
+        .io;
+    let (r, mut w) = tokio::io::split(io);
+    let mut r = tokio::io::BufReader::new(r);
+    w.write_all(format!("{}\n", json!({"token": token})).as_bytes())
+        .await
+        .unwrap();
+    let mut hello = String::new();
+    r.read_line(&mut hello).await.unwrap();
+    let call = json!({"id": 1, "op": "item.answer", "args": args});
+    w.write_all(format!("{call}\n").as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    r.read_line(&mut answer).await.unwrap();
+    serde_json::from_str(&answer).unwrap_or_else(|e| panic!("{e}: {hello} {answer}"))
+}
+
+/// The user answers the question an item's agent asked (`ITEM: ask:`), as v2's `item.answer`
+/// takes it: the item's question is gone from its runtime and its log says it was answered;
+/// the answer goes to the item's last worker chat once, as Faustian's message labelled
+/// `▣ <the item's title>`, and the answer says where (`sent`). An item with no worker chat
+/// sends nothing (`sent: null`); its question is answered all the same. An empty answer is
+/// refused and the question stays open. The item's agent never answers its own question: no
+/// tool of its answers one, nor an `ITEM:` line, and the hub refuses `item.answer` to anyone
+/// but the user (its team connection, an MCP connection) in v2's words, "not allowed: only the
+/// user answers".
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let question = |id: &str| -> Value {
+        let r: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+        r["items"][id]["question"].clone()
+    };
+    let last_log = |id: &str| -> Value {
+        let log = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
+        let mut last: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+        last.as_object_mut().unwrap().remove("at");
+        last
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &chat, "You are working on item 3.2").await;
+    agent_says(&c, &chat, "First this.\nITEM: ask: Which colour?").await;
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while question("m0n1p2")["text"] != "Which colour?" {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the agent's question is the item's");
+    let asked = last_log("m0n1p2");
+    assert_eq!(asked["kind"], "question", "{asked}");
+
+    // An empty answer answers nothing: refused, the question stays open.
+    for empty in ["", "  \n\t "] {
+        let e = c
+            .call_raw("item.answer", json!({"item": "m0n1p2", "answer": empty}))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("an answer is needed"), "{e:?}");
+        assert_eq!(question("m0n1p2")["text"], "Which colour?");
+        assert_eq!(last_log("m0n1p2"), asked);
+    }
+    // Its agent cannot answer it: none of its tools is `item.answer`, and an `ITEM: answer:`
+    // line is no line it may write; the question stays open.
+    let tools = agent_says(&c, &chat, "team-tools").await;
+    let names = tools
+        .split_once(" [tools ")
+        .and_then(|(_, t)| t.strip_suffix(']'))
+        .unwrap_or_else(|| panic!("{tools}"));
+    for name in names.split(',') {
+        let op = faustian_proto::OPS.iter().find(|o| o.tool == Some(name));
+        assert!(op.is_some_and(|o| o.name != "item.answer"), "{name}");
+    }
+    agent_says(&c, &chat, "Myself.\nITEM: answer: Blue.").await;
+    assert_eq!(question("m0n1p2")["text"], "Which colour?");
+    assert_eq!(last_log("m0n1p2"), asked);
+    // Nor by a way in added later: the hub refuses `item.answer` to anyone but the user, in
+    // v2's words: on its own team connection (its token, as the stand-in wrote its MCP servers
+    // in its worktree), and on the hub's socket as an MCP connection.
+    let token = {
+        let servers: Value = serde_json::from_str(
+            &std::fs::read_to_string(Path::new(started["cwd"].as_str().unwrap()).join("mcp.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        servers[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "FAUSTIAN_TEAM_TOKEN")
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    let team = team_answer(&root, &token, json!({"item": "m0n1p2", "answer": "Blue."})).await;
+    assert_eq!(
+        (&team["error"]["code"], &team["error"]["message"]),
+        (
+            &json!("item_answer_user_only"),
+            &json!("not allowed: only the user answers")
+        ),
+        "{team}"
+    );
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Mcp;
+    let mcp = HubClient::connect(o).await.unwrap();
+    match mcp
+        .call_raw("item.answer", json!({"item": "m0n1p2", "answer": "Blue."}))
+        .await
+    {
+        Err(LinkError::Hub {
+            message,
+            detail: Some(d),
+            ..
+        }) => assert_eq!(
+            (d["code"].as_str(), message.as_str()),
+            (
+                Some("item_answer_user_only"),
+                "not allowed: only the user answers"
+            )
+        ),
+        other => panic!("an MCP connection answered: {other:?}"),
+    }
+    mcp.close().await;
+    assert_eq!(question("m0n1p2")["text"], "Which colour?");
+    assert_eq!(last_log("m0n1p2"), asked);
+
+    let answered = c
+        .call_raw("item.answer", json!({"item": "m0n1p2", "answer": "Blue."}))
+        .await
+        .unwrap();
+    assert_eq!(
+        answered,
+        json!({"sent": {"chat": chat, "resumed": "open"}}),
+        "{answered}"
+    );
+    assert_eq!(agent_answers(&c, &chat, "Blue.").await, "echo: Blue.");
+    assert_eq!(question("m0n1p2"), Value::Null);
+    assert_eq!(last_log("m0n1p2"), json!({"by": "user", "kind": "answer"}));
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let sent: Vec<&Value> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user" && i["text"] == "Blue.")
+        .collect();
+    assert_eq!(sent.len(), 1, "sent once: {page}");
+    assert_eq!(sent[0]["label"], "▣ Write the status");
+
+    // An item no chat worked on: no one to tell.
+    let no_chat = c
+        .call_raw("item.answer", json!({"item": "a1b2c3", "answer": "Yes."}))
+        .await
+        .unwrap();
+    assert_eq!(no_chat, json!({"sent": null}));
+    assert_eq!(question("a1b2c3"), Value::Null);
+    assert_eq!(last_log("a1b2c3"), json!({"by": "user", "kind": "answer"}));
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let users = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user")
+        .count();
+    assert_eq!(users, 5, "only the answer was sent: {page}");
+    stop(c, &root).await;
+}
+
+/// `project.forget`, as v2's `forget` takes a project off the list (the Projeler page's
+/// "Projeyi kaldır" with its box for the files unticked): no file is deleted, its runtime file
+/// says `hidden` and keeps the rest, the list no longer has it and hears so
+/// (`projects.changed`), even with its folder given. Making a project in its folder again brings
+/// it back as it was (`restored`), its items with it. The app's only
+/// (`project_forget_ui_only`, v2's words); one that is not there is `project_missing`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_it_was() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let (repo, home) = (base.join("repo"), base.join("home"));
+    let runtime_file = home.join(".faustian/projects/fixt01/runtime.json");
+    let files = || {
+        let mut all = std::collections::BTreeMap::new();
+        let mut dirs = vec![repo.join(".faustian/project")];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else {
+                    all.insert(p.clone(), std::fs::read(&p).unwrap());
+                }
+            }
+        }
+        all
+    };
+    let runtime =
+        || -> Value { serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap() };
+    let (files_before, runtime_before) = (files(), runtime());
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    let folders = json!([repo.to_string_lossy()]);
+    let listed = || async {
+        c.call_raw("project.list", json!({"folders": folders}))
+            .await
+            .unwrap()
+            .to_string()
+            .contains("fixt01")
+    };
+    assert!(listed().await);
+    let items_before = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap()["items"]
+        .clone();
+    settled(&mut events).await;
+    let code = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            message, detail, ..
+        }) => (message, detail.unwrap_or_default()["code"].clone()),
+        other => panic!("not refused: {other:?}"),
+    };
+
+    // Only the app takes one off the list: the CLI, an agent's connection and another client
+    // are refused, in v2's words, and nothing changes.
+    for role in [Role::Cli, Role::Mcp, Role::Client] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("project.forget", json!({"project": "fixt01"}))
+            .await;
+        assert_eq!(
+            code(r),
+            (
+                "not allowed: only the user removes projects from the list".into(),
+                json!("project_forget_ui_only")
+            ),
+            "{role:?}"
+        );
+        other.close().await;
+    }
+    assert_eq!(runtime(), runtime_before);
+
+    // Off the list: every file kept, the runtime the same but hidden; the list hears of it.
+    let gone = c
+        .call_raw("project.forget", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        gone,
+        json!({"id": "fixt01", "folder": repo.to_string_lossy(), "kept": true})
+    );
+    assert!(files() == files_before, "no project file changed");
+    let mut hidden = runtime_before.clone();
+    hidden["hidden"] = json!(true);
+    assert_eq!(runtime(), hidden);
+    let mut said = Vec::new();
+    while let Some(e) = told(&mut events, Duration::from_secs(10)).await {
+        said.push(e.clone());
+        if e["project"] == "fixt01" {
+            break;
+        }
+    }
+    assert!(
+        said.iter().any(|e| e["project"] == "fixt01"),
+        "the list hears of it: {said:?}"
+    );
+    assert!(!listed().await, "not listed, even with its folder given");
+    let r = c
+        .call_raw("project.forget", json!({"project": "fixt01"}))
+        .await;
+    assert_eq!(code(r).1, "project_missing");
+
+    // Made again in its folder: back as it was, its items with it.
+    let back = c
+        .call_raw(
+            "project.create",
+            json!({"folder": repo.to_string_lossy(), "title": "Another"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&back["id"], &back["restored"]),
+        (&json!("fixt01"), &json!(true))
+    );
+    assert_eq!(back["items"], items_before);
+    assert_eq!(runtime(), runtime_before);
+    assert!(files() == files_before);
+    assert!(listed().await);
+    stop(c, &root).await;
+}
+
 /// `project.delete`, as v2's `remove` deletes a project after the user said yes: only its own
 /// files go, its `.faustian/project` (and the `.faustian` around it when nothing else is in it),
 /// or a personal project's folder in the home, and its runtime folder there; the folder's other
@@ -4469,5 +5910,200 @@ async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
         assert!(by_project.join(".faustian/project").is_symlink());
         assert!(by_faustian.join(".faustian").is_symlink());
     }
+    stop(c, &root).await;
+}
+
+/// `project.commit`, as v2's `commit` commits a project: only its `.faustian/project/`, with a
+/// message naming what changed (an item's new status, items added), and nothing else of the
+/// user's: a change they staged stays staged and out of the commit, one they did not stage
+/// stays unstaged. Nothing changed is `committed: false`, no commit. Git runs as the user runs
+/// it: their hooks run, and a hook that stops it, or git not knowing who commits, is refused in
+/// plain words (`project_commit_refused` with git's last line as `said`,
+/// `project_commit_identity`), the index left as it was. The user's only, in v2's words
+/// (`project_commit_ui_only` on a hub connection, `project_commit_user_only` on an agent's);
+/// a personal project is `project_commit_personal`, one in no repository
+/// `project_commit_no_repo`. Faustian makes no commit by itself.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_files_are_committed_as_v2_commits_them_and_nothing_else() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let (repo, home) = (base.join("repo"), base.join("home"));
+    let items = repo.join(".faustian/project/items");
+    std::fs::write(repo.join("README.md"), "first\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    // The repository's own identity, as the user's: the hub reads no settings of the machine's.
+    git(&repo, &["config", "user.email", "t@example.invalid"]);
+    git(&repo, &["config", "user.name", "Tester"]);
+    let commits = || git(&repo, &["rev-list", "--count", "HEAD"]);
+    let staged = || git(&repo, &["diff", "--cached", "--name-only"]);
+    let unstaged = || git(&repo, &["diff", "--name-only"]);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let refused = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            message, detail, ..
+        }) => (message, Value::Object(detail.unwrap_or_default())),
+        other => panic!("not refused: {other:?}"),
+    };
+    let commit = || c.call_raw("project.commit", json!({"project": "fixt01"}));
+
+    // Nothing changed: nothing to commit, no commit.
+    assert_eq!(
+        commit().await.unwrap(),
+        json!({"committed": false, "message": ""})
+    );
+    assert_eq!(commits(), "1");
+
+    // An item's status changed, an item added; the user staged a file of their own and changed
+    // another without staging it.
+    let status = items.join("m0n1p2.md");
+    let text = std::fs::read_to_string(&status).unwrap();
+    std::fs::write(&status, text.replace("status: done", "status: accepted")).unwrap();
+    std::fs::write(
+        items.join("n3w001.md"),
+        "---\nid: n3w001\nparent: g0al00\norder: zz\ntitle: \"New\"\nstatus: todo\n---\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("unrelated.txt"), "mine\n").unwrap();
+    git(&repo, &["add", "unrelated.txt"]);
+    std::fs::write(repo.join("README.md"), "changed\n").unwrap();
+
+    // Only the user commits: the CLI and another client on the hub, an agent's MCP connection.
+    for (role, code) in [
+        (Role::Cli, "project_commit_ui_only"),
+        (Role::Client, "project_commit_ui_only"),
+        (Role::Mcp, "project_commit_user_only"),
+    ] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let (message, d) = refused(
+            other
+                .call_raw("project.commit", json!({"project": "fixt01"}))
+                .await,
+        );
+        assert_eq!(
+            (message.as_str(), d["code"].as_str()),
+            ("not allowed: only the user commits", Some(code)),
+            "{role:?}"
+        );
+        other.close().await;
+    }
+    assert_eq!(commits(), "1");
+
+    // A hook of the repository's that stops it: git's own last line beside plain words, no
+    // commit, the index as it was.
+    let hooks = repo.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("pre-commit");
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\necho 'no commits on Fridays' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (message, d) = refused(commit().await);
+    assert!(
+        message.starts_with("git did not commit the project's files: a hook"),
+        "{message}"
+    );
+    assert_eq!(
+        d,
+        json!({"code": "project_commit_refused",
+            "args": {"project": "fixt01", "said": "no commits on Fridays"}})
+    );
+    assert_eq!(commits(), "1");
+    let before = (
+        "unrelated.txt".to_string(),
+        ".faustian/project/items/m0n1p2.md\nREADME.md".to_string(),
+    );
+    assert_eq!((staged(), unstaged()), before);
+
+    // Git not knowing who commits: said so, the index as it was.
+    std::fs::remove_file(&hook).unwrap();
+    git(&repo, &["config", "user.name", ""]);
+    let (message, d) = refused(commit().await);
+    assert!(
+        message.starts_with("git does not know who commits here"),
+        "{message}"
+    );
+    assert_eq!(
+        d,
+        json!({"code": "project_commit_identity", "args": {"project": "fixt01"}})
+    );
+    assert_eq!(commits(), "1");
+    assert_eq!((staged(), unstaged()), before);
+
+    // Committed, its hooks run: only the project's files, with v2's message; the user's staged
+    // file stays staged, their other change unstaged.
+    git(&repo, &["config", "user.name", "Tester"]);
+    let ran = base.join("hook-ran");
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\ntouch '{}'\n", ran.to_string_lossy()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let done = commit().await.unwrap();
+    assert_eq!(
+        done,
+        json!({"committed": true, "message": "Write the status: accepted; 1 item added\n\n\
+            Work items of \"Örnek proje: v2 ile aynı okuma\", committed from Faustian.\n\n\
+            - Write the status: accepted\n- 1 item added"})
+    );
+    assert!(ran.is_file(), "the repository's hook ran");
+    assert_eq!(commits(), "2");
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%B"]),
+        done["message"].as_str().unwrap()
+    );
+    let files = git(&repo, &["show", "--name-only", "--format=", "HEAD"]);
+    assert_eq!(
+        files,
+        ".faustian/project/items/m0n1p2.md\n.faustian/project/items/n3w001.md"
+    );
+    assert_eq!(
+        (staged(), unstaged()),
+        ("unrelated.txt".into(), "README.md".into())
+    );
+    assert_eq!(
+        git(&repo, &["status", "--porcelain", "--", ".faustian"]),
+        ""
+    );
+
+    // Again: nothing to commit.
+    assert_eq!(
+        commit().await.unwrap(),
+        json!({"committed": false, "message": ""})
+    );
+    assert_eq!(commits(), "2");
+
+    // A personal project, one in no repository: nothing to commit there, said so.
+    let (solo, loose) = (base.join("solo"), base.join("loose"));
+    for (folder, personal, code) in [
+        (&solo, true, "project_commit_personal"),
+        (&loose, false, "project_commit_no_repo"),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+        let made = c
+            .call_raw(
+                "project.create",
+                json!({"folder": folder.to_string_lossy(), "title": "Made", "personal": personal}),
+            )
+            .await
+            .unwrap();
+        let id = made["id"].as_str().unwrap();
+        let (_, d) = refused(c.call_raw("project.commit", json!({"project": id})).await);
+        assert_eq!(d["code"], code, "{d}");
+    }
+    assert_eq!(commits(), "2");
     stop(c, &root).await;
 }

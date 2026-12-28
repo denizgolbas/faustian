@@ -15,10 +15,13 @@
 
 pub mod agent;
 pub mod close;
+pub mod commit;
 pub mod create;
 pub mod edit;
+pub mod forget;
 pub mod frontmatter;
 pub mod git;
+pub mod lines;
 pub mod make;
 pub mod model;
 pub mod plain;
@@ -26,6 +29,7 @@ pub mod plan;
 pub mod prompt;
 pub mod remove;
 pub mod roles;
+pub mod settings;
 pub mod start;
 pub mod watch;
 pub mod write;
@@ -37,7 +41,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 20] = [
+pub const OPS: [&str; 23] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -46,6 +50,7 @@ pub const OPS: [&str; 20] = [
     "item.accept",
     "item.reopen",
     "item.drop",
+    "item.answer",
     "item.edit",
     "item.move",
     "items.update",
@@ -53,11 +58,13 @@ pub const OPS: [&str; 20] = [
     "item.delete",
     "project.create",
     "project.delete",
+    "project.forget",
     "plan.accept",
     "plan.discard",
     "plan.versions",
     "plan.saveVersion",
     "plan.dropVersion",
+    "project.commit",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -312,7 +319,7 @@ fn not_found(what: &str, msg: impl Into<String>) -> HubError {
 
 /// Every `*.md` in `dir`, by id; a link, or what is not a plain file, is left out. With them,
 /// their texts in one number ([`Project::texts`]).
-fn read_items(dir: &Path) -> (Items, u64) {
+pub(super) fn read_items(dir: &Path) -> (Items, u64) {
     use std::hash::{Hash, Hasher};
     let mut items = Items::new();
     let mut texts = std::collections::BTreeMap::new();
@@ -510,6 +517,10 @@ impl Project {
                     );
                     m.insert("needsYou".into(), json!(self.needs_you(id)));
                     m.insert("runtime".into(), self.runtime_json(id));
+                    // v3's: what its agent starts with, for the page to set (`item.set`).
+                    if !it.settings.is_empty() {
+                        m.insert("settings".into(), Value::Object(it.settings.clone()));
+                    }
                     Value::Object(m)
                 }
             })
@@ -936,6 +947,25 @@ pub fn call_seen(
             .cloned();
         return Err(e);
     }
+    // Committing is the user's, in v2's words (`project_commit_ui_only`).
+    if !ui && commit::OPS.contains(&op) {
+        let mut e = HubError::new(ErrorCode::Refused, "not allowed: only the user commits");
+        e.detail = json!({"code": "project_commit_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
+    // Taking one off the list is the user's too, in v2's words (`project_forget_ui_only`).
+    if !ui && forget::OPS.contains(&op) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            "not allowed: only the user removes projects from the list",
+        );
+        e.detail = json!({"code": "project_forget_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
     if !ui
         && (edit::OPS.contains(&op)
             || create::OPS.contains(&op)
@@ -966,8 +996,15 @@ pub fn call_seen(
         r["seq"] = json!(seqs.of(&id));
         return Ok(r);
     }
-    if remove::OPS.contains(&op) {
-        let r = remove::call(home, args)?;
+    if commit::OPS.contains(&op) {
+        return commit::call(home, args);
+    }
+    if remove::OPS.contains(&op) || forget::OPS.contains(&op) {
+        let r = if forget::OPS.contains(&op) {
+            forget::call(home, args)?
+        } else {
+            remove::call(home, args)?
+        };
         seqs.seen(&Projects::discover(home, &folders_of(args)));
         return Ok(r);
     }

@@ -13,7 +13,7 @@
   {"op": "plan.accept", "args": {"item": "pb0001"}},
   {"op": "project.snapshot", "args": {"project": "plid01"}},
   {"op": "plan.saveVersion", "args": {"item": "pd0001", "items": [{"key": "x", "title": "Kept"}]}, "paths": ["home/.faustian/projects/plid01/plans/pd0001.json"]},
-  {"op": "plan.discard", "args": {"item": "pa0001"}, "paths": ["home/.faustian/projects/plid01/runtime.json", "repo/.faustian/project/items/pa0001.log.jsonl", "home/.faustian/projects/plid01/plans/pd0001.json"]},
+  {"op": "plan.discard", "args": {"item": "pa0001"}, "v3": {"why": "kullanıcının işi taslakla silinmez: pk0003, not a draft, moves up out of the draft pd0001 to pa0001", "before": [{"op": "item.move", "args": {"item": "pk0003", "parent": "pa0001"}}]}, "file": "pk0003", "paths": ["home/.faustian/projects/plid01/runtime.json", "repo/.faustian/project/items/pa0001.log.jsonl", "home/.faustian/projects/plid01/plans/pd0001.json", "repo/.faustian/project/items/pk0003.log.jsonl"]},
   {"op": "plan.discard", "args": {"item": "pa0001"}},
   {"op": "project.snapshot", "args": {"project": "plid01"}},
   {"op": "plan.start", "args": {"item": "nothing here", "account": "claude"}},

@@ -203,27 +203,58 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", keep, { once: true });
   else keep();
 })();
+// macOS 15's WebKit keeps the style it worked out for an element (v2 lays a menu out at once to
+// place it) though the element's own style changes after: a running subagent's mark stayed the
+// menu's accent, not green, in a window shown or not. Taken out of the layout and put back once,
+// the element is styled again; the ones set in one go are taken out together. Only a style the
+// CSP left unused is: one the page set itself through the CSSOM (the message box's height as it
+// is typed in, the root's accent) is in use already, and an element that holds the focus or the
+// log is never taken out (its caret and scroll stay).
 (() => {
   const restyled = new WeakMap();
-  const restyle = (el) => {
+  const restyle = (el, again) => {
     const text = el.getAttribute("style");
     if (text === null || restyled.get(el) === text) return;
-    el.style.cssText = text;
-    // Setting cssText rewrites the attribute; that change is ours, not a new style.
+    if (el.style.cssText !== text) {
+      el.style.cssText = text;
+      again.push(el);
+    }
     restyled.set(el, el.getAttribute("style"));
   };
-  const walk = (node) => {
+  const keeps = (el) => {
+    const log = document.getElementById("log");
+    return el === document.documentElement || el === document.body
+      || el.contains(document.activeElement) || (log !== null && el.contains(log));
+  };
+  const drawAgain = (all) => {
+    const again = all.filter((el) => !keeps(el));
+    if (!again.length) return;
+    const was = again.map((el) => [el.style.getPropertyValue("display"), el.style.getPropertyPriority("display")]);
+    for (const el of again) el.style.setProperty("display", "none");
+    void document.documentElement.offsetWidth;
+    again.forEach((el, i) => {
+      if (was[i][0]) el.style.setProperty("display", was[i][0], was[i][1]);
+      else el.style.removeProperty("display");
+      // Setting the style rewrites the attribute; that change is ours, not a new style.
+      restyled.set(el, el.getAttribute("style"));
+    });
+  };
+  const walk = (node, again) => {
     if (node.nodeType !== 1) return;
-    if (node.hasAttribute("style")) restyle(node);
-    for (const el of node.querySelectorAll("[style]")) restyle(el);
+    if (node.hasAttribute("style")) restyle(node, again);
+    for (const el of node.querySelectorAll("[style]")) restyle(el, again);
   };
   new MutationObserver((records) => {
+    const again = [];
     for (const r of records) {
-      if (r.type === "attributes") restyle(r.target);
-      else for (const n of r.addedNodes) walk(n);
+      if (r.type === "attributes") restyle(r.target, again);
+      else for (const n of r.addedNodes) walk(n, again);
     }
+    drawAgain(again);
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
-  walk(document.documentElement);
+  const again = [];
+  walk(document.documentElement, again);
+  drawAgain(again);
 })();
 (() => {
   const B = window.faustianBridge;
@@ -655,18 +686,23 @@
     keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
   });
-  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // sys.stateSave is at most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // A longer draft is not cut short there: the frozen page's state then carries none, and the
+  // whole draft comes back from the pane's disk copy (chat.draft, up to chat.draftMax's most),
+  // which the next page gets when its box is empty.
   const DRAFT_MAX = 15000;
+  const saved = (text) => (text.length <= DRAFT_MAX ? text : "");
   const box = () => document.getElementById("input");
   const draftNow = () => {
     const input = box();
-    return input ? String(input.value).slice(0, DRAFT_MAX) : "";
+    return input ? String(input.value) : "";
   };
   B.on("sys.visibility", (env) => {
     if (!env.b || env.b.state !== "freezing") return;
     kept = draftNow();
-    B.send("sys.stateSave", { data: { draft: kept } });
+    // The pane's copy first: the web view goes once the state came.
     toDisk(kept);
+    B.send("sys.stateSave", { data: { draft: saved(kept) } });
   });
   // The box goes to the host as chat.draft {text} too, which the pane keeps on disk
   // (fa_chat_pane::drafts), so a crash or a quit loses no typing: 1 s after the last change,
@@ -679,7 +715,8 @@
     diskTimer = 0;
     if (text === onDisk) return;
     onDisk = text;
-    B.send("chat.draft", { text });
+    // At most chat.draftMax's most (the bridge's chat.draft): no message may be longer.
+    B.send("chat.draft", { text: text.slice(0, 1000000) });
   }
   // The half-typed message is saved as it changes too (typed, sent, put back), not only on a
   // freeze: a page whose web content process ended is loaded again (fa-island-host), and its
@@ -691,8 +728,9 @@
     const now = draftNow();
     if (now === kept || (kept === null && !now)) return;
     kept = now;
-    B.send("sys.stateSave", { data: { draft: now } });
-    if (!now) toDisk("");
+    B.send("sys.stateSave", { data: { draft: saved(now) } });
+    // Empty, or too long for the state (only the pane's copy has it then): to the pane at once.
+    if (!now || !saved(now)) toDisk(now);
     else {
       clearTimeout(diskTimer);
       diskTimer = setTimeout(() => toDisk(draftNow()), DISK_MS);

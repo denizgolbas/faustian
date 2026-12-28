@@ -863,6 +863,79 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
     r.end(steps, "quit");
 }
 
+/// A message longer than the hub's `chat.draftMax` (set here as the user sets it, `limits.set`)
+/// comes back to the box whole, and the box names the limit; a draft longer than a frozen page's
+/// state carries (15,000 characters, v3's old cut) comes back whole with the page.
+#[test]
+fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_limit() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        rt.block_on(hub.call_raw(
+            "limits.set",
+            json!({"key": "chat.draftMax", "value": 10_000}),
+        ))
+        .map_err(|e| format!("limits.set: {e}"))?;
+        r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.value = 'a'.repeat(10001); \
+                i.dispatchEvent(new Event('input')); return true;"}),
+        )?;
+        r.call("island.click", json!({"selector": "#go"}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Mesaj 10001 karakter; en çok 10000 karakter olabilir (ayar: chat.draftMax).",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let now = r.raw("island.eval", json!({"js": "return JSON.stringify({ v: document.getElementById('input').value.length, \
+                n: (document.querySelector('#composer .fa-attach-note') || {}).textContent || null, \
+                log: document.getElementById('log').textContent.slice(-300) });"}));
+            format!("the box does not name the limit: {e}; {now:?}")
+        })?;
+        let back = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value.length;"}),
+        )?;
+        assert_eq!(back, 10_001, "the whole message back in the box");
+        // A draft longer than a frozen page's state carries (15,000 characters) comes back
+        // whole when the page is made again: from the pane's copy, not cut short.
+        r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.value = 'b'.repeat(20001); \
+                i.dispatchEvent(new Event('input')); return true;"}),
+        )?;
+        let after = r.seq()?;
+        r.call("chat.freeze", json!({}))?;
+        let frozen = r.event("chat_frozen", after)?;
+        assert_eq!(frozen["saved"], true, "{frozen}");
+        let after = r.seq()?;
+        r.call("chat.thaw", json!({}))?;
+        r.event("chat_ready", after)?;
+        let back = r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 10000, "until":
+                "const v = document.getElementById('input').value; \
+                 return v.length === 20001 && /^b+$/.test(v) ? 'whole' : null;"}),
+        );
+        let now = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value.length;"}),
+        );
+        assert!(back.is_ok(), "the long draft back whole: {now:?}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An image pasted into the message box (or dropped on the chat) is shown as a chip above it and
 /// goes with the next message: the agent gets it as an image (the stand-in says so after its
 /// echo), the sent message shows it as a chip under its text, and the box is empty again. Its ✕
@@ -1635,6 +1708,79 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
         let pill: Value = serde_json::from_str(pill.as_str().unwrap_or("{}"))
             .map_err(|e| format!("{e}: {pill}"))?;
         assert_eq!(pill["live"], false, "a live dot once none runs: {pill}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The page's own style changes (v2 sizes the message box as it is typed in, sets its accent on
+/// the root) are not drawn again: chat-compat.js takes out of the layout and puts back only an
+/// element whose style attribute the CSP left unused (macOS 15's WebKit; the bar's icons, a
+/// menu's marks), never the page, the box, the log or what streams into it. So the box keeps its
+/// focus and caret, and the log stays where it was scrolled to.
+#[test]
+fn a_style_the_page_sets_itself_keeps_the_boxs_focus_and_caret_and_the_logs_scroll() {
+    const STOP: &str = "#go[data-act=\"cancel\"]";
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // An element taken out of the layout and put back (its style said `display: none` just
+        // before) that is the page itself, holds the box or the log, or is in the log.
+        r.call(
+            "island.eval",
+            json!({"js": "window.__faOut = []; new MutationObserver((rs) => { for (const m of rs) \
+                if ((m.oldValue || '').includes('display: none')) { const t = m.target; \
+                  const log = document.getElementById('log'), box = document.getElementById('input'); \
+                  if (t === document.documentElement || t === document.body || t.contains(log) \
+                    || t.contains(box) || log.contains(t)) window.__faOut.push(t.tagName + '#' + t.id); } }) \
+              .observe(document.documentElement, { subtree: true, attributes: true, \
+                attributeOldValue: true, attributeFilter: ['style'] }); return true;"}),
+        )?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 40")?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        // Scrolled to the middle, then typed in: the box grows (v2's `grow`, its style's height).
+        r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); \
+                l.scrollTop = Math.floor((l.scrollHeight - l.clientHeight) / 2); \
+                const i = document.getElementById('input'); i.focus(); \
+                i.value = 'one\\ntwo\\nthree'; i.setSelectionRange(4, 4); \
+                i.dispatchEvent(new Event('input')); \
+                window.__faTop = l.scrollTop; return l.scrollTop;"}),
+        )?;
+        // Read in a call of its own: chat-compat.js answers a style change a moment after it.
+        let v = r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'), i = document.getElementById('input'); \
+                return JSON.stringify({ out: window.__faOut, focus: document.activeElement === i, \
+                  caret: [i.selectionStart, i.selectionEnd], top: l.scrollTop, was: window.__faTop, \
+                  room: l.scrollHeight - l.clientHeight, height: i.style.height });"}),
+        )?;
+        let seen: Value =
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))?;
+        assert!(
+            seen["room"].as_f64().unwrap_or(0.0) > 100.0,
+            "a log to scroll: {seen}"
+        );
+        assert_ne!(seen["height"], "", "the box was sized: {seen}");
+        assert_eq!(
+            seen["out"],
+            json!([]),
+            "neither the page, the box nor the log taken out of the layout: {seen}"
+        );
+        assert_eq!(seen["focus"], true, "{seen}");
+        assert_eq!(seen["caret"], json!([4, 4]), "{seen}");
+        assert_eq!(
+            seen["top"], seen["was"],
+            "the log stays where it was: {seen}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -6110,7 +6256,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
         drawn(&r, "[team list_chats refused: team_off")
             .map_err(|e| format!("the agent's team tools still open: {e}"))?;
 
-        start(r#"team-call start_agent {"prompt": "yardım"}"#)?;
+        start(r#"team-call start_agent {"account": "claude", "folder": ".", "prompt": "yardım"}"#)?;
         drawn(&r, "[team start_agent: ")?;
         // The helper its agent started is on the team: it may write to that one.
         pick("Konuşabilir: 1 ajan", "Ekibi durdur")?;
@@ -6174,7 +6320,9 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
                .find(b => b.textContent.trim().startsWith('Başlat')); \
              ta.value = {}; ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
              return 'started';",
-            json!(r#"team-call start_agent {"prompt": "yardım"}"#)
+            json!(
+                r#"team-call start_agent {"account": "claude", "folder": ".", "prompt": "yardım"}"#
+            )
         );
         assert_eq!(shell(&js)?, "started");
         r.event("chat_started", after)?;
@@ -8256,7 +8404,7 @@ fn the_settings_switch_keeps_agents_from_starting_agents() {
             n += 1;
             let ask = format!(
                 "team-call start_agent {}",
-                json!({"prompt": format!("{what} {n}")})
+                json!({"account": "claude", "folder": ".", "prompt": format!("{what} {n}")})
             );
             rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
                 .map_err(|e| format!("chat.send: {e}"))?;
@@ -8613,8 +8761,10 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
                 .unwrap_or_default();
             Ok(made["id"].as_str().unwrap_or_default().to_string())
         };
-        let first_dir = s.dir.path().join("team/birinci");
-        let second_dir = s.dir.path().join("team/ikinci");
+        // Each part joined on its own: "team/birinci" is said as `…\team/birinci` on Windows,
+        // and the hub's notice has `…\team\birinci`.
+        let first_dir = s.dir.path().join("team").join("birinci");
+        let second_dir = s.dir.path().join("team").join("ikinci");
         let first = create(&first_dir, "Birinci iş")?;
         let second = create(&second_dir, "İkinci iş")?;
         assert!(!first.is_empty() && !second.is_empty() && first != second);
@@ -14026,6 +14176,204 @@ fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_f
     r.end(steps, "quit");
 }
 
+/// The projects view's detail sets the picked item's agent settings through the real hub
+/// (dvvkc0's `item.set`), into the item's file: "Ajan ayarları" shows the seven (araç, model,
+/// efor, mod, hesap, inceleme modeli, inceleme hesabı), "Varsayılan" where the item writes none,
+/// and opens by a click on them. A model that is not right is refused: the editor stays open
+/// with why in Turkish under the model's field, and nothing is written. A right one, an effort
+/// and the reviewer's model are written, and shown; an effort emptied is taken out
+/// ("Varsayılan" again). Pictures go to `FAUSTIAN_LOOK_DIR` when it
+/// is set (`projects-item-settings-refused.png`, `projects-item-settings.png`).
+#[test]
+fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let read = || {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .replace("\r\n", "\n")
+    };
+    let field = |key: &str| -> Option<String> {
+        read()
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}: ")).map(str::to_string))
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
+        let det = "#root .ajan.fa-pjpage .fa-pj .fa-pj-det";
+        let ed = format!("{det} .fa-pj-setting");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": row, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{row} .nm")}),
+        )?;
+        let wait = |sel: String, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        wait(format!("{det} h2"), "Read only")?;
+        // What the panel shows of each setting.
+        let shown = || {
+            shell(&format!(
+                "return [...document.querySelectorAll('{det} .fa-pj-setgrid dd')].map(d => d.textContent);"
+            ))
+        };
+        wait(format!("{det} .fa-pj-ed-settings"), "Ajan ayarları")?;
+        assert_eq!(shown()?, json!(vec!["Varsayılan"; 7]));
+        let open = || -> Result<(), String> {
+            shell(&format!(
+                "document.querySelector('{det} .fa-pj-ed-settings').scrollIntoView({{block: 'nearest'}}); return true;"
+            ))?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{det} .fa-pj-ed-settings > :first-child")}),
+            )?;
+            wait(ed.clone(), "")?;
+            Ok(())
+        };
+        let typed = |k: &str, text: &str| -> Result<(), String> {
+            // Where a user scrolls to: the editor is taller than the window here.
+            shell(&format!(
+                "document.querySelector('{ed} #fa-pj-set-{k}').scrollIntoView({{block: 'center'}}); return true;"
+            ))?;
+            r.call(
+                "island.type",
+                json!({"island": "shell", "selector": format!("{ed} #fa-pj-set-{k}"), "text": text}),
+            )?;
+            Ok(())
+        };
+        let save = || -> Result<(), String> {
+            shell(&format!(
+                "document.querySelector('{ed} .fa-pj-save').scrollIntoView({{block: 'nearest'}}); return true;"
+            ))?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{ed} .fa-pj-save")}),
+            )?;
+            Ok(())
+        };
+        let closed = || -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector('{ed}') ? null : true;")}),
+            )
+            .map_err(|e| {
+                let note = shell(&format!(
+                    "const n = document.querySelector('{det} .fa-pj-note'); return n ? n.textContent : null;"
+                ))
+                .unwrap_or_default();
+                format!("the editor did not close: {e}; it said {note}")
+            })?;
+            Ok(())
+        };
+
+        // A model that is not right: refused, said under its field; nothing written.
+        let before = read();
+        open()?;
+        typed("model", "gpt-9")?;
+        save()?;
+        wait(
+            format!("{ed} .fa-pj-set-model .fa-pj-fieldnote"),
+            "model \"gpt-9\" bu araçta yok; olabilecekler: fable, opus, sonnet, haiku",
+        )?;
+        let said = shell(&format!(
+            "const m = document.querySelector('{ed} #fa-pj-set-model'); \
+             return [m.value, m.getAttribute('aria-invalid'), \
+               document.querySelector('{ed} [role=alert]').textContent, \
+               document.querySelectorAll('{ed} .fa-pj-fieldnote').length];"
+        ))?;
+        assert_eq!(
+            said,
+            json!([
+                "gpt-9",
+                "true",
+                "Ayarlar kaydedilmedi: uygun olmayanlar alanlarının altında yazıyor.",
+                1
+            ])
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-settings-refused.png")}),
+        )?;
+        assert_eq!(read(), before, "nothing written when refused");
+
+        // A right model, an effort and the reviewer's model: written, and shown.
+        typed("model", "opus")?;
+        typed("effort", "high")?;
+        typed("reviewModel", "haiku")?;
+        save()?;
+        closed()?;
+        wait(format!("{det} .fa-pj-setgrid .fa-pj-set-model"), "opus")?;
+        assert_eq!(
+            (
+                field("model").as_deref(),
+                field("effort").as_deref(),
+                field("reviewModel").as_deref()
+            ),
+            (Some("opus"), Some("high"), Some("haiku"))
+        );
+        assert_eq!(
+            shown()?,
+            json!([
+                "Varsayılan",
+                "opus",
+                "high",
+                "Varsayılan",
+                "Varsayılan",
+                "haiku",
+                "Varsayılan"
+            ])
+        );
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-item-settings.png")}),
+        )?;
+
+        // The effort emptied: taken out of the file, the default again.
+        open()?;
+        typed("effort", "")?;
+        save()?;
+        closed()?;
+        wait(
+            format!("{det} .fa-pj-setgrid .fa-pj-set-effort"),
+            "Varsayılan",
+        )?;
+        assert_eq!(
+            (field("model").as_deref(), field("effort")),
+            (Some("opus"), None)
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's flags and what it waits for through the
 /// real hub (`item.edit`), into the item's file, with v2's words: "Etiketler" written with
 /// commas (the hub keeps them its way: "Risky" is "risky"), and "Neyi Bekliyor…" ticked among
@@ -14746,8 +15094,9 @@ fn the_projects_view_makes_a_project_in_a_folder() {
 /// "Hepsi" says how many drafts the project has over the list; a phase in view says its own,
 /// with v2's "Planı kabul et" (each to do) and "Taslakları sil", which asks first (v2's "…
 /// altındaki bütün taslaklar silinsin mi?"; "İptal" deletes nothing), then deletes each draft
-/// with what is under it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set
-/// (`projects-plan.png`).
+/// with the drafts under it; an item that is no draft under one ("Kept under a draft") moves up
+/// to the phase, not deleted (v3's, not v2's). A picture goes to `FAUSTIAN_LOOK_DIR` when it is
+/// set (`projects-plan.png`).
 #[test]
 fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
     let s = Scratch::new();
@@ -14835,10 +15184,15 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
         click(format!("{plan} .fa-pj-discard"))?;
         click(format!("{plan} .fa-pj-go"))?;
         gone(plan.clone())?;
-        for id in ["pd0001", "pd0002", "pd0004", "pk0003"] {
+        for id in ["pd0001", "pd0002", "pd0004"] {
             assert_eq!(draft(id), None, "{id} deleted");
         }
         assert_eq!(draft("pn0005"), Some(false), "not a draft: kept");
+        let kept = std::fs::read_to_string(items.join("pk0003.md")).unwrap_or_default();
+        assert!(
+            kept.contains("\nparent: pa0001\n"),
+            "not a draft under one: moved up to the phase, not deleted: {kept}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -14848,11 +15202,10 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
 /// `plan.versions`, `plan.saveVersion`, `plan.dropVersion`), as v2's Planla keeps them: Phase A's
 /// drafts are its first version ("1. sürüm"); a draft written meanwhile (as a planner writes
 /// one) makes the second, marked "YENİ" in the list and in "önceki sürümle karşılaştır"; "Geri
-/// al" puts the drafts back as they were in the first, and the second is forgotten. Unlike v2,
-/// an item that is no draft under a draft ("Kept under a draft") is never deleted unasked:
-/// "Geri al" asks first ("İptal" keeps it, on disk); only drafts (Phase B's) go back unasked.
-/// Pictures go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-plan-versions.png`,
-/// `projects-plan-undo-ask.png`).
+/// al" puts the drafts back as they were in the first, and the second is forgotten, unasked as
+/// v2's: an item that is no draft under a draft ("Kept under a draft") is not deleted but moves
+/// up to the phase (v3's, not v2's). Pictures go to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`projects-plan-versions.png`).
 #[test]
 fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
     let s = Scratch::new();
@@ -14960,32 +15313,21 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
             json!({"island": "shell", "path": look.join("projects-plan-versions.png")}),
         )?;
 
-        // "Geri al" would delete "Kept under a draft", no draft: asked first; "İptal" keeps it.
+        // "Geri al", unasked though "Kept under a draft", no draft, is under one: as they were in
+        // the first; the second forgotten; it moves up to the phase.
         let kept = items.join("pk0003.md");
-        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
-        click(format!("{plan} .fa-pj-undo"))?;
-        wait(
-            format!("{plan} .fa-pj-q"),
-            "Geri al, altındaki taslak olmayan 1 işi de siler. Devam edilsin mi?",
-        )?;
-        r.call(
-            "island.snapshot",
-            json!({"island": "shell", "path": look.join("projects-plan-undo-ask.png")}),
-        )?;
-        click(format!("{plan} .fa-pj-no"))?;
-        gone(format!("{plan} .fa-pj-q"))?;
-        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
-        assert!(kept.is_file(), "İptal deletes nothing");
         assert_eq!(drafts(), ["Draft one", "Draft three", "Draft two"]);
-        // Asked and answered: as they were in the first; the second forgotten.
         wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
         click(format!("{plan} .fa-pj-undo"))?;
-        click(format!("{plan} .fa-pj-go"))?;
         wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
         gone(format!("{plan} .fa-pj-undo"))?;
         gone(format!("{pj} tbody tr[data-item=\"pd0009\"]"))?;
         assert_eq!(drafts(), ["Draft one", "Draft two"]);
-        assert!(!kept.exists(), "deleted once asked");
+        let text = std::fs::read_to_string(&kept).unwrap_or_default();
+        assert!(
+            text.contains("\nparent: pa0001\n"),
+            "not a draft under one: moved up, not deleted: {text}"
+        );
 
         // Phase B's: only drafts, gone back unasked (as v2's).
         click(format!("{pj} [data-view=\"phase:pb0001\"]"))?;
@@ -15016,8 +15358,10 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
 /// (dvvkc0's `plan.start`, `review.start`), with v2's words: "Bir ajanla planla" over the list
 /// (the goal's; "Parçala" a phase's in view, which "İptal" closes) asks "Hangi hesap
 /// planlasın?", and "Bir ajana incelet" on a done item asks "Hangi hesap incelesin?" and
-/// whether it may accept or reopen. Each starts its chat, which is shown; the hub keeps it in
-/// the item's runtime entry with its role, and the done item goes to review. Pictures go to
+/// whether it may accept or reopen; an item that writes its own reviewer account
+/// (`reviewAccount`, "Ajan ayarları") has it first, picked, and sent as none (the hub takes the
+/// item's). Each starts its chat, which is shown; the hub keeps it in the item's runtime entry
+/// with its role and account, and the done item goes to review. Pictures go to
 /// `FAUSTIAN_LOOK_DIR` when it is set (`projects-planner.png`, `projects-reviewer.png`).
 #[test]
 fn the_projects_view_starts_an_items_planner_and_reviewer() {
@@ -15175,7 +15519,19 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
         ))?;
         assert_eq!(reviewer, false, "a reviewer for an item to do");
 
-        // A done item's: "Bir ajana incelet", which may decide.
+        // A done item's: "Bir ajana incelet", which may decide; the item writes its own
+        // reviewer account.
+        let item = work.join(".faustian/project/items/pc0001.md");
+        let text = std::fs::read_to_string(&item).unwrap();
+        std::fs::write(
+            &item,
+            text.replacen(
+                "\nstatus: done\n",
+                &format!("\nstatus: done\nreviewAccount: {account}\n"),
+                1,
+            ),
+        )
+        .unwrap();
         let row = format!("{pj} tbody tr[data-item=\"pc0001\"]");
         wait(row.clone(), "Phase C, done")?;
         click(format!("{row} .nm"))?;
@@ -15190,6 +15546,14 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
             "Bu inceleyen kabul edebilsin ya da geri gönderebilsin mi?",
         )?;
         click(format!("{det} .fa-pj-helper input[value=\"yes\"]"))?;
+        wait(
+            format!("{det} .fa-pj-helper select option:first-child"),
+            "Maddenin inceleme hesabı:",
+        )?;
+        let picked = shell(&format!(
+            "return document.querySelector('{det} .fa-pj-helper select').value;"
+        ))?;
+        assert_eq!(picked, "", "the item's own, picked");
         r.call(
             "island.snapshot",
             json!({"island": "shell", "path": look.join("projects-reviewer.png")}),
@@ -15200,8 +15564,12 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
         let reviewer = chats("pc0001");
         assert_eq!(reviewer.len(), 1, "{reviewer:?}");
         assert_eq!(
-            (reviewer[0]["role"].as_str(), &reviewer[0]["mayAccept"]),
-            (Some("reviewer"), &json!(true))
+            (
+                reviewer[0]["role"].as_str(),
+                &reviewer[0]["mayAccept"],
+                reviewer[0]["account"].as_str()
+            ),
+            (Some("reviewer"), &json!(true), Some(account.as_str()))
         );
         assert_eq!(status("pc0001").as_deref(), Some("toReview"));
         Ok(())
@@ -16014,10 +16382,7 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        go_to(&r, "review")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16113,10 +16478,7 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
         drawn(&r, "topla.py:1 — Türünü de yaz")?;
 
         // The review again; Esc on the page (no box being written in) leaves it for the chat.
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        go_to(&r, "review")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16141,7 +16503,8 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
 /// (faustiand's fixture, `crates/faustiand/tests/fixtures/projects`) has the chat in its runtime
 /// file, as `item.start` writes it. The review says the item, its status and its criteria, the
 /// rail counts the file waiting, and "Yeniden aç" needs a comment: with one, the item's file
-/// says reopened and the hub sends the comment to the agent (#853). Set to review again by hand, "Kabul et"
+/// says reopened and the hub sends the comment to the agent (#853); once its agent has answered it
+/// the item runs again, as v2's `turnEnded` sets it. Set to review again by hand, "Kabul et"
 /// accepts it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`review-decide.png`).
 #[test]
 fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
@@ -16204,10 +16567,7 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        go_to(&r, "review")?;
         let page = "#root .ajan.rv.fa-rvpage";
         wait(
             &format!("{page} .rv-cen .aj-ph h1"),
@@ -16261,26 +16621,33 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
              const said = b.textContent; b.click(); return said;"
         ))?;
         assert_eq!(reopen, "Yeniden aç · 1 yorumla");
-        wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
         // The hub sent the comment to the item's chat (#853; the pane sends nothing, its test
         // says): its agent answered it, and the review says nothing of it. The chat's page is
         // read where it is shown: under the review it is hidden, and a hidden page on Windows
-        // does not answer. Then the review again.
+        // does not answer. Then the review again. The answer ends the agent's turn without an
+        // `ITEM:` line, so the reopened item runs again (v2's `turnEnded`). How long the review
+        // says "YENİDEN AÇILDI" is the echo's speed, so the log says it was reopened.
         go_to(&r, "chat")?;
         drawn(&r, "echo: topla.py:1 — Türünü de yaz")?;
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
-        wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
+        go_to(&r, "review")?;
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "ÇALIŞIYOR")?;
         let note = shell(&format!(
             "const n = document.querySelector('{page} .fa-rv-note'); return n ? n.textContent : null;"
         ))?;
         assert_eq!(note, Value::Null, "nothing said of the comment");
-        assert_eq!(field("status").as_deref(), Some("reopened"));
+        assert_eq!(field("status").as_deref(), Some("running"));
         let log =
             std::fs::read_to_string(s.work().join(".faustian/project/items/h7j8k9.log.jsonl"))
                 .unwrap_or_default();
+        let went: Vec<String> = log
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter_map(|e| e["to"].as_str().map(str::to_string))
+            .collect();
+        assert!(
+            went.ends_with(&["reopened".to_string(), "running".to_string()]),
+            "reopened, then running again: {log}"
+        );
         assert!(log.contains("topla.py:1 — Türünü de yaz"), "the log: {log}");
         let buttons_now = shell(&buttons)?;
         assert!(
@@ -16294,7 +16661,7 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 
         // To review again (its agent's word, by hand here): "Kabul et" accepts it.
         let item = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, item.replace("status: reopened", "status: toReview")).unwrap();
+        std::fs::write(&file, item.replace("status: running", "status: toReview")).unwrap();
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "İNCELEMEDE")?;
         let accept = shell(&format!(
             "const b = [...document.querySelectorAll('{page} .decide button')] \
@@ -16319,6 +16686,142 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
             "return document.querySelectorAll('{page} .decide .fa-rv-note').length;"
         ))?;
         assert_eq!(notes, 0, "nothing refused");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The window crossing 960 px while the rail's search has the keyboard (the grid around the rail
+/// laid out anew, as macOS 15's WebKit needs: `ajanlar.js` `regrid`): the search keeps it, its
+/// words and their selection (the rail drawn anew: `columns`), and the rail's list stays where it
+/// was scrolled to, the same chat at its top (the narrow rail's rows are lower), narrowed and
+/// widened again.
+#[test]
+fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_line() {
+    const N: usize = 14;
+    let s = Scratch::new();
+    s.sign_in("claude");
+    std::fs::create_dir_all(s.work()).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        for i in 1..=N {
+            rt.block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": s.work().display().to_string(),
+                    "prompt": format!("ajan {i}")}),
+            ))
+            .map_err(|e| format!("agent.start {i}: {e}"))?;
+        }
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("#root .ajan .inbox .list .it:nth-child({N} of .it)"),
+                "timeout_ms": 60000}),
+        )?;
+        // Every agent done with its answer: the list's order (by the last word) stays as it is.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .list:not(:has(.dot.run))",
+                "timeout_ms": 60000}),
+        )?;
+        let was = r.call("window.place", json!({}))?;
+        // The window at `w` px, the page's width read again until it is the new one, and the
+        // rail drawn for it (its places named only when narrow).
+        let at = |w: f64| -> Result<(), String> {
+            r.call("window.resize", json!({"w": w, "h": 520.0}))?;
+            let narrow = w < 960.0;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "until": format!(
+                    "return Math.abs(innerWidth - {w}) < 1 && document.body.classList.contains('fa-narrowrail') === {narrow};"),
+                    "timeout_ms": 20000}),
+            )
+            .map(|_| ())
+        };
+        // Narrow, the list scrolled to its seventh chat, then the search given the keyboard: the rail is wide
+        // again with no list drawn anew (`fa-railwide`, the grid laid out anew alone).
+        at(900.0)?;
+        let set = shell(
+            "const l = document.querySelector('#root .ajan .inbox .list'); \
+             if (l.scrollHeight <= l.clientHeight + 40) return { short: [l.scrollHeight, l.clientHeight] }; \
+             const seventh = l.querySelectorAll(':scope > .it')[6]; \
+             l.scrollTop += seventh.getBoundingClientRect().top - l.getBoundingClientRect().top; \
+             const atTop = (l) => { const t = l.getBoundingClientRect().top + 4; const r = [...l.children].find((x) => x.getBoundingClientRect().bottom > t); return r ? (r.querySelector('.nm') || r).textContent : null; }; \
+             const top = l.scrollTop; const first = atTop(l); \
+             const i = document.querySelector('#root .ajan .search input'); \
+             i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); \
+             return { top, first, same: l === document.querySelector('#root .ajan .inbox .list'), \
+               wide: document.body.classList.contains('fa-railwide') };",
+        )?;
+        assert_eq!(
+            (&set["same"], &set["wide"]),
+            (&json!(true), &json!(true)),
+            "{set}"
+        );
+        set["top"]
+            .as_f64()
+            .ok_or(format!("the list does not scroll: {set}"))?;
+        // The chat at the list's top (the narrow rail's rows are lower than the wide rail's: the
+        // same row, not the same pixels).
+        let first = set["first"].clone();
+        let now = "const l = document.querySelector('#root .ajan .inbox .list'); \
+            const atTop = (l) => { const t = l.getBoundingClientRect().top + 4; const r = [...l.children].find((x) => x.getBoundingClientRect().bottom > t); return r ? (r.querySelector('.nm') || r).textContent : null; }; \
+            const a = document.activeElement; \
+            return { top: l ? l.scrollTop : null, first: l ? atTop(l) : null, search: !!(a && a.matches('#root .ajan .search input')), \
+              words: a && a.value, sel: a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null, \
+              rail: Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width) };";
+        let check = |at_w: &str, words: &str| -> Result<(), String> {
+            let seen = shell(now)?;
+            assert_eq!(
+                seen["search"], true,
+                "the search keeps the keyboard {at_w}: {seen}"
+            );
+            assert_eq!(seen["words"], words, "and its words {at_w}: {seen}");
+            if !words.is_empty() {
+                assert_eq!(
+                    seen["sel"],
+                    json!([0, 1]),
+                    "and its selection {at_w}: {seen}"
+                );
+            }
+            assert_eq!(
+                seen["first"], first,
+                "the list keeps its scroll, the same chat at its top {at_w}: {seen}"
+            );
+            assert!(
+                seen["top"].as_f64() > Some(0.0),
+                "and it is not at its top {at_w}: {seen}"
+            );
+            assert_eq!(
+                seen["rail"], 240,
+                "the rail is wide with its search in use {at_w}: {seen}"
+            );
+            Ok(())
+        };
+        check("as it is given the keyboard", "")?;
+        // Words typed in the search (every chat still found) and selected, the list where it was.
+        shell(
+            "const top = document.querySelector('#root .ajan .inbox .list').scrollTop; \
+             const i = document.querySelector('#root .ajan .search input'); \
+             i.value = 'a'; i.dispatchEvent(new Event('input', { bubbles: true })); \
+             document.querySelector('#root .ajan .inbox .list').scrollTop = top; \
+             document.activeElement.setSelectionRange(0, 1);",
+        )?;
+        check("with words typed", "a")?;
+        for w in [1000.0, 900.0] {
+            at(w)?;
+            check(&format!("at {w} px"), "a")?;
+        }
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        rt.block_on(hub.close());
         Ok(())
     })();
     r.end(steps, "quit");
@@ -16741,7 +17244,8 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// them, each step laid out well within a frame (16.7 ms; the median of three tries of the
 /// step, as one try may be held up by the machine) and the page doing nothing else as it
 /// scrolls. An agent that starts working while the list is scrolled to its end shows it in its
-/// row in the same turn of the page as the hub's word comes (well within a frame), and the
+/// row in the same turn of the page as the hub's word comes (well within a frame: the median
+/// of three agents, one after the other, as one may be held up by the machine), and the
 /// list stays where it was scrolled to (it is drawn anew for a row's state). Only the rows that
 /// changed are built for it (`FaustianRail.rowsBuilt`): the fifty built anew took longer than
 /// a frame on Linux' CI.
@@ -16839,40 +17343,95 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         // One of them works again while the list is at its end: the hub's word (the shell's
         // state with that chat running) and its row's change are timed in the page, from the
         // page's own receipt of the word. The keyboard is on another row in view (the list's last),
-        // which is not drawn again (the same element after it) and keeps focus.
-        let (chat, name) = agents[N / 2].clone();
-        shell(&format!(
-            "window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
-             const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
-             addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
-               if (window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
-                 {{ window.__st.word = performance.now(); }} }}, true); \
-             let before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; \
-             window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
-               const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
-               if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
-                 window.__st.built = window.FaustianRail.rowsBuilt() - before.built; \
-                 window.__st.changed = [...lines()].filter(([n, t]) => before.lines.get(n) !== t).length; }} \
-               else {{ before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; }} }}); \
-             window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
-             window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
-             window.__kept.focus({{ preventScroll: true }}); \
-             return true;",
-            chat = json!(chat),
-            name = json!(name)
-        ))?;
-        rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
-            .map_err(|e| format!("chat.send: {e}"))?;
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan .inbox .list .it:has(.l3 .dot.run) .nm",
-                "text": name, "timeout_ms": 20000}),
-        )?;
-        let st = shell(
-            "const l = document.querySelector('#root .ajan .inbox .list'); \
-             return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
-               focused: document.activeElement === window.__kept };",
-        )?;
+        // which is not drawn again (the same element after it) and keeps focus. Three of them,
+        // one after the other (each stopped before the next), as the scroll's steps are tried
+        // three times: the median of the
+        // three is held to a frame (one alone is the runner's: on Linux CI the same draw took 5
+        // to 26 ms at a load of 4 to 7), and each of the three is drawn as one row's change.
+        let mut tries = Vec::new();
+        for (k, (chat, name)) in agents[N / 2..N / 2 + 3].iter().cloned().enumerate() {
+            shell(&format!(
+                "if (window.__stObs) {{ window.__stObs.disconnect(); }} \
+                 const tok = {k}; window.__stTok = tok; \
+                 window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
+                 const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
+                 addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
+                   if (window.__stTok === tok && window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
+                     {{ window.__st.word = performance.now(); }} }}, true); \
+                 let before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; \
+                 window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
+                   const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
+                   if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
+                     window.__st.built = window.FaustianRail.rowsBuilt() - before.built; \
+                     window.__st.changed = [...lines()].filter(([n, t]) => before.lines.get(n) !== t).length; }} \
+                   else {{ before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; }} }}); \
+                 window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
+                 window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
+                 window.__kept.focus({{ preventScroll: true }}); \
+                 const lt = document.querySelector('#root .ajan .inbox .list'); \
+                 window.__keptY = window.__kept.getBoundingClientRect().top - lt.getBoundingClientRect().top; \
+                 return true;",
+                chat = json!(chat),
+                name = json!(name)
+            ))?;
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .inbox .list .it:has(.l3 .dot.run) .nm",
+                    "text": name, "timeout_ms": 20000}),
+            )?;
+            let st = shell(
+                "const l = document.querySelector('#root .ajan .inbox .list'); \
+                 return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
+                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, \
+                   keptY: l && window.__kept ? window.__kept.getBoundingClientRect().top - l.getBoundingClientRect().top : null };",
+            )?;
+            eprintln!("state {k}: {st}");
+            let (Some(word), Some(row)) = (st["word"].as_f64(), st["row"].as_f64()) else {
+                return Err(format!("no word or no row change: {st}"));
+            };
+            assert!(row >= word, "the row changed before the hub's word: {st}");
+            // Built in the draw that showed it: its row, and any other whose words changed in that
+            // draw (a time that went from "şimdi" to "1 dk"); none the same as it was (a row that
+            // only moved, as one at work goes to its project's top, is the same row). Counted from
+            // the page's last change before that draw, not from the word's receipt: on Windows the
+            // shell hears the word, and draws it, before a listener the test adds.
+            assert!(
+                st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
+                "rows built for one row's change: {st}"
+            );
+            // The rows in view stay where they were: the kept row (the list's last) where it was in
+            // the list, within a few pixels. A row above that changed its height moves them that
+            // much in WebKit, which keeps the pixel; WebView2's scroll anchoring keeps the rows and
+            // moves the pixel (3 px on Windows' CI).
+            let moved = st["keptY"]
+                .as_f64()
+                .zip(st["keptWas"].as_f64())
+                .map(|(y, was)| (y - was).abs());
+            assert!(
+                moved.is_some_and(|d| d <= 4.0) && st["top"].as_f64() > Some(0.0),
+                "the list stays where it was scrolled to (at its end, {end}): {st}"
+            );
+            assert_eq!(
+                st["kept"], true,
+                "a row that did not change was drawn again: {st}"
+            );
+            assert_eq!(
+                st["focused"], true,
+                "the row with the keyboard lost it: {st}"
+            );
+            tries.push(row - word);
+            // Its turn stopped, and its row no longer at work, before the next one starts: one
+            // row at work at a time, as the first try has it.
+            rt.block_on(hub.call_raw("chat.stop", json!({"chat": chat})))
+                .map_err(|e| format!("chat.stop: {e}"))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .inbox .list:not(:has(.it .l3 .dot.run))",
+                    "timeout_ms": 20000}),
+            )?;
+        }
         shell("window.__stObs.disconnect(); return true;")?;
         rt.block_on(hub.close());
         if let Some(l) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
@@ -16882,40 +17441,369 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 json!({"island": "shell", "path": l.join("fifty-shell.png"), "timeout_ms": 20000}),
             )?;
         }
-        eprintln!("state: {st}");
-        let (word, row) = (st["word"].as_f64(), st["row"].as_f64());
-        let (Some(word), Some(row)) = (word, row) else {
-            return Err(format!("no word or no row change: {st}"));
-        };
+        let mut sorted = tries.clone();
+        sorted.sort_by(f64::total_cmp);
         assert!(
-            row >= word && row - word < 16.7,
-            "the row changed {} ms after the hub's word: {st}",
-            row - word
-        );
-        // Built in the draw that showed it: its row, and any other whose words changed in that
-        // draw (a time that went from "şimdi" to "1 dk"); none the same as it was (a row that
-        // only moved, as one at work goes to its project's top, is the same row). Counted from
-        // the page's last change before that draw, not from the word's receipt: on Windows the
-        // shell hears the word, and draws it, before a listener the test adds.
-        assert!(
-            st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
-            "rows built for one row's change: {st}"
-        );
-        assert_eq!(
-            st["top"], end,
-            "the list stays where it was scrolled to: {st}"
-        );
-        assert_eq!(
-            st["kept"], true,
-            "a row that did not change was drawn again: {st}"
-        );
-        assert_eq!(
-            st["focused"], true,
-            "the row with the keyboard lost it: {st}"
+            sorted[1] < 16.7,
+            "a row changed {} ms after the hub's word (the median of the three, {tries:?})",
+            sorted[1]
         );
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// A question a work item's agent asked (`ITEM: ask`, the item's `runtime.question`, as the hub
+/// writes it) is in Bekleyenler (⌘I) against the real hub: "Bir soru soruyor", the item's title
+/// and the question with its lines. Y answers it "Evet": the row goes, the hub's `item.answer`
+/// gives the answer to the item's chat under the item's title ("▣ …"), and its agent answers.
+/// A second question is answered in its box: "Gönder" stays off while the answer is empty or
+/// over 4000 (its white space around it not counted, as it is sent trimmed), and ⌘↵ sends it; a
+/// third, 4000 with white space around it, ⌘↵ sends too. The item's log has the three answers, no
+/// more. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`pending-question.png`).
+#[test]
+fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        item.replace("draft: true\n", "")
+            .replace("status: todo", "status: running"),
+    )
+    .unwrap();
+    let log = s.work().join(".faustian/project/items/h7j8k9.log.jsonl");
+    let answers = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains("\"kind\":\"answer\""))
+            .count()
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let open = if cfg!(target_os = "macos") {
+        "cmd-i"
+    } else {
+        "ctrl-i"
+    };
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "first")?;
+        drawn(&r, "echo: first")?;
+        // The item's agent works in this chat and asked (as `item.start` and `ITEM: ask` write it).
+        let ask = |text: &str| {
+            let mut rt: Value =
+                serde_json::from_str(&std::fs::read_to_string(&runtime).unwrap()).unwrap();
+            rt["items"]["h7j8k9"] = json!({"machine": "local", "account": "", "worktree": "",
+                "base": "", "chats": [{"sessionId": "", "account": "", "nickname": "Eski ad",
+                "role": "worker", "started": 1, "ended": null, "chat": chat}],
+                "question": {"text": text, "by": chat, "at": 1_700_000_000_000u64},
+                "queued": false, "auto": false});
+            std::fs::write(&runtime, rt.to_string()).unwrap();
+        };
+        ask("Hangi dosyayı okusun?\nİkisi de olur mu?");
+
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} with {text:?}: {e}"))
+        };
+        const ROW: &str = "#root .ajan.fa-wqpage .fa-wq-lb .fa-wq-it";
+        const CARD: &str = "#root .fa-wq .fa-wq-card";
+        let gone = || -> Result<(), String> {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let mut rows = Value::Null;
+            while std::time::Instant::now() < until {
+                rows = shell(&format!(
+                    "return [...document.querySelectorAll('{ROW} .sub')].map(s => s.textContent);"
+                ))?;
+                if rows == json!(["▣ Write the status"]) {
+                    return Ok(());
+                }
+                r.call(
+                    "island.wait_for",
+                    json!({"island": "shell", "selector": "#root .fa-wq", "timeout_ms": 20000}),
+                )?;
+            }
+            Err(format!("the rows left: {rows}"))
+        };
+        r.call("key", json!({"keys": open}))?;
+        wait(ROW, "Bir soru soruyor")?;
+        // Its chat is open: "Sohbeti aç" opens it.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-wq [data-k=\"open\"]:not(:disabled)",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let seen = shell(
+                "return [...document.querySelectorAll('#root .fa-wq [data-k]')].map(b => [b.dataset.k, b.disabled, b.textContent]);",
+            );
+            format!("the chat's button: {e}; {seen:?}")
+        })?;
+        let seen = shell(&format!(
+            "const t = (s) => {{ const e = document.querySelector(s); return e ? e.textContent : null; }}; \
+             const b = (k) => {{ const e = document.querySelector(`{CARD} [data-k=\"${{k}}\"]`); return e ? [e.textContent, e.disabled] : null; }}; \
+             return {{ sub: t('{ROW} .sub'), what: t('{CARD} .fa-wq-what'), why: t('{CARD} .fa-wq-why'), \
+               q: t('{CARD} .fa-wq-q'), qp: document.querySelector('{CARD} .fa-wq-q').tagName, \
+               y: b('y'), n: b('n'), send: b('send'), box: document.querySelector('{CARD} textarea').placeholder, \
+               count: t('#root .ajan .fa-place[data-route=\"pending\"] .fa-count'), \
+               open: document.querySelector('#root .fa-wq [data-k=\"open\"]').disabled, \
+               who: t('#root .fa-wq-who h2') }};"
+        ))?;
+        assert_eq!(
+            seen,
+            json!({"sub": "Sohbet 1 · ▣ Read only: list, overview, item", "open": false,
+                "who": "Sohbet 1",
+                "what": "Bir soru soruyor", "why": "▣ Read only: list, overview, item",
+                "q": "Hangi dosyayı okusun?\nİkisi de olur mu?", "qp": "P",
+                "y": ["EvetY", false], "n": ["HayırN", false],
+                "send": [if cfg!(target_os = "macos") { "Gönder⌘↵" } else { "GönderCtrl↵" }, true],
+                "box": "Cevap yaz…", "count": "2"}),
+            "{seen}"
+        );
+        if let Some(l) = look.as_ref() {
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": l.join("pending-question.png"), "timeout_ms": 20000}),
+            )?;
+        }
+
+        // Y on the list: "Evet". The row goes; the item's chat gets it under the item's title.
+        let after = r.seq()?;
+        shell(
+            "const lb = document.querySelector('#root .fa-wq .fa-wq-lb'); lb.focus(); \
+             lb.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true, cancelable: true })); \
+             return true;",
+        )?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["chat"], &call["error"]),
+            (&json!("item.answer"), &json!(chat), &Value::Null),
+            "{call}"
+        );
+        // Its row went; the fixture's own question ("Which branch?", m0n1p2) is left.
+        gone()?;
+        go_to(&r, "chat")?;
+        drawn(&r, "echo: Evet")?;
+        drawn(&r, "▣ Read only: list, overview, item")?;
+        assert_eq!(answers(), 1);
+
+        // A second question, answered in its box: not empty, not over 4000; ⌘↵ sends it.
+        ask("Testi de yazsın mı?");
+        r.call("key", json!({"keys": open}))?;
+        // The picked one stays the fixture's; this one is picked from the list.
+        wait(ROW, "▣ Read only: list, overview, item")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#fa-wq-q_fixt01_h7j8k9"}),
+        )?;
+        wait(&format!("{CARD} .fa-wq-q"), "Testi de yazsın mı?")?;
+        let send_off = |value: &str| {
+            shell(&format!(
+                "const t = document.querySelector('{CARD} textarea'); t.value = {value}; \
+                 t.dispatchEvent(new Event('input', {{ bubbles: true }})); \
+                 return [document.querySelector('{CARD} [data-k=\"send\"]').disabled, \
+                   (document.querySelector('{CARD} .fa-wq-long') || {{}}).textContent || ''];"
+            ))
+        };
+        assert_eq!(send_off("'   '")?, json!([true, ""]), "empty");
+        assert_eq!(
+            send_off("'x'.repeat(4001)")?,
+            json!([true, "En çok 4000 karakter"]),
+            "too long"
+        );
+        // Its own white space around it is not counted: it is sent trimmed.
+        assert_eq!(
+            send_off("'x'.repeat(4000) + '   '")?,
+            json!([false, ""]),
+            "4000 and spaces"
+        );
+        assert_eq!(
+            send_off("'x'.repeat(4001)")?,
+            json!([true, "En çok 4000 karakter"]),
+            "too long again"
+        );
+        // ⌘↵ with it too long sends nothing (the pane would not either).
+        shell(&format!(
+            "document.querySelector('{CARD} textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }})); return true;"
+        ))?;
+        assert_eq!(send_off("'  Evet, testiyle.  '")?, json!([false, ""]));
+        let after = r.seq()?;
+        shell(&format!(
+            "document.querySelector('{CARD} textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }})); return true;"
+        ))?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["error"]),
+            (&json!("item.answer"), &Value::Null),
+            "{call}"
+        );
+        // Its row went; the fixture's own question ("Which branch?", m0n1p2) is left.
+        gone()?;
+        go_to(&r, "chat")?;
+        drawn(&r, "echo: Evet, testiyle.")?;
+        assert_eq!(answers(), 2, "the two answers, no more");
+        let text = drawn(&r, "echo: Evet, testiyle.")?;
+        assert!(!text.contains("xxxx"), "the long one was not sent");
+
+        // A third: 4000 with white space around it, ⌘↵ sends it (the pane sends it trimmed).
+        ask("Uzun yazsın mı?");
+        r.call("key", json!({"keys": open}))?;
+        wait(ROW, "▣ Read only: list, overview, item")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#fa-wq-q_fixt01_h7j8k9"}),
+        )?;
+        wait(&format!("{CARD} .fa-wq-q"), "Uzun yazsın mı?")?;
+        assert_eq!(
+            send_off("'  ' + 'y'.repeat(4000) + '  \\n'")?,
+            json!([false, ""]),
+            "4000 and white space"
+        );
+        let after = r.seq()?;
+        shell(&format!(
+            "document.querySelector('{CARD} textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }})); return true;"
+        ))?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["error"]),
+            (&json!("item.answer"), &Value::Null),
+            "{call}"
+        );
+        gone()?;
+        assert_eq!(answers(), 3, "the three answers, no more");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A reviewer agent's verdict, its reply's closing `ITEM: verdict: reopen: …` line (dvvkc0's
+/// `review.submit`), against the real hub: its own chat says "İnceleme uygulandı: Geri
+/// gönderildi." (v2's words), the item goes back, and the comment is in the worker's chat as
+/// Faustian's message, labelled "Review → <the worker's nickname>", which its agent answers. The
+/// item's log keeps the review, applied.
+#[test]
+fn the_review_verdict_of_an_items_reviewer_reopens_it_and_its_comment_goes_to_the_worker() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        item.replace("draft: true\n", "")
+            .replace("status: todo", "status: toReview"),
+    )
+    .unwrap();
+    let status = || {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| l.strip_prefix("status: ").map(str::to_string))
+    };
+    let log = s.work().join(".faustian/project/items/h7j8k9.log.jsonl");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let worker = open_chat(&r)?;
+        send(&r, "first")?;
+        drawn(&r, "echo: first")?;
+        let reviewer = open_chat(&r)?;
+        // The item's worker and its reviewer, who may accept or reopen it (as `item.start` and
+        // `review.start` write them).
+        let mut rt: Value =
+            serde_json::from_str(&std::fs::read_to_string(&runtime).unwrap()).unwrap();
+        rt["items"]["h7j8k9"] = json!({"machine": "local", "account": "", "worktree": "",
+            "base": "", "chats": [
+                {"sessionId": "", "account": "", "nickname": "Yapan", "role": "worker",
+                 "started": 1, "ended": null, "chat": worker},
+                {"sessionId": "", "account": "", "nickname": "Bakan", "role": "reviewer",
+                 "started": 2, "ended": null, "chat": reviewer, "mayAccept": true}],
+            "question": null, "queued": false, "auto": false});
+        std::fs::write(&runtime, rt.to_string()).unwrap();
+
+        // The reviewer's reply ends with its verdict.
+        send(
+            &r,
+            "Bak.\nITEM: verdict: reopen: Hata alanın altında görünsün.",
+        )?;
+        drawn(&r, "İnceleme uygulandı: Geri gönderildi.")?;
+
+        // The worker's chat has the comment under its label, and its agent's answer.
+        go_to(&r, "chat")?;
+        let after = r.seq()?;
+        let clicked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const t = [...document.querySelectorAll('#root .ajan .list .it')] \
+                .find((x) => x.querySelector('.nm').textContent === 'Sohbet 1'); \
+              if (!t) return 'none'; t.click(); return 'clicked';"}),
+        )?;
+        assert_eq!(clicked, "clicked");
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"].as_str(), Some(worker.as_str()), "{shown}");
+        drawn(&r, "Review → Yapan")?;
+        drawn(&r, "echo: Hata alanın altında görünsün.")?;
+        // Taken up by its worker: running again once its turn is over (each look a call to the
+        // page, no fixed wait).
+        let until = Instant::now() + Duration::from_secs(20);
+        while status().as_deref() != Some("running") && Instant::now() < until {
+            r.call("island.eval", json!({"js": "return true;"}))?;
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+    assert_eq!(status().as_deref(), Some("running"));
+    let said: Vec<Value> = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let review = said.iter().rfind(|e| e["kind"] == "review").unwrap();
+    assert_eq!(
+        (&review["verdict"], &review["comment"], &review["applied"]),
+        (
+            &json!("reopen"),
+            &json!("Hata alanın altında görünsün."),
+            &json!(true)
+        )
+    );
+    let kinds: Vec<&str> = said.iter().filter_map(|e| e["kind"].as_str()).collect();
+    assert!(
+        kinds.ends_with(&["review", "status", "status"]),
+        "{kinds:?}"
+    );
 }
 
 /// F-PERM (UI-1.21): a permission question is in its chat as a card and in Bekleyenler (⌘I) at

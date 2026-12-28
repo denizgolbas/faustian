@@ -367,7 +367,7 @@ async fn a_chat_started_by_an_auto_approving_chats_agent_asks_its_own_questions(
         .unwrap();
     // The child's first message asks (the stand-in asks for "permission" in it); A's own does
     // not, the word written with a JSON escape there.
-    let text = r#"team-call start_agent {"prompt": "perm\u0069ssion child"}"#.to_string();
+    let text = r#"team-call start_agent {"account": "claude", "folder": ".", "prompt": "perm\u0069ssion child"}"#.to_string();
     send(&app, &a, &text).await;
     let said = answered(&app, &a, &format!("echo: {text}")).await;
     let at = said

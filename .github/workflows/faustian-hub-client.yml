@@ -2,9 +2,11 @@ name: faustian-hub-client
 
 # HUB-11 (item c98tv5): faustian-hub-client's integration test against a hub process it starts on
 # demand (start, call, subscribe, drop the socket, resume with no lost delta; a killed hub started
-# again; failed, hung and never-ready starts), then the mutation self-test: every planted fault
-# in mutants.sh must turn its test red. fmt, clippy and the workspace tests are the ci-pr-fast /
-# ci-pr-full lanes'. macOS only on push to v3 or by hand (the free macOS queue is shared).
+# again; failed, hung and never-ready starts), then the same test against the real faustiand
+# (FAUSTIAN_TEST_HUBD: a delta the real hub lost on a resume is red only there), then the
+# mutation self-test: every planted fault in mutants.sh must turn its test red. fmt, clippy and
+# the workspace tests are the ci-pr-fast / ci-pr-full lanes'. macOS only on push to v3 or by hand
+# (the free macOS queue is shared).
 on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
@@ -15,6 +17,8 @@ on:
       - "crates/faustian-hub-life/**"
       - "crates/faustian-link/**"
       - "crates/faustian-proto/**"
+      # The real hub the test also runs against.
+      - "crates/faustiand/**"
       - ".github/workflows/faustian-hub-client.yml"
   workflow_dispatch:
 
@@ -61,6 +65,16 @@ jobs:
           # The chunk joining this item adds to faustian-link (a shared crate).
           cargo test --locked -p faustian-link --test chunks 2>&1 | tee -a "$RUNNER_TEMP/test.log"
           { echo "### faustian-hub-client on ${{ runner.os }}"; grep -E "^test |test result" "$RUNNER_TEMP/test.log"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: test against the real faustiand
+        # The stand-in's tests again with the real hub (started with FAUSTIAN_TEST_OPS=1, a home
+        # of its own). The one that needs a real agent's answer is left out: no account here.
+        run: |
+          set -o pipefail
+          cargo build --locked -p faustiand --bin faustiand
+          exe=target/debug/faustiand; [ "${{ runner.os }}" = Windows ] && exe=target/debug/faustiand.exe
+          FAUSTIAN_TEST_HUBD="$PWD/$exe" cargo test --locked -p faustian-hub-client --features test-hub-stub --test hub \
+            -- --nocapture --skip the_app_starts_a_chat_and_reads_the_answer_as_it_streams 2>&1 | tee "$RUNNER_TEMP/real.log"
+          { echo "### against the real faustiand on ${{ runner.os }}"; grep -E "^test |test result" "$RUNNER_TEMP/real.log"; } >> "$GITHUB_STEP_SUMMARY"
       - name: mutation self-test
         if: runner.os != 'macOS'
         run: |
@@ -71,10 +85,10 @@ jobs:
         if: always()
         run: |
           if [ "${{ runner.os }}" = Windows ]; then
-            left=$(tasklist //FI "IMAGENAME eq faustian-hubd-stub.exe" //NH | grep -ci faustian-hubd-stub || true)
+            left=$(tasklist //NH | grep -ciE "faustian-hubd-stub|faustiand" || true)
           else
             # pgrep exits 1 when nothing matches; that is the good case, not a failure.
-            left=$({ pgrep -f faustian-hubd-stub || true; } | wc -l | tr -d " ")
+            left=$({ pgrep -f "faustian-hubd-stub|target/debug/faustiand" || true; } | wc -l | tr -d " ")
           fi
           echo "hub processes left: $left"
           if [ "$left" != 0 ]; then echo "::error::the tests left $left hub process(es) running"; exit 1; fi
