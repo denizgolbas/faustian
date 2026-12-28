@@ -333,6 +333,19 @@ impl Hub {
         let made = tokio::task::block_in_place(|| {
             make::for_agent(home.as_deref(), args, &caller, &known, &self.root, may)
         });
+        if let Ok(snap) = &made {
+            // The user hears of it (v2's projectByAgent): the app only, never an agent.
+            let mut data = Map::new();
+            for k in ["title", "folder", "personal"] {
+                data.insert(k.into(), snap.get(k).cloned().unwrap_or(Value::Null));
+            }
+            data.insert(
+                "project".into(),
+                snap.get("id").cloned().unwrap_or(Value::Null),
+            );
+            data.insert("by".into(), json!({"chat": key, "nickname": nickname}));
+            self.events.lock().unwrap().created(data);
+        }
         made.map(Answer::Now).map_err(|e| {
             let detail = e.detail.unwrap_or_default();
             let code = match detail.get("code").and_then(Value::as_str) {
