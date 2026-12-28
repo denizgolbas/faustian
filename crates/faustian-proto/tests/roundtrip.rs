@@ -842,6 +842,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         (&args["label"], &args["last"]),
         (&serde_json::json!("Work"), &serde_json::json!(true))
     );
+    // A turn out of balance: the agent's words, the message again and the free model it lists.
+    let balance: faustian_proto::generated::types::BalanceItem =
+        serde_json::from_value(serde_json::json!({"kind": "balance", "id": "i-b",
+            "state": "ask", "reason": "402 Insufficient Balance", "retry": "go on",
+            "free": {"id": "model", "value": "zen-free", "name": "Zen (free)"}}))
+        .unwrap();
+    assert_eq!(
+        balance.state,
+        Some(faustian_proto::generated::types::BalanceItemState::Ask)
+    );
+    assert_eq!(balance.free.map(|f| f.value), Some("zen-free".into()));
     // What the computer lacks for the agent, one step at a time: its command, or none.
     let lacks: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-3",

@@ -143,13 +143,10 @@ const KINDS: &[(&str, &[Via])] = &[
     // file.list maddesi yok.
     ("machineAccounts", &[Later("machine.")]),
     ("fileList", &[Later("file.list")]),
-    // Item: m9wvsn.
-    (
-        "machineMark",
-        &[Missing(
-            "a chat started from another computer counts its turns with that computer's name",
-        )],
-    ),
+    // A chat started from another computer counts its turns with that computer's name: only a
+    // caller from another computer marks them, and that comes with the computer links. Item:
+    // 2fv6gv (machine.*).
+    ("machineMark", &[Later("machine.")]),
 ];
 
 /// The message types a phone could post in v2 (`POSTABLE`) and where v3 has each.
@@ -165,15 +162,10 @@ const POST: &[(&str, &[Via])] = &[
     ("link", &[Op("reach.set")]),
     ("mcpRefresh", &[Op("chat.mcpRefresh")]),
     ("restart", &[Op("chat.restart")]),
-    // Item: m9wvsn. Words only from what the agent says, else "bilinmiyor" (the limits rule).
-    (
-        "balanceFree",
-        &[Missing("a zero balance: go on with the free model")],
-    ),
-    (
-        "balanceOther",
-        &[Missing("a zero balance: go on with another account")],
-    ),
+    // A balance card (a turn out of balance or credit, in the agent's own words): the free model
+    // the agent lists, or another account (which answers the card).
+    ("balanceFree", &[Op("chat.balanceFree")]),
+    ("balanceOther", &[Op("chat.handover")]),
 ];
 
 /// v2's `POSTABLE`, in its order.

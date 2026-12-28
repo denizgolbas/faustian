@@ -877,7 +877,7 @@ pub struct SigninItem {
     pub state: Option<String>,
 }
 
-/// v2: a paid model ran out of balance; the card offers a free one.
+/// A turn failed for want of balance or credit (v2's card): the agent's own words in reason, the message to send again in retry, and the free model the agent lists (free {id, value, name}) when it offers one. state: ask (the way on is asked), switching (the free model is being set), free (it is on), other (handed to another account). chat.balanceFree answers it with the free model; chat.handover with another account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BalanceItem {
     /// UUID, as today (phones key by it).
@@ -892,13 +892,49 @@ pub struct BalanceItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<BalanceItemState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub free: Option<serde_json::Value>,
+    pub free: Option<BalanceItemFree>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BalanceItemState {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "switching")]
+    Switching,
+    #[serde(rename = "free")]
+    Free,
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl BalanceItemState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BalanceItemState::Ask => "ask",
+            BalanceItemState::Switching => "switching",
+            BalanceItemState::Free => "free",
+            BalanceItemState::Other => "other",
+            BalanceItemState::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BalanceItemFree {
+    pub id: String,
+    pub value: String,
+    pub name: String,
 }
 
 /// items-ui 2 (new). Sent to items-ui 1 readers as a notice with its message.
