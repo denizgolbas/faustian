@@ -237,6 +237,45 @@ html, body {
 #term .xterm {
   height: 100%;
 }
+/* One terminal, or two side by side (the split, ⌘\\): each with its own head while split. */
+.sides {
+  display: flex;
+  height: 100%;
+}
+.side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.side[hidden] {
+  display: none;
+}
+.side + .side {
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.term-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  color: var(--tx-2);
+  font: 500 12px var(--sans);
+}
+.term-h[hidden] {
+  display: none;
+}
+/* The side with the keyboard: its name in the ember line, as the shown tab's. */
+.side.on .term-h b {
+  color: var(--tx-1);
+  box-shadow: inset 0 -2px var(--ember);
+}
+.xt {
+  flex: 1;
+  min-height: 0;
+}
 /* xterm.css paints the area under the last row black; the drawer's ground instead. */
 #term .xterm-viewport {
   background-color: var(--bg-1);
