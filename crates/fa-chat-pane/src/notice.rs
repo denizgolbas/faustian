@@ -1148,6 +1148,17 @@ pub fn reach_closed_in(lang: Lang, why: &str) -> Option<&'static str> {
     })
 }
 
+/// Why a `more_items` card closed with no one's answer, as [`reach_closed_in`] says it, but for
+/// the hub starting again: the agent is told it was refused then (the hub writes `reject_once`),
+/// so the card says "Reddedildi", as it does when no answer came.
+pub fn more_closed_in(lang: Lang, why: &str) -> Option<&'static str> {
+    match (lang, why) {
+        (Lang::Tr, "restart") => Some("Reddedildi (Faustian yeniden başladı)"),
+        (Lang::En, "restart") => Some("Denied (Faustian started again)"),
+        _ => reach_closed_in(lang, why),
+    }
+}
+
 /// The user's reach setting (`reach.get`/`reach.set`'s `reach`) in `lang`.
 pub fn reach_setting_in(lang: Lang, setting: &str) -> Option<&'static str> {
     Some(match (lang, setting) {

@@ -515,7 +515,11 @@ pub fn page_item(item: &Value) -> Value {
         // with no buttons.
         Some(state @ ("expired" | "cancelled")) if reach || more => {
             let by = item["decidedBy"].as_str().unwrap_or("timeout");
-            (Some(json!(crate::reach::closed(lang, state, by))), None)
+            let said = match more {
+                true => crate::more::closed(lang, state, by),
+                false => crate::reach::closed(lang, state, by),
+            };
+            (Some(json!(said)), None)
         }
         Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
         Some(_) => (Some(Value::Null), None),
