@@ -24,7 +24,10 @@ use std::{
 };
 
 use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
-use gtk::{cairo, glib};
+use gtk::{
+    cairo, glib,
+    prelude::{Cast as _, WidgetExt as _},
+};
 use raw_window_handle::RawWindowHandle;
 use s1_bridge::origin::SCHEME;
 use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt as _};
@@ -34,6 +37,11 @@ use wry::{
     raw_window_handle::{
         HandleError, HasWindowHandle, RawWindowHandle as WryRaw, WindowHandle, XlibWindowHandle,
     },
+};
+use x11rb::{
+    connection::Connection as _,
+    protocol::xproto::{ConnectionExt as _, InputFocus},
+    rust_connection::RustConnection,
 };
 
 use crate::{
@@ -218,8 +226,65 @@ fn to_wry(rect: PhysRect) -> Rect {
     }
 }
 
-/// On the island thread.
-fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), String> {
+/// The X connection the keyboard's moves are made on ([`Web::focus`], [`Web::unfocus`],
+/// [`focus_in`]): one of its own, usable from any thread, as the S1 host had. None if the X
+/// server cannot be reached.
+fn x() -> Option<&'static RustConnection> {
+    static X: OnceLock<Option<RustConnection>> = OnceLock::new();
+    X.get_or_init(|| RustConnection::connect(None).ok().map(|(x, _)| x))
+        .as_ref()
+}
+
+/// Gives `window` the X input focus; true if it has it afterwards.
+fn set_focus(window: u32) -> bool {
+    let Some(x) = x() else {
+        return false;
+    };
+    let set = x
+        .set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)
+        .map_err(|e| e.to_string())
+        .and_then(|c| c.check().map_err(|e| e.to_string()));
+    if let Err(e) = set {
+        errln!("fa-island-host: the X input focus was refused: {e}");
+        return false;
+    }
+    x.get_input_focus()
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .is_some_and(|f| f.focus == window)
+}
+
+/// Whether the X input focus is in the GPUI `window`: on it, or on a window inside it (an
+/// island's). GPUI's own "active" is off while an island has it (X tells the window that the
+/// focus went out, to a window inside it), so on Linux this is what says the window is the
+/// active one ([`os_focus`](crate::os_focus)).
+pub fn focus_in(window: &Window) -> bool {
+    let (Ok(parent), Some(x)) = (x_window(window), x()) else {
+        return false;
+    };
+    let Some(mut at) = x
+        .get_input_focus()
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .map(|f| f.focus)
+    else {
+        return false;
+    };
+    // The focus window, then its parents up to the root (a child window is a few deep).
+    for _ in 0..8 {
+        if at == parent {
+            return true;
+        }
+        match x.query_tree(at).ok().and_then(|c| c.reply().ok()) {
+            Some(tree) if tree.parent != x11rb::NONE && at != tree.root => at = tree.parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// On the island thread; the island's X window (wry's container, a child of `parent`).
+fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<u32, String> {
     let start = spec.start.clone();
     let drops = spec.drops.clone();
     PAGES.with(|pages| pages.borrow_mut().insert(id, spec.clone()));
@@ -260,14 +325,25 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
         PAGES.with(|pages| pages.borrow_mut().remove(&id));
         format!("web view: {e}")
     })?;
+    // The web view's GTK window is wry's container X window, a foreign one to GDK.
+    let container = view
+        .webview()
+        .toplevel()
+        .and_then(|top| top.window())
+        .and_then(|w| w.downcast::<gdkx11::X11Window>().ok())
+        .map_or(0, |w| w.xid() as u32);
     VIEWS.with(|v| v.borrow_mut().insert(id, view));
-    Ok(())
+    Ok(container)
 }
 
 /// One island: its web view lives on the island thread, this is its handle.
 pub struct Web {
     id: usize,
     slot: Rc<Slot>,
+    /// The GPUI window's X window.
+    parent: u32,
+    /// The island's own X window (none: 0), which takes the X input focus for its page.
+    container: u32,
 }
 
 impl Web {
@@ -291,14 +367,20 @@ impl Web {
         queue(move || {
             let _ = tx.send(build(id, spec, inbox, parent));
         });
-        rx.recv_timeout(ANSWER)
+        let container = rx
+            .recv_timeout(ANSWER)
             .map_err(|_| anyhow::anyhow!("the island thread did not answer"))?
             .map_err(anyhow::Error::msg)?;
         let slot = Slot::new(move |change| match change {
             Change::Bounds(rect) => queue(move || place(id, rect)),
             Change::Visible(visible) => queue(move || show(id, visible)),
         });
-        Ok(Self { id, slot })
+        Ok(Self {
+            id,
+            slot,
+            parent,
+            container,
+        })
     }
 
     /// The island as an element: the child window follows where this is laid out, and is
@@ -375,6 +457,27 @@ impl Web {
                 None => done(Err("the web view is gone".into())),
             });
         });
+    }
+
+    /// Gives the web view the keyboard: the X input focus to the island's window (keys go to
+    /// the window that has it), and GTK's focus in it to the web view. No WebKit call moves
+    /// the X focus by itself, and a key typed while the GPUI window has it is GPUI's.
+    pub fn focus(&self) {
+        on_view(self.id, |view| {
+            let _ = view.focus();
+        });
+        if self.container == 0 || !set_focus(self.container) {
+            errln!("fa-island-host: the web view did not take the focus");
+        }
+    }
+
+    /// Gives the keyboard back to the GPUI window; true if it has it afterwards.
+    pub fn unfocus(&self) -> bool {
+        let took = set_focus(self.parent);
+        if !took {
+            errln!("fa-island-host: the window did not take the focus back");
+        }
+        took
     }
 
     /// Loads another URL of the island's origin (the navigation rule still applies).

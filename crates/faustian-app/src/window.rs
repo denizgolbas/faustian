@@ -706,7 +706,7 @@ impl AppWindow {
             faustian_app::wake::wake();
             if window.is_window_active() {
                 this.activated();
-                #[cfg(windows)]
+                #[cfg(not(target_os = "macos"))]
                 this.os_focus_owed();
             }
         })

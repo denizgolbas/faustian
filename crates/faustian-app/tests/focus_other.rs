@@ -279,32 +279,34 @@ mod os_keys {
         }
     }
 
-    /// The app's window gets the X input focus, and the pointer leaves it: a key goes to the
-    /// window with the focus, or to a window of its own under the pointer, so with the
-    /// pointer over a page a key would reach the page whatever the focus.
+    /// The pointer leaves the app's window, then the window gets the X input focus. A key
+    /// goes to the window with the focus, or to a window inside it under the pointer; and a
+    /// page under the pointer as the window gets the focus is told it has it too. So the
+    /// pointer is away first: keys reach a page only if the page has the focus.
     pub fn activate() -> Result<(), String> {
         let x = x()?;
         let (w, wx, wy, ww, wh) = app_window(&x)?;
-        x.set_input_focus(InputFocus::PARENT, w, x11rb::CURRENT_TIME)
-            .map_err(err)?
-            .check()
-            .map_err(err)?;
         let screen = &x.setup().roots[0];
         let (sx, sy) = (
             screen.width_in_pixels as i16 - 1,
             screen.height_in_pixels as i16 - 1,
         );
-        if sx < wx + ww as i16 || sy < wy + wh as i16 {
+        let (px, py) = if sx < wx + ww as i16 || sy < wy + wh as i16 {
             if wx < 1 && wy < 1 {
                 return Err(format!("the app's window covers the screen ({ww}x{wh})"));
             }
-            // 6 = MotionNotify, absolute on the root window.
-            x.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, screen.root, 0, 0, 0)
-                .map_err(err)?;
+            (0, 0)
         } else {
-            x.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, screen.root, sx, sy, 0)
-                .map_err(err)?;
-        }
+            (sx, sy)
+        };
+        // 6 = MotionNotify, absolute on the root window.
+        x.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, screen.root, px, py, 0)
+            .map_err(err)?;
+        x.sync().map_err(err)?;
+        x.set_input_focus(InputFocus::PARENT, w, x11rb::CURRENT_TIME)
+            .map_err(err)?
+            .check()
+            .map_err(err)?;
         x.sync().map_err(err)
     }
 
@@ -359,11 +361,9 @@ mod os_keys {
 /// does not get it (`OsFocus`, UI-S1.7).
 ///
 /// Only on a CI runner that allows the window to come to the front (`CI=true`,
-/// `FAUSTIAN_TEST_MAY_ACTIVATE=1`: faustian-app.yml's Windows job); elsewhere it says so and
-/// does nothing, and the app refuses `window.activate`. On Linux (Xvfb, with the variable) it
-/// is red for now: nothing gives a page's web view the X input focus, so the keys stay with
-/// the GPUI window; its CI step comes with that move. There the letters are Latin ones only:
-/// Xvfb's keyboard map has no Turkish letter on a key.
+/// `FAUSTIAN_TEST_MAY_ACTIVATE=1`: faustian-app.yml's Windows and Linux jobs); elsewhere it
+/// says so and does nothing, and the app refuses `window.activate`. On Linux the letters are
+/// Latin ones only: Xvfb's keyboard map has no Turkish letter on a key.
 #[test]
 fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
     #[cfg(windows)]
