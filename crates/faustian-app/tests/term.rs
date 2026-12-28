@@ -44,11 +44,14 @@ const TEXT_JS: &str = "const b = window.faustianTerm.term.buffer.active; const o
      for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
      return out.join('\\n');";
 
-/// What the test watches in the page: every `onData` (what goes to the hub as term.input),
-/// and an attribute that changes each time xterm.js parsed a write, so that a wait on the page
-/// looks again (a hidden page may not draw).
+/// What the test watches in the page: every `onData` (what goes to the hub as term.input) but
+/// the focus reports the program asked for (`ESC[I`, `ESC[O`: ConPTY asks for them on Windows,
+/// and a test's window loses the keyboard), which are neither typing nor an answer; and an
+/// attribute that changes each time xterm.js parsed a write, so that a wait on the page looks
+/// again (a hidden page may not draw).
 const WATCH_JS: &str = "window.__sent = []; \
-     window.faustianTerm.term.onData((d) => window.__sent.push(d)); \
+     window.faustianTerm.term.onData((d) => { \
+       if (d !== '\\x1b[I' && d !== '\\x1b[O') window.__sent.push(d); }); \
      let n = 0; window.faustianTerm.term.onWriteParsed(() => \
        document.documentElement.setAttribute('data-parsed', String(++n))); \
      return true;";
@@ -133,9 +136,9 @@ const SHELL_NAME: &str = if cfg!(windows) { "cmd" } else { "sh" };
 const PROMPT: &str = if cfg!(windows) { ">" } else { "$" };
 
 /// A program that runs until it is stopped and prints back each line typed: `cat`; on Windows
-/// `findstr` matching every line.
+/// PowerShell reading lines (`-NoProfile`: no start file of the machine's).
 const CAT: &str = if cfg!(windows) {
-    r#"%SystemRoot%\System32\findstr.exe "^""#
+    r#"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "while (($l = [Console]::ReadLine()) -ne $null) { $l }""#
 } else {
     "cat"
 };
@@ -230,7 +233,13 @@ fn line(d: &Driven, re: &str) -> Result<String, String> {
             "island.wait_for",
             json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
         )
-        .map_err(|e| format!("waiting for a line {re:?} in the terminal: {e}"))?;
+        .map_err(|e| {
+            let so_far = in_term(d, TEXT_JS).unwrap_or_default();
+            let so_far = so_far.as_str().unwrap_or_default();
+            let tail: Vec<&str> = so_far.lines().filter(|l| !l.trim().is_empty()).collect();
+            let tail = &tail[tail.len().saturating_sub(12)..];
+            format!("waiting for a line {re:?} in the terminal: {e}; it ends {tail:?}")
+        })?;
     Ok(got["text"].as_str().unwrap_or_default().to_string())
 }
 
@@ -753,7 +762,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
-        on_side(d, 1, "\\$")?;
+        on_side(d, 1, &regex_escape(PROMPT))?;
         type_here(d, &plain_tty_line("right"))?;
         let right = tty_of(&on_side(d, 1, "^/dev/")?).ok_or("no tty on the right")?;
 
@@ -1691,7 +1700,7 @@ fn turkish_letters_and_dead_keys_reach_the_program() {
         )?;
         assert_eq!(typed["text"], format!("{before}ışğüöçİé"));
         run(d, after)?;
-        let text = shows(d, "tr:ışğüöçİé:")?;
+        let text = line(d, "^tr:ışğüöçİé:$")?;
         assert!(
             text.lines().any(|l| l == "tr:ışğüöçİé:"),
             "the program printed: {text}"
@@ -2643,19 +2652,25 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
             .as_u64()
             .ok_or("no columns")?;
         let pad = cols.saturating_sub(30).max(1);
-        // cmd.exe: twelve runs of 500, each a first line (`saman`, or from 2000 on its needle)
-        // and 499 more.
+        // On Windows the same lines from PowerShell, at once (cmd.exe's `echo`, one line after
+        // another, is too slow for them), from a file of the test's.
         let fill = if cfg!(windows) {
-            let pad = "0".repeat(pad as usize);
-            let firsts: Vec<String> = (0..12)
-                .map(|k| match k * 500 {
-                    n if n >= 2000 => format!("IGNE-{n}"),
-                    _ => "saman".into(),
-                })
-                .collect();
+            let ps = s.dir.path().join("fill.ps1");
+            std::fs::write(
+                &ps,
+                format!(
+                    "$p = '0' * {pad}\r\n\
+                     $out = foreach ($i in 0..5999) {{ \
+                       $n = if ($i -ge 2000 -and $i % 500 -eq 0) {{ \"IGNE-$i\" }} else {{ 'saman' }}; \
+                       'satir {{0:d5}} {{1}} {{2}}' -f $i, $n, $p }}\r\n\
+                     [Console]::Out.Write(($out -join \"`r`n\") + \"`r`n\")\r\n\
+                     'dolu-bitti'\r\n"
+                ),
+            )
+            .map_err(|e| e.to_string())?;
             format!(
-                "(for %n in ({}) do @(echo satir %n {pad}& for /l %b in (1,1,499) do @echo satir saman {pad})) & echo dolu-bitti",
-                firsts.join(" ")
+                r#"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{}""#,
+                ps.display()
             )
         } else {
             format!(
