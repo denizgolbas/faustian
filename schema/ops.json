@@ -75,6 +75,11 @@
       "exit": 10
     },
     {
+      "code": "V3_OWNS",
+      "word": "v3-owns",
+      "exit": 10
+    },
+    {
       "code": "CONFLICT",
       "word": "conflict",
       "exit": 11

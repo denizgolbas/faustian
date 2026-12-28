@@ -118,14 +118,30 @@ async fn a_window_or_an_old_protocol_gets_bye_protocol() {
     let dir = scratch();
     let root = root_in(dir.path());
     let hub = TestHub::start(&root, opts()).await;
-    for (role, protocol) in [(Role::Window, None), (Role::Cli, Some(2))] {
+    // A v2 window (no protocol, or v2's 3) is told that Faustian 3 owns this data; an old
+    // protocol, in any role, gets PROTOCOL.
+    for (role, protocol, code) in [
+        (Role::Window, None, ErrorCode::V3Owns),
+        (Role::Window, Some(3), ErrorCode::V3Owns),
+        (Role::Cli, Some(2), ErrorCode::Protocol),
+        (Role::Window, Some(2), ErrorCode::Protocol),
+    ] {
         let mut c = Raw::open(&hub.target(), Framing::Ndjson).await;
         c.send(&Raw::hello_msg(role, protocol, "x")).await;
         let got = c.drain().await;
         assert!(
-            matches!(got.as_slice(), [Msg::Bye(b)] if b.code == ErrorCode::Protocol),
+            matches!(got.as_slice(), [Msg::Bye(b)] if b.code == code),
             "{role:?} {protocol:?}: {got:?}"
         );
+        if code == ErrorCode::V3Owns {
+            let [Msg::Bye(b)] = got.as_slice() else {
+                unreachable!()
+            };
+            assert_eq!(
+                b.error.as_deref(),
+                Some("This data is managed by Faustian 3")
+            );
+        }
     }
     // A v2 Link client (no protocol: 3) is served, at protocol 3.
     let mut v2 = Raw::open(&hub.target(), Framing::Ndjson).await;

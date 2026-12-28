@@ -267,6 +267,8 @@ pub enum ErrorCode {
     NoWindow,
     #[serde(rename = "PROTOCOL")]
     Protocol,
+    #[serde(rename = "V3_OWNS")]
+    V3Owns,
     #[serde(rename = "CONFLICT")]
     Conflict,
     #[serde(rename = "LIMIT")]
@@ -311,6 +313,7 @@ impl ErrorCode {
             ErrorCode::Offline => "OFFLINE",
             ErrorCode::NoWindow => "NO_WINDOW",
             ErrorCode::Protocol => "PROTOCOL",
+            ErrorCode::V3Owns => "V3_OWNS",
             ErrorCode::Conflict => "CONFLICT",
             ErrorCode::Limit => "LIMIT",
             ErrorCode::Auth => "AUTH",
