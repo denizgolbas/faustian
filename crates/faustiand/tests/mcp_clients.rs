@@ -31,6 +31,13 @@ fn scratch() -> tempfile::TempDir {
     return tempfile::tempdir().unwrap();
 }
 
+/// [`opts`] for a connection of `role` (the app's own: `Role::Ui`).
+fn as_role(root: &Root, role: faustian_proto::Role) -> HubOpts {
+    let mut o = opts(root);
+    o.link.role = role;
+    o
+}
+
 fn opts(root: &Root) -> HubOpts {
     let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
     o.starter.program = Some(
@@ -120,6 +127,23 @@ fn outside(root: &Root, env: &[(&str, &str)], calls: &[(&str, Value)]) -> Vec<Va
     child.wait().unwrap();
     assert_eq!(answers.len(), calls.len() + 1, "{answers:?}");
     answers[1..].iter().map(|a| a["result"].clone()).collect()
+}
+
+/// What came on `events`, as text. `some`: there must be something, so the first item is waited
+/// for (the hub may hold its pushes back a moment); else what came so far, maybe nothing.
+async fn heard(events: &mut faustian_link::EventStream, some: bool) -> String {
+    let mut said = String::new();
+    if some {
+        let first = tokio::time::timeout(Duration::from_secs(10), events.next())
+            .await
+            .expect("an event within 10 s")
+            .expect("the stream is open");
+        said.push_str(&format!("{first:?}\n"));
+    }
+    while let Some(item) = events.try_next() {
+        said.push_str(&format!("{item:?}\n"));
+    }
+    said
 }
 
 fn names(list: &Value) -> Vec<String> {
@@ -286,11 +310,8 @@ async fn an_outside_client_reads_the_chats_with_its_token_as_its_grants_allow() 
 
     // Seen: noted in clients.json, where its token is not; nor anywhere else in the data root,
     // nor in what the hub said to the app.
-    let mut said = String::new();
-    while let Some(item) = events.try_next() {
-        said.push_str(&format!("{item:?}\n"));
-    }
-    assert!(!said.is_empty(), "the events were read");
+    // Its chat's start was told: something to search.
+    let said = heard(&mut events, true).await;
     for t in [DESK, BLIND, UNKNOWN] {
         assert!(!said.contains(t), "a client's token in the events");
     }
@@ -332,4 +353,263 @@ async fn an_outside_client_reads_the_chats_with_its_token_as_its_grants_allow() 
         text(&gone[0]),
         "Faustian is not running. Open Faustian and try again."
     );
+}
+
+/// The status of `tools/list` posted to the hub's HTTP endpoint at `port` with `token`.
+fn http_status(port: u16, token: &str) -> u16 {
+    use std::io::Read;
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let head = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\n\
+         Authorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body.as_bytes()).unwrap();
+    let mut got = String::new();
+    let _ = s.read_to_string(&mut got);
+    got.split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The port of the hub's HTTP endpoint, once the hub gives it (`hub.status`).
+async fn endpoint(c: &HubClient) -> u16 {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let s = c.call_raw("hub.status", json!({})).await.unwrap();
+            if let Some(p) = s["mcpPort"].as_u64() {
+                return u16::try_from(p).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("the hub's endpoint")
+}
+
+/// A team connection opened with `token` as `faustiand mcp` opens it, and the hub's first answer.
+async fn team_conn(
+    root: &Root,
+    token: &str,
+) -> (
+    tokio::io::BufReader<tokio::io::ReadHalf<faustian_link::transport::BoxIo>>,
+    tokio::io::WriteHalf<faustian_link::transport::BoxIo>,
+    Value,
+) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let address = faustiand::team::address(root.path(), &root.address());
+    let io = faustian_link::transport::Target::from(address)
+        .dial()
+        .await
+        .unwrap()
+        .io;
+    let (r, mut w) = tokio::io::split(io);
+    let mut r = tokio::io::BufReader::new(r);
+    w.write_all(format!("{}\n", json!({"token": token})).as_bytes())
+        .await
+        .unwrap();
+    let mut first = String::new();
+    r.read_line(&mut first).await.unwrap();
+    (r, w, serde_json::from_str(&first).unwrap())
+}
+
+/// The app connects a client (its token given once), changes what it may do and removes it: its
+/// open connection is cut at once, and its token opens nothing after. None of it is anyone
+/// else's to do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_app_connects_changes_and_removes_an_outside_client() {
+    use tokio::io::AsyncBufReadExt;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let cli = HubClient::connect(opts(&root)).await.unwrap();
+    let app = HubClient::connect(as_role(&root, faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+
+    // Not the CLI's, nor any other client's: the app's own connection only.
+    for (op, args) in [
+        ("mcpClients.list", json!({})),
+        ("mcpClients.add", json!({"name": "Desk"})),
+        ("mcpClients.remove", json!({"client": "x"})),
+    ] {
+        let e = cli.call_raw(op, args).await.unwrap_err().to_string();
+        assert!(
+            e.contains("mcp_clients_ui_only") || e.contains("Only the user"),
+            "{op}: {e}"
+        );
+    }
+
+    let added = app
+        .call_raw("mcpClients.add", json!({"name": "  Desk  "}))
+        .await
+        .unwrap();
+    let token = added["token"].as_str().unwrap().to_string();
+    let id = added["id"].as_str().unwrap().to_string();
+    assert!(
+        token.starts_with("fmcp_") && token.len() > 40,
+        "a new token"
+    );
+    assert_eq!(added["name"], "Desk");
+    let file = root.path().join("remote").join("clients.json");
+    let kept = std::fs::read_to_string(&file).unwrap();
+    assert!(!kept.contains(&token), "only its hash is kept");
+    assert!(kept.contains(&hash(&token)));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let a = app.call_raw("mcpClients.add", json!({"name": " "})).await;
+    assert!(a.unwrap_err().to_string().contains("a name is needed"));
+
+    // It reads with its token, as v2's defaults let it.
+    let r = {
+        let (root, token) = (root.clone(), token.clone());
+        tokio::task::spawn_blocking(move || {
+            outside(
+                &root,
+                &[("FAUSTIAN_MCP_TOKEN", &token)],
+                &[("tools/list", json!({})), ("list_chats", json!({}))],
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(names(&r[0]), ["list_chats", "read_chat"]);
+    assert_ne!(r[1]["isError"], true, "{}", text(&r[1]));
+
+    // The list: its grants, when it was seen, never a token or a hash.
+    let list = app.call_raw("mcpClients.list", json!({})).await.unwrap();
+    let row = &list["clients"][0];
+    assert_eq!(row["id"], json!(id));
+    assert_eq!(row["grants"]["read"], true);
+    assert_eq!(row["grants"]["message"], true);
+    assert_eq!(row["grants"]["start"], false);
+    assert!(row["lastSeen"].as_u64().unwrap() > 0, "{row}");
+    assert!(
+        row.get("hash").is_none() && row.get("token").is_none(),
+        "{row}"
+    );
+
+    // Reading taken away: refused at its next call; given back.
+    let changed = app
+        .call_raw(
+            "mcpClients.update",
+            json!({"client": id, "grants": {"read": false}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(changed["grants"]["read"], false);
+    assert_eq!(changed["grants"]["message"], true, "the others stay");
+    let r = {
+        let (root, token) = (root.clone(), token.clone());
+        tokio::task::spawn_blocking(move || {
+            outside(
+                &root,
+                &[("FAUSTIAN_MCP_TOKEN", &token)],
+                &[("list_chats", json!({}))],
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        text(&r[0]),
+        "team_not_allowed: not allowed: chats.list needs the read grant"
+    );
+    app.call_raw(
+        "mcpClients.update",
+        json!({"client": id, "grants": {"read": true}}),
+    )
+    .await
+    .unwrap();
+
+    // Open while it is removed: counted, then cut at once (told first), and nothing after;
+    // over HTTP too.
+    let (mut r, _w, hello) = team_conn(&root, &token).await;
+    assert_eq!(hello["ok"], true, "{hello}");
+    let list = app.call_raw("mcpClients.list", json!({})).await.unwrap();
+    assert_eq!(list["clients"][0]["online"], 1, "{list}");
+    let port = endpoint(&app).await;
+    let http = {
+        let token = token.clone();
+        tokio::task::spawn_blocking(move || http_status(port, &token))
+            .await
+            .unwrap()
+    };
+    assert_eq!(http, 200, "its token opens the endpoint");
+    app.call_raw("mcpClients.remove", json!({"client": id}))
+        .await
+        .unwrap();
+    let mut bye = String::new();
+    tokio::time::timeout(Duration::from_secs(5), r.read_line(&mut bye))
+        .await
+        .expect("cut at once")
+        .unwrap();
+    assert!(bye.contains("team_off"), "{bye}");
+    let mut rest = String::new();
+    let n = tokio::time::timeout(Duration::from_secs(5), r.read_line(&mut rest))
+        .await
+        .expect("closed")
+        .unwrap();
+    assert_eq!(n, 0, "the connection ends: {rest}");
+    let (_, _, again) = team_conn(&root, &token).await;
+    assert!(again["error"].is_object(), "{again}");
+    let http = {
+        let token = token.clone();
+        tokio::task::spawn_blocking(move || http_status(port, &token))
+            .await
+            .unwrap()
+    };
+    assert_eq!(http, 401, "nor the endpoint");
+    assert_eq!(
+        app.call_raw("mcpClients.list", json!({})).await.unwrap()["clients"],
+        json!([])
+    );
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains(&hash(&token))
+    );
+    let r = {
+        let (root, token) = (root.clone(), token.clone());
+        tokio::task::spawn_blocking(move || {
+            outside(
+                &root,
+                &[("FAUSTIAN_MCP_TOKEN", &token)],
+                &[("list_chats", json!({}))],
+            )
+        })
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        text(&r[0]),
+        "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives."
+    );
+    let missing = app
+        .call_raw("mcpClients.remove", json!({"client": id}))
+        .await;
+    assert!(missing.unwrap_err().to_string().contains("no such client"));
+
+    // The token was in the answer that made it and nowhere else: no file, no event.
+    let said = heard(&mut events, false).await;
+    assert!(!said.contains(&token), "the token in the events");
+    let mut all = Vec::new();
+    files(root.path(), &mut all);
+    for (path, body) in &all {
+        assert!(!body.contains(&token), "the token in {path}");
+    }
+    drop(cli);
+    app.call_raw("hub.stop", json!({})).await.unwrap();
 }

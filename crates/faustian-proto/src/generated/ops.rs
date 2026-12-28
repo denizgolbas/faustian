@@ -199,6 +199,115 @@ pub struct EventsUnsubscribeData {
     pub sub: String,
 }
 
+/// `mcpClients.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsListArgs {
+}
+
+/// `mcpClients.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsListData {
+    pub clients: Vec<McpClientsListDataClients>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsListDataClients {
+    pub id: String,
+    pub name: String,
+    pub grants: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<u64>,
+    #[serde(rename = "lastSeen")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<u64>,
+}
+
+/// `mcpClients.add` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsAddArgs {
+    /// What the user calls it (60 characters at most are kept).
+    pub name: String,
+    /// What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grants: Option<McpClientsAddArgsGrants>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsAddArgsGrants {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<bool>,
+    #[serde(rename = "autoChats")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_chats: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<bool>,
+    #[serde(rename = "jobsAdmin")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs_admin: Option<bool>,
+}
+
+/// `mcpClients.add` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsAddData {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+}
+
+/// `mcpClients.update` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsUpdateArgs {
+    /// Its id (mcpClients.list).
+    pub client: String,
+    /// What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added.
+    pub grants: McpClientsUpdateArgsGrants,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsUpdateArgsGrants {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<bool>,
+    #[serde(rename = "autoChats")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_chats: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<bool>,
+    #[serde(rename = "jobsAdmin")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs_admin: Option<bool>,
+}
+
+/// `mcpClients.update` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsUpdateData {
+    pub id: String,
+    pub grants: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `mcpClients.remove` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsRemoveArgs {
+    /// Its id (mcpClients.list).
+    pub client: String,
+}
+
+/// `mcpClients.remove` data.
+pub type McpClientsRemoveData = serde_json::Map<String, serde_json::Value>;
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -3768,6 +3877,90 @@ pub const OPS: &[OpInfo] = &[
         description: "Close a subscription from events.subscribe.",
         args: &[
             ArgInfo { name: "sub", kind: "string", required: true, cli: false, description: "The subscription." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.list",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. The app's own connection only.",
+        args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.add",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        args: &[
+            ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
+            ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.update",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. The app's own connection only.",
+        args: &[
+            ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
+            ArgInfo { name: "grants", kind: "object", required: true, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.remove",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. The app's own connection only.",
+        args: &[
+            ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
         ],
         has_data: true,
     },

@@ -541,6 +541,236 @@
       }
     },
     {
+      "area": "hub",
+      "name": "mcpClients.list",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
+      },
+      "description": "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. The app's own connection only.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "grants": {
+                  "type": "object"
+                },
+                "created": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "lastSeen": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "online": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "grants"
+              ]
+            }
+          }
+        },
+        "required": [
+          "clients"
+        ]
+      }
+    },
+    {
+      "area": "hub",
+      "name": "mcpClients.add",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
+      },
+      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What the user calls it (60 characters at most are kept).",
+            "maxLength": 10000
+          },
+          "grants": {
+            "type": "object",
+            "description": "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added.",
+            "properties": {
+              "read": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "boolean"
+              },
+              "autoChats": {
+                "type": "boolean"
+              },
+              "start": {
+                "type": "boolean"
+              },
+              "permissions": {
+                "type": "boolean"
+              },
+              "jobs": {
+                "type": "boolean"
+              },
+              "jobsAdmin": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "token"
+        ]
+      }
+    },
+    {
+      "area": "hub",
+      "name": "mcpClients.update",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
+      },
+      "description": "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. The app's own connection only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "Its id (mcpClients.list).",
+            "maxLength": 10000
+          },
+          "grants": {
+            "type": "object",
+            "description": "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added.",
+            "properties": {
+              "read": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "boolean"
+              },
+              "autoChats": {
+                "type": "boolean"
+              },
+              "start": {
+                "type": "boolean"
+              },
+              "permissions": {
+                "type": "boolean"
+              },
+              "jobs": {
+                "type": "boolean"
+              },
+              "jobsAdmin": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "client",
+          "grants"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "grants": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "grants"
+        ]
+      }
+    },
+    {
+      "area": "hub",
+      "name": "mcpClients.remove",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
+      },
+      "description": "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. The app's own connection only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "Its id (mcpClients.list).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
       "area": "chats",
       "name": "chats.list",
       "grant": "read",
