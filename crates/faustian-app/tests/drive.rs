@@ -17638,6 +17638,156 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
     r.end(steps, "quit");
 }
 
+/// The window resized: the chat's island is told its new place once, the right one: where the
+/// page has the chat's column when it has gone quiet. No place the page had not laid out yet
+/// goes out first (macOS 15's WebKit and Windows' WebView2 lay a resized page out with its old
+/// viewport height until their next frame: the chat was told a place a frame old, and on macOS
+/// 15 none after it). Taller and shorter, twice each; the time from the resize to the place told
+/// is printed.
+#[test]
+fn a_resize_tells_the_chat_its_new_place_once_and_the_right_one() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        opening_size(&r)?;
+        open_chat(&r)?;
+        let was = r.call("window.place", json!({}))?;
+        // The page's own place for the chat now (compat.js's `slotNow`).
+        let settled = || -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "const s = document.querySelector('#root .ajan.fa-panes .fa-focus > .slot') || document.querySelector('#root .ajan .slot'); const b = s && s.getBoundingClientRect(); return b ? {x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height)} : null;"}),
+            )
+        };
+        let same = |a: &Value, b: &Value| {
+            ["x", "y", "w", "h"]
+                .iter()
+                .all(|k| a[k].as_f64().is_some() && a[k].as_f64() == b[k].as_f64())
+        };
+        let mut wrong = Vec::new();
+        for h in [640.0, 800.0, 640.0, 800.0] {
+            // Nothing comes in for a while: the window and its pages go quiet.
+            std::thread::sleep(std::time::Duration::from_millis(1000)); // sleep-ok: a page goes quiet only as time passes with nothing coming to it
+            let t = r.seq()?;
+            let resized = std::time::Instant::now();
+            r.call("window.resize", json!({"w": 1280.0, "h": h}))?;
+            // Every place told until none comes for a second.
+            let mut told = Vec::new();
+            let mut at = t;
+            while let Ok(got) = r.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 1000}),
+            ) {
+                told.push((
+                    resized.elapsed().as_secs_f64() * 1000.0,
+                    got["event"]["data"]["slot"].clone(),
+                ));
+                at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            }
+            let right = settled()?;
+            assert_eq!(
+                right["h"].as_f64().map(|x| x > 0.0),
+                Some(true),
+                "to {h} px: the page has the chat at {right}"
+            );
+            let times: Vec<String> = told.iter().map(|(ms, _)| format!("{ms:.0}")).collect();
+            eprintln!(
+                "to {h} px: {} told, at {} ms after the resize; the page has it at {right}",
+                told.len(),
+                times.join(", ")
+            );
+            let last = told
+                .last()
+                .map(|(_, s)| s.clone())
+                .ok_or(format!("to {h} px: no place told"))?;
+            if !same(&last, &right) {
+                wrong.push(format!(
+                    "to {h} px: the last place told {last}, the page at {right}"
+                ));
+            }
+            wrong.extend(
+                told[..told.len() - 1]
+                    .iter()
+                    .filter(|(_, s)| !same(s, &right))
+                    .map(|(ms, s)| format!("to {h} px at {ms:.0} ms: {s}, the page at {right}")),
+            );
+        }
+        assert!(
+            wrong.is_empty(),
+            "places told that were not where the page had the chat: {wrong:?}"
+        );
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A page that is not laid out for its viewport after a resize (the check behind the test above,
+/// made to fail by a sheet that keeps its element half as high): the place is told all the same,
+/// as the page has it (a page on screen after half a second of frames; a hidden one, as the
+/// driver's, at once: its timers may wait until something comes to it), and the page counts it
+/// late (`data-late`, and a line on its console), not silently.
+#[test]
+fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        opening_size(&r)?;
+        open_chat(&r)?;
+        let was = r.call("window.place", json!({}))?;
+        let late = || -> Result<u64, String> {
+            let n = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "const v = document.querySelector('body > .fa-viewport'); return v ? Number(v.dataset.late || 0) : -1;"}),
+            )?;
+            n.as_u64().ok_or(format!("no viewport element: {n}"))
+        };
+        let before = late()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const s = new CSSStyleSheet(); s.replaceSync('body > .fa-viewport { height: 50vh !important; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; return true;"}),
+        )?;
+        std::thread::sleep(std::time::Duration::from_millis(1000)); // sleep-ok: a page goes quiet only as time passes with nothing coming to it
+        let t = r.seq()?;
+        let resized = std::time::Instant::now();
+        r.call("window.resize", json!({"w": 1280.0, "h": 640.0}))?;
+        let got = r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": t}, "timeout_ms": 5000}),
+        )?;
+        let ms = resized.elapsed().as_secs_f64() * 1000.0;
+        let told = got["event"]["data"]["slot"].clone();
+        let right = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const s = document.querySelector('#root .ajan.fa-panes .fa-focus > .slot') || document.querySelector('#root .ajan .slot'); const b = s.getBoundingClientRect(); return {x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height)};"}),
+        )?;
+        let now = late()?;
+        eprintln!(
+            "told {told} at {ms:.0} ms after the resize; the page at {right}; late {before} → {now}"
+        );
+        assert!(
+            ["x", "y", "w", "h"]
+                .iter()
+                .all(|k| told[k].as_f64().is_some() && told[k].as_f64() == right[k].as_f64()),
+            "told {told}, the page has the chat at {right}"
+        );
+        let seen = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.visibilityState;"}),
+        )?;
+        assert!(
+            seen != json!("visible") || ms >= 400.0,
+            "told {ms:.0} ms after the resize on a page on screen, before half a second"
+        );
+        assert!(now > before, "not counted late: {before} → {now}");
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
 /// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
 /// as its avatar with its state's dot, and the chat beside it. A click in its search widens it
