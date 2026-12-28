@@ -390,10 +390,11 @@ fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
         os_keys::activate()?;
         // The window says it became the active one (it reads the accounts again).
         d.event("accounts_read", t)?;
-        // The window starts with the title's: a click there would change nothing, and no
-        // focus event would say so. The title owns the keyboard now, or a click gives it.
+        // The keyboard is the title's: where the window starts, which no focus event says
+        // (only a change is one), or a click gives it. A click on the title that has it
+        // changes nothing, and no event would say so either.
         let owners = events(d, "focus", 0)?;
-        let now = owners.last().and_then(|e| e["owner"].as_str());
+        let now = owners.last().map_or(Some("title"), |e| e["owner"].as_str());
         let mut t = if now == Some("title") {
             d.last_seq()?
         } else {
