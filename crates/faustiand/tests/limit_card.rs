@@ -110,6 +110,30 @@ async fn card(c: &HubClient, chat: &str) -> (Value, Value) {
     .unwrap_or_else(|_| panic!("no set_limit card in {chat}"))
 }
 
+/// The `limit_set_by_agent` lines of `chat`: its args, oldest first.
+async fn changed_lines(c: &HubClient, chat: &str) -> Vec<Value> {
+    let p = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "notice" && i["code"] == "limit_set_by_agent")
+        .map(|i| {
+            assert!(
+                i["text"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("This chat's agent changed "),
+                "{i}"
+            );
+            i["args"].clone()
+        })
+        .collect()
+}
+
 /// The last `set_limit` card's item in `chat`, whatever its state.
 async fn last_card(c: &HubClient, chat: &str) -> Value {
     let p = c
@@ -223,6 +247,21 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
         .clone();
     assert_ne!(state, "permission", "the card closed");
 
+    // Each change the agent made is a line in its chat; the denied one is its card alone.
+    assert_eq!(
+        changed_lines(&c, &chat).await,
+        [
+            json!({"key": "ui.fontSize", "class": "neutral", "old": "13 pt", "new": "15 pt",
+                "approval": "none"}),
+            json!({"key": "agents.messagesPerHour", "class": "protective",
+                "old": "30 messages/h", "new": "100 messages/h", "approval": "card"}),
+        ]
+    );
+    assert_eq!(
+        (&last_card(&c, &chat).await["decision"], &g["args"]["key"]),
+        (&json!("reject_once"), &json!("crash.send"))
+    );
+
     // The history: who, from where, how approved; the denied change is no line.
     let line = |id: u64, key: &str, approval: &str, old: Value, new: Value| {
         json!({"id": id, "key": key, "who": "agent", "from": "mcp", "approval": approval,
@@ -266,5 +305,6 @@ async fn an_agents_change_no_one_answers_in_time_is_refused_and_writes_nothing()
     );
     assert_eq!(value(&c, "jobs.dailyTokens").await, 20_000_000);
     assert_eq!(lines(&c).await, Vec::<Value>::new());
+    assert_eq!(changed_lines(&c, &chat).await, Vec::<Value>::new());
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
