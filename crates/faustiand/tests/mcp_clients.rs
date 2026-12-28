@@ -1564,3 +1564,223 @@ async fn an_agent_and_an_outside_client_read_the_limits_with_get_limits() {
     );
     c.call_raw("hub.stop", json!({})).await.unwrap();
 }
+
+/// The open `set_limit` card in `chat`, once it is there.
+async fn limit_card(c: &HubClient, chat: &str) -> Value {
+    let p =
+        page_until(c, chat, |p| {
+            p["items"].as_array().unwrap().iter().any(|i| {
+                i["kind"] == "permission" && i["code"] == "set_limit" && i["state"] == "open"
+            })
+        })
+        .await;
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|i| i["kind"] == "permission" && i["code"] == "set_limit" && i["state"] == "open")
+        .cloned()
+        .unwrap()
+}
+
+/// plan/18 §2: an agent changes a limit with set_limit, with its chat's token: a neutral one at
+/// once; a protective or security one only as the user answers its card in the agent's chat
+/// (allowed: changed; denied: refused, nothing written), each in the agent's words. An outside
+/// client has no such tool, whatever its grants (it has no chat of its own for the card).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_changes_a_limit_with_set_limit_and_an_outside_client_cannot() {
+    const FULL: &str = "7c2e9a4f1b8d3e6a0c5f2b9e4d7a1c8f3b6e0d5a2c9f4b7e1d8a3c6f0b5e2d9a";
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    clients_file(
+        &root,
+        &json!([
+            {"id": "d1", "name": "Desk", "hash": hash(DESK), "created": 1},
+            {"id": "f1", "name": "Full", "hash": hash(FULL), "created": 1,
+                "grants": {"read": true, "message": true, "autoChats": true, "start": true,
+                    "permissions": true, "jobs": true, "jobsAdmin": true}},
+        ]),
+    );
+    // The app's own connection: the only one that answers a card.
+    let c = HubClient::connect(as_role(&root, faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "hello", "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    page_until(&c, &chat, |p| p["meta"]["state"] == "idle").await;
+    let given: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap()).unwrap();
+    let env_of = |name: &str| {
+        given[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    let (token, address) = (
+        env_of("FAUSTIAN_TEAM_TOKEN"),
+        env_of("FAUSTIAN_TEAM_ADDRESS"),
+    );
+
+    let agent = tokio::task::spawn_blocking({
+        let root = root.clone();
+        move || {
+            outside(
+                &root,
+                &[
+                    ("FAUSTIAN_TEAM_TOKEN", &token),
+                    ("FAUSTIAN_TEAM_ADDRESS", &address),
+                ],
+                &[
+                    ("tools/list", json!({})),
+                    ("set_limit", json!({"key": "ui.fontSize", "value": 15})),
+                    ("set_limit", json!({"key": "ui.fontSize", "value": 99})),
+                    ("set_limit", json!({"key": "nope.nothing", "value": 1})),
+                    ("set_limit", json!({"key": "ui.fontSize", "chat": "x"})),
+                    (
+                        "set_limit",
+                        json!({"key": "agents.messagesPerHour", "value": 100}),
+                    ),
+                    (
+                        "set_limit",
+                        json!({"key": "crash.send", "choice": "always"}),
+                    ),
+                ],
+            )
+        }
+    });
+    // The user allows the protective change and denies the security one.
+    let answer =
+        |card: &Value, option: &str| json!({"chat": chat, "item": card["id"], "option": option});
+    let k = limit_card(&c, &chat).await;
+    assert_eq!(k["args"]["key"], "agents.messagesPerHour", "{k}");
+    c.call_raw("permission.answer", answer(&k, "allow"))
+        .await
+        .unwrap();
+    let g = limit_card(&c, &chat).await;
+    assert_eq!(g["args"]["key"], "crash.send", "{g}");
+    c.call_raw("permission.answer", answer(&g, "reject"))
+        .await
+        .unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(60), agent)
+        .await
+        .expect("the agent's calls end")
+        .unwrap();
+
+    assert!(names(&r[0]).contains(&"set_limit".to_string()));
+    let set = r[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "set_limit")
+        .unwrap();
+    assert_eq!(set["inputSchema"]["required"], json!(["key"]));
+    assert_eq!(set["annotations"]["readOnlyHint"], false);
+    assert_eq!(r[1]["structuredContent"]["limit"]["key"], "ui.fontSize");
+    assert_eq!(
+        r[1]["structuredContent"]["limit"]["parts"][0]["value"], 15,
+        "a neutral limit at once: {}",
+        r[1]
+    );
+    for (n, starts) in [
+        (2, "limit_refused: "),
+        (3, "limit_unknown: There is no limit \"nope.nothing\""),
+        (4, "team_bad_args: limits.agentSet: unknown argument chat"),
+        (
+            6,
+            "limit_not_allowed: The user did not let you change crash.send",
+        ),
+    ] {
+        assert_eq!(r[n]["isError"], true, "{n}: {}", r[n]);
+        assert!(text(&r[n]).starts_with(starts), "{n}: {}", text(&r[n]));
+    }
+    assert!(text(&r[2]).contains("9–32 pt"), "{}", text(&r[2]));
+    assert_eq!(
+        r[5]["structuredContent"]["limit"]["parts"][0]["value"], 100,
+        "allowed on the card: {}",
+        r[5]
+    );
+    let value = |key: &'static str| {
+        let c = c.clone();
+        async move {
+            c.call_raw("limits.list", json!({"key": key}))
+                .await
+                .unwrap()["limits"][0]["parts"][0]["value"]
+                .clone()
+        }
+    };
+    assert_eq!(value("ui.fontSize").await, 15);
+    assert_eq!(value("agents.messagesPerHour").await, 100);
+    assert_eq!(value("crash.send").await, 0, "denied: as it was");
+    let lines = c.call_raw("limits.history", json!({})).await.unwrap()["changes"].clone();
+    let said: Vec<(Value, Value, Value, Value)> = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["key"].clone(),
+                l["who"].clone(),
+                l["from"].clone(),
+                l["approval"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                json!("ui.fontSize"),
+                json!("agent"),
+                json!("mcp"),
+                json!("none")
+            ),
+            (
+                json!("agents.messagesPerHour"),
+                json!("agent"),
+                json!("mcp"),
+                json!("card")
+            ),
+        ]
+    );
+
+    // Outside clients: not listed, and refused, with v2's grants or every one.
+    let calls = [
+        ("tools/list", json!({})),
+        ("set_limit", json!({"key": "ui.fontSize", "value": 16})),
+    ];
+    let (desk, full) = tokio::task::spawn_blocking({
+        let root = root.clone();
+        move || {
+            (
+                outside(&root, &[("FAUSTIAN_MCP_TOKEN", DESK)], &calls),
+                outside(&root, &[("FAUSTIAN_MCP_TOKEN", FULL)], &calls),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    for (who, r) in [("Desk", &desk), ("Full", &full)] {
+        assert!(!names(&r[0]).contains(&"set_limit".to_string()), "{who}");
+        assert_eq!(
+            text(&r[1]),
+            "team_not_allowed: not allowed: limits.agentSet needs the control grant",
+            "{who}"
+        );
+    }
+    assert_eq!(value("ui.fontSize").await, 15);
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+}

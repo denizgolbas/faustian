@@ -164,6 +164,20 @@ pub fn tools() -> Value {
         from_ops("items.create"),
         from_ops("items.update"),
         from_ops("limits.list"),
+        team_tool(
+            "limits.agentSet",
+            &["key", "value", "values", "choice"],
+            "Changes a limit Faustian applies (get_limits lists them, each with its class and safe range): its value (a limit of one part), its values (one of parts, in order, or a list) or its choice (by its word). A neutral limit changes at once. A protective or security one changes only once the user allows it on a card in your chat: this call waits for the answer, and when the user denies it or does not answer in 2 minutes it is refused (limit_not_allowed) and nothing changes; ask the user in your reply instead. A value outside its range is refused with the range (limit_refused), never clipped. The answer is the limit's row as it is then.",
+            &[
+                ("key", "The limit's key (get_limits gives them)."),
+                ("value", "The value of a limit of one part, in its unit."),
+                (
+                    "values",
+                    "The values of a limit of more than one part, in its parts' order, or of a list."
+                ),
+                ("choice", "A choice's word, of a limit of choices."),
+            ],
+        ),
     ])
 }
 
@@ -243,6 +257,7 @@ const TABLE_OPS: &[&str] = &[
     "items.create",
     "items.update",
     "limits.list",
+    "limits.agentSet",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -361,8 +376,8 @@ fn agents_words(op: &str) -> Option<&'static str> {
             "The limits Faustian applies (its limit registry): each one's key, class (neutral; \
              protective: spending, quotas, rate limits; security: approvals, file access), its \
              parts with their unit, default, safe range (min, max) or choices, and the value that \
-             applies now, and whether the user set it; or only the one named (key). Only the user \
-             changes them, in Faustian's settings.",
+             applies now, and whether the user set it; or only the one named (key). set_limit \
+             changes one; a protective or security one only once the user allows it.",
         );
     }
     (op == "accounts.list").then_some(
@@ -476,6 +491,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "create_items" => Some("team.createItems"),
         "update_items" => Some("team.updateItems"),
         "get_limits" => Some("team.limits"),
+        "set_limit" => Some("team.setLimit"),
         _ => None,
     }
 }
@@ -942,6 +958,7 @@ mod tests {
     /// | create_project | project.create | projects, `agentGrant` items | yes (while `agentsIf` lets it) |
     /// | create_items, update_items | items.create, items.update | items | yes (as its item lets it) |
     /// | get_limits | limits.list | read | yes (v3's own, plan/18: reading only) |
+    /// | set_limit | limits.agentSet | control, `agentGrant` message | yes (v3's own, plan/18 §2: a protective or security limit on the user's card) |
     /// | list_jobs, run_job, job_history, get_run, cancel_run | jobs.* , runs.* | jobs | yes |
     /// | create_job, update_job | jobs.create, jobs.update | jobsAdmin, `agents: false` | no |
     /// | the 8 browser tools | browser.* | browser | yes (while `agentsIf` lets it) |
@@ -965,6 +982,7 @@ mod tests {
             "create_items",
             "update_items",
             "get_limits",
+            "set_limit",
             "list_machines",
             "list_jobs",
             "run_job",
@@ -1108,6 +1126,25 @@ mod tests {
             bad_args("team.list", &args(json!({"state": 3})))
                 .is_some_and(|w| w.starts_with("chats.list:")),
         );
+        // A limit's change takes limits.set's arguments, and no chat: the agent's own.
+        assert_eq!(
+            bad_args(
+                "team.setLimit",
+                &args(json!({"key": "ui.fontSize", "value": 15}))
+            ),
+            None
+        );
+        assert_eq!(
+            bad_args("team.setLimit", &args(json!({"value": 15}))),
+            Some("limits.agentSet: key is required".into())
+        );
+        assert_eq!(
+            bad_args(
+                "team.setLimit",
+                &args(json!({"key": "ui.fontSize", "value": "big"}))
+            ),
+            Some("limits.agentSet: value must be a whole number".into())
+        );
         // An op no tool has is the op's own business.
         assert_eq!(bad_args("team.stop", &args(json!({"anything": 1}))), None);
     }
@@ -1215,7 +1252,8 @@ mod tests {
                 "create_project",
                 "create_items",
                 "update_items",
-                "get_limits"
+                "get_limits",
+                "set_limit"
             ]
         );
         // A page is v2's, and the hub reads it within the same bounds.

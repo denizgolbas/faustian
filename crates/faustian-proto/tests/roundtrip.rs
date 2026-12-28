@@ -309,7 +309,8 @@ fn limits_list_says_each_limit_with_its_parts() {
 
 /// `limits.set` and `limits.reset` (0zx3k0): the app's and the CLI's (`control`), not agents';
 /// a key with one of a value, values or a choice word; the answer is the row, as `limits.list`
-/// gives it.
+/// gives it. An agent's change is `limits.agentSet` (MCP `set_limit`), with the same arguments
+/// and answer.
 #[test]
 fn limits_set_and_reset_take_a_key_and_give_its_row() {
     for name in ["limits.set", "limits.reset"] {
@@ -319,8 +320,31 @@ fn limits_set_and_reset_take_a_key_and_give_its_row() {
             ("control", "v3", false),
             "{name}"
         );
+        assert_eq!(m.tool, None, "{name}");
     }
-    let ok = |args: serde_json::Value| check_args("limits.set", Some(&args));
+    let m = op("limits.agentSet").unwrap();
+    assert_eq!(
+        (m.grant, m.since, m.agents, m.agent_grant, m.tool),
+        ("control", "v3", true, Some("message"), Some("set_limit"))
+    );
+    assert_eq!(
+        m.args.iter().map(|a| a.name).collect::<Vec<_>>(),
+        op("limits.set")
+            .unwrap()
+            .args
+            .iter()
+            .map(|a| a.name)
+            .collect::<Vec<_>>()
+    );
+    let ok = |args: serde_json::Value| {
+        let set = check_args("limits.set", Some(&args));
+        assert_eq!(
+            check_args("limits.agentSet", Some(&args)),
+            set.replace("limits.set", "limits.agentSet"),
+            "{args}"
+        );
+        set
+    };
     assert_eq!(
         ok(serde_json::json!({"key": "ui.fontSize", "value": 14})),
         ""
@@ -349,7 +373,9 @@ fn limits_set_and_reset_take_a_key_and_give_its_row() {
         "set": true, "parts": [{"unit": "pt", "default": 13, "min": 9, "max": 32, "value": 14}]}});
     same::<LimitsSetData>(&row, "limits.set");
     same::<LimitsResetData>(&row, "limits.reset");
+    same::<LimitsAgentSetData>(&row, "limits.agentSet");
     assert_eq!(check_data("limits.set", Some(&row)), "");
+    assert_eq!(check_data("limits.agentSet", Some(&row)), "");
 }
 
 #[test]
