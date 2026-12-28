@@ -310,3 +310,49 @@ async fn a_hub_that_answers_late_within_the_wait_is_used() {
         "{answer}"
     );
 }
+
+/// No hub at the address (nothing listens: Faustian is not running): the dial fails at once, so
+/// the call is answered at once as the hub not running, never after the wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_hub_at_all_is_said_at_once_as_not_running() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("remote")).unwrap();
+    let address = faustiand::team::address(root.path(), &root.address());
+    let wait = faustiand::mcp::HELLO_WAIT;
+    let (agent, outside) = tokio::task::spawn_blocking({
+        let env = vec![
+            ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+            (
+                "FAUSTIAN_TEAM_ADDRESS",
+                faustiand::team::address_text(&address),
+            ),
+        ];
+        let home = root.path().to_string_lossy().into_owned();
+        move || {
+            (
+                run(&[], &env, &[list_chats()]),
+                run(
+                    &["--home", &home],
+                    &[("FAUSTIAN_MCP_TOKEN", TOKEN.to_string())],
+                    &[list_chats()],
+                ),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    let (answer, at) = &agent[1];
+    assert!(
+        text(answer).starts_with("Faustian's hub is not reachable"),
+        "{answer}"
+    );
+    assert!(*at < wait, "the agent's call waited: {at:?}");
+    let (answer, at) = &outside[1];
+    assert_eq!(
+        text(answer),
+        faustiand::mcp::OUTSIDE_NOT_RUNNING,
+        "{answer}"
+    );
+    assert!(*at < wait, "the outside client's call waited: {at:?}");
+}
