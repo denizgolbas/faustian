@@ -566,6 +566,137 @@ pub fn rollup(
     out
 }
 
+/// Who asks (v2's `caller`): the user, an agent with the item its chat works on and its role
+/// (`worker` when none is said), or a caller of another kind.
+#[derive(Clone, Copy, Debug)]
+pub enum Caller<'a> {
+    User,
+    Agent {
+        item: Option<&'a str>,
+        role: Option<&'a str>,
+        may_accept: bool,
+    },
+    Other,
+}
+
+/// The user's settings the rules read (v2's `faustian.projects.agentsMayCreate`,
+/// `agentsMayClaim`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Settings {
+    pub agents_may_create: bool,
+    pub agents_may_claim: bool,
+}
+
+/// Whether `id` is `ancestor` or lies under it (v2's `isUnder`).
+pub fn is_under(items: &Items, id: &str, ancestor: &str, root: &str) -> bool {
+    id == ancestor || ancestors(items, id, root).iter().any(|a| a == ancestor)
+}
+
+/// v2's `may`: why `caller` may not do `action` to `target`, in v2's words; `""` when it may.
+/// The user may do anything; an agent what its role and its item let it: a planner makes
+/// drafts under the item it plans and changes only those drafts, a reviewer acts on the item it
+/// reviews only, a worker on its own item and its children.
+pub fn may(
+    caller: &Caller,
+    action: &str,
+    target: Option<&Item>,
+    items: &Items,
+    root: &str,
+    settings: Settings,
+) -> String {
+    let (item, role, may_accept) = match *caller {
+        Caller::User => return String::new(),
+        Caller::Other => return "unknown caller".into(),
+        Caller::Agent {
+            item,
+            role,
+            may_accept,
+        } => (
+            item.filter(|i| !i.is_empty()),
+            role.filter(|r| !r.is_empty()).unwrap_or("worker"),
+            may_accept,
+        ),
+    };
+    let own = item.zip(target).is_some_and(|(i, t)| t.id == i);
+    let under = item
+        .zip(target)
+        .is_some_and(|(i, t)| t.id != i && is_under(items, &t.id, i, root));
+    let child_of_own = |t: Option<&Item>| under && t.is_some_and(|t| t.parent.as_deref() == item);
+    let no = |why: &str| -> String {
+        if why.is_empty() {
+            format!(
+                "an agent may not {} here",
+                action.replacen("status.", "set status ", 1)
+            )
+        } else {
+            why.to_string()
+        }
+    };
+    let yes_if = |ok: bool, why: &str| if ok { String::new() } else { no(why) };
+    // Whatever the agent's item and role: only while the user lets agents make projects.
+    if action == "createProject" {
+        return yes_if(
+            settings.agents_may_create,
+            "agents may not create projects (faustian.projects.agentsMayCreate is off)",
+        );
+    }
+    let made = item.is_some() && target.is_some() && (own || under);
+    match role {
+        "planner" => match action {
+            "create" => yes_if(made, "a planner creates items only under the item it plans"),
+            "edit" | "criteria" | "move" | "delete" | "flags" => yes_if(
+                under && target.is_some_and(|t| t.draft),
+                "a planner changes only its own drafts",
+            ),
+            _ => no(""),
+        },
+        "reviewer" => {
+            if !own {
+                return no("a reviewer acts only on the item it reviews");
+            }
+            match action {
+                "flags" | "review" | "attach" => String::new(),
+                "status.accepted" | "status.reopened" => yes_if(
+                    may_accept,
+                    "this reviewer may not accept or reopen; its verdict is a recommendation",
+                ),
+                _ => no(""),
+            }
+        }
+        // A worker on its own item, or an agent with no item.
+        _ => match action {
+            "create" => yes_if(made, "an agent creates items only under its own item"),
+            "editAppend" => yes_if(own, "an agent adds only to its own item's description"),
+            "edit" => no("an agent may only add to its own item's description"),
+            "criteria" => no("an agent may only propose acceptance criteria"),
+            "move" | "delete" => yes_if(
+                child_of_own(target) && target.is_some_and(|t| t.status == "todo"),
+                "an agent moves or deletes only its own children while they are todo",
+            ),
+            "claim" => yes_if(
+                own || settings.agents_may_claim,
+                "agents may not claim items (faustian.projects.agentsMayClaim is off)",
+            ),
+            "status.running" | "status.done" | "status.toReview" => {
+                yes_if(own, "an agent sets the status of its own item only")
+            }
+            "status.accepted" => "an agent can never accept an item".into(),
+            "status.reopened" | "status.todo" => no(""),
+            "status.dropped" => no("an agent may only propose dropping an item"),
+            "flags" => yes_if(
+                own || under,
+                "an agent sets flags on its own item and its children only",
+            ),
+            "attach" => yes_if(own, "an agent attaches results to its own item only"),
+            "start" => yes_if(
+                child_of_own(target),
+                "an agent starts only its own children",
+            ),
+            _ => no(""),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -691,5 +822,70 @@ mod tests {
         assert_eq!(line, Some(3));
         assert_eq!(args["status"], "later");
         assert_eq!(args["valid"].as_array().unwrap().len(), 7);
+    }
+
+    /// v2's own `may` on every caller, action and item of a small tree (may/may-golden.json,
+    /// written by may/may-golden.js from v2): the same answer, word for word.
+    #[test]
+    fn may_answers_as_v2s_may() {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/projects/may/may-golden.json"
+        ))
+        .expect("may-golden.json");
+        let g: Value = serde_json::from_str(&text).unwrap();
+        let root = g["root"].as_str().unwrap();
+        let mut items = Items::new();
+        for t in g["tree"].as_array().unwrap() {
+            let id = t["id"].as_str().unwrap();
+            let parent = t["parent"]
+                .as_str()
+                .map_or(String::new(), |p| format!("parent: {p}\n"));
+            let text = format!(
+                "---\nid: {id}\n{parent}title: {id}\nstatus: {}\ndraft: {}\n---\n",
+                t["status"].as_str().unwrap(),
+                t["draft"]
+            );
+            let e = read_item(&text, id, "", "");
+            assert!(e.item().is_some(), "{text}");
+            items.insert(id.to_string(), e);
+        }
+        let callers: Vec<Caller> = g["callers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| match c["kind"].as_str().unwrap() {
+                "user" => Caller::User,
+                "agent" => Caller::Agent {
+                    item: c["item"].as_str(),
+                    role: c["role"].as_str(),
+                    may_accept: c["mayAccept"] == true,
+                },
+                _ => Caller::Other,
+            })
+            .collect();
+        let settings: Vec<Settings> = g["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| Settings {
+                agents_may_create: s["agentsMayCreate"] == true,
+                agents_may_claim: s["agentsMayClaim"] == true,
+            })
+            .collect();
+        let cases = g["cases"].as_array().unwrap();
+        assert!(cases.len() > 2000);
+        let mut wrong = Vec::new();
+        for c in cases {
+            let caller = &callers[c[0].as_u64().unwrap() as usize];
+            let action = c[1].as_str().unwrap();
+            let target = c[2].as_str().map(|t| items[t].item().unwrap());
+            let set = settings[c[3].as_u64().unwrap() as usize];
+            let got = may(caller, action, target, &items, root, set);
+            if got != c[4].as_str().unwrap() {
+                wrong.push(format!("{c}: v3 says {got:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "differs from v2:\n{}", wrong.join("\n"));
     }
 }
