@@ -1293,15 +1293,18 @@ fn limit_part_tr(part: &Value) -> Option<String> {
 }
 
 /// A `limit_set_by_agent` line in `lang`: this chat's agent changed the limit `key` (its `label`
-/// when the hub names it) from `old` to `new`, and why at once or not: the user allowed it on
-/// its card (`approval: "card"`), a neutral limit (`class`), else a tighter value. None in
-/// English (the hub's line is English), and with a part missing or not known.
+/// when the hub names it) from `old` to `new` (in Turkish from `oldParts`/`newParts`, as the
+/// card says them, else the hub's words), and why at once or not: the user allowed it on its
+/// card (`approval: "card"`), a neutral limit (`class`), else a tighter value. None in English
+/// (the hub's line is English), and with a part missing or not known.
 fn limit_set_line(lang: Lang, args: &Value) -> Option<String> {
     if lang == Lang::En {
         return None;
     }
     let s = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
     let (old, new) = (s("old")?, s("new")?);
+    let old = limit_value_in(lang, &args["oldParts"]).unwrap_or_else(|| old.to_string());
+    let new = limit_value_in(lang, &args["newParts"]).unwrap_or_else(|| new.to_string());
     let key = s("label").or(s("key"))?;
     let how = match (s("approval")?, s("class")?) {
         ("card", "neutral" | "protective" | "security") => "kartında sen izin verdin",
@@ -1540,6 +1543,28 @@ mod tests {
         assert_eq!(
             words_in(Lang::En, "limit_set_by_agent", &line("neutral", "none")),
             None
+        );
+        // Its values from their parts, as its card says them; a part not known here keeps the
+        // hub's words for that value only.
+        let mut parts = line("protective", "none");
+        parts["old"] = "no limit".into();
+        parts["new"] = "30 messages/h".into();
+        parts["oldParts"] = json!([{"unit": "no_limit"}]);
+        parts["newParts"] = json!([{"n": 30, "unit": "messages_per_hour"}]);
+        assert_eq!(
+            tr(&parts).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: sınır yok → 30 mesaj/sa (daha \
+                 sıkı bir değer, hemen uygulandı)."
+            )
+        );
+        parts["newParts"] = json!([{"n": 30, "unit": "parsecs"}]);
+        assert_eq!(
+            tr(&parts).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: sınır yok → 30 messages/h \
+                 (daha sıkı bir değer, hemen uygulandı)."
+            )
         );
         assert_eq!(tr(&line("neutral", "else")), None);
         assert_eq!(tr(&line("else", "none")), None);
