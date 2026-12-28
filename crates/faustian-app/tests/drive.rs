@@ -18534,10 +18534,25 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  window.__kept.focus({{ preventScroll: true }}); \
                  const lt = document.querySelector('#root .ajan .inbox .list'); \
                  window.__keptY = window.__kept.getBoundingClientRect().top - lt.getBoundingClientRect().top; \
+                 window.__keptTop = lt.scrollTop; window.__keptAt = null; \
                  return true;",
                 chat = json!(chat),
                 name = json!(name)
             ))?;
+            // The list settled before the state is sent: the kept row and the list's scroll where
+            // they are for 200 ms, and read then (Windows' CI once read them while the list was
+            // still 74 px longer, its scroll beyond the end it was then clipped to).
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "timeout_ms": 10000, "until":
+                    "const l = document.querySelector('#root .ajan .inbox .list'), k = window.__kept; \
+                     if (!l || !k) return null; \
+                     const y = k.getBoundingClientRect().top - l.getBoundingClientRect().top, top = l.scrollTop, now = performance.now(); \
+                     const at = window.__keptAt; \
+                     if (!at || at[0] !== y || at[1] !== top) { window.__keptAt = [y, top, now]; return null; } \
+                     if (now - at[2] < 200) return null; \
+                     window.__keptY = y; window.__keptTop = top; return true;"}),
+            )?;
             rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
                 .map_err(|e| format!("chat.send: {e}"))?;
             r.call(
@@ -18548,7 +18563,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             let st = shell(
                 "const l = document.querySelector('#root .ajan .inbox .list'); \
                  return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
-                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, \
+                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, topWas: window.__keptTop, \
                    keptY: l && window.__kept ? window.__kept.getBoundingClientRect().top - l.getBoundingClientRect().top : null };",
             )?;
             eprintln!("state {k}: {st}");
