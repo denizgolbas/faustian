@@ -777,6 +777,56 @@ fn a_reach_question_is_said_in_the_users_words() {
     assert_eq!(card["title"], "Chat 1 wants to send this chat a message");
 }
 
+/// dvvkc0's more-items question (`code: "more_items"`, fa_chat_pane::more) as the card draws it:
+/// what the agent wants as its head in v2's words, its answers ("İzin Ver", "Reddet"), the
+/// chosen one once answered, and the reach card's line when no one answered.
+#[test]
+fn a_more_items_question_is_said_in_the_users_words() {
+    use fa_chat_pane::pane::page_item;
+    let ask = json!({ "id": "m1", "n": 1, "rev": 0, "kind": "permission", "code": "more_items",
+        "title": "Uşak 1 wants to change 60 work items in one go. Allow?",
+        "args": { "what": "call", "count": 60, "most": 50, "fromName": "Uşak 1" },
+        "options": [
+            { "id": "allow", "name": "Allow", "kind": "allow_once" },
+            { "id": "reject", "name": "Deny", "kind": "reject_once" }
+        ],
+        "state": "open" });
+    let card = page_item(&ask);
+    assert_eq!(
+        card["ask"],
+        "Uşak 1, tek seferde 60 iş kalemini değiştirmek istiyor. İzin verilsin mi?"
+    );
+    assert_eq!(card["title"], "", "the hub's English title is not said");
+    assert!(card["decision"].is_null(), "open: the buttons");
+    let labels: Vec<&Value> = card["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| &o["label"])
+        .collect();
+    assert_eq!(labels, [&json!("İzin Ver"), &json!("Reddet")]);
+    assert!(card.get("openFrom").is_none(), "its own chat asks");
+
+    let mut answered = ask.clone();
+    answered["state"] = "decided".into();
+    answered["chosenId"] = "reject".into();
+    assert_eq!(page_item(&answered)["decision"], "Reddet");
+    let mut late = ask.clone();
+    late["state"] = "expired".into();
+    late["decidedBy"] = "timeout".into();
+    assert_eq!(page_item(&late)["decision"], "Reddedildi (cevap gelmedi)");
+
+    // Args not known here: the hub's title stays.
+    let mut other = ask.clone();
+    other["args"]["what"] = "else".into();
+    let card = page_item(&other);
+    assert!(card.get("ask").is_none());
+    assert_eq!(
+        card["title"],
+        "Uşak 1 wants to change 60 work items in one go. Allow?"
+    );
+}
+
 /// A frozen island: once the page is gone the pane keeps the chat (deltas into the model)
 /// and posts nothing; the next page's `sys.ready` gets it all in one full update, with no new
 /// subscription; an earlier page the old page asked for is dropped.

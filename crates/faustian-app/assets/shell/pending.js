@@ -2,7 +2,7 @@
 // the open chats wait on, oldest first, in a list (a listbox), and the one picked beside it with
 // its chat, what it would do and its answers. The data is the pane's `areaData.pending`
 // (fa-shell-pane `pending_of`: each `{chat, name, project, item, title, detail, toolKind,
-// askedAt, options, writing, error}`), built from the hub's chat rows, so an answer given on the
+// askedAt, options, code, writing, error}`), built from the hub's chat rows, so an answer given on the
 // chat's own card takes the row away here too, and one given here (`pendingDecide {chat, item,
 // option}`, the hub's `permission.answer`) closes the card there.
 //
@@ -175,8 +175,11 @@
       }
       return b;
     };
-    acts.append(act('y', W.once, 'primary', ['allow_once']), act('a', q.toolKind === 'execute' ? W.alwaysCmd : W.always, '', [], true),
-      act('n', W.reject, 'ghost', ['reject_once', 'reject_always']), act('s', W.ask, 'ghost', [], true));
+    // A hub card's (`code`: reach_ask, more_items) answers say what they do in their own words
+    // ("1 saat izin ver"), as on the chat's card; an agent's question, design/'s.
+    const said = (kinds, words) => (q.code && (optionOf(q, kinds) || {}).name) || words;
+    acts.append(act('y', said(['allow_once'], W.once), 'primary', ['allow_once']), act('a', q.toolKind === 'execute' ? W.alwaysCmd : W.always, '', [], true),
+      act('n', said(['reject_once', 'reject_always'], W.reject), 'ghost', ['reject_once', 'reject_always']), act('s', W.ask, 'ghost', [], true));
     card.append(acts);
     const note = el('p', `fa-wq-note${q.error ? ' err' : ''}`);
     note.setAttribute('role', q.error ? 'alert' : 'status');

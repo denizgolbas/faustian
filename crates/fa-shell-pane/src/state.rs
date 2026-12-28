@@ -439,7 +439,8 @@ pub struct PendingView {
 
 /// The permission questions the open chats wait on, as Bekleyenler lists them, oldest first:
 /// each one's chat (`chat`, `name`, `project`), the question (`item`, `title`, `detail`,
-/// `toolKind`, `askedAt`, `options`), whether its answer is on its way (`writing`) and why the
+/// `toolKind`, `askedAt`, `options`; a hub card's `code` too, its title and option names in the
+/// user's words), whether its answer is on its way (`writing`) and why the
 /// last answer to it was refused (`error`). A row whose question has no option to answer with
 /// is not listed.
 pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
@@ -448,11 +449,28 @@ pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
         .filter_map(|c| {
             let p = &c["permission"];
             let item = p["item"].as_str().filter(|i| !i.is_empty())?;
+            // A card of the hub's own (`reach_ask`, `more_items`): its question and answers in
+            // the user's words, as the chat's card says them (fa-chat-pane's notice words); the
+            // hub's English title and names when they are not known there.
+            let code = p["code"]
+                .as_str()
+                .filter(|c| matches!(*c, "reach_ask" | "more_items"))
+                .unwrap_or("");
+            let lang = language();
+            let title = Some(code)
+                .filter(|c| !c.is_empty())
+                .and_then(|c| fa_chat_pane::notice::words_in(lang, c, &p["args"]))
+                .map_or_else(|| p["title"].clone(), Value::from);
             let options: Vec<Value> = p["options"]
                 .as_array()?
                 .iter()
                 .filter(|o| o["id"].is_string() && o["kind"].is_string())
-                .map(|o| json!({"id": o["id"], "name": o["name"], "kind": o["kind"]}))
+                .map(|o| {
+                    let kind = o["kind"].as_str().unwrap_or("");
+                    let name = fa_chat_pane::notice::reach_option_in(lang, code, kind)
+                        .map_or_else(|| o["name"].clone(), Value::from);
+                    json!({"id": o["id"], "name": name, "kind": o["kind"]})
+                })
                 .collect();
             if options.is_empty() {
                 return None;
@@ -462,12 +480,16 @@ pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
                 .as_ref()
                 .filter(|n| n["item"] == item)
                 .map_or(Value::Null, |n| n["error"].clone());
-            Some(json!({
+            let mut row = json!({
                 "chat": c["key"], "name": c["nickname"], "project": c["project"],
-                "item": item, "title": p["title"], "detail": p["detail"],
+                "item": item, "title": title, "detail": p["detail"],
                 "toolKind": p["toolKind"], "askedAt": p["askedAt"], "options": options,
                 "writing": view.writing.iter().any(|w| w == item), "error": error,
-            }))
+            });
+            if !code.is_empty() {
+                row["code"] = json!(code);
+            }
+            Some(row)
         })
         .collect();
     list.sort_by_key(|q| q["askedAt"].as_u64().unwrap_or(u64::MAX));

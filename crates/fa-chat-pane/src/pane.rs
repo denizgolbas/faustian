@@ -445,7 +445,14 @@ pub fn page_item(item: &Value) -> Value {
     // b3's reach question ([`crate::reach`]): its head, what with and its answers in the user's
     // words; the hub's English title only when its `op` is not known here.
     let reach = item["code"] == crate::reach::CODE;
+    // dvvkc0's more-items question ([`crate::more`]) is drawn as that card: its head and its
+    // answers in the user's words, and the reach card's line when no one answered.
+    let more = item["code"] == crate::more::CODE;
     let lang = outcome::language();
+    if more && let Some(ask) = crate::more::ask(lang, &item["args"]) {
+        out.insert("ask".into(), json!(ask));
+        out.insert("title".into(), json!(""));
+    }
     if reach {
         if let Some(ask) = crate::reach::ask(lang, &item["args"]) {
             out.insert("ask".into(), json!(ask));
@@ -471,7 +478,12 @@ pub fn page_item(item: &Value) -> Value {
             o.insert("label".into(), name);
         }
         let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
-        if let Some(words) = reach.then(|| crate::reach::answer(lang, kind)).flatten() {
+        let words = match (reach, more) {
+            (true, _) => crate::reach::answer(lang, kind),
+            (_, true) => crate::more::answer(lang, kind),
+            _ => None,
+        };
+        if let Some(words) = words {
             o.insert("label".into(), json!(words));
             o.remove("key");
             continue;
@@ -501,7 +513,7 @@ pub fn page_item(item: &Value) -> Value {
         }
         // A reach question no one answered, or one whose chat was closed: why it is closed,
         // with no buttons.
-        Some(state @ ("expired" | "cancelled")) if reach => {
+        Some(state @ ("expired" | "cancelled")) if reach || more => {
             let by = item["decidedBy"].as_str().unwrap_or("timeout");
             (Some(json!(crate::reach::closed(lang, state, by))), None)
         }

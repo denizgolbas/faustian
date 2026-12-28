@@ -36,6 +36,7 @@
 pub mod attach;
 pub mod drafts;
 pub mod model;
+pub mod more;
 pub mod notice;
 pub mod outcome;
 pub mod page;

@@ -700,6 +700,12 @@ pub fn words_at(
     if code == "reach_ask" {
         return reach_asks(lang, args);
     }
+    // The card of an agent that would make or change more work items than it may (dvvkc0's
+    // `more_items {what, count, most, fromName}`, a permission item): v2's words
+    // (`mcpMoreItemsCall`, `mcpMoreItemsChat`). Its options are [`reach_option_in`]'s too.
+    if code == "more_items" {
+        return more_items_asks(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -1072,10 +1078,46 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
     })
 }
 
+/// A `more_items` card's question in `lang`: the agent (`fromName`) would change `count` items
+/// in one call (`what: "call"`), or reach `count` items made in its chat (`"chat"`). v2's
+/// words. None with no name, count or a `what` not known.
+fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
+    let name = args["fromName"].as_str().filter(|n| !n.is_empty())?;
+    let count = args["count"].as_u64()?;
+    Some(match (lang, args["what"].as_str()?) {
+        (Lang::Tr, "call") => {
+            format!(
+                "{name}, tek seferde {count} iş kalemini değiştirmek istiyor. İzin verilsin mi?"
+            )
+        }
+        (Lang::Tr, "chat") => format!(
+            "{name}, bu sohbette oluşturduğu iş kalemlerini {count} yapmak üzere. Daha fazla \
+             oluştursun mu?"
+        ),
+        (Lang::En, "call") => {
+            format!("{name} wants to change {count} work items in one go. Allow?")
+        }
+        (Lang::En, "chat") => format!(
+            "{name} is about to reach {count} work items created in this chat. Let it create more?"
+        ),
+        _ => return None,
+    })
+}
+
 /// A card's option in `lang`, by its code and the option's `kind`; `None` for one this pane
 /// does not know (the hub's `name` is said then). A `reach_ask` card's "Allow" lets the two
-/// reach each other for an hour, so it says so.
+/// reach each other for an hour, so it says so; a `more_items` card's are v2's
+/// (`mcpReachAllow`, `mcpReachDeny`).
 pub fn reach_option_in(lang: Lang, code: &str, kind: &str) -> Option<&'static str> {
+    if code == "more_items" {
+        return Some(match (lang, kind) {
+            (Lang::Tr, "allow_once") => "İzin Ver",
+            (Lang::Tr, "reject_once") => "Reddet",
+            (Lang::En, "allow_once") => "Allow",
+            (Lang::En, "reject_once") => "Deny",
+            _ => return None,
+        });
+    }
     if code != "reach_ask" {
         return None;
     }

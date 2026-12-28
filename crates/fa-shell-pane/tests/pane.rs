@@ -971,6 +971,66 @@ fn asking(key: &str, item: &str, at: u64) -> Value {
     c
 }
 
+/// A card of the hub's own (`reach_ask`, `more_items`) is listed in the user's words, as the
+/// chat's card says it: its question for the hub's English title and its answers' names
+/// ("İzin Ver", "1 saat izin ver"); one whose args are not known keeps the hub's.
+#[test]
+fn bekleyenler_says_a_hub_cards_question_in_the_users_words() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let mut more = asking("hub:4", "q-more", 1_000);
+    more["permission"] = json!({"title": "Uşak 1 wants to change 60 work items in one go. Allow?",
+        "item": "q-more", "askedAt": 1_000, "detail": "", "code": "more_items",
+        "args": {"what": "call", "count": 60, "most": 50, "fromName": "Uşak 1"},
+        "options": [{"id": "allow", "name": "Allow", "kind": "allow_once"},
+            {"id": "reject", "name": "Deny", "kind": "reject_once"}]});
+    let mut reach = asking("hub:5", "q-reach", 2_000);
+    reach["permission"] = json!({"title": "Chat 1 wants to read this chat's messages",
+        "item": "q-reach", "askedAt": 2_000, "detail": "", "code": "reach_ask",
+        "args": {"from": "w:c9", "fromName": "Sohbet 1", "op": "read"},
+        "options": [{"id": "allow_hour", "name": "Allow for an hour", "kind": "allow_once"},
+            {"id": "reject", "name": "Deny", "kind": "reject_once"}]});
+    let mut odd = asking("hub:6", "q-odd", 3_000);
+    odd["permission"]["code"] = json!("more_items");
+    odd["permission"]["args"] = json!({"what": "else"});
+    pane.on_hub(HubIn::List(vec![more, reach, odd]));
+    let s = state_of(&pane.on_page(&area(json!({"op": "route", "route": "pending"}))));
+    let list = s["areaData"]["pending"].as_array().unwrap().clone();
+    let said = |q: &Value| {
+        let names: Vec<String> = q["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["name"].as_str().unwrap().to_string())
+            .collect();
+        (
+            q["title"].as_str().unwrap().to_string(),
+            names,
+            q["code"].clone(),
+        )
+    };
+    assert_eq!(
+        said(&list[0]),
+        (
+            "Uşak 1, tek seferde 60 iş kalemini değiştirmek istiyor. İzin verilsin mi?".into(),
+            vec!["İzin Ver".to_string(), "Reddet".into()],
+            json!("more_items")
+        )
+    );
+    assert_eq!(
+        said(&list[1]),
+        (
+            "Sohbet 1 bu sohbetin mesajlarını okumak istiyor.".into(),
+            vec!["1 saat izin ver".to_string(), "Reddet".into()],
+            json!("reach_ask")
+        )
+    );
+    // Not known: the hub's title; its answers are still the card's.
+    assert_eq!(said(&list[2]).0, "touch a file");
+    // The ids answered with are the hub's.
+    assert_eq!(list[1]["options"][0]["id"], "allow_hour");
+}
+
 #[test]
 fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
     let mut pane = ShellPane::new("/w", "/v2/tools/");

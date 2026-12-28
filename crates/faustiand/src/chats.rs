@@ -706,6 +706,14 @@ impl Chat {
         if let Some(k) = p["toolKind"].as_str() {
             row["toolKind"] = json!(k);
         }
+        // A card of the hub's own (`reach_ask`, `more_items`): its code and args, so a list of
+        // the questions says it in the user's words as the chat's card does.
+        if let Some(code) = p["code"].as_str() {
+            row["code"] = json!(code);
+            if p["args"].is_object() {
+                row["args"] = p["args"].clone();
+            }
+        }
         Some(row)
     }
 
@@ -1544,6 +1552,22 @@ mod tests {
         );
         c.items[0]["state"] = json!("decided");
         assert!(c.summary().get("permission").is_none(), "answered");
+        // A card of the hub's own says its code and args, for the user's words.
+        let args = json!({"what": "call", "count": 60, "most": 50, "fromName": "Uşak 1"});
+        let (_, id) = c.add_item(obj(json!({"kind": "permission", "code": "more_items",
+            "args": args, "title": "Uşak 1 wants to change 60 work items in one go. Allow?",
+            "state": "open", "options": [{"id": "allow", "name": "Allow", "kind": "allow_once"}]})));
+        let row = &c.summary()["permission"];
+        assert_eq!(
+            (&row["item"], &row["code"], &row["args"]),
+            (&json!(id), &json!("more_items"), &args)
+        );
+        let typed: faustian_proto::generated::types::ChatSummary =
+            serde_json::from_value(c.summary()).unwrap();
+        assert_eq!(
+            typed.permission.unwrap().code.as_deref(),
+            Some("more_items")
+        );
     }
 
     #[test]
