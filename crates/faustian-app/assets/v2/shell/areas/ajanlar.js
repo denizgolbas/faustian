@@ -13,9 +13,14 @@
   const redraw = () => FS.redraw();
   // The rail is a strip of icons under 960 px (the app's shell/rail.css): drawn again as the
   // window crosses that width, its items' words are their names and titles there.
+  // The body says so (`fa-narrowrail`) for rail.css, which has no media query for it: in the
+  // CI's hidden macOS window the page's grid kept a wider query's columns after a resize, while
+  // `matchMedia` had the new width.
   const narrowRail = window.matchMedia ? window.matchMedia('(max-width: 959.98px)') : null;
-  if (narrowRail) { narrowRail.addEventListener('change', () => redraw()); }
   const narrow = () => !!(narrowRail && narrowRail.matches);
+  const narrowBody = () => { if (document.body) { document.body.classList.toggle('fa-narrowrail', narrow()); } };
+  if (narrowRail) { narrowRail.addEventListener('change', () => { narrowBody(); redraw(); }); }
+  narrowBody();
   const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'continueTurn', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -464,6 +469,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // The search in use is also the one with the keyboard (`document.activeElement`) and one just
     // pressed: a window without the system's focus (Windows) gives the page no focus event.
     const wide = (on) => { col.classList.toggle('fa-wide', on); document.body.classList.toggle('fa-railwide', on); };
+    narrowBody();
     const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
     wide(Boolean(inboxQuery || rowMenu || searching()));
     const head = el('div', 'fa-rail-top');
@@ -792,12 +798,14 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     keys.forEach((k, i) => {
       if (k === p.keys[i]) { return; }
       // The rail's list drawn anew (a row's state, with fifty agents many times a minute) stays
-      // where it was scrolled to: a new list starts at its top.
+      // where it was scrolled to: a new list starts at its top. Its scroll is read only when the
+      // rail goes in anew: the read lays out the page first, and a list kept keeps its scroll
+      // (all its changes since its last frame, before this one's).
       const old = p.main.children[i];
       const was = old.classList.contains('inbox') ? old.querySelector('.list') : null;
-      const top = was ? was.scrollTop : 0;
       const fresh = makers[i]();
       if (was && railRows(old, fresh)) { return; }
+      const top = was ? was.scrollTop : 0;
       old.replaceWith(fresh);
       const list = top ? fresh.querySelector('.list') : null;
       if (list) { list.scrollTop = top; }

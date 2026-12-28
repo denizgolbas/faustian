@@ -9288,6 +9288,7 @@ fn two_chats_are_shown_side_by_side() {
                 const at = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.width)]; }; \
                 const side = m.querySelector('.fa-pane:not(.fa-focus)'); \
                 return { split: m.classList.contains('fa-panes'), ctxp: !!m.querySelector('.ctxp'), \
+                  over: document.documentElement.scrollHeight - innerHeight, \
                   bar: [...m.querySelectorAll('.fa-pn-bar h2, .fa-pn-bar .meta, .fa-seg [aria-pressed=\"true\"]')].map(e => e.textContent), \
                   slots: [...m.querySelectorAll('.fa-pn-grid > .panel.chat > .slot')].map(at), \
                   head: side && [side.dataset.chat, side.querySelector('.pane-head h2').textContent, \
@@ -9300,6 +9301,12 @@ fn two_chats_are_shown_side_by_side() {
             (&page["split"], &page["ctxp"]),
             (&json!(true), &json!(false)),
             "{page}"
+        );
+        // As tall as the window, not a pixel more: a page that could be scrolled has a 15 px
+        // scrollbar on macOS and Windows (classic ones), and its columns are narrower by that.
+        assert_eq!(
+            page["over"], 0,
+            "the page is taller than the window: {page}"
         );
         assert_eq!(
             page["bar"],
@@ -11401,6 +11408,9 @@ fn the_rails_use_opens_the_accounts_where_one_is_added_by_its_name() {
                 format!("{selector} {text:?}: {e}; the view: {page}")
             })
         };
+        // The use is at the rail's foot once the hub's accounts came (a click does not wait for
+        // its element: on Linux it was not there yet).
+        wait("#root .ajan .fa-rail-foot .fa-use", None)?;
         r.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
@@ -14205,19 +14215,35 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
         );
         assert_eq!(narrow["dot"], "block fa-rdot dot done", "{narrow}");
         assert_eq!(narrow["row"], "Sohbet 1 · ✓ Bitti", "{narrow}");
+        // The rail's width after `js`, read again until it is `want` (or the last one read): the
+        // page's classes change at once, but WebView2 lays out a hidden page's change later (the
+        // CI's Windows read 56 px in the same script, 240 px the next time).
+        let width_after = |js: &str, want: i64| -> Result<Value, String> {
+            shell(js)?;
+            let mut w = Value::Null;
+            for _ in 0..200 {
+                w = shell(
+                    "return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+                )?;
+                if w == want {
+                    break;
+                }
+            }
+            Ok(w)
+        };
         // Its search widens it while in use: pressed, then focused, as a click does (a window
         // without the system's focus gives its page no focus event: the press widens it).
-        let wide = shell(
+        let wide = width_after(
             "const i = document.querySelector('#root .ajan .search input'); \
-             i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); \
-             return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+             i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); return true;",
+            240,
         )?;
         assert_eq!(wide, 240, "the rail with its search in use");
         // Left: its blur, sent too where the window has no focus to lose.
-        let back = shell(
+        let back = width_after(
             "const i = document.querySelector('#root .ajan .search input'); \
-             i.blur(); i.dispatchEvent(new FocusEvent('blur')); \
-             return Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width);",
+             i.blur(); i.dispatchEvent(new FocusEvent('blur')); return true;",
+            56,
         )?;
         assert_eq!(back, 56, "the rail once its search is left");
         let wide = rail(1000.0)?;
