@@ -80,6 +80,20 @@ impl Bound {
             item: item.to_string(),
         }
     }
+
+    /// The project's folder.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The item's id.
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+
+    pub(super) fn runtime_file(&self) -> &Path {
+        &self.runtime_file
+    }
 }
 
 /// The session id of chat `chat` is known (its agent opened or took up a session): its row in

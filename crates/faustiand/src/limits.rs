@@ -6,6 +6,7 @@
 //! | `accounts.quotaWarn` | 80, 95 | 50–99, one to four of them | percent | K |
 //! | `accounts.usageInterval` | 5 | 1–60 | min | N |
 //! | `chats.sleepAfterMinutes` | 15 | 0 (off)–1440 | min | N |
+//! | `projects.closeFinishedChats` | 1 (on) | 0 (off)–1 | choice | N |
 //! | `chat.dropMax` | 50 | 1–500 | MB | N |
 //!
 //! `accounts.quotaWarn`: the shares of a usage window (what an agent said of it) at which the
@@ -86,7 +87,23 @@ pub const DROP_MAX: Spec = Spec {
     unit: "MB",
 };
 
-const ALL: [Spec; 4] = [PARALLEL_PER_ACCOUNT, USAGE_INTERVAL, SLEEP_AFTER, DROP_MAX];
+/// Whether a finished item's worker chat is closed on its own ([`crate::projects::close`]),
+/// v2's `faustian.projects.closeFinishedChats` (on by default): 1 on, 0 off.
+pub const CLOSE_FINISHED_CHATS: Spec = Spec {
+    key: "projects.closeFinishedChats",
+    default: Some(1),
+    min: 0,
+    max: 1,
+    unit: "choice",
+};
+
+const ALL: [Spec; 5] = [
+    PARALLEL_PER_ACCOUNT,
+    USAGE_INTERVAL,
+    SLEEP_AFTER,
+    DROP_MAX,
+    CLOSE_FINISHED_CHATS,
+];
 /// The rows whose value is a list.
 const LISTS: [Spec; 1] = [QUOTA_WARN];
 
@@ -171,6 +188,11 @@ pub fn drop_max(src: &dyn LimitSource) -> Result<u64, LimitError> {
     Ok(read(src, DROP_MAX)?.unwrap_or(50) as u64 * 1024 * 1024)
 }
 
+/// `projects.closeFinishedChats`: whether a finished item's chat is closed on its own.
+pub fn close_finished_chats(src: &dyn LimitSource) -> Result<bool, LimitError> {
+    Ok(read(src, CLOSE_FINISHED_CHATS)? == Some(1))
+}
+
 /// `accounts.quotaWarn`: the shares (percent) at which an account is warned, lowest first, each
 /// once.
 pub fn quota_warn(src: &dyn LimitSource) -> Result<Vec<i64>, LimitError> {
@@ -251,6 +273,20 @@ impl LimitSource for MemLimits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finished_items_chat_is_closed_until_the_user_turns_it_off() {
+        let mut l = MemLimits::default();
+        assert_eq!(close_finished_chats(&l), Ok(true), "v2: on by default");
+        l.set(CLOSE_FINISHED_CHATS.key, 0).unwrap();
+        assert_eq!(close_finished_chats(&l), Ok(false));
+        assert!(
+            l.set(CLOSE_FINISHED_CHATS.key, 2).is_err(),
+            "on or off only"
+        );
+        l.reset(CLOSE_FINISHED_CHATS.key).unwrap();
+        assert_eq!(close_finished_chats(&l), Ok(true));
+    }
 
     #[test]
     fn an_accounts_parallel_agents_are_unlimited_until_set_within_its_range() {

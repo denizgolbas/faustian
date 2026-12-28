@@ -112,6 +112,7 @@ use crate::places;
 use crate::subagents;
 use crate::tools;
 
+mod finished;
 mod renew;
 mod sleeper;
 mod team_ops;
@@ -454,6 +455,8 @@ pub struct Hub {
     /// The chats working on an item (`item.start`, `item.continue`), by key: where their
     /// session id is written once known ([`crate::projects::start::session_known`]).
     item_chats: Mutex<HashMap<String, crate::projects::start::Bound>>,
+    /// Those chats as their items finish: closed on their own ([`finished`]).
+    finished: Mutex<finished::Finished>,
     /// The accounts `accounts.changed` last said ([`Hub::accounts_seen`]): the same again is not
     /// said again.
     accounts_told: Mutex<Option<Vec<Value>>>,
@@ -1517,6 +1520,7 @@ impl Hub {
             sleeper_on: AtomicBool::new(false),
             signed_in: Mutex::new(signed_in(root)),
             item_chats: Mutex::new(HashMap::new()),
+            finished: Mutex::new(finished::Finished::default()),
             accounts_told: Mutex::new(None),
             rate_told: Mutex::new(RateTold::default()),
             rate_reset: Mutex::new(None),
@@ -1562,8 +1566,9 @@ impl Hub {
 
     /// A burst of changes to the projects' files ([`crate::projects::watch::gather`]):
     /// `projects.changed` to events subscribers, one for each project (every one watched, when
-    /// the system lost events).
-    pub fn projects_seen(&self, burst: crate::projects::watch::Burst) {
+    /// the system lost events). Then a finished item's chat is closed when it may be
+    /// ([`finished`]).
+    pub fn projects_seen(self: &Arc<Self>, burst: crate::projects::watch::Burst) {
         let mut projects = burst.projects;
         {
             let mut w = self.projects_watch.lock().unwrap();
@@ -1584,6 +1589,8 @@ impl Hub {
         for (project, items) in projects {
             events.projects(&project, items.into_iter().flatten().collect());
         }
+        drop(events);
+        self.note_finished();
     }
 
     /// The hub takes no new connection any more (it is stopping): the daemon says so once its
@@ -4181,6 +4188,7 @@ impl Hub {
         }
         if turn_over {
             self.next_turn(key);
+            self.finished_turn(key);
         }
     }
 
