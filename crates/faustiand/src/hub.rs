@@ -4780,6 +4780,7 @@ impl Handler for Hub {
             "reach.unlink" => self.unlink_reach(conn, &args),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
+            op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
@@ -4858,6 +4859,69 @@ impl Hub {
     }
 
     /// The reach setting's ops change it only for the app's own connection (role `ui`).
+    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian, the app's own
+    /// connection only ([`crate::mcp::clients`]). The log has a client's id, name and grants,
+    /// never its token.
+    fn mcp_clients(
+        &self,
+        conn: &Conn,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "mcp_clients_ui_only",
+                    json!({}),
+                    "Only the user connects, changes and removes MCP clients, in Faustian's settings.",
+                ),
+            ));
+        }
+        let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+        let c = &self.clients;
+        let done = match op {
+            "mcpClients.list" => Ok(c.list()),
+            "mcpClients.add" => c
+                .add(
+                    text("name"),
+                    args.get("grants").and_then(Value::as_object),
+                    crate::mcp::clients::now_ms(),
+                )
+                .inspect(|r| {
+                    (self.say)(
+                        "mcp.client.added",
+                        json!({"client": r["id"], "name": r["name"]}),
+                    );
+                }),
+            "mcpClients.update" => {
+                let empty = Map::new();
+                c.update(
+                    text("client"),
+                    args.get("grants")
+                        .and_then(Value::as_object)
+                        .unwrap_or(&empty),
+                )
+                .inspect(|r| {
+                    (self.say)(
+                        "mcp.client.changed",
+                        json!({"client": r["id"], "grants": r["grants"]}),
+                    );
+                })
+            }
+            "mcpClients.remove" => c.remove(text("client")).inspect(|_| {
+                (self.say)("mcp.client.removed", json!({"client": text("client")}));
+            }),
+            other => {
+                return Err(HubError::new(
+                    ErrorCode::UnknownOp,
+                    format!("unknown operation: {other}"),
+                ));
+            }
+        };
+        done.map_err(bad)
+    }
+
     fn reach_ui_only(conn: &Conn) -> Result<(), HubError> {
         if conn.role() == Role::Ui {
             return Ok(());

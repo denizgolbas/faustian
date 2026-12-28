@@ -768,14 +768,35 @@ impl Hub {
             .ok()
             .and_then(|v| v["token"].as_str().map(str::to_string))
             .unwrap_or_default();
-        if self.who(&token).is_none() {
-            let _ = write_line(&mut w, &json!({"error": error_of(&team_off())})).await;
-            return;
-        }
+        let client = match self.who(&token) {
+            None => {
+                let _ = write_line(&mut w, &json!({"error": error_of(&team_off())})).await;
+                return;
+            }
+            Some(Caller::Client(c)) => Some(c.id),
+            Some(Caller::Chat(_)) => None,
+        };
         if write_line(&mut w, &json!({"ok": true})).await.is_err() {
             return;
         }
-        while let Ok(Some(line)) = team::read_line(&mut r, LINE_MAX).await {
+        // An outside client's connection is counted while open, and ends at once when the
+        // user removes it: told so first, so its next call is answered "not connected".
+        let _online = client.as_deref().map(|id| self.clients.joined(id));
+        let mut removals = self.clients.removals();
+        loop {
+            let line = tokio::select! {
+                line = team::read_line(&mut r, LINE_MAX) => line,
+                Ok(()) = removals.changed(), if client.is_some() => {
+                    if self.clients.knows(&token) {
+                        continue;
+                    }
+                    let _ = write_line(&mut w, &json!({"error": error_of(&team_off())})).await;
+                    return;
+                }
+            };
+            let Ok(Some(line)) = line else {
+                break;
+            };
             let Ok(m) = serde_json::from_str::<Value>(&line) else {
                 break;
             };
@@ -878,10 +899,9 @@ impl Hub {
         if let Some(key) = caller(&self.chats.lock().unwrap(), token) {
             return Some(Caller::Chat(key));
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-        self.clients.who(token, now).map(Caller::Client)
+        self.clients
+            .who(token, crate::mcp::clients::now_ms())
+            .map(Caller::Client)
     }
 
     /// A team op called by an outside client `c`: its grants as v2's hub checked them, and no

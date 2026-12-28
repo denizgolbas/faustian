@@ -497,8 +497,17 @@ async fn call(
         }
         Some(r) => (failed(&refused(&r["error"])), is_off(&r["error"])),
         None => {
+            // The connection ended under the call: whether the token still opens anything (a
+            // removed client's does not) is asked again; the call is not sent twice.
             *hub = None;
-            (failed(not_running), false)
+            match connect(token, address).await {
+                Err(Dial::Refused(e)) => (failed(&refused(&e)), is_off(&e)),
+                Ok(c) => {
+                    *hub = Some(c);
+                    (failed(not_running), false)
+                }
+                Err(Dial::Down) => (failed(not_running), false),
+            }
         }
     }
 }
