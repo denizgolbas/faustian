@@ -1261,7 +1261,6 @@ fn limit_unit_tr(unit: &str) -> Option<&'static str> {
         "kb" => "KB",
         "mb" => "MB",
         "gb" => "GB",
-        "pt" => "pt",
         "px" => "px",
         "seconds" => "sn",
         "minutes" => "dk",
