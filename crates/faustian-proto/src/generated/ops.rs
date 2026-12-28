@@ -10,6 +10,87 @@ use super::types::*;
 pub struct WhoamiArgs {
 }
 
+/// `limits.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListArgs {
+    /// Only this limit's row (NOT_FOUND when there is none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// `limits.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListData {
+    pub limits: Vec<LimitsListDataLimits>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsListDataLimitsClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsListDataLimitsClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsListDataLimitsClass::Neutral => "neutral",
+            LimitsListDataLimitsClass::Protective => "protective",
+            LimitsListDataLimitsClass::Security => "security",
+            LimitsListDataLimitsClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimits {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsListDataLimitsClass,
+    pub parts: Vec<LimitsListDataLimitsParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsListDataLimitsList>,
+}
+
 /// `hub.status` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusArgs {
@@ -3841,6 +3922,27 @@ pub const OPS: &[OpInfo] = &[
         description: "Who is calling, and what it may do.",
         args: &[],
         has_data: false,
+    },
+    OpInfo {
+        name: "limits.list",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit get comes with the limit registry's CLI (0zx3k0)"),
+        description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's row (NOT_FOUND when there is none)." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "hub.status",

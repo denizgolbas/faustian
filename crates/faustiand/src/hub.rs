@@ -1671,6 +1671,18 @@ impl Hub {
     }
 
     /// `test.limit`: sets (or, without `value`, resets) a row of the limit registry's stand-in.
+    /// `limits.list {key?}`: the limit registry's rows with their values ([`crate::limits::list`]).
+    fn limits_list(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let key = args.get("key").and_then(Value::as_str);
+        let rows = crate::limits::list(&*self.limits.lock().unwrap(), key).ok_or_else(|| {
+            HubError::new(
+                ErrorCode::NotFound,
+                format!("no limit {:?}", key.unwrap_or_default()),
+            )
+        })?;
+        Ok(json!({"limits": rows}))
+    }
+
     fn test_limit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let key = args
             .get("key")
@@ -4829,6 +4841,7 @@ impl Handler for Hub {
         }
         let r = match call.op.as_str() {
             "whoami" => Ok(whoami(conn)),
+            "limits.list" => self.limits_list(&args),
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
                 "version": env!("CARGO_PKG_VERSION"),
