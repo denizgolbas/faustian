@@ -2482,6 +2482,52 @@ pub struct ItemStartArgs {
     pub folders: Option<Vec<String>>,
 }
 
+/// `item.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemSetArgs {
+    /// The project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The item.
+    pub item: String,
+    /// The tool its agent runs with (claude so far); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// The model, as the tool names it (opus, or a full id such as claude-opus-5-5); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The effort (low, medium, high, xhigh, max); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The mode (default, acceptEdits, plan, auto; bypassPermissions is never taken from an item); empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    /// The account, by its id or its name, one set up in Faustian; empty to take it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started.
+    #[serde(rename = "expectRev")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_rev: Option<u64>,
+    /// Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `item.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemSetData {
+    /// The item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// Its revision now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<i64>,
+    /// Its own settings now: tool, model, effort, mode, account, each that it writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 /// `item.continue` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemContinueArgs {
@@ -5849,6 +5895,35 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "item.set",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's only for now; the CLI's item set comes with the CLI's work (egt6g1)"),
+        description: "Set an item's own agent settings, in its front matter: the tool, model, effort, mode and account item.start starts its agent on. Each given is checked with the item's other settings as item.start checks them; one that is not right is refused, naming it (detail.code item_run_invalid {errors}), and nothing is written. An empty one takes the field out (the agent starts on the default). Written in place, then one settings line in the item's log. The app's only for now: any other connection is refused item_set_ui_only. Refused item_set_nothing when no setting is given. With expectRev, a stale set is refused.",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
+            ArgInfo { name: "tool", kind: "string", required: false, cli: false, description: "The tool its agent runs with (claude so far); empty to take it out." },
+            ArgInfo { name: "model", kind: "string", required: false, cli: false, description: "The model, as the tool names it (opus, or a full id such as claude-opus-5-5); empty to take it out." },
+            ArgInfo { name: "effort", kind: "string", required: false, cli: false, description: "The effort (low, medium, high, xhigh, max); empty to take it out." },
+            ArgInfo { name: "mode", kind: "string", required: false, cli: false, description: "The mode (default, acceptEdits, plan, auto; bypassPermissions is never taken from an item); empty to take it out." },
+            ArgInfo { name: "account", kind: "string", required: false, cli: false, description: "The account, by its id or its name, one set up in Faustian; empty to take it out." },
+            ArgInfo { name: "expectRev", kind: "integer", required: false, cli: false, description: "The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.continue",

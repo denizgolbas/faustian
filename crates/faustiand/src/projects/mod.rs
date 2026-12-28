@@ -27,6 +27,7 @@ pub mod plan;
 pub mod prompt;
 pub mod remove;
 pub mod roles;
+pub mod settings;
 pub mod start;
 pub mod watch;
 pub mod write;

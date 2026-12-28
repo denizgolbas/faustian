@@ -405,7 +405,7 @@ pub fn forget_items(file: &Path, folder: &Path, ids: &[String]) -> Result<(), Hu
 }
 
 /// The fields of an item's front matter its agent starts with (7yk7kf's contract).
-const RUN_FIELDS: [&str; 5] = ["tool", "model", "effort", "mode", "account"];
+pub(super) const RUN_FIELDS: [&str; 5] = ["tool", "model", "effort", "mode", "account"];
 
 /// The one tool an item's agent runs with, as a chat's (the hub's `claude_account`).
 const RUN_TOOL: &str = "claude";
@@ -453,30 +453,10 @@ pub fn run(
     last: &str,
     accounts: &[Value],
 ) -> Result<Run, HubError> {
-    let fields: Map<String, Value> = frontmatter::parse(file)
-        .map(|(fields, _)| fields)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(k, _, _)| RUN_FIELDS.contains(&k.as_str()))
-        .map(|(k, v, _)| (k, scalar(&v)))
-        .collect();
-    let refused = |errors: Value, message: &str| {
-        coded(bad(message), "item_run_invalid", json!({"errors": errors}))
-    };
-    let written = |k: &str| match fields.get(k) {
-        Some(Value::String(v)) => frontmatter::js_trim(v).to_string(),
-        _ => String::new(),
-    };
-    let tool = written("tool");
-    if !tool.is_empty() && tool != RUN_TOOL {
-        let message = format!(
-            "tool \"{tool}\" does not start an item's agent: only {RUN_TOOL} (Claude Code) runs \
-             chats in Faustian so far"
-        );
-        let errors = json!([{"field": "tool", "value": tool, "allowed": [RUN_TOOL],
-            "message": message}]);
-        return Err(refused(errors, &message));
-    }
+    let fields = run_fields(file);
+    let written = |k: &str| written(&fields, k);
+    // Its tool first: one that is not right is said before any account is asked for.
+    tool_ok(&fields)?;
     let given = text(args, "account", 200);
     let item_account = fields.get("account").filter(|v| !v.is_null());
     if frontmatter::js_trim(&given).is_empty() && item_account.is_none() && last.is_empty() {
@@ -486,26 +466,9 @@ pub fn run(
             json!({}),
         ));
     }
-    // The item's account only when it is the one taken: looked for, its id, its name and its
-    // tool. Else one the contract surely has stands for the one given or used last.
+    // The item's account only when it is the one taken.
     let own = frontmatter::js_trim(&given).is_empty() && item_account.is_some();
-    let mut rows: Vec<Value> = accounts
-        .iter()
-        .map(|a| json!({"id": a["id"], "label": a["label"], "tool": a["tool"]}))
-        .collect();
-    let mut item = fields.clone();
-    if !own {
-        rows = vec![json!({"id": STAND_IN, "tool": RUN_TOOL})];
-        item.insert("account".into(), json!(STAND_IN));
-    }
-    let input = json!({"item": item, "accounts": rows, "project": {}});
-    let answer = faustian_item_run::resolve(faustian_item_run::Kind::Start, &input);
-    if answer["ok"] != true {
-        let message = answer["message"]
-            .as_str()
-            .unwrap_or("the item's settings are not right");
-        return Err(refused(answer["errors"].clone(), message));
-    }
+    let answer = contract(&fields, own, accounts)?;
     let options = &answer["options"];
     let start_with = ["model", "effort", "mode"]
         .into_iter()
@@ -532,6 +495,78 @@ pub fn run(
         start_with,
         warnings,
     })
+}
+
+/// The item's own fields its agent starts with ([`RUN_FIELDS`]), as its file `file` writes
+/// them: text, or what is not text (refused by [`contract`]).
+pub(super) fn run_fields(file: &str) -> Map<String, Value> {
+    frontmatter::parse(file)
+        .map(|(fields, _)| fields)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, _, _)| RUN_FIELDS.contains(&k.as_str()))
+        .map(|(k, v, _)| (k, scalar(&v)))
+        .collect()
+}
+
+/// Field `k` of `fields` as text, trimmed; empty when it is not there or not text.
+fn written(fields: &Map<String, Value>, k: &str) -> String {
+    match fields.get(k) {
+        Some(Value::String(v)) => frontmatter::js_trim(v).to_string(),
+        _ => String::new(),
+    }
+}
+
+/// A refusal of an item's own settings: each one not right (`errors`), `message` saying them.
+fn refused(errors: Value, message: &str) -> HubError {
+    coded(bad(message), "item_run_invalid", json!({"errors": errors}))
+}
+
+/// The item's tool, when it writes one: Claude Code's only, as only it runs chats.
+fn tool_ok(fields: &Map<String, Value>) -> Result<(), HubError> {
+    let tool = written(fields, "tool");
+    if tool.is_empty() || tool == RUN_TOOL {
+        return Ok(());
+    }
+    let message = format!(
+        "tool \"{tool}\" does not start an item's agent: only {RUN_TOOL} (Claude Code) runs \
+         chats in Faustian so far"
+    );
+    let errors = json!([{"field": "tool", "value": tool, "allowed": [RUN_TOOL],
+        "message": message}]);
+    Err(refused(errors, &message))
+}
+
+/// 7yk7kf's contract on an item's own `fields` ([`faustian_item_run::resolve`]): its answer
+/// (`{ok, options, warnings}`), or the refusal naming each field that is not right, all in one
+/// (`item_run_invalid {errors}`). A tool other than Claude Code's is refused first: only it runs
+/// chats. `own`: the item's account is looked for in `accounts` (the hub's `accounts.list` rows,
+/// only looked for: its id, its name and its tool); else one the contract surely has stands for
+/// the account, which is not the item's to say.
+pub(super) fn contract(
+    fields: &Map<String, Value>,
+    own: bool,
+    accounts: &[Value],
+) -> Result<Value, HubError> {
+    tool_ok(fields)?;
+    let mut rows: Vec<Value> = accounts
+        .iter()
+        .map(|a| json!({"id": a["id"], "label": a["label"], "tool": a["tool"]}))
+        .collect();
+    let mut item = fields.clone();
+    if !own {
+        rows = vec![json!({"id": STAND_IN, "tool": RUN_TOOL})];
+        item.insert("account".into(), json!(STAND_IN));
+    }
+    let input = json!({"item": item, "accounts": rows, "project": {}});
+    let answer = faustian_item_run::resolve(faustian_item_run::Kind::Start, &input);
+    if answer["ok"] != true {
+        let message = answer["message"]
+            .as_str()
+            .unwrap_or("the item's settings are not right");
+        return Err(refused(answer["errors"].clone(), message));
+    }
+    Ok(answer)
 }
 
 /// Step 1: whether the item may start (see the module), with nothing written or made.
