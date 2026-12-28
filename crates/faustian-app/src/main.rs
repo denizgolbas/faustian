@@ -55,7 +55,7 @@ fn run_mcp() -> i32 {
         );
         return 2;
     }
-    faustiand::mcp::run()
+    faustiand::mcp::run(None)
 }
 
 /// `--hub-check`: the hub connection without a window.
