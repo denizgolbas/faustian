@@ -96,6 +96,18 @@ jobs:
           sudo apt-get install -yq --no-install-recommends \
             libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
             xvfb x11-utils fonts-dejavu-core dbus dbus-x11 at-spi2-core
+      # The Windows runner's screen is 1024 x 768: the app's window tests ask for a 1280 x 800
+      # window, which does not fit it ("the shell page did not get the window's 1280 px"). The
+      # same step as faustian-app.yml's windows job: a refusal is said and the job goes on.
+      - name: Windows screen the window fits (1920 x 1080)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
+          catch { Write-Host "::warning::the screen's size was not set: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "screen: $($b.Width) x $($b.Height)"
       - name: tests (nextest, 2 retries, quarantined tests left out)
         run: |
           # Linux on a PR: only the integration tests (unit tests ran in ci-pr-fast). Else every target.
