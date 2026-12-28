@@ -84,6 +84,10 @@ dialog.fa-confirm p {
   color: inherit !important;
 }
 
+/* A balance card says what it is ("Bakiye yetmedi"): v2's shell hides a card's own title, as a
+   permission question's line is its title, which left one with no free model with no head. */
+#log .perm.balance .head b { display: inline; }
+
 /* A subagent's box: v2's shell showed a clicked one in the preview panel beside the chat and
    kept only its head line in the transcript. There is no such panel here, so the clicked one
    (v2 marks it `shown`, from its box or the bar's subagent list) opens under its head: its

@@ -916,6 +916,38 @@ pub fn words_at(
     })
 }
 
+/// A balance card as the page draws it: with v2's line of what happened and the way on in the
+/// user's language (`text`, v2's `balanceFailed` and `balanceFailedHint`, or
+/// `balanceFailedNoFree` when the card has no free model), which faustiand's card does not carry
+/// (the agent's own words are its `reason`, under it). One with a `text` keeps it.
+pub fn balance_card(item: &Value) -> Value {
+    let mut out = item.clone();
+    if item["text"].as_str().is_some_and(|t| !t.is_empty()) {
+        return out;
+    }
+    let free = item["free"].is_object();
+    let text = match (language(), free) {
+        (Lang::Tr, true) => {
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Lang::Tr, false) => {
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model \
+             sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Lang::En, true) => {
+            "The account has no balance or credit left for this model. Continue on a free \
+             model, or hand the chat to another account."
+        }
+        (Lang::En, false) => {
+            "The account has no balance or credit left for this model. This agent offers no \
+             free model: hand the chat to another account."
+        }
+    };
+    out["text"] = Value::String(text.into());
+    out
+}
+
 /// Why `chat.balanceFree` did not put a balance card's free model on, by the hub's error `code`,
 /// in `lang` (said beside the message box; the card still asks): the card is gone (NOT_FOUND),
 /// answered already (CONFLICT), offers no free model (REFUSED), or its chat's agent is not
@@ -1663,6 +1695,33 @@ mod tests {
             words_in(Lang::Tr, "started_by", &json!({"chat": "hub:1"})),
             None
         );
+    }
+
+    #[test]
+    fn a_balance_card_says_what_happened_and_the_way_on_in_v2s_words() {
+        crate::outcome::set_language(Lang::Tr);
+        let card = json!({"kind": "balance", "state": "ask", "reason": "402", "retry": "x"});
+        assert_eq!(
+            balance_card(&card)["text"],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model \
+             sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        );
+        let mut free = card.clone();
+        free["free"] = json!({"id": "model", "value": "zen-free", "name": "Zen (free)"});
+        let out = balance_card(&free);
+        assert_eq!(
+            out["text"],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin."
+        );
+        assert_eq!(
+            (&out["reason"], &out["free"]),
+            (&free["reason"], &free["free"])
+        );
+        // One that says it already keeps it.
+        let mut said = card.clone();
+        said["text"] = json!("as it came");
+        assert_eq!(balance_card(&said)["text"], "as it came");
     }
 
     #[test]

@@ -438,6 +438,7 @@ pub fn page_item(item: &Value) -> Value {
         Some("tool" | "plan" | "subagent" | "thought") => return filled_in(item),
         Some("notice") => return crate::notice::for_page(item),
         Some("user") => return crate::notice::labelled(item),
+        Some("balance") => return crate::notice::balance_card(item),
         _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();

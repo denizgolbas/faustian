@@ -2283,8 +2283,8 @@ fn a_failed_chats_start_again_brings_its_agent_back() {
     r.end(steps, "quit");
 }
 
-/// A turn out of balance shows v2's card ("Bakiye yetmedi", faustiand's `balance` item, HUB-15),
-/// and its buttons reach the hub. With a free model the agent lists (the stand-in's in a folder
+/// A turn out of balance shows v2's card ("Bakiye yetmedi", faustiand's `balance` item, HUB-15)
+/// with its title and v2's line of what happened and the way on, and its buttons reach the hub. With a free model the agent lists (the stand-in's in a folder
 /// named `with-free`): "Ücretsiz modelle devam et" puts it on (`chat.balanceFree`), the chat
 /// says so in Turkish and the message goes again, now answered; the card says it went on so, and
 /// asked again (a button gone, from the bridge) the page says in its words that it was answered
@@ -2313,7 +2313,8 @@ fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
                 "island.eval",
                 json!({"js": "const c = [...document.querySelectorAll('#log .perm.balance')].pop(); \
                     if (!c) return null; \
-                    return JSON.stringify({ title: c.querySelector('.head b').textContent, \
+                    const b = c.querySelector('.head b'); \
+                    return JSON.stringify({ title: getComputedStyle(b).display !== 'none' ? b.textContent : 'hidden', \
                       free: c.querySelector('.head .sum').textContent, \
                       buttons: [...c.querySelectorAll('button')].map((b) => ({ act: b.dataset.act, \
                         text: b.textContent, pri: b.classList.contains('pri'), item: b.dataset.item })), \
@@ -2334,6 +2335,12 @@ fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
         let c = card(&r)?;
         assert_eq!(c["title"], "Bakiye yetmedi", "{c}");
         assert_eq!(c["free"], "", "{c}");
+        assert_eq!(
+            c["said"][0],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model sunmuyor: \
+             sohbeti başka bir hesaba devredebilirsin.",
+            "{c}"
+        );
         let buttons = c["buttons"].as_array().cloned().unwrap_or_default();
         assert_eq!(buttons.len(), 1, "only another account: {c}");
         assert_eq!(
@@ -2407,6 +2414,13 @@ fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
         )?;
         let c = card(&r)?;
         assert_eq!(c["free"], "Zen (free)", "{c}");
+        assert_eq!(c["title"], "Bakiye yetmedi", "{c}");
+        assert_eq!(
+            c["said"][0],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin.",
+            "{c}"
+        );
         let texts: Vec<(&Value, &Value, &Value)> = c["buttons"]
             .as_array()
             .map(|b| {
