@@ -686,8 +686,21 @@
     keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
   });
-  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are. A longer draft is
+  // kept that far (sys.stateSave, chat.draft), and the box says so once it is that long; sending
+  // still sends all of it, up to the hub's chat.draftMax, which refuses a longer one in words.
   const DRAFT_MAX = 15000;
+  let cutSaid = false;
+  const sayCut = () => {
+    const input = box();
+    const long = !!input && String(input.value).length > DRAFT_MAX;
+    if (long && !cutSaid && window.faustianAttach) {
+      window.faustianAttach.note((window.STR && window.STR.lang) === "en"
+        ? `Only the first ${DRAFT_MAX} characters of this draft come back if the page opens again; sending sends all of it (at most: setting chat.draftMax).`
+        : `Sayfa yeniden açılırsa bu taslağın yalnız ilk ${DRAFT_MAX} karakteri geri gelir; gönderince tamamı gider (en çok: ayar chat.draftMax).`);
+    }
+    cutSaid = long;
+  };
   const box = () => document.getElementById("input");
   const draftNow = () => {
     const input = box();
@@ -719,6 +732,7 @@
   let kept = null;
   function keepDraft() {
     if (!live) return;
+    sayCut();
     const now = draftNow();
     if (now === kept || (kept === null && !now)) return;
     kept = now;

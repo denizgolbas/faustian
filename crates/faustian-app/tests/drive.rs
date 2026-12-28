@@ -863,6 +863,68 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
     r.end(steps, "quit");
 }
 
+/// A message longer than the hub's `chat.draftMax` (set here as the user sets it, `limits.set`)
+/// comes back to the box whole, and the box names the limit; a draft longer than the page keeps
+/// across a page opened again (15,000 characters) is said so, not cut short silently.
+#[test]
+fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_limit() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        rt.block_on(hub.call_raw(
+            "limits.set",
+            json!({"key": "chat.draftMax", "value": 10_000}),
+        ))
+        .map_err(|e| format!("limits.set: {e}"))?;
+        r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.value = 'a'.repeat(10001); \
+                i.dispatchEvent(new Event('input')); return true;"}),
+        )?;
+        r.call("island.click", json!({"selector": "#go"}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Mesaj 10001 karakter; en çok 10000 karakter olabilir (ayar: chat.draftMax).",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let now = r.raw("island.eval", json!({"js": "return JSON.stringify({ v: document.getElementById('input').value.length, \
+                n: (document.querySelector('#composer .fa-attach-note') || {}).textContent || null, \
+                log: document.getElementById('log').textContent.slice(-300) });"}));
+            format!("the box does not name the limit: {e}; {now:?}")
+        })?;
+        let back = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value.length;"}),
+        )?;
+        assert_eq!(back, 10_001, "the whole message back in the box");
+        // Longer than the page keeps: said once it is.
+        r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.value = 'b'.repeat(15001); \
+                i.dispatchEvent(new Event('input')); return true;"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
+                "text": "Sayfa yeniden açılırsa bu taslağın yalnız ilk 15000 karakteri geri gelir; \
+                    gönderince tamamı gider (en çok: ayar chat.draftMax).",
+                "timeout_ms": 10000}),
+        )
+        .map_err(|e| format!("the box does not say the draft is kept only so far: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An image pasted into the message box (or dropped on the chat) is shown as a chip above it and
 /// goes with the next message: the agent gets it as an image (the stand-in says so after its
 /// echo), the sent message shows it as a chip under its text, and the box is empty again. Its ✕

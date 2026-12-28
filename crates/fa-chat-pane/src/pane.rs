@@ -41,7 +41,7 @@ pub enum HubIn {
         code: Option<String>,
     },
     /// A call the hub refused with a code and args beside its message: its error's `detail
-    /// {code, args}`. A message with images that comes back to the box says why
+    /// {code, args}`. A message that comes back to the box says why
     /// ([`crate::notice::refused_in`], else `msg`); any other call is as [`HubIn::Failed`].
     Refused {
         op: String,
@@ -853,22 +853,21 @@ impl ChatPane {
                     // queue: wait for the running turn; steer: join it when the agent can take it in.
                     "queue": b["mode"] != "steer",
                 });
-                // With images, a refusal (a type or a size the hub will not take) brings the
-                // text back to the message box.
-                let tag = (!images.is_empty()).then(|| {
+                // A refusal (the text longer than chat.draftMax, an image of a type or a size the
+                // hub will not take) brings the text back to the message box, whole.
+                if !images.is_empty() {
                     args["attachments"] = Value::Array(images);
-                    let tag = self.next_tag;
-                    self.next_tag += 1;
-                    self.sending.push((tag, text.to_string()));
-                    if self.sending.len() > 16 {
-                        self.sending.remove(0);
-                    }
-                    tag
-                });
+                }
+                let tag = self.next_tag;
+                self.next_tag += 1;
+                self.sending.push((tag, text.to_string()));
+                if self.sending.len() > 16 {
+                    self.sending.remove(0);
+                }
                 vec![Out::Hub(Call {
                     op: "chat.send",
                     args,
-                    tag,
+                    tag: Some(tag),
                 })]
             }
             // An image taken off the page before its message went.
@@ -1171,8 +1170,8 @@ impl ChatPane {
         }
     }
 
-    /// A message with images the hub would not take: its text back to the box, and why (the
-    /// page says it beside the box).
+    /// A message the hub would not take: its text back to the box, and why (the page says it
+    /// beside the box).
     fn sent_back(&mut self, tag: u32, why: String) -> Vec<Out> {
         let at = self
             .sending

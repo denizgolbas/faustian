@@ -97,8 +97,8 @@ fn notice_title(title: &str) -> Option<&'static str> {
     })
 }
 
-/// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
-/// `detail {code, args}`), in `lang`: too many, a file that is gone, one whose type is no media
+/// Why the hub refused a message (`chat.send`'s and `agent.start`'s error `detail {code,
+/// args}`), in `lang`: the message longer than `chat.draftMax`, or its attachments: too many, a file that is gone, one whose type is no media
 /// type, one that came broken, one too large (the hub says the most a file may be in `max`, the
 /// limit `chat.dropMax`, 50 MB unless set, for every type, and that limit's key in `setting`,
 /// which the line names so the user knows what to change), one that could not be kept. An attachment is an image or any other
@@ -144,6 +144,14 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
         "attachment_save_failed" => {
             format!("\"{}\" saklanamadı: {}", s("name")?, s("error")?)
         }
+        // The message itself is longer than `chat.draftMax` (100,000 characters unless set): it
+        // comes back to the box whole, and the line names the limit.
+        "message_too_long" => format!(
+            "Mesaj {} karakter; en çok {} karakter olabilir (ayar: {}).",
+            args["length"].as_u64()?,
+            args["max"].as_u64()?,
+            s("setting")?
+        ),
         _ => return None,
     })
 }
@@ -1517,9 +1525,19 @@ mod tests {
             .as_deref(),
             Some("\"a.png\" saklanamadı: disk full")
         );
+        // The message itself longer than chat.draftMax: the line names the limit.
+        assert_eq!(
+            say(
+                "message_too_long",
+                json!({"length": 10_001, "max": 10_000, "setting": "chat.draftMax"})
+            )
+            .as_deref(),
+            Some("Mesaj 10001 karakter; en çok 10000 karakter olabilir (ayar: chat.draftMax).")
+        );
         // Another code, an arg that is missing, English: the hub's message.
         assert_eq!(say("a_new_code", json!({})), None);
         assert_eq!(say("attachment_too_large", json!({"name": "a.png"})), None);
+        assert_eq!(say("message_too_long", json!({"length": 10_001})), None);
         let known = json!({"code": "attachment_too_many", "args": {"max": 10}});
         assert_eq!(refused_in(Lang::En, &known), None);
     }
