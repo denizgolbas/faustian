@@ -1466,6 +1466,17 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // No subagent yet: no pill (v2 draws it only in a chat that has some).
+        send(&r, "hello")?;
+        drawn(&r, "echo: hello")?;
+        let pill_now = || {
+            r.call(
+                "island.eval",
+                json!({"js": "const p = document.querySelector('#bar [data-act=\"subs\"]'); \
+                    return p ? JSON.stringify({ text: p.textContent, live: !!p.querySelector('.dot.live') }) : null;"}),
+            )
+        };
+        assert_eq!(pill_now()?, Value::Null, "a pill with no subagent");
         send(&r, "run-subagent")?;
         drawn(&r, "echo: run-subagent")?;
         r.call(
@@ -1544,6 +1555,15 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
             "island.wait_for",
             json!({"selector": "#log > .step.run > .sub-head", "timeout_ms": 20000}),
         )?;
+        // While one runs: a live dot and how many still run.
+        let pill = pill_now()?;
+        let pill: Value = serde_json::from_str(pill.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {pill}"))?;
+        let text = pill["text"].as_str().unwrap_or("");
+        assert!(
+            text.contains("2 alt ajan") && text.contains("1 çalışıyor") && pill["live"] == true,
+            "{pill}"
+        );
         send(&r, "exit")?;
         r.call(
             "island.wait_for",
@@ -1556,6 +1576,10 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
             pill.contains("2 alt ajan") && pill.contains("bitti"),
             "{page}"
         );
+        let pill = pill_now()?;
+        let pill: Value = serde_json::from_str(pill.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {pill}"))?;
+        assert_eq!(pill["live"], false, "a live dot once none runs: {pill}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -11637,7 +11661,8 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
 /// The accounts' bars read the use the hub lists for them (`accounts.list` `usage`, #822): before
 /// its agents said any, an account's 5-hour and week bars say it is not known ("bilinmiyor"),
 /// no number guessed; once a turn of the stand-in agent said it as Claude Code 2 does
-/// ("rate-windows": the 5-hour window 50%, the week 23%), the bars say those. Pictures go to
+/// ("rate-windows": the 5-hour window 50%, the week 23%), the bars say those, each row as v2's
+/// (name and share on one line, the bar under them its whole width). Pictures go to
 /// `FAUSTIAN_LOOK_DIR` when it is set (`accounts-usage-unknown.png`, `accounts-usage.png`).
 #[test]
 fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
@@ -11695,6 +11720,19 @@ fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
             meters()?,
             json!([["5 saatlik", "%50"], ["Haftalık", "%23"]])
         );
+        // Each limit's row as v2's: its name and its share on one line, the bar under them the
+        // row's whole width; the name wraps when long, never cut short.
+        let rows = shell(&format!(
+            "return [...document.querySelectorAll('{card} .fa-ac-m')].map((m) => {{ \
+               const [n, p, bar] = [m.firstChild, m.querySelector('b'), m.querySelector('.fa-bar')]; \
+               const [a, b, c, w] = [n, p, bar, m].map((e) => e.getBoundingClientRect()); \
+               const cs = getComputedStyle(n); \
+               return {{ line: Math.abs(a.top - b.top) < 4, under: c.top >= Math.max(a.bottom, b.bottom) - 1, \
+                 whole: Math.abs(c.width - w.width) <= 1, \
+                 wraps: cs.whiteSpace !== 'nowrap' && cs.textOverflow !== 'ellipsis' }}; }});"
+        ))?;
+        let want = json!({"line": true, "under": true, "whole": true, "wraps": true});
+        assert_eq!(rows, json!([want, want]), "the limits' rows");
         r.call(
             "island.snapshot",
             json!({"island": "shell", "path": look.join("accounts-usage.png")}),
@@ -13292,6 +13330,13 @@ fn the_projects_view_makes_a_project_in_a_folder() {
         wait(format!("{pj} .fa-pj-made"), "Deneme projesi hazır.")?;
         wait(format!("{pj} .fa-pj-bar .meta"), "Deneme")?;
         wait(format!("{pj} .fa-pj-empty .fa-pj-first"), "Madde ekle")?;
+        // Only its goal: the goal is no item of the list (v2), so "0 madde" and v2's words for
+        // an empty project (no tree with nothing in it).
+        let empty = shell(&format!(
+            "return [document.querySelector('{pj} .fa-pj-bar .meta').textContent, \
+               document.querySelector('{pj} .fa-pj-empty').textContent.includes('Bu projede iş maddesi yok')];"
+        ))?;
+        assert_eq!(empty, json!(["Deneme · 0 madde", true]));
         let made = folder.join(".faustian/project");
         assert!(made.join("project.json").exists(), "the project's file");
         let goal = std::fs::read_dir(made.join("items"))
@@ -13716,12 +13761,30 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
             )
             .map_err(|e| format!("{sel} with {text:?}: {e}"))
         };
+        // Scrolled to and seen where it is (no other part over its middle), then clicked. A page
+        // drawn again between the two puts the list back at its top, the row under the item's
+        // panel; then it is scrolled to again.
         let click = |sel: String| {
-            shell(&format!(
-                "const e = document.querySelector({}); if (e) e.scrollIntoView({{block: 'nearest'}}); return true;",
-                json!(sel)
-            ))?;
-            r.call("island.click", json!({"island": "shell", "selector": sel}))
+            let mut last = String::new();
+            for _ in 0..3 {
+                r.call(
+                    "island.wait_for",
+                    json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                        "until": format!(
+                            "const e = document.querySelector({}); if (!e) return null; \
+                             e.scrollIntoView({{block: 'center'}}); const b = e.getBoundingClientRect(); \
+                             const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); \
+                             return at && (at === e || e.contains(at)) ? true : null;",
+                            json!(sel)
+                        )}),
+                )
+                .map_err(|e| format!("{sel} not seen: {e}"))?;
+                match r.call("island.click", json!({"island": "shell", "selector": sel})) {
+                    Err(e) if e.contains("cannot see") => last = e,
+                    done => return done,
+                }
+            }
+            Err(last)
         };
         let gone = |sel: String| {
             r.call(
@@ -13782,12 +13845,22 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
             (Some("planner"), Some(account.as_str()))
         );
 
-        // A done item's: "Bir ajana incelet", which may decide.
+        // An item to do has no reviewer (v2: only one done or in review).
         go_to(&r, "projects")?;
+        let det = format!("{pj} .fa-pj-det");
+        let todo = format!("{pj} tbody tr[data-item=\"pn0005\"]");
+        wait(todo.clone(), "Not a draft")?;
+        click(format!("{todo} .nm"))?;
+        wait(format!("{det} h2"), "Not a draft")?;
+        let reviewer = shell(&format!(
+            "return !!document.querySelector('{det} .fa-pj-review-agent');"
+        ))?;
+        assert_eq!(reviewer, false, "a reviewer for an item to do");
+
+        // A done item's: "Bir ajana incelet", which may decide.
         let row = format!("{pj} tbody tr[data-item=\"pc0001\"]");
         wait(row.clone(), "Phase C, done")?;
         click(format!("{row} .nm"))?;
-        let det = format!("{pj} .fa-pj-det");
         wait(format!("{det} .fa-pj-review-agent"), "Bir ajana incelet")?;
         click(format!("{det} .fa-pj-review-agent"))?;
         wait(
@@ -14901,6 +14974,17 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         assert_eq!(accept, "clicked");
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "KABUL EDİLDİ")?;
         assert_eq!(field("status").as_deref(), Some("accepted"));
+        // Decided: what is said of reopening and "Yeniden aç" go (v2: only while it can be).
+        let decided = shell(&format!(
+            "const d = document.querySelector('{page} .decide'); \
+             return [/Yeniden açılırsa|Yeniden açmak için/.test(d.textContent), \
+               [...d.querySelectorAll('button')].some(b => b.textContent.startsWith('Yeniden aç'))];"
+        ))?;
+        assert_eq!(
+            decided,
+            json!([false, false]),
+            "reopening offered once accepted"
+        );
         let notes = shell(&format!(
             "return document.querySelectorAll('{page} .decide .fa-rv-note').length;"
         ))?;
