@@ -100,21 +100,62 @@
     }
     return all.some(Boolean) ? all : null;
   };
+  // A place is read once the page is laid out for its viewport as it is now. macOS 15's WebKit
+  // and Windows' WebView2 lay a resized page out with the old viewport height (vh) until their
+  // next frame, and macOS 15 a page never shown until it is laid out again: a place read then is
+  // where the chat was, not where it goes. `fresh` says so by an element as high and wide as the viewport (100vh × 100vw)
+  // against innerHeight × innerWidth. Not yet: looked at again on the next frame, and after half
+  // a second told as it is. A hidden page has no frames, and its timers may wait until something
+  // comes to it: there it is told as it is at once. Either way said on the page's console and
+  // counted in the element's `data-late`.
+  const view = document.createElement("div");
+  view.className = "fa-viewport";
+  view.setAttribute("aria-hidden", "true");
+  view.style.cssText =
+    "position:fixed;left:0;top:0;width:100vw;height:100vh;visibility:hidden;pointer-events:none;z-index:-1";
+  const fresh = () => {
+    if (!view.isConnected) document.body.appendChild(view);
+    const r = view.getBoundingClientRect();
+    return Math.abs(r.height - innerHeight) <= 1 && Math.abs(r.width - innerWidth) <= 1;
+  };
+  const STALE_MS = 500;
   let queued = false;
+  let since = 0;
+  let late = 0;
+  const look = () => {
+    if (!live) {
+      queued = false;
+      return;
+    }
+    if (!fresh()) {
+      if (document.visibilityState === "visible" && performance.now() - since < STALE_MS) {
+        let again = false;
+        const next = () => {
+          if (again) return;
+          again = true;
+          look();
+        };
+        requestAnimationFrame(next);
+        setTimeout(next, 50);
+        return;
+      }
+      view.dataset.late = String(++late);
+      console.warn(`layout: not laid out for the viewport (${document.visibilityState}); the place told as it is`);
+    }
+    queued = false;
+    const slot = slotNow();
+    const slots = slotsNow();
+    const key = JSON.stringify([slot, slots]);
+    if (key === shown) return;
+    shown = key;
+    B.send("shell.pageMsg", { page: "layout", msg: { slot, slots } });
+  };
   const tell = () => {
     if (queued) return;
     queued = true;
+    since = performance.now();
     // After the page drew (v2 draws on the state, then lays out); timers run on a hidden page too.
-    setTimeout(() => {
-      queued = false;
-      if (!live) return;
-      const slot = slotNow();
-      const slots = slotsNow();
-      const key = JSON.stringify([slot, slots]);
-      if (key === shown) return;
-      shown = key;
-      B.send("shell.pageMsg", { page: "layout", msg: { slot, slots } });
-    }, 0);
+    setTimeout(look, 0);
   };
   window.addEventListener("resize", tell);
   new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
