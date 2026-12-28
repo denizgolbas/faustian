@@ -1662,9 +1662,13 @@ fn mcp_clients_ops_are_the_apps_alone_and_typed() {
         "",
         "update needs grants"
     );
-    let made = serde_json::json!({"id": "c1", "name": "Desk", "token": "fmcp_x"});
+    let made = serde_json::json!({"id": "c1", "name": "Desk", "token": "fmcp_x",
+        "command": "cmd", "args": ["/c", "R/bin/faustian-mcp.cmd"]});
     same::<McpClientsAddData>(&made, "mcpClients.add data");
     assert_eq!(check_data("mcpClients.add", Some(&made)), "");
+    // What the client runs is part of the answer: the settings to paste are made of it.
+    let bare = serde_json::json!({"id": "c1", "name": "Desk", "token": "fmcp_x"});
+    assert_ne!(check_data("mcpClients.add", Some(&bare)), "");
     let list = serde_json::json!({"clients": [{"id": "c1", "name": "Desk",
         "grants": {"read": true}, "created": 1, "lastSeen": 2, "online": 1}]});
     same::<McpClientsListData>(&list, "mcpClients.list data");

@@ -5068,6 +5068,13 @@ impl Hub {
                         "mcp.client.added",
                         json!({"client": r["id"], "name": r["name"]}),
                     );
+                })
+                .map(|mut r| {
+                    // What the client runs, for the settings the user pastes (v2 showed them).
+                    let (command, args) = crate::mcp::launcher::run_of(&self.root);
+                    r["command"] = json!(command);
+                    r["args"] = json!(args);
+                    r
                 }),
             "mcpClients.update" => {
                 let empty = Map::new();
