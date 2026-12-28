@@ -330,6 +330,32 @@ fn open_chat(r: &Run) -> Result<String, String> {
     Ok(started["chat"].as_str().unwrap_or_default().to_string())
 }
 
+/// Waits until everything the chat page sent so far is with the host: the driver's calls go
+/// through the web view's script channel and the page's own messages (its `sys.stateSave`, its
+/// `chat.draft`) through its message channel, and the two are not in order (on Windows a reload
+/// or a freeze right after `island.type` came before the typing's saves). The page answers on
+/// its message channel after a change it makes itself (`island.wait_for` answers so when it is
+/// not met at once), after all it sent before.
+fn saved_with_host(r: &Run) -> Result<(), String> {
+    let until = "const d = document.documentElement; \
+        if (window.faSyncWant === undefined) { window.faSyncWant = String(Math.random()); \
+          const want = window.faSyncWant; setTimeout(() => d.setAttribute('data-fa-sync', want), 0); \
+          return null; } \
+        if (d.getAttribute('data-fa-sync') !== window.faSyncWant) return null; \
+        delete window.faSyncWant; return 'sent';";
+    let got = r.call(
+        "island.wait_for",
+        json!({"until": until, "timeout_ms": 20000}),
+    )?;
+    // Not met at once: the answer came through the page's message channel.
+    if got["evals"].as_u64() < Some(2) {
+        return Err(format!(
+            "the wait was met at once, not on the channel: {got}"
+        ));
+    }
+    Ok(())
+}
+
 /// Types `text` into the chat page's composer and presses send.
 fn send(r: &Run, text: &str) -> Result<(), String> {
     let typed = r.call("island.type", json!({"selector": "#input", "text": text}))?;
@@ -7653,6 +7679,9 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         let typed = format!("{draft} ve başka bir yarım mesaj");
         let got = r.call("island.type", json!({"selector": "#input", "text": typed}))?;
         assert_eq!(got["value"], typed.as_str());
+        // What it saved as it was typed is with the host before it is too busy (Windows froze it
+        // first, drive.rs:7674:9 in run 52295460953).
+        saved_with_host(&r)?;
         r.call(
             "island.eval",
             json!({"js": "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} }, 0); \
@@ -7741,34 +7770,10 @@ fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
-    // Everything the page sent so far is with the host: an answer it sends on the same channel
-    // after a change it makes itself (island.wait_for answers so when it is not met at once).
-    let synced = std::cell::Cell::new(0);
-    let sent = || -> Result<(), String> {
-        let n = synced.get() + 1;
-        synced.set(n);
-        let until = format!(
-            "const d = document.documentElement; \
-             if (!window.faSync{n}) {{ window.faSync{n} = true; \
-               setTimeout(() => d.setAttribute('data-fa-sync', '{n}'), 0); return null; }} \
-             return d.getAttribute('data-fa-sync') === '{n}' ? 'sent' : null;"
-        );
-        let got = r.call(
-            "island.wait_for",
-            json!({"until": until, "timeout_ms": 20000}),
-        )?;
-        // Not met at once: the answer came through the page's message channel.
-        if got["evals"].as_u64() < Some(2) {
-            return Err(format!(
-                "the wait was met at once, not on the channel: {got}"
-            ));
-        }
-        Ok(())
-    };
     // Loads the page again and waits until the new one said ready and has drawn the chat; its
     // box's text. (A request to the old page while it goes gets no answer.)
     let again = |seen: &str| -> Result<String, String> {
-        sent()?;
+        saved_with_host(&r)?;
         let after = r.seq()?;
         r.call(
             "island.eval",
