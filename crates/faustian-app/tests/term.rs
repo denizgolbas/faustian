@@ -1725,8 +1725,8 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
 
 /// Points at the cell (`col`, from 0) of the first buffer row whose text starts with `start`, as
 /// a mouse does (xterm.js looks for a link there), waits until xterm.js takes it for a link, and
-/// clicks it.
-fn click_link(d: &Driven, start: &str, col: usize) -> Result<(), String> {
+/// clicks it: with ⌘ held on macOS, Ctrl elsewhere, when `held`.
+fn click_link(d: &Driven, start: &str, col: usize, held: bool) -> Result<(), String> {
     let at = format!(
         "const t = window.faustianTerm.term; const b = t.buffer.active; let row = -1; \
          for (let i = 0; i < b.length; i++) if (b.getLine(i).translateToString(true).startsWith({start})) {{ row = i; break; }} \
@@ -1735,10 +1735,13 @@ fn click_link(d: &Driven, start: &str, col: usize) -> Result<(), String> {
          const x = r.left + ({col} + 0.5) * r.width / t.cols; \
          const y = r.top + (row - b.viewportY + 0.5) * r.height / t.rows; \
          const target = document.elementFromPoint(x, y) || screen; \
+         const mac = /Mac/.test(navigator.userAgent); \
          const fire = (type) => target.dispatchEvent(new MouseEvent(type, \
-           {{ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1 }})); \
+           {{ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1, \
+              metaKey: {held} && mac, ctrlKey: {held} && !mac }})); \
          window.__fire = fire;",
         start = json!(start),
+        held = held,
     );
     in_term(
         d,
@@ -1772,9 +1775,11 @@ fn link_menu(d: &Driven) -> Result<Value, String> {
     )
 }
 
-/// A web address the program prints, or an OSC 8 link to one, is a link: a click asks where it
-/// goes with v2's link menu ("Tarayıcıda aç", "Adresi kopyala"; no "Önizlemede aç", the app has
-/// no preview), and nothing opens by itself. Escape closes the menu; "Tarayıcıda aç" asks the
+/// A web address the program prints, or an OSC 8 link to one, is a link that follows as in v2's
+/// terminal (VS Code's): pointed at, it says "Bağlantıyı aç (⌘ + tıkla)" (Ctrl on Windows and
+/// Linux); a plain click opens nothing; a ⌘-click asks where it goes with v2's link menu
+/// ("Tarayıcıda aç", "Adresi kopyala"; no "Önizlemede aç", the app has no preview), and nothing
+/// opens by itself. Escape closes the menu; "Tarayıcıda aç" asks the
 /// window, which opens the browser (under the driver it only says so). A sentence's full stop
 /// and a bracket the address did not open are not the address's; an OSC 8 link to a file opens
 /// no menu. ("Adresi kopyala" is not pressed: the test does not touch the clipboard.)
@@ -1811,8 +1816,23 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
             "a link opened by itself"
         );
 
-        // The address, without the full stop and the bracket after it.
-        click_link(d, "bak:", "bak: (bkz. https://".len() + 3)?;
+        // A plain click on it: nothing (xterm.js calls the link at once, in the mouseup), with
+        // the hint on how it follows.
+        click_link(d, "bak:", "bak: (bkz. https://".len() + 3, false)?;
+        let plain = in_term(
+            d,
+            "return [document.querySelector('#menu').hidden, window.faustianTerm.term.element.title, \
+               /Mac/.test(navigator.userAgent)];",
+        )?;
+        let key = if plain[2] == true { "⌘" } else { "Ctrl" };
+        assert_eq!(
+            json!([plain[0], plain[1]]),
+            json!([true, format!("Bağlantıyı aç ({key} + tıkla)")]),
+            "a plain click opens no menu: {plain}"
+        );
+
+        // ⌘-click: the address, without the full stop and the bracket after it.
+        click_link(d, "bak:", "bak: (bkz. https://".len() + 3, true)?;
         let menu = link_menu(d)?;
         assert_eq!(
             menu,
@@ -1840,7 +1860,7 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
         );
 
         // An OSC 8 link: its address, from the words it is on; "Tarayıcıda aç" asks the window.
-        click_link(d, "burada", 2)?;
+        click_link(d, "burada", 2, true)?;
         let menu = link_menu(d)?;
         assert_eq!(menu[0], "https://example.com/osc", "{menu}");
         let after = d.last_seq()?;
@@ -1866,8 +1886,9 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
         let none = in_term(
             d,
             "const h = window.faustianTerm.term.options.linkHandler; \
-             h.activate(new MouseEvent('click', { clientX: 20, clientY: 20 }), 'file:///etc/passwd'); \
-             h.activate(new MouseEvent('click', { clientX: 20, clientY: 20 }), 'javascript:alert(1)'); \
+             const held = { clientX: 20, clientY: 20, metaKey: true, ctrlKey: true }; \
+             h.activate(new MouseEvent('click', held), 'file:///etc/passwd'); \
+             h.activate(new MouseEvent('click', held), 'javascript:alert(1)'); \
              return document.querySelector('#menu').hidden;",
         )?;
         assert_eq!(none, true, "a file link opens no menu");
