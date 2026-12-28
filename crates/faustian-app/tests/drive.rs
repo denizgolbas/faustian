@@ -1653,10 +1653,11 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
             (Some("notes.md"), Some("+1"), Some("−1")),
             "{edit}"
         );
-        // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class.
+        // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class: from the
+        // line the agent said the edit is at (its `locations`, line 2), as v2's shell told it.
         let lines = d["lines"].to_string();
-        assert!(lines.contains("l d|old"), "{edit}");
-        assert!(lines.contains("l a|new"), "{edit}");
+        assert!(lines.contains("l d|2old"), "{edit}");
+        assert!(lines.contains("l a|2new"), "{edit}");
         let code = &page["code"];
         assert!(
             code["text"].as_str().unwrap_or("").contains("fn main() {}"),
@@ -1670,7 +1671,8 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
 
 /// Nothing opens a file yet and nothing undoes an edit: a change's card keeps its lines but
 /// shows no button ("Kodda aç", "Geri al", "Farkı aç"), and its file path is not drawn as a
-/// link.
+/// link. A change too long to draw says only that, not v2's "Uzun bir değişiklik: Kodda aç.";
+/// one whose line the agent did not say has its lines with no numbers.
 #[test]
 fn a_changes_card_shows_no_button_that_does_nothing() {
     let s = Scratch::new();
@@ -1678,8 +1680,28 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        send(&r, "run-tools")?;
-        drawn(&r, "echo: run-tools")?;
+        send(&r, "run-tools long-edit")?;
+        drawn(&r, "echo: run-tools long-edit")?;
+        let long = r
+            .call(
+                "island.wait_for",
+                json!({"until": "const g = [...document.querySelectorAll('#log .diff')] \
+                      .find((b) => b.textContent.includes('long.md')); \
+                    const gap = g && g.querySelector('.lines.skin > .gap'); \
+                    const here = [...document.querySelectorAll('#log .diff')] \
+                      .find((b) => b.textContent.includes('where.md')); \
+                    const rows = here ? [...here.querySelectorAll('.lines.skin .l')] : []; \
+                    return gap && rows.length ? JSON.stringify({ gap: gap.textContent, \
+                      numbers: rows.map((l) => l.querySelector('.ln').textContent), \
+                      kodda: document.getElementById('log').innerText.includes('Kodda aç') }) : null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the long change and the one with no line: {e}"))?;
+        let long: Value = serde_json::from_str(long["text"].as_str().unwrap_or(""))
+            .map_err(|e| format!("{e}: {long}"))?;
+        assert_eq!(long["gap"], "Uzun bir değişiklik.", "{long}");
+        assert_eq!(long["numbers"], json!(["", ""]), "{long}");
+        assert_eq!(long["kodda"], false, "{long}");
         r.call(
             "island.wait_for",
             json!({"selector": "#log .step.ok .diff .lines .l", "timeout_ms": 20000}),
