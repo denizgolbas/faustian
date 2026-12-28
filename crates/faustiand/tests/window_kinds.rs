@@ -30,10 +30,9 @@ enum Via {
     /// A step inside the hub: no client asks for it.
     Inside(&'static str),
     /// An op of the table (or every op with this prefix, ending in `.`) the hub does not serve
-    /// yet.
+    /// yet. (A kind with no op in the table at all is no longer left: `moreItems`, the last,
+    /// is the `more_items` card.)
     Later(&'static str),
-    /// No op in the table yet: what it was.
-    Missing(&'static str),
 }
 use Via::*;
 
@@ -128,12 +127,15 @@ const KINDS: &[(&str, &[Via])] = &[
     // The user's terminal brings a chat to the front. Item: maddesi yok.
     ("reveal", &[Later("chat.reveal")]),
     ("close", &[Op("chat.close")]),
-    // Item: dvvkc0.
+    // Asking the user before an agent makes more work items than usual: the `more_items` card
+    // in its chat, answered as a permission question. Item: dvvkc0.
     (
         "moreItems",
-        &[Missing(
-            "asking the user before an agent makes more work items than usual",
-        )],
+        &[
+            Tool("create_items"),
+            Tool("update_items"),
+            Op("permission.answer"),
+        ],
     ),
     // The user's terminal: automatic approval and a chat's setting.
     ("control", &[Op("chat.autoApprove"), Op("chat.option")]),
@@ -143,13 +145,10 @@ const KINDS: &[(&str, &[Via])] = &[
     // file.list maddesi yok.
     ("machineAccounts", &[Later("machine.")]),
     ("fileList", &[Later("file.list")]),
-    // Item: m9wvsn.
-    (
-        "machineMark",
-        &[Missing(
-            "a chat started from another computer counts its turns with that computer's name",
-        )],
-    ),
+    // A chat started from another computer counts its turns with that computer's name: only a
+    // caller from another computer marks them, and that comes with the computer links. Item:
+    // 2fv6gv (machine.*).
+    ("machineMark", &[Later("machine.")]),
 ];
 
 /// The message types a phone could post in v2 (`POSTABLE`) and where v3 has each.
@@ -165,15 +164,10 @@ const POST: &[(&str, &[Via])] = &[
     ("link", &[Op("reach.set")]),
     ("mcpRefresh", &[Op("chat.mcpRefresh")]),
     ("restart", &[Op("chat.restart")]),
-    // Item: m9wvsn. Words only from what the agent says, else "bilinmiyor" (the limits rule).
-    (
-        "balanceFree",
-        &[Missing("a zero balance: go on with the free model")],
-    ),
-    (
-        "balanceOther",
-        &[Missing("a zero balance: go on with another account")],
-    ),
+    // A balance card (a turn out of balance or credit, in the agent's own words): the free model
+    // the agent lists, or another account (which answers the card).
+    ("balanceFree", &[Op("chat.balanceFree")]),
+    ("balanceOther", &[Op("chat.handover")]),
 ];
 
 /// v2's `POSTABLE`, in its order.
@@ -289,7 +283,7 @@ async fn every_kind_a_v2_window_answered_is_a_hub_op_a_tool_or_inside_the_hub() 
                         }
                     }
                 }
-                Inside(what) | Missing(what) => assert!(!what.is_empty(), "{kind}"),
+                Inside(what) => assert!(!what.is_empty(), "{kind}"),
             }
         }
     }

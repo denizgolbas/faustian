@@ -342,7 +342,10 @@ mod tests {
     }
 
     /// The system's events, from a real watch: a project's folder and its items folder, made
-    /// before; a write is seen, and a project no longer followed is not watched.
+    /// before; a write is seen, and a project no longer followed is not watched. FSEvents may
+    /// tell the folders' making too, from just before the watch began, as "read it all" (a
+    /// watched folder made), in the burst of the first write or before it: a write is then
+    /// told again until a burst of its own names the item.
     #[tokio::test]
     async fn the_watch_sees_an_item_written_and_forgets_a_project() {
         let dir = tempfile::tempdir().unwrap();
@@ -355,15 +358,28 @@ mod tests {
             w.watched(),
             BTreeSet::from([project.clone(), project.join("items")])
         );
-        std::fs::write(project.join("items/a1b2c3.md"), "x").unwrap();
-        let first = tokio::time::timeout(Duration::from_secs(10), rx.recv())
-            .await
-            .expect("seen within 10 s")
-            .unwrap();
-        let burst = gather(first, &mut rx).await;
-        assert_eq!(
-            burst.projects.get("p1"),
-            Some(&Some(BTreeSet::from(["a1b2c3".to_string()])))
+        let mut said = Vec::new();
+        for n in 0..5 {
+            std::fs::write(project.join("items/a1b2c3.md"), format!("x{n}")).unwrap();
+            let first = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+                .await
+                .expect("seen within 10 s")
+                .unwrap();
+            let burst = gather(first, &mut rx).await;
+            let p1 = burst.projects.get("p1").cloned();
+            said.push(p1.clone());
+            match p1 {
+                Some(None) => continue,
+                Some(Some(items)) => {
+                    assert_eq!(items, BTreeSet::from(["a1b2c3".to_string()]));
+                    break;
+                }
+                None => panic!("p1 not told: {burst:?}"),
+            }
+        }
+        assert!(
+            said.iter().any(|p| matches!(p, Some(Some(_)))),
+            "the item never named: {said:?}"
         );
         assert_eq!(w.follow(&[]), None);
         assert!(w.watched().is_empty() && w.projects().is_empty());

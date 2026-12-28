@@ -30,17 +30,19 @@ pub const GRANTS: [(&str, bool); 7] = [
 
 /// The team ops an outside client reaches, each as its grant allows (v2's table);
 /// `project.create`'s grant is an agent's alone.
-pub const CLIENT_OPS: [&str; 10] = [
+pub const CLIENT_OPS: [&str; 12] = [
     "team.list",
     "team.read",
     "team.accounts",
     "team.projects",
+    "team.limits",
     "team.send",
     "team.wait",
     "team.stopTurn",
     "team.flag",
     "team.option",
     "team.start",
+    "team.permission",
 ];
 
 /// How often a client's `lastSeen` is written while it keeps calling (v2: once a minute).

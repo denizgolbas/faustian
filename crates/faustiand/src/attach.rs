@@ -106,43 +106,250 @@ impl Asked {
     /// The attachments as the user item says them, what comes from outside `folder` copied into
     /// it. One that cannot be kept: refused, and what was kept for the message goes.
     pub fn keep(self, folder: &Path) -> Result<Vec<Value>, Notice> {
+        self.keep_noting(folder).map(|(items, _)| items)
+    }
+
+    /// [`Asked::keep`], and what the chat is told beside the message: a HEIC picture that went as
+    /// it came (`attachment_not_converted`, [`heic`]).
+    pub fn keep_noting(self, folder: &Path) -> Result<(Vec<Value>, Vec<Notice>), Notice> {
         let mut out: Vec<Value> = Vec::new();
+        let mut notes = Vec::new();
         let undo = |out: &[Value]| drop_kept(folder, out);
         for c in self.0 {
-            let item = match c {
-                Checked::Folder { path, name } => {
-                    json!({"kind": "file", "name": name, "path": path.to_string_lossy()})
-                }
+            let kept = match c {
+                Checked::Folder { path, name } => Ok(
+                    json!({"kind": "file", "name": name, "path": path.to_string_lossy()}),
+                ),
                 Checked::File { path, name } => match within(folder, &path) {
-                    Some(rel) => json!({"kind": "file", "name": name,
-                        "path": path.to_string_lossy(), "rel": rel}),
-                    None => match copy_in(folder, &name, "", &path) {
-                        Ok((at, rel, size)) => json!({"kind": "file", "name": name,
-                            "path": at.to_string_lossy(), "rel": rel, "kept": true, "size": size}),
-                        Err(e) => {
-                            undo(&out);
-                            return Err(save_failed(&name, &e));
-                        }
-                    },
+                    Some(rel) => Ok(json!({"kind": "file", "name": name,
+                        "path": path.to_string_lossy(), "rel": rel})),
+                    None if heic::file_is(&path) => {
+                        heic::copied(folder, &name, &path, &mut notes).map_err(|e| (name, e))
+                    }
+                    None => copy_in(folder, &name, "", &path)
+                        .map(|(at, rel, size)| {
+                            json!({"kind": "file", "name": name,
+                                "path": at.to_string_lossy(), "rel": rel, "kept": true, "size": size})
+                        })
+                        .map_err(|e| (name, e)),
                 },
+                Checked::Pasted { name, bytes, .. } if heic::is(&bytes) => {
+                    heic::pasted(folder, &name, &bytes, &mut notes).map_err(|e| (name, e))
+                }
                 Checked::Pasted {
                     name,
                     kind,
                     mime,
                     bytes,
-                } => match write_in(folder, &name, &mime, &bytes) {
-                    Ok((at, rel)) => json!({"kind": kind, "name": name, "mimeType": mime,
-                        "path": at.to_string_lossy(), "rel": rel, "kept": true,
-                        "size": bytes.len()}),
-                    Err(e) => {
-                        undo(&out);
-                        return Err(save_failed(&name, &e));
-                    }
-                },
+                } => write_in(folder, &name, &mime, &bytes)
+                    .map(|(at, rel)| {
+                        json!({"kind": kind, "name": name, "mimeType": mime,
+                            "path": at.to_string_lossy(), "rel": rel, "kept": true,
+                            "size": bytes.len()})
+                    })
+                    .map_err(|e| (name, e)),
             };
-            out.push(item);
+            match kept {
+                Ok(item) => out.push(item),
+                Err((name, e)) => {
+                    undo(&out);
+                    return Err(save_failed(&name, &e));
+                }
+            }
         }
-        Ok(out)
+        Ok((out, notes))
+    }
+}
+
+/// A HEIC (HEIF) picture: macOS keeps HDR screenshots so, even named `.jpg`, and the agents
+/// cannot read one. As v2's `saveDropped`, one the hub copies (pasted bytes, a file from outside
+/// the chat's folder) is turned into a real JPEG on macOS with its own `/usr/bin/sips` (no library
+/// is added); the copy is `<name>.jpg`, pasted bytes then an image (`image/jpeg`), a file a file
+/// whose type is `image/jpeg`. Where it cannot be (Windows and Linux have no such tool; `sips`
+/// failing, or taking over [`heic::TIME`]) it is kept as it came, named `.heic` (a `.jpg` name
+/// would say JPEG), as a file, and the chat is told so in words (`attachment_not_converted {name,
+/// reason: no_converter|failed, error}`, `error` empty for no_converter); the message goes all
+/// the same. A HEIC file already in the folder is not copied, so not turned either.
+pub mod heic {
+    use super::{Notice, Path, Value, copy_in, json, new_file, write_in};
+    use std::io::Read as _;
+
+    /// The most `sips` may take, as v2 gave it.
+    pub const TIME: std::time::Duration = std::time::Duration::from_secs(30);
+
+    /// v2's `isHeic`: an ISO media file whose brand is an image one, whatever it is called.
+    pub fn is(bytes: &[u8]) -> bool {
+        const BRANDS: [&[u8; 4]; 9] = [
+            b"heic", b"heix", b"hevc", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"msf1",
+        ];
+        bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && BRANDS.iter().any(|b| &bytes[8..12] == *b)
+    }
+
+    /// Whether the file at `path` is a HEIC picture (by its first bytes).
+    pub fn file_is(path: &Path) -> bool {
+        let mut head = [0u8; 12];
+        std::fs::File::open(path)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok_and(|()| is(&head))
+    }
+
+    /// `name` with the extension `ext`, in place of its own.
+    pub fn renamed(name: &str, ext: &str) -> String {
+        let stem = match super::extension(name) {
+            Some(e) => &name[..name.len() - e.len() - 1],
+            None => name,
+        };
+        format!("{stem}.{ext}")
+    }
+
+    /// Pasted HEIC bytes: kept as they came (`.heic`), then turned into a JPEG beside it, which
+    /// takes the place of what came. The user item's attachment.
+    pub(super) fn pasted(
+        folder: &Path,
+        name: &str,
+        bytes: &[u8],
+        notes: &mut Vec<Notice>,
+    ) -> std::io::Result<Value> {
+        let (raw, raw_rel) = write_in(folder, &renamed(name, "heic"), "image/heic", bytes)?;
+        let as_came = |raw: &Path| {
+            json!({"kind": "file", "name": name, "mimeType": "image/heic",
+                "path": raw.to_string_lossy(), "rel": raw_rel, "kept": true, "size": bytes.len()})
+        };
+        match converted(folder, name, &raw) {
+            Ok(Some((at, rel, size))) => {
+                let _ = std::fs::remove_file(&raw);
+                Ok(
+                    json!({"kind": "image", "name": name, "mimeType": "image/jpeg",
+                    "path": at.to_string_lossy(), "rel": rel, "kept": true, "size": size}),
+                )
+            }
+            Ok(None) => {
+                notes.push(not_converted(name, None));
+                Ok(as_came(&raw))
+            }
+            Err(e) => {
+                notes.push(not_converted(name, Some(e)));
+                Ok(as_came(&raw))
+            }
+        }
+    }
+
+    /// A HEIC file from outside the folder: a JPEG of it in the folder, else a copy (`.heic`).
+    pub(super) fn copied(
+        folder: &Path,
+        name: &str,
+        from: &Path,
+        notes: &mut Vec<Notice>,
+    ) -> std::io::Result<Value> {
+        let why = match converted(folder, name, from) {
+            Ok(Some((at, rel, size))) => {
+                return Ok(
+                    json!({"kind": "file", "name": name, "mimeType": "image/jpeg",
+                    "path": at.to_string_lossy(), "rel": rel, "kept": true, "size": size}),
+                );
+            }
+            Ok(None) => None,
+            Err(e) => Some(e),
+        };
+        let (at, rel, size) = copy_in(folder, &renamed(name, "heic"), "", from)?;
+        notes.push(not_converted(name, why));
+        Ok(
+            json!({"kind": "file", "name": name, "path": at.to_string_lossy(), "rel": rel,
+            "kept": true, "size": size}),
+        )
+    }
+
+    /// The JPEG of the HEIC picture at `from`, a new file in the chat's attachments folder named
+    /// for `name`: its path, `rel` and size. `Ok(None)`: no converter here; `Err`: it failed (its
+    /// half-made file gone), in the system's words.
+    #[allow(clippy::type_complexity)]
+    fn converted(
+        folder: &Path,
+        name: &str,
+        from: &Path,
+    ) -> Result<Option<(std::path::PathBuf, String, u64)>, String> {
+        if !cfg!(target_os = "macos") {
+            return Ok(None);
+        }
+        let (f, at, rel) =
+            new_file(folder, &renamed(name, "jpg"), "image/jpeg").map_err(|e| e.to_string())?;
+        drop(f);
+        match to_jpeg(from, &at) {
+            Ok(size) => Ok(Some((at, rel, size))),
+            Err(e) => {
+                let _ = std::fs::remove_file(&at);
+                Err(e)
+            }
+        }
+    }
+
+    /// `sips` writes the JPEG of `from` over `to` (a private file made for it), at most [`TIME`];
+    /// what it wrote must start as a JPEG does. Its size.
+    fn to_jpeg(from: &Path, to: &Path) -> Result<u64, String> {
+        let mut child = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "jpeg"])
+            .arg(from)
+            .arg("--out")
+            .arg(to)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| format!("sips did not start: {e}"))?;
+        let until = std::time::Instant::now() + TIME;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if std::time::Instant::now() < until => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("sips took over {} s", TIME.as_secs()));
+                }
+                Err(e) => return Err(e.to_string()),
+            }
+        };
+        if !status.success() {
+            return Err(format!("sips could not read it ({status})"));
+        }
+        // sips writes a new file in its place: private again.
+        #[cfg(unix)]
+        std::fs::set_permissions(to, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .map_err(|e| e.to_string())?;
+        let mut head = [0u8; 3];
+        std::fs::File::open(to)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .map_err(|_| "sips wrote no picture".to_string())?;
+        if head != [0xFF, 0xD8, 0xFF] {
+            return Err("sips wrote no JPEG".into());
+        }
+        std::fs::metadata(to)
+            .map(|m| m.len())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The chat's note that `name` went as it came: `why` the failure, `None` for no converter.
+    fn not_converted(name: &str, why: Option<String>) -> Notice {
+        match why {
+            None => Notice::new(
+                "attachment_not_converted",
+                json!({"name": name, "reason": "no_converter", "error": ""}),
+                format!(
+                    "\"{name}\" is a HEIC picture, which the agents cannot read. Faustian turns one \
+                     into a JPEG on macOS only, so it goes as a file."
+                ),
+            ),
+            Some(error) => Notice::new(
+                "attachment_not_converted",
+                json!({"name": name, "reason": "failed", "error": error}),
+                format!(
+                    "\"{name}\" is a HEIC picture, which the agents cannot read, and it could not \
+                     be turned into a JPEG, so it goes as a file."
+                ),
+            ),
+        }
     }
 }
 
@@ -582,6 +789,35 @@ pub fn file_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heic_picture_is_known_by_its_bytes_and_renamed_for_what_it_is() {
+        let with = |brand: &[u8; 4]| {
+            let mut b = b"\0\0\0\x18ftyp".to_vec();
+            b.extend_from_slice(brand);
+            b.extend_from_slice(b"\0\0\0\0");
+            b
+        };
+        for brand in [
+            b"heic", b"heix", b"hevc", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"msf1",
+        ] {
+            assert!(heic::is(&with(brand)), "{}", String::from_utf8_lossy(brand));
+        }
+        // A video or a photo of another kind in the same box, a JPEG, too little.
+        for other in [with(b"isom"), with(b"avif"), with(b"qt  ")] {
+            assert!(!heic::is(&other));
+        }
+        assert!(!heic::is(b"\xFF\xD8\xFF\xE0\0\x10JFIF\0\x01\x01"));
+        assert!(!heic::is(b"\0\0\0\x18ftypheic"[..11].as_ref()));
+        // macOS saves an HDR screenshot as HEIC named .jpg: renamed for what it is.
+        assert_eq!(
+            heic::renamed("Screenshot 2026-12-28.jpg", "heic"),
+            "Screenshot 2026-12-28.heic"
+        );
+        assert_eq!(heic::renamed("photo.HEIC", "jpg"), "photo.jpg");
+        assert_eq!(heic::renamed("pasted file", "jpg"), "pasted file.jpg");
+        assert_eq!(heic::renamed("a.tar.gz", "jpg"), "a.tar.jpg");
+    }
 
     #[test]
     fn a_pasted_file_says_a_media_type_and_is_kept_with_a_plain_extension() {

@@ -242,6 +242,14 @@ enum Waiting {
     ReachUnlink([String; 2]),
     /// `accounts.update {id, defaultModel}` from the settings, for this account.
     AccountModel(String),
+    /// `mcpClients.list` for the settings' "MCP istemcileri".
+    Clients,
+    /// `mcpClients.add` from the settings.
+    ClientAdd,
+    /// `mcpClients.update` of this client from the settings.
+    ClientGrants(String),
+    /// `mcpClients.remove` of a client (its name) from the settings.
+    ClientRemove(String),
     /// `usage.history` for the history's figures, for this period.
     Usage(u32),
     /// `chats.search` for the history's search box, for this text.
@@ -929,6 +937,10 @@ impl ShellPane {
     pub fn route(&mut self, route: Route) -> Vec<Out> {
         let opened = self.shell.route != route;
         self.shell.route = route;
+        // A client's token is shown once: leaving the settings ends that.
+        if route != Route::Settings {
+            self.shell.settings.connected = None;
+        }
         let mut out: Vec<Out> = self.state().into_iter().collect();
         if route == Route::History {
             out.push(self.call("chats.history", json!({}), Waiting::History));
@@ -951,9 +963,13 @@ impl ShellPane {
             if self.shell.settings.busy.is_none() {
                 self.shell.settings.note = None;
             }
+            if self.shell.settings.clients_busy.is_none() {
+                self.shell.settings.clients_note = None;
+            }
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
             out.extend(self.read_accounts_again());
+            out.extend(self.read_clients());
         }
         // Bekleyenler opens without what its last refused answer said; its list is the chats'
         // rows, nothing to read.
@@ -1135,6 +1151,18 @@ impl ShellPane {
             .and_then(|p| p.to_str().map(str::to_string))
             .unwrap_or_default();
         (cwd, real)
+    }
+
+    /// `mcpClients.list` for the settings, unless one is already out (its answer is the newest).
+    fn read_clients(&mut self) -> Option<Out> {
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::Clients))
+        {
+            return None;
+        }
+        Some(self.call("mcpClients.list", json!({}), Waiting::Clients))
     }
 
     /// `reach.get` for the settings, unless one is already out (its answer is the newest).
@@ -1654,6 +1682,65 @@ impl ShellPane {
                     Waiting::AccountModel(id),
                 ));
                 out
+            }
+            // "MCP istemcileri": one change at a time; the section waits for it.
+            Ask::ClientAdd(name, grants) => {
+                if self.shell.settings.clients_busy.is_some() {
+                    return vec![];
+                }
+                let s = &mut self.shell.settings;
+                s.clients_busy = Some(json!({ "add": name }));
+                s.clients_note = None;
+                s.connected = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "mcpClients.add",
+                    json!({ "name": name, "grants": grants }),
+                    Waiting::ClientAdd,
+                ));
+                out
+            }
+            Ask::ClientGrants(id, grants) => {
+                if self.shell.settings.clients_busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.clients_busy = Some(json!({ "grants": id, "to": grants }));
+                self.shell.settings.clients_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "mcpClients.update",
+                    json!({ "client": id, "grants": grants }),
+                    Waiting::ClientGrants(id),
+                ));
+                out
+            }
+            Ask::ClientRemove(id) => {
+                if self.shell.settings.clients_busy.is_some() {
+                    return vec![];
+                }
+                let name = self
+                    .shell
+                    .settings
+                    .clients
+                    .as_ref()
+                    .and_then(|c| c["clients"].as_array())
+                    .and_then(|l| l.iter().find(|c| c["id"] == json!(id)))
+                    .and_then(|c| c["name"].as_str())
+                    .unwrap_or(&id)
+                    .to_string();
+                self.shell.settings.clients_busy = Some(json!({ "remove": id }));
+                self.shell.settings.clients_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "mcpClients.remove",
+                    json!({ "client": id }),
+                    Waiting::ClientRemove(name),
+                ));
+                out
+            }
+            Ask::ClientShown => {
+                self.shell.settings.connected = None;
+                self.state().into_iter().collect()
             }
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
@@ -2645,6 +2732,57 @@ impl ShellPane {
                     (Waiting::AccountModel(id), Err(e)) => {
                         self.shell.settings.busy = None;
                         self.shell.settings.note = Some(json!({ "error": e, "model": id }));
+                        self.state().into_iter().collect()
+                    }
+                    // "MCP istemcileri": the list as the hub gives it (never a token).
+                    (Waiting::Clients, Ok(v)) => {
+                        self.shell.settings.clients = Some(v);
+                        self.shell.settings.clients_error = None;
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Clients, Err(e)) => {
+                        self.shell.settings.clients_error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    // Connected: its token shown this once (while the settings show it); the
+                    // list read again has it.
+                    (Waiting::ClientAdd, Ok(v)) => {
+                        let s = &mut self.shell.settings;
+                        s.clients_busy = None;
+                        s.connected = (self.shell.route == Route::Settings).then_some(v);
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_clients());
+                        out
+                    }
+                    (Waiting::ClientAdd, Err(e)) => {
+                        self.shell.settings.clients_busy = None;
+                        self.shell.settings.clients_note = Some(json!({ "error": e, "add": true }));
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::ClientGrants(id), Ok(v)) => {
+                        let s = &mut self.shell.settings;
+                        s.clients_busy = None;
+                        s.clients_note = Some(json!({ "saved": id }));
+                        if let Some(row) = s
+                            .clients
+                            .as_mut()
+                            .and_then(|c| c["clients"].as_array_mut())
+                            .and_then(|l| l.iter_mut().find(|c| c["id"] == json!(id)))
+                        {
+                            row["grants"] = v["grants"].clone();
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::ClientRemove(name), Ok(_)) => {
+                        self.shell.settings.clients_busy = None;
+                        self.shell.settings.clients_note = Some(json!({ "removed": name }));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_clients());
+                        out
+                    }
+                    (Waiting::ClientGrants(_) | Waiting::ClientRemove(_), Err(e)) => {
+                        self.shell.settings.clients_busy = None;
+                        self.shell.settings.clients_note = Some(json!({ "error": e }));
                         self.state().into_iter().collect()
                     }
                     // Made: shown (its snapshot is the answer), said once; the list read

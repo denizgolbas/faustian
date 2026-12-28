@@ -345,13 +345,37 @@ async fn answers_as_v2(set: &Path, cases: usize) {
     let mut wrong = Vec::new();
     // The ids batches made (random), each with its name in the golden file: @ID1@, @ID2@, ...
     let mut fresh: Vec<(String, String)> = Vec::new();
+    // What an agent's calls count (the items each chat made), as v2's one service did.
+    let counts = faustiand::projects::agent::Counts::default();
+    let seqs = faustiand::projects::Seqs::default();
+    let home = base.join("home");
+    let folders = [base.join("repo").to_string_lossy().into_owned()];
     for case in &golden {
         let op = case["op"].as_str().unwrap();
         let args_text = serde_json::to_string(&case["args"])
             .unwrap()
             .replace("@REPO@", &repo);
         let args: Value = serde_json::from_str(&args_text).unwrap();
-        let got = c.call_raw(op, args).await;
+        // A case `as` a chat is its agent's call (`create_items`, `update_items`), by its key.
+        let got: Result<Value, String> = match case["as"]["chat"].as_str() {
+            Some(chat) => tokio::task::block_in_place(|| {
+                faustiand::projects::agent::call(
+                    Some(&home),
+                    &folders,
+                    chat,
+                    op,
+                    args.as_object().unwrap(),
+                    &counts,
+                    &seqs,
+                    faustiand::projects::agent::Allowed::default(),
+                )
+            })
+            .map_err(|e| e.message),
+            None => c.call_raw(op, args).await.map_err(|e| match e {
+                LinkError::Hub { message, .. } => message,
+                other => format!("{other:?}"),
+            }),
+        };
         let said = format!("{op} {}", case["args"]);
         let mut made = Vec::new();
         if let (Ok(v), "items.create") = (&got, op) {
@@ -418,7 +442,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                     wrong.push(format!("{said}: {d}"));
                 }
             }
-            (Err(LinkError::Hub { message, .. }), None, Some(want)) => {
+            (Err(message), None, Some(want)) => {
                 if message != want.as_str().unwrap() {
                     wrong.push(format!("{said}: v3 says {message:?}, v2 {want}"));
                 }
@@ -3047,6 +3071,457 @@ async fn a_plan_is_accepted_discarded_and_kept_as_v2_does_it() {
     assert!(!base.join("home/.faustian/projects/plid01/plans").exists());
 }
 
+/// A chat's agent makes and changes items as v2 lets it (agent/: a worker, a planner and a
+/// reviewer, each bound to its item by its runtime row, and a chat no row names): under its own
+/// item only, with no owner and made by `agent` (a planner's by `planner`, and drafts), its name
+/// in the logs; a worker only adds to its own item's description and proposes its criteria (its
+/// log says them, the file keeps its own), a planner changes only its drafts, a reviewer only
+/// its item's flags; more than 50 in one call refused; each refusal in v2's words, and the same
+/// files after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
+    answers_as_v2(&fixture().join("agent"), 19).await;
+}
+
+/// A hub whose cards wait `seconds` for the user's answer.
+#[cfg(unix)]
+fn asks_for(mut o: HubOpts, seconds: u64) -> HubOpts {
+    o.starter.program = o
+        .starter
+        .program
+        .map(|p| p.env("FAUSTIAN_REACH_ASK_SECONDS", seconds.to_string()));
+    o
+}
+
+/// What the agent of `chat` answers to `text` (sent to it), once its chat is idle again.
+#[cfg(unix)]
+async fn agent_says(c: &HubClient, chat: &str, text: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    agent_answers(c, chat, text).await
+}
+
+/// What the agent of `chat` answers to `text`, sent to it already, once its chat is idle again.
+#[cfg(unix)]
+async fn agent_answers(c: &HubClient, chat: &str, text: &str) -> String {
+    let echo = format!("echo: {text}");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+                .await
+                .unwrap();
+            let found = p["items"].as_array().unwrap().iter().rev().find_map(|i| {
+                i["text"]
+                    .as_str()
+                    .filter(|t| i["kind"] == "agent" && t.starts_with(&echo))
+                    .map(str::to_string)
+            });
+            if let (true, Some(said)) = (p["meta"]["state"] == "idle", found) {
+                return said;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{chat} did not answer {text:?}"))
+}
+
+/// `create_items` and `update_items`, the team tools of a chat's agent, as its item lets it: the
+/// chat `item.start` bound to its item makes items under it (no owner, made by `agent`, its
+/// name in their logs); a team chat no item's runtime names is refused (`items_not_allowed`)
+/// and writes nothing. A list of changes with one the agent may not make writes none of them
+/// (v2 wrote those before it); a chat's items past 200, and more than 50 in one call, are
+/// refused when the user does not answer the card asking (`items_chat_limit`,
+/// `items_call_limit`, v2's words), with nothing made.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(asks_for(opts(&root, &base.join("home")), 1)))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let worker = started["chat"].as_str().unwrap().to_string();
+    let free_folder = base.join("free");
+    std::fs::create_dir_all(&free_folder).unwrap();
+    let free = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": free_folder.to_string_lossy(),
+                "prompt": "hello", "team": true}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let call = |tool: &str, args: Value| format!("team-call {tool} {args}");
+    let count = || {
+        std::fs::read_dir(&items)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "md")
+            })
+            .count()
+    };
+    let at_first = count();
+    let before = files(&items);
+    let refused_free = agent_says(
+        &c,
+        &free,
+        &call("create_items", json!({"items": [{"title": "Not mine"}]})),
+    )
+    .await;
+    let after_free = files(&items);
+    let made = agent_says(
+        &c,
+        &worker,
+        &call(
+            "create_items",
+            json!({"items": [{"title": "From the agent"}]}),
+        ),
+    )
+    .await;
+    let mine = (
+        std::fs::read_to_string(items.join("m0n1p2.md")).unwrap(),
+        std::fs::read_to_string(items.join("m0n1p2.log.jsonl")).unwrap(),
+    );
+    let refused_list = agent_says(
+        &c,
+        &worker,
+        &call(
+            "update_items",
+            json!({"items": [{"item": "m0n1p2", "flags": ["ok"]},
+                {"item": "m0n1p2", "title": "Not its to rename"}]}),
+        ),
+    )
+    .await;
+    let mine_after = (
+        std::fs::read_to_string(items.join("m0n1p2.md")).unwrap(),
+        std::fs::read_to_string(items.join("m0n1p2.log.jsonl")).unwrap(),
+    );
+    let fifty = |n: &str| json!({"items": (0..50).map(|i| json!({"title": format!("{n} {i}")})).collect::<Vec<_>>()});
+    for n in ["One", "Two", "Three"] {
+        let said = agent_says(&c, &worker, &call("create_items", fifty(n))).await;
+        assert!(said.contains("[team create_items: "), "{n}: {said}");
+    }
+    let made_then = count();
+    let past_chat = agent_says(&c, &worker, &call("create_items", fifty("Four"))).await;
+    let many = json!({"items": (0..51).map(|i| json!({"item": "m0n1p2", "flags": [format!("f{i}")]})).collect::<Vec<_>>()});
+    let past_call = agent_says(&c, &worker, &call("update_items", many)).await;
+    let made_after = count();
+    let mine_last = std::fs::read_to_string(items.join("m0n1p2.md")).unwrap();
+    stop(c, &root).await;
+
+    assert!(
+        refused_free.contains(
+            "[team create_items refused: items_not_allowed: not allowed: an agent creates items \
+             only under its own item]"
+        ),
+        "{refused_free}"
+    );
+    assert_eq!(after_free, before, "a free agent wrote nothing");
+    let key = "[team create_items: ";
+    let at = made.find(key).unwrap_or_else(|| panic!("{made}"));
+    let answer: Value = serde_json::Deserializer::from_str(&made[at + key.len()..])
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap();
+    let id = answer["items"][0]["id"].as_str().unwrap();
+    let text = std::fs::read_to_string(items.join(format!("{id}.md"))).unwrap();
+    for line in [
+        "parent: m0n1p2",
+        "createdBy: agent",
+        "title: From the agent",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}: {text}");
+    }
+    assert!(!text.lines().any(|l| l.starts_with("owner:")), "{text}");
+    let log = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
+    let nickname = started["nickname"].as_str().unwrap();
+    let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        (&first["by"], &first["kind"]),
+        (&json!(format!("agent {nickname}")), &json!("created")),
+        "{log}"
+    );
+    assert!(
+        refused_list.contains(
+            "[team update_items refused: items_not_allowed: not allowed: an agent may only add \
+             to its own item's description]"
+        ),
+        "{refused_list}"
+    );
+    assert_eq!(
+        mine_after, mine,
+        "the flags allowed first were not written either"
+    );
+    assert_eq!(
+        made_then,
+        at_first + 151,
+        "its first item and three fifties"
+    );
+    assert!(
+        past_chat.contains(
+            "[team create_items refused: items_chat_limit: more than 200 items in this chat, and \
+             the user did not allow more]"
+        ),
+        "{past_chat}"
+    );
+    assert!(
+        past_call.contains(
+            "[team update_items refused: items_call_limit: more than 50 items in one call, and \
+             the user did not allow it]"
+        ),
+        "{past_call}"
+    );
+    assert_eq!(made_after, made_then, "nothing made past the limits");
+    assert_eq!(mine_last, mine.0, "nothing changed past the limits");
+}
+
+/// The open `more_items` card in `chat`, once it is there, and the chat's state then.
+#[cfg(unix)]
+async fn more_card(c: &HubClient, chat: &str) -> (Value, Value) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+                .await
+                .unwrap();
+            let card = p["items"].as_array().unwrap().iter().rev().find(|i| {
+                i["kind"] == "permission" && i["code"] == "more_items" && i["state"] == "open"
+            });
+            if let Some(card) = card {
+                return (card.clone(), p["meta"]["state"].clone());
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no more_items card in {chat}"))
+}
+
+/// Past v2's limits an agent's call waits for the user (v2's `askMore`, the window's
+/// `moreItems`): a card in its own chat, `more_items {what, count, most, fromName}` with v2's
+/// words and two answers, the chat's state `permission` meanwhile. Allowed, the call goes
+/// through (51 items in one call; past 200 in the chat, whose count then starts again); denied,
+/// or not answered in time, it is refused with the limit's code and v2's words and makes
+/// nothing; its chat closed, the card goes (`cancelled`). Only the app answers a card
+/// (`more_items_answer_ui_only`).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_past_the_items_limits_waits_for_the_users_answer() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(asks_for(opts(&root, &base.join("home")), 5)))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let nickname = started["nickname"].as_str().unwrap().to_string();
+    let count = || {
+        std::fs::read_dir(&items)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "md")
+            })
+            .count()
+    };
+    let at_first = count();
+    let batch = |n: &str, k: usize| {
+        format!(
+            "team-call create_items {}",
+            json!({"items": (0..k).map(|i| json!({"title": format!("{n} {i}")})).collect::<Vec<_>>()})
+        )
+    };
+    let send = |text: String| {
+        let c = &c;
+        let chat = chat.clone();
+        async move {
+            c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+                .await
+                .unwrap();
+        }
+    };
+    let answer =
+        |card: &Value, option: &str| json!({"chat": chat, "item": card["id"], "option": option});
+
+    // 51 in one call: asked; the CLI may not answer; the user allows it.
+    let big = batch("Big", 51);
+    send(big.clone()).await;
+    let (card, state) = more_card(&c, &chat).await;
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let not_app = cli
+        .call_raw("permission.answer", answer(&card, "allow"))
+        .await;
+    cli.close().await;
+    c.call_raw("permission.answer", answer(&card, "allow"))
+        .await
+        .unwrap();
+    let allowed = agent_answers(&c, &chat, &big).await;
+    let after_allowed = count();
+
+    // Again: denied.
+    let again = batch("Again", 51);
+    send(again.clone()).await;
+    let (denied_card, _) = more_card(&c, &chat).await;
+    c.call_raw("permission.answer", answer(&denied_card, "reject"))
+        .await
+        .unwrap();
+    let denied = agent_answers(&c, &chat, &again).await;
+    let after_denied = count();
+
+    // 51 made: two fifties more is 151; the third would make 201 in the chat: asked, allowed.
+    for n in ["One", "Two"] {
+        let said = agent_says(&c, &chat, &batch(n, 50)).await;
+        assert!(said.contains("[team create_items: "), "{n}: {said}");
+    }
+    let third = batch("Three", 50);
+    send(third.clone()).await;
+    let (chat_card, _) = more_card(&c, &chat).await;
+    c.call_raw("permission.answer", answer(&chat_card, "allow"))
+        .await
+        .unwrap();
+    let past_chat = agent_answers(&c, &chat, &third).await;
+    // Its count started again with those fifty: 150 more go without asking.
+    for n in ["Four", "Five", "Six"] {
+        let said = agent_says(&c, &chat, &batch(n, 50)).await;
+        assert!(said.contains("[team create_items: "), "{n}: {said}");
+    }
+
+    // No answer within its time: refused.
+    let late = batch("Late", 51);
+    send(late.clone()).await;
+    let (late_card, _) = more_card(&c, &chat).await;
+    let unanswered = agent_answers(&c, &chat, &late).await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let late_now = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == late_card["id"])
+        .cloned()
+        .unwrap();
+    let made = count();
+    // Its chat closed while it asks: the card goes, nothing is made.
+    send(batch("Closing", 51)).await;
+    let (closing_card, _) = more_card(&c, &chat).await;
+    c.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let closing_now = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == closing_card["id"])
+        .cloned()
+        .unwrap();
+    let made_closed = count();
+    stop(c, &root).await;
+
+    assert_eq!(closing_now["state"], json!("cancelled"), "{closing_now}");
+    assert_eq!(made_closed, made, "closed: nothing made");
+    assert_eq!(
+        card["args"],
+        json!({"what": "call", "count": 51, "most": 50, "fromName": nickname}),
+        "{card}"
+    );
+    assert_eq!(
+        card["title"],
+        json!(format!(
+            "{nickname} wants to change 51 work items in one go. Allow?"
+        ))
+    );
+    assert_eq!(
+        card["options"],
+        json!([{"id": "allow", "name": "Allow", "kind": "allow_once"},
+            {"id": "reject", "name": "Deny", "kind": "reject_once"}])
+    );
+    assert_eq!(state, json!("permission"), "the chat waits for the user");
+    match not_app {
+        Err(LinkError::Hub { detail, .. }) => assert_eq!(
+            detail.and_then(|d| d.get("code").cloned()),
+            Some(json!("more_items_answer_ui_only"))
+        ),
+        other => panic!("the CLI answered: {other:?}"),
+    }
+    assert!(allowed.contains("[team create_items: "), "{allowed}");
+    assert_eq!(after_allowed, at_first + 51);
+    assert!(
+        denied.contains(
+            "[team create_items refused: items_call_limit: more than 50 items in one call, and \
+             the user did not allow it]"
+        ),
+        "{denied}"
+    );
+    assert_eq!(after_denied, after_allowed, "denied: nothing made");
+    assert_eq!(
+        chat_card["args"],
+        json!({"what": "chat", "count": 201, "most": 200, "fromName": nickname}),
+        "{chat_card}"
+    );
+    assert_eq!(
+        chat_card["title"],
+        json!(format!(
+            "{nickname} is about to reach 201 work items created in this chat. Let it create more?"
+        ))
+    );
+    assert!(past_chat.contains("[team create_items: "), "{past_chat}");
+    assert!(
+        unanswered.contains("[team create_items refused: items_call_limit: "),
+        "{unanswered}"
+    );
+    assert_eq!(
+        (
+            &late_now["state"],
+            &late_now["decision"],
+            &late_now["decidedBy"]
+        ),
+        (&json!("expired"), &json!("reject_once"), &json!("timeout")),
+        "{late_now}"
+    );
+    assert_eq!(
+        made,
+        at_first + 51 + 100 + 50 + 150,
+        "nothing made unanswered"
+    );
+}
+
 /// The app makes a project in a folder as v2 makes one: the same refusals and words, the same
 /// files (project.json, .gitattributes, the goal's item and its log, the runtime file), a
 /// personal project under the home folder, and a project taken off the list brought back.
@@ -3426,7 +3901,6 @@ async fn until_closed(c: &HubClient, key: &str) {
 
 /// Every burst of changes told, until a second passes with none: the hub has seen the files
 /// as they are now.
-#[cfg(unix)]
 async fn settled(events: &mut EventStream) {
     while told(events, Duration::from_secs(1)).await.is_some() {}
 }
@@ -3435,7 +3909,8 @@ async fn settled(events: &mut EventStream) {
 /// (`projects.closeFinishedChats`, on by default): once its item went from working (running,
 /// reopened) to finished (done, toReview) and the agent's turn is over, its row in the item's
 /// runtime says when (`closed`), and the item's log says so (`chat closed`, `auto`). It stays
-/// open when the user wrote to it since Faustian's last message, and while the setting is off.
+/// open when the user wrote to it since Faustian's last message, and while the user's switch
+/// (`limits.set {key: "projects.closeFinishedChats", choice}`) is off.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
@@ -3514,26 +3989,31 @@ async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
     until_closed(&c, &b).await;
     assert!(open_chats(&c).await.contains(&a), "the user wrote to it");
 
-    // Turned off: done, it stays open. Turned on again, the first item's chat, sent back and
-    // finished after it, is closed: the second was looked at and kept.
-    c.call_raw(
-        "test.limit",
-        json!({"key": "projects.closeFinishedChats", "value": 0}),
-    )
-    .await
-    .unwrap();
+    // Turned off with the user's switch (`limits.set`, as Ayarlar sets it): done, it stays
+    // open. Turned on again, the first item's chat, sent back and finished after it, is
+    // closed: the second was looked at and kept.
+    let row = c
+        .call_raw(
+            "limits.set",
+            json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(row["limit"]["parts"][0]["value"], json!(0), "{row}");
     reopen("t6v7w8", "Look again.").await.unwrap();
     let (snap, mut chat_events) = c.subscribe_chat(&b).await.unwrap();
     answered(&snap, &mut chat_events, "echo: Look again.").await;
     settled(&mut events).await;
     status("t6v7w8", "done").await.unwrap();
     settled(&mut events).await;
-    c.call_raw(
-        "test.limit",
-        json!({"key": "projects.closeFinishedChats", "value": 1}),
-    )
-    .await
-    .unwrap();
+    let row = c
+        .call_raw(
+            "limits.set",
+            json!({"key": "projects.closeFinishedChats", "choice": "on"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(row["limit"]["parts"][0]["value"], json!(1), "{row}");
     reopen("m0n1p2", "Once more.").await.unwrap();
     let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
     answered(&snap, &mut chat_events, "echo: Once more.").await;
@@ -3600,5 +4080,154 @@ async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() 
         .unwrap()
         .clone();
     assert!(row["closed"].is_u64(), "{row}");
+    stop(c, &root).await;
+}
+
+/// `project.delete`, as v2's `remove` deletes a project after the user said yes: only its own
+/// files go, its `.faustian/project` (and the `.faustian` around it when nothing else is in it),
+/// or a personal project's folder in the home, and its runtime folder there; the folder's other
+/// files stay, and the other projects. The app's only (`project_delete_ui_only`, v2's words);
+/// one that is not there is `project_missing`; a link where its folder should be is not
+/// followed. The list says it is gone (`projects.changed`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let (repo, home) = (base.join("repo"), base.join("home"));
+    std::fs::write(repo.join("README.md"), "kept").unwrap();
+    std::fs::create_dir_all(repo.join(".faustian/attachments")).unwrap();
+    std::fs::write(repo.join(".faustian/attachments/a.txt"), "kept").unwrap();
+    let runtimes = home.join(".faustian/projects");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    settled(&mut events).await;
+    let code = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub { detail, .. }) => detail.unwrap_or_default()["code"].clone(),
+        other => panic!("not refused: {other:?}"),
+    };
+
+    // Only the app deletes one: the CLI, an agent's connection and another client are refused,
+    // and nothing goes.
+    for role in [Role::Cli, Role::Mcp, Role::Client] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("project.delete", json!({"project": "fixt01"}))
+            .await;
+        assert_eq!(code(r), "project_delete_ui_only", "{role:?}");
+        other.close().await;
+    }
+    assert!(repo.join(".faustian/project/project.json").is_file());
+
+    // In the repository: its .faustian/project and its runtime folder go; the attachments, the
+    // folder's own file and another project's runtime stay.
+    let gone = c
+        .call_raw("project.delete", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        gone,
+        json!({"id": "fixt01", "folder": repo.to_string_lossy()})
+    );
+    assert!(!repo.join(".faustian/project").exists());
+    assert!(repo.join(".faustian/attachments/a.txt").is_file());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "kept"
+    );
+    assert!(!runtimes.join("fixt01").exists());
+    assert!(runtimes.join("hid001/runtime.json").is_file());
+    let mut said = Vec::new();
+    while let Some(e) = told(&mut events, Duration::from_secs(10)).await {
+        said.push(e.clone());
+        if e["project"] == "fixt01" {
+            break;
+        }
+    }
+    assert!(
+        said.iter().any(|e| e["project"] == "fixt01"),
+        "the list hears of it: {said:?}"
+    );
+    let list = c
+        .call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    assert!(!list.to_string().contains("fixt01"), "{list}");
+    let r = c
+        .call_raw("project.delete", json!({"project": "fixt01"}))
+        .await;
+    assert_eq!(code(r), "project_missing");
+
+    // Its .faustian made by it alone goes with it; a personal one's folder in the home goes,
+    // the folder it is for stays.
+    let fresh = base.join("fresh");
+    let solo = base.join("solo");
+    for f in [&fresh, &solo] {
+        std::fs::create_dir_all(f).unwrap();
+        std::fs::write(f.join("notes.txt"), "kept").unwrap();
+    }
+    for (folder, personal) in [(&fresh, false), (&solo, true)] {
+        let made = c
+            .call_raw(
+                "project.create",
+                json!({"folder": folder.to_string_lossy(), "title": "Made", "personal": personal}),
+            )
+            .await
+            .unwrap();
+        let id = made["id"].as_str().unwrap().to_string();
+        let dir = std::path::PathBuf::from(made["dir"].as_str().unwrap());
+        assert!(dir.join("project.json").is_file());
+        c.call_raw("project.delete", json!({"project": id}))
+            .await
+            .unwrap();
+        assert!(!dir.exists(), "{dir:?}");
+        assert!(!runtimes.join(&id).exists());
+        assert!(!folder.join(".faustian").exists(), "{folder:?}");
+        assert_eq!(
+            std::fs::read_to_string(folder.join("notes.txt")).unwrap(),
+            "kept"
+        );
+    }
+
+    // A link where its .faustian/project, or its .faustian, should be: not a project, nothing
+    // where it points is deleted.
+    #[cfg(unix)]
+    {
+        let elsewhere = base.join("elsewhere/.faustian/project");
+        std::fs::create_dir_all(elsewhere.join("items")).unwrap();
+        std::fs::write(
+            elsewhere.join("project.json"),
+            r#"{"v":1,"id":"else01","title":"Else"}"#,
+        )
+        .unwrap();
+        let by_project = base.join("by-project");
+        std::fs::create_dir_all(by_project.join(".faustian")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, by_project.join(".faustian/project")).unwrap();
+        let by_faustian = base.join("by-faustian");
+        std::fs::create_dir_all(&by_faustian).unwrap();
+        std::os::unix::fs::symlink(
+            base.join("elsewhere/.faustian"),
+            by_faustian.join(".faustian"),
+        )
+        .unwrap();
+        for folder in [&by_project, &by_faustian] {
+            let f = folder.to_string_lossy();
+            let r = c
+                .call_raw("project.delete", json!({"project": f, "folders": [f]}))
+                .await;
+            assert_eq!(code(r), "project_missing", "{folder:?}");
+            assert!(elsewhere.join("project.json").is_file(), "{folder:?}");
+        }
+        assert!(by_project.join(".faustian/project").is_symlink());
+        assert!(by_faustian.join(".faustian").is_symlink());
+    }
     stop(c, &root).await;
 }

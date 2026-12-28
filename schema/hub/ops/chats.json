@@ -131,10 +131,18 @@
         },
         "permission": {
           "type": "object",
-          "description": "The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); absent when none is open.",
+          "description": "The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); for a card of the hub's own (reach_ask, more_items) its code and args, as the chat's item has them, so a list of the questions says it in the user's words; absent when none is open.",
           "properties": {
             "title": {
               "type": "string"
+            },
+            "code": {
+              "type": "string",
+              "description": "The hub's card code (reach_ask, more_items); absent for an agent's own question."
+            },
+            "args": {
+              "type": "object",
+              "description": "The card's args, as its item has them (more_items: what, count, most, fromName)."
             },
             "item": {
               "type": "string"
@@ -530,7 +538,7 @@
           "attachments": {
             "type": "array",
             "maxItems": 10,
-            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
+            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
             "items": {
               "type": "object",
               "properties": {
@@ -805,7 +813,7 @@
           "attachments": {
             "type": "array",
             "maxItems": 10,
-            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
+            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
             "items": {
               "type": "object",
               "properties": {
@@ -1055,6 +1063,52 @@
         "required": [
           "chat",
           "options"
+        ]
+      }
+    },
+    {
+      "name": "chat.balanceFree",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's balance card only"
+      },
+      "description": "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The balance card's id.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "chat",
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "free": {
+            "type": "boolean",
+            "description": "Whether the agent took the free model."
+          }
+        },
+        "required": [
+          "chat",
+          "free"
         ]
       }
     },

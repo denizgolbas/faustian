@@ -229,6 +229,10 @@ export interface ChatOn {
 export interface ChatHandover {
   account?: string;
 }
+export interface ChatBalanceOther {
+  item: string;
+  account: string;
+}
 export interface ChatItemRef {
   item: string;
 }
@@ -299,12 +303,16 @@ export interface ViewerPage {
 export interface TermBytes {
   /** Base64 bytes. */
   data: string;
+  /** Which of the shown terminals (the drawer's split): its id; the first one when absent. */
+  term?: string;
 }
 export interface TermReset {
   /** Base64 bytes, written to a cleared emulator of cols x rows. */
   data: string;
   cols: number;
   rows: number;
+  /** Which of the shown terminals (the drawer's split): its id; the first one when absent. */
+  term?: string;
 }
 export interface TermState {
   state: "opening" | "running" | "exited" | "failed" | (string & {});
@@ -321,6 +329,8 @@ export interface TermState {
   tool?: string;
   /** failed, sign_in_no_program: the tool whose program it runs on, when another one's (DeepSeek on OpenCode). */
   via?: string;
+  /** Which of the shown terminals (the drawer's split): its id; the first one when absent. */
+  term?: string;
 }
 export interface TermTabs {
   tabs: TermTab[];
@@ -334,6 +344,8 @@ export interface TermTab {
   ended: boolean;
   /** Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise. */
   failed?: boolean;
+  /** The hub's group (term.list): the terminals of one group share a tab, side by side. Absent: its own. */
+  group?: string;
 }
 export interface TermText {
   text: string;
@@ -362,10 +374,22 @@ export interface TermAsk {
 }
 export interface TermInput {
   data: string;
+  /** Which of the shown terminals (the drawer's split): its id; the first one when absent. */
+  term?: string;
 }
 export interface TermSize {
   cols: number;
   rows: number;
+  /** Which of the shown terminals (the drawer's split): its id; the first one when absent. */
+  term?: string;
+}
+export interface TermWhich {
+  /** Which of the shown terminals (the drawer's split): its id; the first one when absent. */
+  term?: string;
+}
+export interface TermLayout {
+  /** The terminals the drawer shows, left to right: one, or two side by side (one tab's group). */
+  terms: string[];
 }
 export interface TestSelector {
   selector: string;
@@ -416,6 +440,8 @@ export interface PageToHost {
   "chat.mcpRefresh": Empty;
   "chat.restart": Empty;
   "chat.handover": ChatHandover;
+  "chat.balanceFree": ChatItemRef;
+  "chat.balanceOther": ChatBalanceOther;
   "chat.openHandedFrom": Empty;
   "chat.openFrom": ChatItemRef;
   "chat.showSubagent": ChatItemRef;
@@ -435,9 +461,10 @@ export interface PageToHost {
   "shell.closePage": Empty;
   "term.input": TermInput;
   "term.resize": TermSize;
-  "term.restart": Empty;
+  "term.restart": TermWhich;
   "term.toChat": TermText;
-  "term.rerun": Empty;
+  "term.rerun": TermWhich;
+  "term.beside": TermSize;
   "term.pick": TermPick;
   "term.close": TermClose;
   "term.new": Empty;
@@ -471,6 +498,9 @@ export interface HostToPage {
   "term.state": TermState;
   "term.give": Empty;
   "term.tabs": TermTabs;
+  "term.layout": TermLayout;
+  "term.split": Empty;
+  "term.other": Empty;
   "term.ask": TermAsk;
   "term.sized": TermSized;
   "test.query": TestSelector;

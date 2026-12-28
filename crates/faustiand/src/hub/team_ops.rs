@@ -60,7 +60,8 @@
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
 //!   `team.accounts` (`list_accounts`), `team.option` (`set_chat_option`) and
-//!   `team.createProject` (`create_project`): see [`tools`].
+//!   `team.createProject` (`create_project`): see [`tools`]; `team.createItems`
+//!   (`create_items`) and `team.updateItems` (`update_items`): see [`more`].
 //!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
@@ -73,6 +74,8 @@
 //! [`crate::team`] says.
 
 pub(super) mod ask;
+mod link;
+pub(super) mod more;
 mod tools;
 pub(super) use tools::{option_asks, running};
 
@@ -379,6 +382,21 @@ fn start_failed(e: HubError) -> Notice {
             json!({"error": e.message}),
             format!("The chat could not start: {}", e.message),
         ),
+    }
+}
+
+impl Hub {
+    /// `team.limits` (`get_limits`): the limit registry as `limits.list` gives it, every row or
+    /// the one named (`key`).
+    fn team_limits(&self, args: &Map<String, Value>) -> Result<Answer, Notice> {
+        self.limits_list(args).map(Answer::Now).map_err(|_| {
+            let key = args.get("key").cloned().unwrap_or(Value::Null);
+            Notice::new(
+                "team_no_limit",
+                json!({"key": key}),
+                format!("There is no limit {key}; get_limits with no key lists them all."),
+            )
+        })
     }
 }
 
@@ -869,7 +887,22 @@ impl Hub {
             let called = self.team_call(&token, m["op"].as_str().unwrap_or(""), &args);
             // A team call may change the list (a chat started) as a call to the hub does.
             self.poke();
-            let result = ask::settle(called).await;
+            let result = match called {
+                // A card is answered, or runs out, whether or not its caller stays.
+                Ok(Answer::Later(f)) => {
+                    let card = tokio::spawn(f);
+                    unless_gone(&mut r, async {
+                        card.await.unwrap_or_else(|_| Err(team_off()))
+                    })
+                    .await
+                }
+                // A wait whose caller hung up ends with it: nothing waits for that answer
+                // any more (it may be waited for again, or comes as a message).
+                called => unless_gone(&mut r, ask::settle(called)).await,
+            };
+            let Some(result) = result else {
+                break;
+            };
             let answer = match result {
                 Ok(result) => json!({"id": m["id"], "result": result}),
                 Err(n) => json!({"id": m["id"], "error": error_of(&n)}),
@@ -934,6 +967,9 @@ impl Hub {
             "team.projects" => Ok(self.team_projects(&me)),
             "team.option" => self.team_option(&me, args),
             "team.createProject" => self.team_create_project(&me, args),
+            "team.createItems" => self.team_items(&me, "items.create", args),
+            "team.updateItems" => self.team_items(&me, "items.update", args),
+            "team.limits" => self.team_limits(args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -1044,8 +1080,10 @@ impl Hub {
             "team.flag" => return self.team_flag(&me, args),
             "team.option" => return self.team_option(&me, args),
             "team.start" => return self.client_start(c, args),
+            "team.permission" => return self.client_permission(c, args),
             "team.accounts" => return Ok(self.team_accounts()),
             "team.projects" => return Ok(self.team_projects(&me)),
+            "team.limits" => return self.team_limits(args),
             _ => {}
         }
         let seen = self.seen();
@@ -1106,6 +1144,25 @@ async fn waited(
             Ok(sent)
         }
     }
+}
+
+/// `f`'s result, or none when the connection's caller hung up first (its input ended). A next
+/// line that comes meanwhile means it is there: `f` is then waited out.
+async fn unless_gone<R, T>(r: &mut R, f: impl std::future::Future<Output = T>) -> Option<T>
+where
+    R: tokio::io::AsyncBufRead + Unpin,
+{
+    use tokio::io::AsyncBufReadExt;
+    let mut f = std::pin::pin!(f);
+    tokio::select! {
+        v = &mut f => return Some(v),
+        read = r.fill_buf() => {
+            if !matches!(read, Ok(b) if !b.is_empty()) {
+                return None;
+            }
+        }
+    }
+    Some(f.await)
 }
 
 impl Hub {
@@ -1289,6 +1346,64 @@ impl Hub {
             ));
         });
         self.deliver(me, &key, text, hops, wait_of(args))
+    }
+
+    /// `team.permission` from the outside client `c` (its permissions grant checked): an agent's
+    /// open permission question answered "allow once" or "reject once", as v2 let a client (an
+    /// "always" would change what the agent may do from now on: the user's choice only). A card
+    /// that asks the user whether an agent may reach a chat is the user's to answer, in the app:
+    /// not one a client answers. The card says who decided it ("Name (MCP)").
+    fn client_permission(
+        &self,
+        c: &crate::mcp::clients::Client,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+        let (item, option) = (s("item"), s("option"));
+        let mut chats = self.chats.lock().unwrap();
+        let key = find(&chats, s("chat"))?.chat.key.clone();
+        let e = chats.get_mut(&key).expect("found above");
+        let Some(&(_, n)) = e.session.perms.get(item) else {
+            return Err(Notice::new(
+                "team_no_question",
+                json!({"chat": key, "item": item}),
+                format!(
+                    "There is no open permission question {item:?} in {} (read_chat gives them).",
+                    e.chat.nickname
+                ),
+            ));
+        };
+        let Some(kind) = e.chat.items[n]["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| o["id"] == option)
+            .and_then(|o| o["kind"].as_str())
+            .map(str::to_string)
+        else {
+            return Err(Notice::new(
+                "team_no_option",
+                json!({"item": item, "option": option}),
+                format!("The question {item:?} has no option {option:?}."),
+            ));
+        };
+        if !matches!(kind.as_str(), "allow_once" | "reject_once") {
+            return Err(Notice::new(
+                "team_option_once",
+                json!({"option": option, "kind": kind}),
+                "Only \"allow once\" and \"reject\" can be chosen through MCP; \"always\" is the user's choice in Faustian.",
+            ));
+        }
+        let by = format!("{} (MCP)", c.name);
+        super::decide_permission(e, item, option, &kind, &by);
+        drop(chats);
+        (self.say)(
+            "team.permission",
+            json!({"client": c.id, "chat": key, "kind": kind}),
+        );
+        Ok(Answer::Now(
+            json!({"chat": key, "decision": kind, "decidedBy": by}),
+        ))
     }
 
     /// `team.start` from the outside client `c` (its start grant checked): a new chat with the

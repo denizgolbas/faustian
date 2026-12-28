@@ -789,7 +789,7 @@ pub struct NoticeItem {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). setup_needed, sign_in_needed, agent_did_not_start and agent_too_slow also have queued: the chat's message waits (it reached no agent) and goes once the agent starts, by itself once an install or a sign-in is done (setup_needed, sign_in_needed); false: nothing waits, the user sends it again. setup_needed {what: claude, node or adapter, command: to install it in a terminal, url: the page that says how, looked: where node or claude was looked for; each empty when there is none}: the first thing this computer lacks for the agent, in the order it is done (claude only while the account is not signed in: the sign-in runs it); sign_in_needed {account, command, then: what to type in Claude Code once it opens, /login, or empty when the account's folder is fresh and it opens on its sign-in by itself; error: the agent's own words when it was the agent that refused the session (ACP authRequired: the folder could not say whether the account is signed in, an API key leaves nothing there, so the agent was asked), absent when the hub knew before starting it}; sign_in_again {account, command, then, error: the agent's own words}: a turn the agent failed because the account's sign-in ended (ACP authRequired), in place of turn_failed; start_failed {error}; agent_notice {severity: info, warning or error; title; description, empty when there is none}: what the agent's adapter tells the user (Model fallback, Auto mode unavailable, an MCP server that did not start…), its words as they came, in place of a quoted line in the answer; text is "title: description" or "title" alone (a title the window does not know shows text); not_saved {error: the system's words}: the chat could not be written to its file (its data folder cannot be written); it goes on in memory while the hub runs and each change tries again; said once, resolved once it is written again; agent_note {note}; adapter_version {found: the installed adapter's version, null when its package.json does not say; tried: the version Faustian is tried with; install: the command that installs that one}: said once in a start, the agent starts all the same; adapter_from_v2 {path: v2's adapters folder the adapter was taken from, read only; command: the command that installs one for v3}: said once in a start, the agent starts all the same; agent_did_not_start {error, install, kind: exited (with code: null when a signal ended it), not_found or no_permission (its program could not be run), or other; error stays the raw text}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command, then}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; usage_limit {resetsAt: when it opens again, ms, null when the agent did not say; error: the agent's own words} in place of turn_ended and turn_failed when a turn stopped at the account's usage limit (its text says the limit, not the agent's raw words); agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}; handover_way {way: transcript, summary (the old chat's agent wrote it) or summary_by_next (the new chat summarizes the transcript), reason: limit or failed with summary_by_next, else empty, name: the old chat's}; team_hops {max}: the agents' chain of team messages stopped at the most allowed (the user's next message starts a new one); started_by {name, chat}: an agent of the team (that chat's) started this chat. stopped_by {name, chat}: an agent of the team (that chat's) stopped this chat's turn (its stop tool); the messages waiting in it stay. stop_forced {}: the user stopped the turn and its agent did not end it within 5 s (the hub's STOP_GRACE): the hub gave the turn up (its open tool calls failed), the chat is free again and its next waiting message goes. reach_timeout {from, fromName}: the user did not answer whether that chat's agent may reach this one (a reach_ask card), so it did not. item_accepted {title}: the item this chat worked on was accepted (item.accept); text is "accepted: <title>", as v2 says it. quota_warn {account, label?: its card's name, at, last: at is the highest of two or more shares (near the limit; else high use), name: win5h or winWeek, group?, percent (whole), resetsAt (ms)}: a usage window of the chat's account an agent of it said passed a share (at, percent) of accounts.quotaWarn in the limit registry (80 and 95 by default); in each open chat of the account, once per share in a window's period (its resetsAt), as accounts.list's quotaWarn says it. kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
+    /// A notice of the hub's: a stable name the window can say in the user's language from args (text stays the English line; a code the window does not know, or none, shows text). setup_needed, sign_in_needed, agent_did_not_start and agent_too_slow also have queued: the chat's message waits (it reached no agent) and goes once the agent starts, by itself once an install or a sign-in is done (setup_needed, sign_in_needed); false: nothing waits, the user sends it again. setup_needed {what: claude, node or adapter, command: to install it in a terminal, url: the page that says how, looked: where node or claude was looked for; each empty when there is none}: the first thing this computer lacks for the agent, in the order it is done (claude only while the account is not signed in: the sign-in runs it); sign_in_needed {account, command, then: what to type in Claude Code once it opens, /login, or empty when the account's folder is fresh and it opens on its sign-in by itself; error: the agent's own words when it was the agent that refused the session (ACP authRequired: the folder could not say whether the account is signed in, an API key leaves nothing there, so the agent was asked), absent when the hub knew before starting it}; sign_in_again {account, command, then, error: the agent's own words}: a turn the agent failed because the account's sign-in ended (ACP authRequired), in place of turn_failed; start_failed {error}; agent_notice {severity: info, warning or error; title; description, empty when there is none}: what the agent's adapter tells the user (Model fallback, Auto mode unavailable, an MCP server that did not start…), its words as they came, in place of a quoted line in the answer; text is "title: description" or "title" alone (a title the window does not know shows text); not_saved {error: the system's words}: the chat could not be written to its file (its data folder cannot be written); it goes on in memory while the hub runs and each change tries again; said once, resolved once it is written again; agent_note {note}; adapter_version {found: the installed adapter's version, null when its package.json does not say; tried: the version Faustian is tried with; install: the command that installs that one}: said once in a start, the agent starts all the same; adapter_from_v2 {path: v2's adapters folder the adapter was taken from, read only; command: the command that installs one for v3}: said once in a start, the agent starts all the same; agent_did_not_start {error, install, kind: exited (with code: null when a signal ended it), not_found or no_permission (its program could not be run), or other; error stays the raw text}; agent_too_slow {seconds, during: starting|loading|opening, install}; session_not_resumed {error: empty when the agent cannot load one}; session_failed {error, command, then}; auto_mode_stuck {from, to, error}; auto_mode_set_back {from, to}; setting_missing {kind, value}; setting_not_offered {kind, value, current}; setting_auto_mode {value, current}; setting_failed {kind, value, error: empty when it did not answer in time}; turn_ended {reason: empty when none given}; turn_failed {error}; usage_limit {resetsAt: when it opens again, ms, null when the agent did not say; error: the agent's own words} in place of turn_ended and turn_failed when a turn stopped at the account's usage limit (its text says the limit, not the agent's raw words); agent_exited {code: null when none, error: empty when it said nothing}; handed_from {name, account, title}; handed_to {account, name}; handover_failed {name}; handover_way {way: transcript, summary (the old chat's agent wrote it) or summary_by_next (the new chat summarizes the transcript), reason: limit or failed with summary_by_next, else empty, name: the old chat's}; team_hops {max}: the agents' chain of team messages stopped at the most allowed (the user's next message starts a new one); started_by {name, chat}: an agent of the team (that chat's) started this chat. stopped_by {name, chat}: an agent of the team (that chat's) stopped this chat's turn (its stop tool); the messages waiting in it stay. stop_forced {}: the user stopped the turn and its agent did not end it within 5 s (the hub's STOP_GRACE): the hub gave the turn up (its open tool calls failed), the chat is free again and its next waiting message goes. reach_timeout {from, fromName}: the user did not answer whether that chat's agent may reach this one (a reach_ask card), so it did not. item_accepted {title}: the item this chat worked on was accepted (item.accept); text is "accepted: <title>", as v2 says it. quota_warn {account, label?: its card's name, at, last: at is the highest of two or more shares (near the limit; else high use), name: win5h or winWeek, group?, percent (whole), resetsAt (ms)}: a usage window of the chat's account an agent of it said passed a share (at, percent) of accounts.quotaWarn in the limit registry (80 and 95 by default); in each open chat of the account, once per share in a window's period (its resetsAt), as accounts.list's quotaWarn says it. attachment_not_converted {name, reason: no_converter (Windows and Linux: a HEIC picture is turned into a JPEG on macOS only, with its sips) or failed (sips could not read it, or took over 30 s), error: the system's words, empty for no_converter}: a HEIC picture of the message kept as it came, named .heic, and sent as a file; the message goes all the same. kind is model, effort or mode; command is a sign-in command for a terminal; install how to reinstall the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// With code: its variable parts, by name (strings, a number for seconds and code).
@@ -877,7 +877,7 @@ pub struct SigninItem {
     pub state: Option<String>,
 }
 
-/// v2: a paid model ran out of balance; the card offers a free one.
+/// A turn failed for want of balance or credit (v2's card): the agent's own words in reason, the message to send again in retry, and the free model the agent lists (free {id, value, name}) when it offers one. state: ask (the way on is asked), switching (the free model is being set), free (it is on), other (handed to another account). chat.balanceFree answers it with the free model; chat.handover with another account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BalanceItem {
     /// UUID, as today (phones key by it).
@@ -892,13 +892,49 @@ pub struct BalanceItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<BalanceItemState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub free: Option<serde_json::Value>,
+    pub free: Option<BalanceItemFree>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BalanceItemState {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "switching")]
+    Switching,
+    #[serde(rename = "free")]
+    Free,
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl BalanceItemState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BalanceItemState::Ask => "ask",
+            BalanceItemState::Switching => "switching",
+            BalanceItemState::Free => "free",
+            BalanceItemState::Other => "other",
+            BalanceItemState::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BalanceItemFree {
+    pub id: String,
+    pub value: String,
+    pub name: String,
 }
 
 /// items-ui 2 (new). Sent to items-ui 1 readers as a notice with its message.
@@ -1988,7 +2024,7 @@ pub struct ChatSummary {
     /// Started with the team on (agent.start team); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
-    /// The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); absent when none is open.
+    /// The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); for a card of the hub's own (reach_ask, more_items) its code and args, as the chat's item has them, so a list of the questions says it in the user's words; absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<ChatSummaryPermission>,
 }
@@ -2012,6 +2048,12 @@ pub struct ChatSummaryPermissionOptions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSummaryPermission {
     pub title: String,
+    /// The hub's card code (reach_ask, more_items); absent for an agent's own question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The card's args, as its item has them (more_items: what, count, most, fromName).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Map<String, serde_json::Value>>,
     pub item: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -2369,6 +2411,9 @@ pub struct TermInfo {
     /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The terminals that share a tab side by side have the same group (term.open beside): the id of the first of them; a terminal opened on its own is its own group. It stays when another of the group is closed, and lasts as long as the hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.

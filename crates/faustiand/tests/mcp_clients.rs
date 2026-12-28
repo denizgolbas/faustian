@@ -18,7 +18,7 @@ use std::time::Duration;
 const DESK: &str = "5d1e6f0a9c2b4e7d8a3f1c6b0e9d2a7f4c8b1e5d0a6f3c9b2e7d4a1f8c5b0e3d";
 const BLIND: &str = "a3c8e1f6b9d2a5c0e7f4b1d8a3c6e9f2b5d0a7c4e1f8b3d6a9c2e5f0b7d4a1c8";
 /// The tools a client with v2's default grants (read, message) lists.
-const READ_AND_MESSAGE: [&str; 9] = [
+const READ_AND_MESSAGE: [&str; 10] = [
     "list_chats",
     "read_chat",
     "send_message",
@@ -28,6 +28,7 @@ const READ_AND_MESSAGE: [&str; 9] = [
     "list_accounts",
     "list_projects",
     "set_chat_option",
+    "get_limits",
 ];
 const UNKNOWN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -99,9 +100,18 @@ fn clients_file(root: &Root, records: &Value) -> std::path::PathBuf {
 /// `calls` (`tools/list`, or a tool and its arguments); the answers to them, in order.
 fn outside(root: &Root, env: &[(&str, &str)], calls: &[(&str, Value)]) -> Vec<Value> {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_faustiand"));
-    cmd.args(["mcp", "--home"])
-        .arg(root.path())
-        .env_remove("FAUSTIAN_TEAM_TOKEN")
+    cmd.args(["mcp", "--home"]).arg(root.path());
+    outside_by(cmd, root, env, calls)
+}
+
+/// [`outside`] with the command `cmd` (the one the hub writes for clients, say).
+fn outside_by(
+    mut cmd: Command,
+    root: &Root,
+    env: &[(&str, &str)],
+    calls: &[(&str, Value)],
+) -> Vec<Value> {
+    cmd.env_remove("FAUSTIAN_TEAM_TOKEN")
         .env_remove("FAUSTIAN_TEAM_ADDRESS")
         .env_remove("FAUSTIAN_MCP_TOKEN")
         .env("HOME", root.path().join("home"))
@@ -482,6 +492,21 @@ async fn the_app_connects_changes_and_removes_an_outside_client() {
         "a new token"
     );
     assert_eq!(added["name"], "Desk");
+    // What it runs, for the settings the user pastes: the command the hub writes.
+    let command = root.path().join("bin").join(if cfg!(windows) {
+        "faustian-mcp.cmd"
+    } else {
+        "faustian-mcp"
+    });
+    let run: Vec<Value> = if cfg!(windows) {
+        vec![json!("cmd"), json!("/c"), json!(command.to_string_lossy())]
+    } else {
+        vec![json!(command.to_string_lossy())]
+    };
+    let mut said = vec![added["command"].clone()];
+    said.extend(added["args"].as_array().unwrap().iter().cloned());
+    assert_eq!(said, run, "{added}");
+    assert!(command.is_file(), "the command is there to run");
     let file = root.path().join("remote").join("clients.json");
     let kept = std::fs::read_to_string(&file).unwrap();
     assert!(!kept.contains(&token), "only its hash is kept");
@@ -638,8 +663,8 @@ async fn the_app_connects_changes_and_removes_an_outside_client() {
 }
 
 /// The grants of v2's table an outside client may hold here, each once allowed and once refused
-/// (permissions, jobs and jobsAdmin have no tool in this version): `read` lists, reads and sees
-/// accounts and projects; `message` sends (in its own name, the answer in the call or kept for
+/// (permissions: the test after this one; jobs and jobsAdmin have no tool in this version):
+/// `read` lists, reads and sees accounts and projects; `message` sends (in its own name, the answer in the call or kept for
 /// wait_reply), stops, marks and sets; `autoChats` is needed for a chat that runs without
 /// permission questions; `start` starts an agent with the account and in the folder it names
 /// (start without it: the first test). `create_project` is never a client's.
@@ -826,7 +851,13 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
     .unwrap();
     assert_eq!(
         names(&r[0]),
-        ["list_chats", "read_chat", "list_accounts", "list_projects"]
+        [
+            "list_chats",
+            "read_chat",
+            "list_accounts",
+            "list_projects",
+            "get_limits"
+        ]
     );
     assert_ne!(r[1]["isError"], true, "{}", text(&r[1]));
     for (n, op) in [
@@ -967,4 +998,564 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
     );
     drop(c);
     app.call_raw("hub.stop", json!({})).await.unwrap();
+}
+
+/// The command an outside client keeps (`R/bin/faustian-mcp`, `.cmd` on Windows), as the hub
+/// writes it at each start: owner-only, with no token or account data in it, only this build's
+/// path and its `mcp --home R` call, written again when it says something else. Through it a
+/// client with its token reads, messages and starts, before and after the hub starts again; without a token it is told how to connect,
+/// and the HTTP endpoint answers 401.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_outside_client_messages_and_starts_through_the_command_the_hub_writes() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let both = json!({"read": true, "message": true, "autoChats": false, "start": true,
+        "permissions": false, "jobs": false, "jobsAdmin": false});
+    clients_file(
+        &root,
+        &json!([{"id": "d1", "name": "Desk", "hash": hash(DESK), "created": 1, "grants": both}]),
+    );
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let command = root.path().join("bin").join(if cfg!(windows) {
+        "faustian-mcp.cmd"
+    } else {
+        "faustian-mcp"
+    });
+    let run = |calls: Vec<(&'static str, Value)>, token: Option<&'static str>| {
+        let root = root.clone();
+        let command = command.clone();
+        tokio::task::spawn_blocking(move || {
+            let env: Vec<(&str, &str)> = token
+                .map(|t| vec![("FAUSTIAN_MCP_TOKEN", t)])
+                .unwrap_or_default();
+            outside_by(Command::new(&command), &root, &env, &calls)
+        })
+    };
+    for round in ["first", "again"] {
+        let c = HubClient::connect(opts(&root)).await.unwrap();
+        let text_of = std::fs::read_to_string(&command)
+            .unwrap_or_else(|e| panic!("{round}: the hub wrote no command: {e}"));
+        assert!(
+            text_of.contains(env!("CARGO_BIN_EXE_faustiand"))
+                && text_of.contains(&root.path().to_string_lossy().to_string()),
+            "{round}: {text_of}"
+        );
+        for secret in [DESK, &hash(DESK), "FAUSTIAN_MCP_TOKEN="] {
+            assert!(
+                !text_of.contains(secret),
+                "{round}: a secret in the command"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&command), 0o700, "{round}");
+            assert_eq!(mode(command.parent().unwrap()), 0o700, "{round}");
+        }
+        let r = run(
+            vec![
+                ("list_chats", json!({})),
+                (
+                    "start_agent",
+                    json!({"account": "claude", "folder": folder.to_string_lossy(),
+                        "prompt": format!("start {round}"), "wait": true}),
+                ),
+            ],
+            Some(DESK),
+        )
+        .await
+        .unwrap();
+        assert_ne!(r[0]["isError"], true, "{round}: {}", text(&r[0]));
+        let started = &r[1]["structuredContent"];
+        assert_eq!(started["status"], "answered", "{round}: {}", text(&r[1]));
+        let chat = started["chat"].as_str().unwrap().to_string();
+        let r = run(
+            vec![(
+                "send_message",
+                json!({"chat": chat, "text": format!("message {round}"), "wait": true}),
+            )],
+            Some(DESK),
+        )
+        .await
+        .unwrap();
+        let answered = &r[0]["structuredContent"];
+        assert_eq!(answered["status"], "answered", "{round}: {}", text(&r[0]));
+        assert!(
+            answered["answer"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("echo: message {round}")),
+            "{round}: {answered}"
+        );
+        // Without a token: told how to connect; the endpoint, 401.
+        let r = run(vec![("list_chats", json!({}))], None).await.unwrap();
+        assert_eq!(
+            text(&r[0]),
+            faustiand::mcp::OUTSIDE_NOT_CONNECTED,
+            "{round}"
+        );
+        let port = endpoint(&c).await;
+        let status = tokio::task::spawn_blocking(move || http_status(port, ""))
+            .await
+            .unwrap();
+        assert_eq!(status, 401, "{round}");
+        let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+            .unwrap()
+            .expect("hub.json")
+            .pid;
+        c.call_raw("hub.stop", json!({})).await.unwrap();
+        c.close().await;
+        let mut check = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while pid_alive(pid) {
+                check.tick().await;
+            }
+        })
+        .await
+        .expect("the hub ends within 10 s");
+        // An old build's command (or one changed by hand): the next start writes it again.
+        std::fs::write(&command, "stale").unwrap();
+    }
+}
+
+/// The permissions grant (v2's answer_permission, outside clients only): with it a client lists
+/// the tool and answers an agent's open permission question "allow once" or "reject once", the
+/// card saying who decided it; never "always" (the user's choice), never what is no open
+/// question. Without it, refused; an agent never has the tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
+    const KEEPER: &str = "6c4a2e0f8d6b4a2c0e8f6d4b2a0c8e6f4d2b0a8c6e4f2d0b8a6c4e2f0d8b6a4c";
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let keeper = json!({"read": true, "message": false, "autoChats": false, "start": false,
+        "permissions": true, "jobs": false, "jobsAdmin": false});
+    clients_file(
+        &root,
+        &json!([
+            {"id": "d1", "name": "Desk", "hash": hash(DESK), "created": 1},
+            {"id": "k1", "name": "Keeper", "hash": hash(KEEPER), "created": 1, "grants": keeper},
+        ]),
+    );
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "permission-forever please"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let asked = page_until(&c, &chat, |p| {
+        p["items"].as_array().is_some_and(|i| {
+            i.iter()
+                .any(|i| i["kind"] == "permission" && i["state"] == "open")
+        })
+    })
+    .await;
+    let card = asked["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "permission")
+        .unwrap()
+        .clone();
+    let item = card["id"].as_str().unwrap().to_string();
+    let option = |kind: &str| {
+        card["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} option: {card}"))["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (once, always) = (option("allow_once"), option("allow_always"));
+    let user_item = asked["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "user")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let run = |token: &'static str, calls: Vec<(&'static str, Value)>| {
+        let root = root.clone();
+        tokio::task::spawn_blocking(move || {
+            outside(&root, &[("FAUSTIAN_MCP_TOKEN", token)], &calls)
+        })
+    };
+    let answer = |item: &str, option: &str| json!({"chat": chat, "item": item, "option": option});
+
+    // Without the grant: no tool, and refused.
+    let r = run(
+        DESK,
+        vec![
+            ("tools/list", json!({})),
+            ("answer_permission", answer(&item, &once)),
+        ],
+    )
+    .await
+    .unwrap();
+    assert!(!names(&r[0]).contains(&"answer_permission".to_string()));
+    assert_eq!(
+        text(&r[1]),
+        "team_not_allowed: not allowed: permission.answer needs the permissions grant"
+    );
+
+    // With it: never "always", never what is no open question; "allow once", decided by it.
+    let r = run(
+        KEEPER,
+        vec![
+            ("tools/list", json!({})),
+            ("answer_permission", answer(&item, &always)),
+            ("answer_permission", answer(&user_item, &once)),
+            ("answer_permission", answer(&item, "nope")),
+            ("answer_permission", answer(&item, &once)),
+            ("answer_permission", answer(&item, &once)),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        names(&r[0]),
+        [
+            "list_chats",
+            "read_chat",
+            "list_accounts",
+            "list_projects",
+            "get_limits",
+            "answer_permission"
+        ]
+    );
+    assert!(
+        text(&r[1]).starts_with("team_option_once: "),
+        "{}",
+        text(&r[1])
+    );
+    assert!(
+        text(&r[2]).starts_with("team_no_question: "),
+        "{}",
+        text(&r[2])
+    );
+    assert!(
+        text(&r[3]).starts_with("team_no_option: "),
+        "{}",
+        text(&r[3])
+    );
+    let decided = &r[4]["structuredContent"];
+    assert_eq!(
+        (&decided["decision"], &decided["decidedBy"]),
+        (&json!("allow_once"), &json!("Keeper (MCP)")),
+        "{}",
+        text(&r[4])
+    );
+    assert!(
+        text(&r[5]).starts_with("team_no_question: "),
+        "answered once: {}",
+        text(&r[5])
+    );
+    let done = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["items"].as_array().is_some_and(|i| {
+                i.iter().any(|i| {
+                    i["kind"] == "agent" && i["text"].as_str().unwrap_or("").contains("(allowed)")
+                })
+            })
+    })
+    .await;
+    let card = done["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == json!(item))
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&card["decision"], &card["decidedBy"]),
+        (&json!("allow_once"), &json!("Keeper (MCP)")),
+        "{card}"
+    );
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+}
+
+/// [`opts`] for a connection of `role` whose hello carries `token` (`FAUSTIAN_TOKEN`).
+fn with_token(root: &Root, role: faustian_proto::Role, token: &str) -> HubOpts {
+    let mut o = as_role(root, role);
+    o.link.token = Some(token.to_string());
+    o
+}
+
+/// A call's refusal, as text (an answer where one was refused: a failure).
+async fn refused(c: &HubClient, op: &str, args: Value) -> String {
+    match c.call_raw(op, args).await {
+        Ok(v) => panic!("{op} was answered: {v}"),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// CLI-1.13: a connection to the hub's own socket whose hello carries an outside client's token
+/// is that client, and nothing more: its team ops under its grants, whatever role it claims;
+/// every other op refused. A token that is no client's is refused at hello, never let in with
+/// the rights of a connection with no token; a client the user removes is cut at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() {
+    use faustian_proto::Role;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    v2_clients(&root);
+    let app = HubClient::connect(as_role(&root, Role::Ui)).await.unwrap();
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = app
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "hello from the user", "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    page_until(&app, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["items"]
+                .as_array()
+                .is_some_and(|i| i.iter().any(|i| i["kind"] == "agent"))
+    })
+    .await;
+
+    // Desk (reading and messaging), on a connection that says it is the app.
+    let desk = HubClient::connect(with_token(&root, Role::Ui, DESK))
+        .await
+        .unwrap();
+    let me = desk.call_raw("whoami", json!({})).await.unwrap();
+    assert_eq!(me["role"], "client", "{me}");
+    assert_eq!(me["name"], "Desk (MCP)", "{me}");
+    assert_eq!(me["grants"], json!(["read", "message"]), "{me}");
+    let list = desk.call_raw("team.list", json!({})).await.unwrap();
+    assert!(
+        list["chats"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["chat"] == json!(chat))),
+        "{list}"
+    );
+    let read = desk
+        .call_raw("team.read", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert!(read.to_string().contains("hello from the user"), "{read}");
+    // A grant it does not have.
+    let e = refused(&desk, "team.start", json!({"prompt": "hi"})).await;
+    assert!(
+        e.contains("not allowed: agent.start needs the start grant"),
+        "{e}"
+    );
+    // Nothing but the team ops, whatever its grants and its role: not the app's own ops, not
+    // what a connection with no token reads.
+    for (op, args) in [
+        ("chats.list", json!({})),
+        ("accounts.list", json!({})),
+        ("chat.page", json!({"chat": chat, "tail": 5})),
+        ("chat.send", json!({"chat": chat, "text": "hi"})),
+        (
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+            "prompt": "hi"}),
+        ),
+        ("mcpClients.list", json!({})),
+        ("reach.set", json!({})),
+        ("hub.stop", json!({})),
+    ] {
+        let e = refused(&desk, op, args).await;
+        assert!(
+            e.contains(&format!(
+                "not allowed: {op} is not open to an outside client"
+            )),
+            "{op}: {e}"
+        );
+    }
+
+    // Blind may not read.
+    let blind = HubClient::connect(with_token(&root, Role::Client, BLIND))
+        .await
+        .unwrap();
+    let e = refused(&blind, "team.list", json!({})).await;
+    assert!(
+        e.contains("not allowed: chats.list needs the read grant"),
+        "{e}"
+    );
+
+    // A token that is no client's (one the hub does not know, a chat's): refused at hello, and
+    // nothing is answered on it.
+    let chat_token = {
+        let s: Value =
+            serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap())
+                .unwrap();
+        s[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "FAUSTIAN_TEAM_TOKEN")
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    for (token, what) in [
+        (UNKNOWN, "an unknown token"),
+        (chat_token.as_str(), "a chat's token"),
+    ] {
+        let r = match HubClient::connect(with_token(&root, Role::Ui, token)).await {
+            Err(e) => e.to_string(),
+            Ok(c) => match c.call_raw("chats.list", json!({})).await {
+                Ok(v) => panic!("{what} was answered: {}", v.to_string().len()),
+                Err(e) => e.to_string(),
+            },
+        };
+        assert!(r.contains("not connected"), "{what}: {r}");
+        assert!(!r.contains(token), "{what}: the token in the refusal");
+    }
+
+    // One the app adds works until the app removes it: then it is cut at once.
+    let added = app
+        .call_raw("mcpClients.add", json!({"name": "Pad"}))
+        .await
+        .unwrap();
+    let pad_token = added["token"].as_str().unwrap().to_string();
+    let pad = HubClient::connect(with_token(&root, Role::Client, &pad_token))
+        .await
+        .unwrap();
+    pad.call_raw("team.list", json!({})).await.unwrap();
+    let online = app.call_raw("mcpClients.list", json!({})).await.unwrap();
+    let row = online["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == added["id"])
+        .unwrap_or_else(|| panic!("{online}"))
+        .clone();
+    assert_eq!(row["online"], 1, "it is counted while it is open: {row}");
+    app.call_raw("mcpClients.remove", json!({"client": added["id"]}))
+        .await
+        .unwrap();
+    let e = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Err(e) = pad.call_raw("team.list", json!({})).await {
+                return e.to_string();
+            }
+        }
+    })
+    .await
+    .expect("cut within 5 s");
+    assert!(e.contains("not connected"), "{e}");
+
+    // A connection with no token is as it was.
+    app.call_raw("chats.list", json!({})).await.unwrap();
+    app.call_raw("hub.stop", json!({})).await.unwrap();
+    let said = std::fs::read_to_string(root.log_file()).unwrap();
+    for t in [
+        DESK,
+        BLIND,
+        UNKNOWN,
+        chat_token.as_str(),
+        pad_token.as_str(),
+    ] {
+        assert!(!said.contains(t), "a token in the hub's log");
+    }
+}
+
+/// plan/18: an agent reads the limit registry with get_limits, with its chat's own token, and
+/// so does an outside client with the read grant: the rows `limits.list` gives the app, or the
+/// one named; one that is not there is said so. One without the read grant has no such tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_and_an_outside_client_read_the_limits_with_get_limits() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    v2_clients(&root);
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "hello", "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    page_until(&c, &chat, |p| p["meta"]["state"] == "idle").await;
+    let given: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap()).unwrap();
+    let env_of = |name: &str| {
+        given[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    let (token, address) = (
+        env_of("FAUSTIAN_TEAM_TOKEN"),
+        env_of("FAUSTIAN_TEAM_ADDRESS"),
+    );
+    let all = c.call_raw("limits.list", json!({})).await.unwrap();
+    let key = all["limits"][0]["key"].as_str().unwrap().to_string();
+
+    let calls = [
+        ("tools/list", json!({})),
+        ("get_limits", json!({})),
+        ("get_limits", json!({"key": key})),
+        ("get_limits", json!({"key": "nope.nothing"})),
+    ];
+    let (agent, desk, blind) = tokio::task::spawn_blocking({
+        let root = root.clone();
+        move || {
+            (
+                outside(
+                    &root,
+                    &[
+                        ("FAUSTIAN_TEAM_TOKEN", &token),
+                        ("FAUSTIAN_TEAM_ADDRESS", &address),
+                    ],
+                    &calls,
+                ),
+                outside(&root, &[("FAUSTIAN_MCP_TOKEN", DESK)], &calls),
+                outside(
+                    &root,
+                    &[("FAUSTIAN_MCP_TOKEN", BLIND)],
+                    &[("tools/list", json!({})), ("get_limits", json!({}))],
+                ),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    for (who, r) in [("the agent", &agent), ("Desk", &desk)] {
+        assert!(names(&r[0]).contains(&"get_limits".to_string()), "{who}");
+        assert_eq!(r[1]["structuredContent"], all, "{who}: every limit");
+        let one = r[2]["structuredContent"]["limits"].as_array().unwrap();
+        assert_eq!(one.len(), 1, "{who}");
+        assert_eq!(one[0]["key"], json!(key), "{who}");
+        assert_eq!(r[3]["isError"], true, "{who}");
+        assert!(
+            text(&r[3]).starts_with("team_no_limit: There is no limit \"nope.nothing\""),
+            "{who}: {}",
+            text(&r[3])
+        );
+    }
+    assert!(!names(&blind[0]).contains(&"get_limits".to_string()));
+    assert_eq!(
+        text(&blind[1]),
+        "team_not_allowed: not allowed: limits.list needs the read grant"
+    );
+    c.call_raw("hub.stop", json!({})).await.unwrap();
 }

@@ -17,12 +17,19 @@
 //! ([`crate::limit::usage_windows`]), so the row is kept, set and checked like the others, and
 //! nothing uses it yet.
 //!
-//! The registry itself is item 0zx3k0 (not written yet). The hub reads it only through
-//! [`LimitSource`], as the island manager does (`fa-islands`' `limits`), so the registry plugs in
-//! without a change to what reads it; [`MemLimits`] is the stand-in the hub keeps until then
-//! (empty: every default), set by the tests through `test.limit`. Plan/18 §1: a value out of its
-//! range is refused with the range, never clipped; a change applies at once, without a restart.
+//! Every row of plan/18 is in [`registry::ROWS`] (its default, range, unit and class), and
+//! `limits.list` says them all with their values ([`list`]); the rows above are the ones the hub
+//! applies today. `limits.set` and `limits.reset` (the app's and the CLI's) set any row:
+//! [`MemLimits`] checks the value against its row, [`save`] keeps it in the data root
+//! (`limits.json`, [`load`] at the hub's start). Plan/18 §1: a value out of its range is
+//! refused with the range, never clipped; a change applies at once, without a restart. An
+//! agent only reads (MCP `get_limits`) until the owner's card comes; the history is the item's
+//! next step. The hub reads the values only through [`LimitSource`], as the island manager does
+//! (`fa-islands`' `limits`); the tests also set them through `test.limit` (not kept).
 
+pub mod registry;
+
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +114,8 @@ pub const CLOSE_FINISHED_CHATS: Spec = Spec {
     unit: "choice",
 };
 
+/// The one-value rows the hub applies (each checked against its registry row in the tests).
+#[cfg(test)]
 const ALL: [Spec; 6] = [
     PARALLEL_PER_ACCOUNT,
     USAGE_INTERVAL,
@@ -115,8 +124,6 @@ const ALL: [Spec; 6] = [
     DROP_MAX,
     CLOSE_FINISHED_CHATS,
 ];
-/// The rows whose value is a list.
-const LISTS: [Spec; 1] = [QUOTA_WARN];
 
 /// What the hub needs from the limit registry: the current value of a key, or `None` when the
 /// user never set it (the default applies).
@@ -142,6 +149,26 @@ pub enum LimitError {
         most: usize,
     },
     UnknownKey(String),
+    /// One part of a row of more than one, out of its range.
+    PartOutOfRange {
+        key: &'static str,
+        part: &'static str,
+        value: i64,
+        min: i64,
+        max: i64,
+        unit: &'static str,
+    },
+    /// Not one of a choice's words (or their numbers).
+    NotAChoice {
+        key: &'static str,
+        given: String,
+        choices: &'static [&'static str],
+    },
+    /// Given one value where the row takes its parts, or the other way round: what it takes.
+    Takes {
+        key: &'static str,
+        what: String,
+    },
 }
 
 impl std::fmt::Display for LimitError {
@@ -153,11 +180,83 @@ impl std::fmt::Display for LimitError {
                 min,
                 max,
                 unit,
-            } => write!(f, "{key}: {value} is outside {min}–{max} {unit}"),
+            } => write!(f, "{key}: {value} is {}", range(*min, *max, unit)),
+            LimitError::PartOutOfRange {
+                key,
+                part,
+                value,
+                min,
+                max,
+                unit,
+            } => write!(f, "{key} ({part}): {value} is {}", range(*min, *max, unit)),
+            LimitError::NotAChoice {
+                key,
+                given,
+                choices,
+            } => write!(f, "{key}: {given} is not one of {}", choices.join(", ")),
+            LimitError::Takes { key, what } => write!(f, "{key} takes {what}"),
             LimitError::Count { key, most } => write!(f, "{key}: one to {most} values"),
-            LimitError::UnknownKey(k) => write!(f, "{k}: not a limit the hub's accounts follow"),
+            LimitError::UnknownKey(k) => write!(f, "{k}: not a limit of the registry"),
         }
     }
+}
+
+/// Where a value must be: "outside 1–32 agents", or "below 0 tokens" for a row with no upper
+/// bound (its `max` [`i64::MAX`]).
+fn range(min: i64, max: i64, unit: &str) -> String {
+    if max == i64::MAX {
+        format!("below {min} {unit}")
+    } else {
+        format!("outside {min}–{max} {unit}")
+    }
+}
+
+/// `value` for part `p` of row `r`, if it is in the part's range.
+fn checked_part(r: &registry::Row, p: &registry::Part, value: i64) -> Result<i64, LimitError> {
+    let max = p.max.unwrap_or(i64::MAX);
+    if (p.min..=max).contains(&value) {
+        return Ok(value);
+    }
+    Err(if !p.choices.is_empty() {
+        LimitError::NotAChoice {
+            key: r.key,
+            given: value.to_string(),
+            choices: p.choices,
+        }
+    } else if p.name.is_empty() {
+        LimitError::OutOfRange {
+            key: r.key,
+            value,
+            min: p.min,
+            max,
+            unit: p.unit,
+        }
+    } else {
+        LimitError::PartOutOfRange {
+            key: r.key,
+            part: p.name,
+            value,
+            min: p.min,
+            max,
+            unit: p.unit,
+        }
+    })
+}
+
+/// What a row takes, in words: "one value", "one to 4 values", "2 values: size, age".
+fn takes(r: &registry::Row) -> String {
+    if r.list_most > 0 {
+        format!("one to {} values", r.list_most)
+    } else if r.parts.len() > 1 {
+        let names: Vec<&str> = r.parts.iter().map(|p| p.name).collect();
+        format!("{} values: {}", r.parts.len(), names.join(", "))
+    } else {
+        "one value".into()
+    }
+}
+
+fn row(key: &str) -> Result<&'static registry::Row, LimitError> {
+    registry::row_of(key).ok_or_else(|| LimitError::UnknownKey(key.into()))
 }
 
 fn checked(s: Spec, value: i64) -> Result<i64, LimitError> {
@@ -232,39 +331,85 @@ fn checked_list(s: Spec, values: Vec<i64>) -> Result<Vec<i64>, LimitError> {
     values.into_iter().map(|v| checked(s, v)).collect()
 }
 
-/// The in-memory registry stand-in until 0zx3k0 exists. `set` checks the range as the registry
-/// will.
-#[derive(Debug, Clone, Default)]
+/// The registry's values: what was set, by key (a row not here has its default). Every set
+/// is checked against its row ([`registry::ROWS`]): out of its range it is refused, naming the
+/// range. [`load`] and [`save`] keep it in the data root.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MemLimits {
     values: HashMap<String, i64>,
     lists: HashMap<String, Vec<i64>>,
 }
 
 impl MemLimits {
+    /// Sets a row of one value.
     pub fn set(&mut self, key: &str, value: i64) -> Result<(), LimitError> {
-        let s = ALL
-            .into_iter()
-            .find(|s| s.key == key)
-            .ok_or_else(|| LimitError::UnknownKey(key.into()))?;
-        self.values.insert(key.into(), checked(s, value)?);
+        let r = row(key)?;
+        if r.parts.len() != 1 || r.list_most > 0 {
+            return Err(LimitError::Takes {
+                key: r.key,
+                what: takes(r),
+            });
+        }
+        self.values
+            .insert(key.into(), checked_part(r, &r.parts[0], value)?);
         Ok(())
     }
 
-    /// Sets a row whose value is a list.
+    /// Sets a row whose value is a list, or one of more than one part (its parts in order).
     pub fn set_list(&mut self, key: &str, values: Vec<i64>) -> Result<(), LimitError> {
-        let s = LISTS
-            .into_iter()
-            .find(|s| s.key == key)
-            .ok_or_else(|| LimitError::UnknownKey(key.into()))?;
-        self.lists.insert(key.into(), checked_list(s, values)?);
+        let r = row(key)?;
+        let values = if r.list_most > 0 {
+            if values.is_empty() || values.len() > r.list_most {
+                return Err(LimitError::Count {
+                    key: r.key,
+                    most: r.list_most,
+                });
+            }
+            values
+                .into_iter()
+                .map(|v| checked_part(r, &r.parts[0], v))
+                .collect::<Result<Vec<_>, _>>()?
+        } else if r.parts.len() > 1 && values.len() == r.parts.len() {
+            r.parts
+                .iter()
+                .zip(values)
+                .map(|(p, v)| checked_part(r, p, v))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            return Err(LimitError::Takes {
+                key: r.key,
+                what: takes(r),
+            });
+        };
+        self.lists.insert(key.into(), values);
         Ok(())
+    }
+
+    /// Sets a choice by its word.
+    pub fn set_choice(&mut self, key: &str, word: &str) -> Result<(), LimitError> {
+        let r = row(key)?;
+        let p = &r.parts[0];
+        if p.choices.is_empty() || r.parts.len() != 1 {
+            return Err(LimitError::Takes {
+                key: r.key,
+                what: takes(r),
+            });
+        }
+        let i =
+            p.choices
+                .iter()
+                .position(|c| *c == word)
+                .ok_or_else(|| LimitError::NotAChoice {
+                    key: r.key,
+                    given: format!("{word:?}"),
+                    choices: p.choices,
+                })?;
+        self.set(key, i as i64)
     }
 
     /// Back to the default.
     pub fn reset(&mut self, key: &str) -> Result<(), LimitError> {
-        if !ALL.iter().chain(LISTS.iter()).any(|s| s.key == key) {
-            return Err(LimitError::UnknownKey(key.into()));
-        }
+        row(key)?;
         self.values.remove(key);
         self.lists.remove(key);
         Ok(())
@@ -277,6 +422,74 @@ impl MemLimits {
     }
 }
 
+/// The registry's file in the data root.
+pub const FILE: &str = "limits.json";
+
+fn read_file(root: &std::path::Path) -> Result<Option<MemLimits>, String> {
+    let body = match std::fs::read(root.join(FILE)) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.kind().to_string()),
+    };
+    let v: Value = serde_json::from_slice(&body).map_err(|_| "not JSON".to_string())?;
+    if v["v"] != 1 {
+        return Err("not version 1".into());
+    }
+    let mut l = MemLimits::default();
+    for (k, n) in v["values"].as_object().into_iter().flatten() {
+        let n = n
+            .as_i64()
+            .ok_or_else(|| format!("{k}: not a whole number"))?;
+        l.values.insert(k.clone(), n);
+    }
+    for (k, list) in v["lists"].as_object().into_iter().flatten() {
+        let list = list
+            .as_array()
+            .and_then(|a| a.iter().map(Value::as_i64).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| format!("{k}: not a list of whole numbers"))?;
+        l.lists.insert(k.clone(), list);
+    }
+    Ok(Some(l))
+}
+
+/// The values the file keeps, as written: one out of its range (a hand edit, an older hub) is
+/// kept, and refused where it is read. No file: every default. A file that cannot be read:
+/// every default, and why (never its content).
+pub fn load(root: &std::path::Path) -> (MemLimits, Option<String>) {
+    match read_file(root) {
+        Ok(l) => (l.unwrap_or_default(), None),
+        Err(why) => (MemLimits::default(), Some(why)),
+    }
+}
+
+/// Writes `limits` to the file, unless one is there that cannot be read (it is left as it is:
+/// why, without its content).
+pub fn save(root: &std::path::Path, limits: &MemLimits) -> Result<(), String> {
+    read_file(root).map_err(|why| format!("{FILE} cannot be read ({why}); it is left as it is"))?;
+    let sorted = |m: &HashMap<String, Value>| -> serde_json::Map<String, Value> {
+        let mut keys: Vec<&String> = m.keys().collect();
+        keys.sort();
+        keys.into_iter()
+            .map(|k| (k.clone(), m[k].clone()))
+            .collect()
+    };
+    let values = limits
+        .values
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect();
+    let lists = limits
+        .lists
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect();
+    let body = serde_json::to_vec_pretty(
+        &json!({"v": 1, "values": sorted(&values), "lists": sorted(&lists)}),
+    )
+    .map_err(|e| e.to_string())?;
+    crate::private_file::write_private(&root.join(FILE), &body).map_err(|e| e.to_string())
+}
+
 impl LimitSource for MemLimits {
     fn get(&self, key: &str) -> Option<i64> {
         self.values.get(key).copied()
@@ -287,9 +500,157 @@ impl LimitSource for MemLimits {
     }
 }
 
+/// The registry's rows as `limits.list` says them, each with its value in `src`: all of them,
+/// or `key`'s alone (`None` when there is no such row). A row's `set` is whether a value other
+/// than the default was set; a part's `value` is what applies now (its default when not set);
+/// what a part does not have (a default, an upper bound, a value) is left out.
+pub fn list(src: &dyn LimitSource, key: Option<&str>) -> Option<Vec<Value>> {
+    let rows: Vec<&registry::Row> = match key {
+        Some(k) => vec![registry::row_of(k)?],
+        None => registry::ROWS.iter().collect(),
+    };
+    Some(rows.into_iter().map(|r| row_json(src, r)).collect())
+}
+
+fn row_json(src: &dyn LimitSource, r: &registry::Row) -> Value {
+    let one = r.parts.len() == 1 && r.list_most == 0;
+    let value = if one { src.get(r.key) } else { None };
+    let list = (r.list_most > 0).then(|| src.get_list(r.key));
+    let parted = (r.parts.len() > 1).then(|| src.get_list(r.key)).flatten();
+    let parts: Vec<Value> = r
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            // What is not there (no default, no upper bound, no value) is left out.
+            let mut part = json!({"unit": p.unit, "min": p.min});
+            if let Some(d) = p.default {
+                part["default"] = json!(d);
+            }
+            if let Some(m) = p.max {
+                part["max"] = json!(m);
+            }
+            if !p.name.is_empty() {
+                part["name"] = json!(p.name);
+            }
+            if !p.choices.is_empty() {
+                part["choices"] = json!(p.choices);
+            }
+            let set = if one {
+                value
+            } else {
+                parted.as_ref().and_then(|v| v.get(i).copied())
+            };
+            if r.list_most == 0
+                && let Some(v) = set.or(p.default)
+            {
+                part["value"] = json!(v);
+            }
+            part
+        })
+        .collect();
+    let mut out = json!({
+        "key": r.key,
+        "class": r.class.word(),
+        "parts": parts,
+        "set": value.is_some() || parted.is_some() || list.as_ref().is_some_and(Option::is_some),
+    });
+    if let Some(list) = list {
+        out["list"] = json!({
+            "most": r.list_most,
+            "default": r.list_default,
+            "value": list.unwrap_or_else(|| r.list_default.to_vec()),
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_row_the_hub_applies_is_the_registrys_row() {
+        for s in ALL {
+            let r = registry::row_of(s.key).unwrap_or_else(|| panic!("{} in the registry", s.key));
+            let p = r.parts[0];
+            assert_eq!(r.parts.len(), 1, "{}", s.key);
+            assert_eq!(
+                (p.default, p.min, p.max, p.unit),
+                (s.default, s.min, Some(s.max), s.unit),
+                "{}",
+                s.key
+            );
+        }
+        let r = registry::row_of(QUOTA_WARN.key).unwrap();
+        let p = r.parts[0];
+        assert_eq!(
+            (p.min, p.max, p.unit, r.list_most, r.list_default),
+            (
+                QUOTA_WARN.min,
+                Some(QUOTA_WARN.max),
+                QUOTA_WARN.unit,
+                QUOTA_WARN_MOST,
+                &QUOTA_WARN_DEFAULT[..]
+            )
+        );
+    }
+
+    #[test]
+    fn every_row_is_listed_with_its_range_class_and_value_or_its_default() {
+        let mut l = MemLimits::default();
+        let all = list(&l, None).unwrap();
+        assert_eq!(all.len(), registry::ROWS.len());
+        let keys: std::collections::HashSet<&str> =
+            all.iter().map(|r| r["key"].as_str().unwrap()).collect();
+        assert_eq!(keys.len(), all.len(), "one row per key");
+        let sleep = &list(&l, Some(SLEEP_AFTER.key)).unwrap()[0];
+        assert_eq!(
+            sleep,
+            &json!({"key": "chats.sleepAfterMinutes", "class": "neutral", "set": false,
+                "parts": [{"unit": "min", "default": 15, "min": 0, "max": 1440, "value": 15}]})
+        );
+        l.set(SLEEP_AFTER.key, 30).unwrap();
+        let sleep = &list(&l, Some(SLEEP_AFTER.key)).unwrap()[0];
+        assert_eq!(
+            (&sleep["set"], &sleep["parts"][0]["value"]),
+            (&json!(true), &json!(30))
+        );
+        // A choice, by its index; no limit, as null; two parts, by name; a list.
+        let crash = &list(&l, Some("crash.send")).unwrap()[0];
+        assert_eq!(crash["class"], "security");
+        assert_eq!(
+            crash["parts"][0]["choices"],
+            json!(["ask", "always", "never"])
+        );
+        assert_eq!(crash["parts"][0]["value"], 0);
+        let parallel = &list(&l, Some(PARALLEL_PER_ACCOUNT.key)).unwrap()[0];
+        assert_eq!(
+            parallel["parts"][0],
+            json!({"unit": "agents", "min": 1, "max": 32}),
+            "no limit: no default, no value"
+        );
+        let outbox = &list(&l, Some("phone.outbox")).unwrap()[0];
+        let names: Vec<&str> = outbox["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["size", "age"]);
+        let warn = &list(&l, Some(QUOTA_WARN.key)).unwrap()[0];
+        assert_eq!(
+            warn["list"],
+            json!({"most": 4, "default": [80, 95], "value": [80, 95]})
+        );
+        l.set_list(QUOTA_WARN.key, vec![70]).unwrap();
+        let warn = &list(&l, Some(QUOTA_WARN.key)).unwrap()[0];
+        assert_eq!(
+            (&warn["set"], &warn["list"]["value"]),
+            (&json!(true), &json!([70]))
+        );
+        assert_eq!(list(&l, Some("nope.nothing")), None);
+    }
 
     #[test]
     fn a_finished_items_chat_is_closed_until_the_user_turns_it_off() {
@@ -343,8 +704,8 @@ mod tests {
             Err(LimitError::UnknownKey("accounts.nope".into()))
         );
         assert_eq!(
-            l.set(QUOTA_WARN.key, 80),
-            Err(LimitError::UnknownKey(QUOTA_WARN.key.into())),
+            l.set(QUOTA_WARN.key, 80).map_err(|e| e.to_string()),
+            Err("accounts.quotaWarn takes one to 4 values".into()),
             "a list row takes a list"
         );
         assert_eq!(
@@ -440,5 +801,115 @@ mod tests {
         assert_eq!(quota_warn(&l), Ok(vec![70, 90]), "the last good shares");
         l.reset(QUOTA_WARN.key).unwrap();
         assert_eq!(quota_warn(&l), Ok(vec![80, 95]), "back to the default");
+    }
+
+    #[test]
+    fn every_row_is_set_by_its_kind_and_refused_out_of_its_range_in_words() {
+        let mut l = MemLimits::default();
+        let err = |r: Result<(), LimitError>| r.unwrap_err().to_string();
+        // One value.
+        l.set("agents.autoRelay", 12).unwrap();
+        assert_eq!(
+            err(l.set("agents.autoRelay", 51)),
+            "agents.autoRelay: 51 is outside 1–50 messages"
+        );
+        // No upper bound.
+        l.set("jobs.dailyTokens", 1_000_000_000).unwrap();
+        assert_eq!(
+            err(l.set("jobs.dailyTokens", -1)),
+            "jobs.dailyTokens: -1 is below 0 tokens"
+        );
+        // A choice, by word or number.
+        l.set_choice("crash.send", "never").unwrap();
+        assert_eq!(l.get("crash.send"), Some(2));
+        assert_eq!(
+            err(l.set_choice("crash.send", "maybe")),
+            "crash.send: \"maybe\" is not one of ask, always, never"
+        );
+        assert_eq!(
+            err(l.set("crash.send", 3)),
+            "crash.send: 3 is not one of ask, always, never"
+        );
+        assert_eq!(
+            err(l.set_choice("agents.autoRelay", "on")),
+            "agents.autoRelay takes one value"
+        );
+        // Parts, in order.
+        l.set_list("phone.outbox", vec![1024, 14]).unwrap();
+        assert_eq!(
+            err(l.set_list("phone.outbox", vec![32, 14])),
+            "phone.outbox (size): 32 is outside 64–16384 KB"
+        );
+        assert_eq!(
+            err(l.set_list("phone.outbox", vec![1024])),
+            "phone.outbox takes 2 values: size, age"
+        );
+        assert_eq!(
+            err(l.set("phone.outbox", 1024)),
+            "phone.outbox takes 2 values: size, age"
+        );
+        let outbox = &list(&l, Some("phone.outbox")).unwrap()[0];
+        assert_eq!(
+            (
+                &outbox["set"],
+                &outbox["parts"][0]["value"],
+                &outbox["parts"][1]["value"]
+            ),
+            (&json!(true), &json!(1024), &json!(14))
+        );
+        // A list.
+        assert_eq!(
+            err(l.set_list(QUOTA_WARN.key, vec![60, 70, 80, 90, 95])),
+            "accounts.quotaWarn: one to 4 values"
+        );
+        // Not a row.
+        assert_eq!(
+            err(l.set("nope.nothing", 1)),
+            "nope.nothing: not a limit of the registry"
+        );
+        // Back to the default.
+        l.reset("phone.outbox").unwrap();
+        assert_eq!(list(&l, Some("phone.outbox")).unwrap()[0]["set"], false);
+    }
+
+    #[test]
+    fn the_values_set_are_kept_in_the_data_root_and_an_unreadable_file_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert_eq!(
+            load(root),
+            (MemLimits::default(), None),
+            "no file: defaults"
+        );
+        let mut l = MemLimits::default();
+        l.set(SLEEP_AFTER.key, 30).unwrap();
+        l.set_list("phone.outbox", vec![1024, 14]).unwrap();
+        save(root, &l).unwrap();
+        assert_eq!(load(root), (l.clone(), None));
+        // A value out of its range, as a hand edit leaves it: kept, and refused where read.
+        std::fs::write(
+            root.join(FILE),
+            r#"{"v": 1, "values": {"chats.sleepAfterMinutes": 5000}, "lists": {}}"#,
+        )
+        .unwrap();
+        let (kept, why) = load(root);
+        assert_eq!(why, None);
+        assert!(sleep_after(&kept).is_err());
+        // Unreadable: defaults, why without its content, and not written over.
+        std::fs::write(root.join(FILE), "secret {").unwrap();
+        let (none, why) = load(root);
+        assert_eq!(
+            (none, why.as_deref()),
+            (MemLimits::default(), Some("not JSON"))
+        );
+        let refused = save(root, &l).unwrap_err();
+        assert!(
+            refused.contains("cannot be read") && !refused.contains("secret"),
+            "{refused}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(FILE)).unwrap(),
+            "secret {"
+        );
     }
 }

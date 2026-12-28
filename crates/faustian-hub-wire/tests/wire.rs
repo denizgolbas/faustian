@@ -625,6 +625,64 @@ async fn a_connection_is_opened_to_the_handler_once_it_is_let_in() {
     hub.stop();
 }
 
+/// `Conn::sent` also ends when the client goes away with an answer still queued: a client that
+/// hangs up does not hold the hub (whose `hub.stop` waits on `sent`) until its write gives up.
+/// The connection is closed by then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_whose_client_hangs_up_is_sent_at_once() {
+    use faustian_hub_wire::{Conn, Handler};
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::mpsc;
+    struct Big {
+        replied: Mutex<Option<mpsc::UnboundedSender<()>>>,
+        sent: mpsc::UnboundedSender<(usize, bool)>,
+    }
+    impl Handler for Big {
+        fn call(&self, conn: &Conn, call: faustian_proto::Call) {
+            conn.reply(call.id, Ok(json!({"text": "x".repeat(4 * MIB)})));
+            let (conn, sent) = (conn.clone(), self.sent.clone());
+            tokio::spawn(async move {
+                conn.sent().await;
+                let _ = sent.send((conn.queued(), conn.is_closed()));
+            });
+            if let Some(replied) = self.replied.lock().unwrap().take() {
+                let _ = replied.send(());
+            }
+        }
+    }
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let (replied_tx, mut replied) = mpsc::unbounded_channel();
+    let (sent_tx, mut sent) = mpsc::unbounded_channel();
+    let handler = Arc::new(Big {
+        replied: Mutex::new(Some(replied_tx)),
+        sent: sent_tx,
+    });
+    let hub = TestHub::start_at(root.address(), opts(), handler).await;
+    let mut c = Raw::open(&hub.target(), Framing::Ndjson).await;
+    c.hello(Role::Cli, Some(4), "faustian-cli", None).await;
+    c.call(1, "big", json!({})).await;
+    replied.recv().await.expect("answered");
+    assert!(sent.try_recv().is_err(), "sent before the client read it");
+    // It hangs up without reading.
+    let gone = std::time::Instant::now();
+    drop(c);
+    let (left, closed) = tokio::time::timeout(Duration::from_secs(10), sent.recv())
+        .await
+        .expect("sent once the client is gone")
+        .unwrap();
+    let took = gone.elapsed();
+    assert!(
+        took < Duration::from_secs(2),
+        "sent {took:?} after the client hung up"
+    );
+    assert!(
+        closed,
+        "the connection is closed ({left} bytes were left queued)"
+    );
+    hub.stop();
+}
+
 /// `Conn::sent` ends once the answer is written to the system, not when it is queued: an answer
 /// larger than the socket holds is not sent while its client reads nothing, and is all written
 /// (nothing left queued) once the client has read it.
@@ -674,5 +732,38 @@ async fn an_answer_is_sent_once_it_is_written_not_when_it_is_queued() {
         .expect("sent once read")
         .unwrap();
     assert_eq!(left, 0, "nothing left queued");
+    hub.stop();
+}
+
+/// CLI-1.13: the hub reads the token a hello gave (an outside client's `FAUSTIAN_TOKEN`) from
+/// the connection, to check it; none when it gave none. Nothing it shows has it: not the
+/// metrics. Once the connection ends, `ended` says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hellos_token_is_the_connections_and_shown_nowhere() {
+    const TOKEN: &str = "fmcp_made_up_for_this_test_only_0123456789abcdef";
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let hub = TestHub::start(&root, opts()).await;
+    let mut with = ConnectOpts::new(hub.target(), "with-token");
+    with.cookie = None;
+    with.token = Some(TOKEN.into());
+    let with = Link::connect(with).await.unwrap();
+    let without = link(&hub, "without-token", Framing::Ndjson).await;
+    let (a, b) = (
+        hub.conn("with-token").await,
+        hub.conn("without-token").await,
+    );
+    assert_eq!(a.token(), Some(TOKEN));
+    assert_eq!(b.token(), None);
+    let metrics = hub.server.metrics().to_string();
+    assert!(!metrics.contains(TOKEN), "the token in the metrics");
+
+    with.close().await;
+    tokio::time::timeout(Duration::from_secs(5), a.ended())
+        .await
+        .expect("ended within 5 s");
+    assert!(a.is_closed());
+    assert!(!b.is_closed());
+    without.close().await;
     hub.stop();
 }

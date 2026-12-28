@@ -84,6 +84,10 @@ dialog.fa-confirm p {
   color: inherit !important;
 }
 
+/* A balance card says what it is ("Bakiye yetmedi"): v2's shell hides a card's own title, as a
+   permission question's line is its title, which left one with no free model with no head. */
+#log .perm.balance .head b { display: inline; }
+
 /* A subagent's box: v2's shell showed a clicked one in the preview panel beside the chat and
    kept only its head line in the transcript. There is no such panel here, so the clicked one
    (v2 marks it `shown`, from its box or the bar's subagent list) opens under its head: its
@@ -91,6 +95,13 @@ dialog.fa-confirm p {
 #log > .step.shown > .sub {
   display: block !important;
 }
+/* Its head says its whole title, on more lines when it is long (v2's step heads cut a long one
+   with "…"); its tags and its state stay beside it. */
+#log > .step > .sub-head .sum { min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* Its state in v2's colours for subagents (the bar's dot, the subagent list): green while it
+   works, grey once done; v2's shell skin had the running one amber and the done one green. */
+#log > .step.run > .sub-head::after { color: var(--ok); background: var(--tag-run); }
+#log > .step.ok > .sub-head::after { color: var(--muted); background: var(--soft); }
 
 /* The card a file row of the shell's right panel asked for (chat-compat.js `reveal`): marked for
    a moment, and with an outline while it has the focus. */

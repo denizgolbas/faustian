@@ -10,6 +10,254 @@ use super::types::*;
 pub struct WhoamiArgs {
 }
 
+/// `limits.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListArgs {
+    /// Only this limit's row (NOT_FOUND when there is none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// `limits.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListData {
+    pub limits: Vec<LimitsListDataLimits>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsListDataLimitsClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsListDataLimitsClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsListDataLimitsClass::Neutral => "neutral",
+            LimitsListDataLimitsClass::Protective => "protective",
+            LimitsListDataLimitsClass::Security => "security",
+            LimitsListDataLimitsClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimits {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsListDataLimitsClass,
+    pub parts: Vec<LimitsListDataLimitsParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsListDataLimitsList>,
+}
+
+/// `limits.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetArgs {
+    pub key: String,
+    /// A row of one value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+    /// A row of parts (in order) or a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<i64>>,
+    /// A choice's word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
+}
+
+/// `limits.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetData {
+    pub limit: LimitsSetDataLimit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsSetDataLimitClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsSetDataLimitClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsSetDataLimitClass::Neutral => "neutral",
+            LimitsSetDataLimitClass::Protective => "protective",
+            LimitsSetDataLimitClass::Security => "security",
+            LimitsSetDataLimitClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetDataLimitParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetDataLimitList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetDataLimit {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsSetDataLimitClass,
+    pub parts: Vec<LimitsSetDataLimitParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsSetDataLimitList>,
+}
+
+/// `limits.reset` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetArgs {
+    pub key: String,
+}
+
+/// `limits.reset` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetData {
+    pub limit: LimitsResetDataLimit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsResetDataLimitClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsResetDataLimitClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsResetDataLimitClass::Neutral => "neutral",
+            LimitsResetDataLimitClass::Protective => "protective",
+            LimitsResetDataLimitClass::Security => "security",
+            LimitsResetDataLimitClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetDataLimitParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetDataLimitList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetDataLimit {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsResetDataLimitClass,
+    pub parts: Vec<LimitsResetDataLimitParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsResetDataLimitList>,
+}
+
 /// `hub.status` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusArgs {
@@ -260,6 +508,10 @@ pub struct McpClientsAddData {
     pub id: String,
     pub name: String,
     pub token: String,
+    /// What the client runs: the command Faustian writes at each start (R/bin/faustian-mcp), or cmd on Windows.
+    pub command: String,
+    /// Its arguments: none, or on Windows /c and the command (R/bin/faustian-mcp.cmd).
+    pub args: Vec<String>,
 }
 
 /// `mcpClients.update` arguments.
@@ -399,7 +651,7 @@ pub struct ChatSendArgs {
     /// Wait for the running turn to end instead of joining it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<bool>,
-    /// What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).
+    /// What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<ChatSendArgsAttachments>>,
 }
@@ -530,7 +782,7 @@ pub struct AgentStartArgs {
     #[serde(rename = "sessionId")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
-    /// What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).
+    /// What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<AgentStartArgsAttachments>>,
     /// Start with the team on ("Ekip"; false by default): its agent gets the hub's MCP server (list_chats, read_chat, send_message, start_agent), through which it sees and writes to the other team chats and starts new ones; a chat without it sees none and is seen by none. Saved with the chat; chat.team turns it on or off later.
@@ -642,6 +894,23 @@ pub struct ChatOptionData {
     pub chat: String,
     /// The chat's options now (as ChatSummary options).
     pub options: Vec<serde_json::Value>,
+}
+
+/// `chat.balanceFree` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The balance card's id.
+    pub item: String,
+}
+
+/// `chat.balanceFree` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeData {
+    pub chat: String,
+    /// Whether the agent took the free model.
+    pub free: bool,
 }
 
 /// `chat.autoApprove` arguments.
@@ -2065,6 +2334,25 @@ pub struct ProjectCreateArgs {
     /// Keep the files in ~/.faustian/projects instead of the repository (false by default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<bool>,
+}
+
+/// `project.delete` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteArgs {
+    /// The project: its id, folder or title.
+    pub project: String,
+    /// Folders to look in as well (paths), as project.list's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `project.delete` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteData {
+    /// The project's id.
+    pub id: String,
+    /// Its folder, a full path (still there).
+    pub folder: String,
 }
 
 /// `item.edit` arguments.
@@ -3568,6 +3856,9 @@ pub struct TermOpenArgs {
     /// user (default) or signin (an account's sign-in card).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<TermOpenArgsPurpose>,
+    /// Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\), and has its group in term.list. NOT_FOUND when there is no such terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3800,6 +4091,72 @@ pub const OPS: &[OpInfo] = &[
         has_data: false,
     },
     OpInfo {
+        name: "limits.list",
+        area: "hub",
+        grant: "read",
+        tool: Some("get_limits"),
+        agents: true,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit get comes with the limit registry's CLI (0zx3k0)"),
+        description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named. For the app, the CLI, and agents and outside MCP clients (get_limits).",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's row (NOT_FOUND when there is none)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "limits.set",
+        area: "hub",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
+        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
+            ArgInfo { name: "value", kind: "integer", required: false, cli: false, description: "A row of one value." },
+            ArgInfo { name: "values", kind: "array", required: false, cli: false, description: "A row of parts (in order) or a list." },
+            ArgInfo { name: "choice", kind: "string", required: false, cli: false, description: "A choice's word." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "limits.reset",
+        area: "hub",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
+        description: "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
+        ],
+        has_data: true,
+    },
+    OpInfo {
         name: "hub.status",
         area: "hub",
         grant: "read",
@@ -3914,7 +4271,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
             ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -4075,7 +4432,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply (false by default)." },
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait for the reply (45 by default)." },
             ArgInfo { name: "queue", kind: "boolean", required: false, cli: true, description: "Wait for the running turn to end instead of joining it." },
-            ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too)." },
+            ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too)." },
         ],
         has_data: true,
     },
@@ -4173,7 +4530,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply to the first message (false by default)." },
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait (45 by default)." },
             ArgInfo { name: "sessionId", kind: "string", required: false, cli: true, description: "Continue this earlier chat of the account instead of starting a new one." },
-            ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too)." },
+            ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too)." },
             ArgInfo { name: "team", kind: "boolean", required: false, cli: false, description: "Start with the team on (\"Ekip\"; false by default): its agent gets the hub's MCP server (list_chats, read_chat, send_message, start_agent), through which it sees and writes to the other team chats and starts new ones; a chat without it sees none and is seen by none. Saved with the chat; chat.team turns it on or off later." },
         ],
         has_data: false,
@@ -4244,6 +4601,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "option", kind: "string", required: true, cli: false, description: "The option's id (chats.list gives them)." },
             ArgInfo { name: "value", kind: "string", required: true, cli: false, description: "The choice's value." },
             ArgInfo { name: "confirmed", kind: "string", required: false, cli: false, description: "For an automatic mode: typed or yes." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.balanceFree",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's balance card only"),
+        description: "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The balance card's id." },
         ],
         has_data: true,
     },
@@ -4998,7 +5377,7 @@ pub const OPS: &[OpInfo] = &[
         name: "items.create",
         area: "projects",
         grant: "items",
-        tool: None,
+        tool: Some("create_items"),
         agents: true,
         agents_if: None,
         agent_grant: None,
@@ -5023,7 +5402,7 @@ pub const OPS: &[OpInfo] = &[
         name: "items.update",
         area: "projects",
         grant: "items",
-        tool: None,
+        tool: Some("update_items"),
         agents: true,
         agents_if: None,
         agent_grant: None,
@@ -5309,6 +5688,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "personal", kind: "boolean", required: false, cli: false, description: "Keep the files in ~/.faustian/projects instead of the repository (false by default)." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "project.delete",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the user's only, from the app (the Delete of the notice that an agent made a project)"),
+        description: "Deletes a project's own files, as Faustian 2 does after the user said yes: its .faustian/project in the repository (and the .faustian around it when nothing else is left in it), or a personal project's folder in the home, then its runtime folder in the home. The folder's other files, its worktrees and branches stay; no link is followed. The app's only: any other connection is refused project_delete_ui_only. Refused with detail {code, args}: project_missing {project} (no such project), project_delete_outside {project} (its files are not where Faustian keeps a project's; nothing is deleted).",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: true, cli: false, description: "The project: its id, folder or title." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.edit",
@@ -7621,6 +8022,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
             ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+            ArgInfo { name: "beside", kind: "string", required: false, cli: false, description: "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal." },
         ],
         has_data: true,
     },

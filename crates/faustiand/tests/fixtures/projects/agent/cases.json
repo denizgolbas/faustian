@@ -1,0 +1,656 @@
+[
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-free",
+      "chat": "k-free"
+    },
+    "args": {
+      "items": [
+        {
+          "title": "Not mine to make"
+        }
+      ]
+    }
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-free",
+      "chat": "k-free"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "o1ag00",
+          "appendDescription": "Not mine either."
+        }
+      ]
+    },
+    "file": "o1ag00"
+  },
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "title": "Step A",
+          "criteria": [
+            "A works"
+          ],
+          "size": "s",
+          "flags": [
+            "Needs Look"
+          ],
+          "description": "First."
+        },
+        {
+          "title": "Step B",
+          "after": [
+            "Step A"
+          ],
+          "children": [
+            {
+              "title": "Step B1"
+            }
+          ]
+        }
+      ]
+    },
+    "files": true,
+    "paths": [
+      "repo/.faustian/project/items/@ID1@.log.jsonl",
+      "repo/.faustian/project/items/@ID3@.log.jsonl"
+    ]
+  },
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "parent": "o1ag00",
+      "items": [
+        {
+          "title": "Elsewhere"
+        }
+      ]
+    },
+    "file": "o1ag00"
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "appendDescription": "Found the cause."
+        }
+      ]
+    },
+    "file": "w1ag00",
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl"
+    ]
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "w1ag00",
+          "criteria": [
+            "It is fast",
+            {
+              "text": "It is right",
+              "done": true
+            }
+          ]
+        }
+      ]
+    },
+    "file": "w1ag00",
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl"
+    ]
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "c1ag00",
+          "flags": [
+            "ok"
+          ],
+          "size": "m"
+        }
+      ]
+    },
+    "file": "c1ag00"
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "c1ag00",
+          "flags": [
+            "Checked"
+          ]
+        }
+      ]
+    },
+    "file": "c1ag00"
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "w1ag00",
+          "title": "Renamed"
+        }
+      ]
+    },
+    "file": "w1ag00"
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "c1ag00",
+          "criteria": [
+            "Not its own"
+          ]
+        }
+      ]
+    },
+    "file": "c1ag00"
+  },
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "items": [
+        {
+          "title": "Draft A",
+          "children": [
+            {
+              "title": "Draft A1"
+            }
+          ]
+        }
+      ]
+    },
+    "files": true,
+    "paths": [
+      "repo/.faustian/project/items/@ID4@.log.jsonl"
+    ]
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "d1ag00",
+          "title": "Draft renamed",
+          "criteria": [
+            "Checked"
+          ],
+          "size": "L",
+          "flags": [
+            "x"
+          ]
+        }
+      ]
+    },
+    "file": "d1ag00",
+    "paths": [
+      "repo/.faustian/project/items/d1ag00.log.jsonl"
+    ]
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "p1ag00",
+          "appendDescription": "More."
+        }
+      ]
+    },
+    "file": "p1ag00"
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-r1",
+      "chat": "k-r1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "r1ag00",
+          "flags": [
+            "needs-work"
+          ]
+        }
+      ]
+    },
+    "file": "r1ag00"
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-r1",
+      "chat": "k-r1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "r1ag00",
+          "appendDescription": "Looks fine."
+        }
+      ]
+    },
+    "file": "r1ag00"
+  },
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-r1",
+      "chat": "k-r1"
+    },
+    "args": {
+      "items": [
+        {
+          "title": "Not a reviewer's"
+        }
+      ]
+    }
+  },
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "title": "Many 0"
+        },
+        {
+          "title": "Many 1"
+        },
+        {
+          "title": "Many 2"
+        },
+        {
+          "title": "Many 3"
+        },
+        {
+          "title": "Many 4"
+        },
+        {
+          "title": "Many 5"
+        },
+        {
+          "title": "Many 6"
+        },
+        {
+          "title": "Many 7"
+        },
+        {
+          "title": "Many 8"
+        },
+        {
+          "title": "Many 9"
+        },
+        {
+          "title": "Many 10"
+        },
+        {
+          "title": "Many 11"
+        },
+        {
+          "title": "Many 12"
+        },
+        {
+          "title": "Many 13"
+        },
+        {
+          "title": "Many 14"
+        },
+        {
+          "title": "Many 15"
+        },
+        {
+          "title": "Many 16"
+        },
+        {
+          "title": "Many 17"
+        },
+        {
+          "title": "Many 18"
+        },
+        {
+          "title": "Many 19"
+        },
+        {
+          "title": "Many 20"
+        },
+        {
+          "title": "Many 21"
+        },
+        {
+          "title": "Many 22"
+        },
+        {
+          "title": "Many 23"
+        },
+        {
+          "title": "Many 24"
+        },
+        {
+          "title": "Many 25"
+        },
+        {
+          "title": "Many 26"
+        },
+        {
+          "title": "Many 27"
+        },
+        {
+          "title": "Many 28"
+        },
+        {
+          "title": "Many 29"
+        },
+        {
+          "title": "Many 30"
+        },
+        {
+          "title": "Many 31"
+        },
+        {
+          "title": "Many 32"
+        },
+        {
+          "title": "Many 33"
+        },
+        {
+          "title": "Many 34"
+        },
+        {
+          "title": "Many 35"
+        },
+        {
+          "title": "Many 36"
+        },
+        {
+          "title": "Many 37"
+        },
+        {
+          "title": "Many 38"
+        },
+        {
+          "title": "Many 39"
+        },
+        {
+          "title": "Many 40"
+        },
+        {
+          "title": "Many 41"
+        },
+        {
+          "title": "Many 42"
+        },
+        {
+          "title": "Many 43"
+        },
+        {
+          "title": "Many 44"
+        },
+        {
+          "title": "Many 45"
+        },
+        {
+          "title": "Many 46"
+        },
+        {
+          "title": "Many 47"
+        },
+        {
+          "title": "Many 48"
+        },
+        {
+          "title": "Many 49"
+        },
+        {
+          "title": "Many 50"
+        }
+      ]
+    }
+  },
+  {
+    "op": "items.update",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        },
+        {
+          "item": "c1ag00"
+        }
+      ]
+    }
+  },
+  {
+    "op": "items.create",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "items": [
+        {
+          "title": "Under its child"
+        }
+      ],
+      "parent": "c1ag00"
+    }
+  }
+]

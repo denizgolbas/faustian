@@ -706,6 +706,14 @@ impl Chat {
         if let Some(k) = p["toolKind"].as_str() {
             row["toolKind"] = json!(k);
         }
+        // A card of the hub's own (`reach_ask`, `more_items`): its code and args, so a list of
+        // the questions says it in the user's words as the chat's card does.
+        if let Some(code) = p["code"].as_str() {
+            row["code"] = json!(code);
+            if p["args"].is_object() {
+                row["args"] = p["args"].clone();
+            }
+        }
         Some(row)
     }
 
@@ -1137,6 +1145,49 @@ impl Chat {
         (n, id)
     }
 
+    /// A turn failed for want of balance or credit (v2's `balanceFailed`): a `balance` card
+    /// with the agent's own words (`reason`, cut to 300 characters), the message to send again
+    /// (`retry`: the last one the user wrote) and, when `free` is given, the free model the
+    /// agent offers ("Continue on a free model"); the page offers another account too. Its `n`.
+    pub fn balance_card(&mut self, reason: &str, free: Option<Value>) -> usize {
+        let reason: String = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+        let reason = match reason.char_indices().nth(299) {
+            Some((at, _)) => format!("{}…", &reason[..at]),
+            None => reason,
+        };
+        let retry = self
+            .items
+            .iter()
+            .rfind(|i| i["kind"] == "user")
+            .and_then(|i| i["text"].as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut f = Map::new();
+        f.insert("kind".into(), json!("balance"));
+        f.insert("state".into(), json!("ask"));
+        f.insert("reason".into(), json!(reason));
+        f.insert("retry".into(), json!(retry));
+        if let Some(mut free) = free {
+            if let Some(o) = free.as_object_mut() {
+                o.remove("current");
+            }
+            f.insert("free".into(), free);
+        }
+        self.add_item(f).0
+    }
+
+    /// The chat went to another account: a balance card still asking is answered so ("other").
+    pub fn balance_handed_over(&mut self) {
+        let asking: Vec<usize> = (0..self.items.len())
+            .filter(|&n| self.items[n]["kind"] == "balance" && self.items[n]["state"] == "ask")
+            .collect();
+        for n in asking {
+            self.update_item(n, |i| {
+                i.insert("state".into(), json!("other"));
+            });
+        }
+    }
+
     /// Changes item `n` with `f` (its `rev` goes up) and sends it again whole.
     pub fn update_item(&mut self, n: usize, f: impl FnOnce(&mut Map<String, Value>)) {
         let Some(Value::Object(item)) = self.items.get_mut(n) else {
@@ -1501,6 +1552,22 @@ mod tests {
         );
         c.items[0]["state"] = json!("decided");
         assert!(c.summary().get("permission").is_none(), "answered");
+        // A card of the hub's own says its code and args, for the user's words.
+        let args = json!({"what": "call", "count": 60, "most": 50, "fromName": "Uşak 1"});
+        let (_, id) = c.add_item(obj(json!({"kind": "permission", "code": "more_items",
+            "args": args, "title": "Uşak 1 wants to change 60 work items in one go. Allow?",
+            "state": "open", "options": [{"id": "allow", "name": "Allow", "kind": "allow_once"}]})));
+        let row = &c.summary()["permission"];
+        assert_eq!(
+            (&row["item"], &row["code"], &row["args"]),
+            (&json!(id), &json!("more_items"), &args)
+        );
+        let typed: faustian_proto::generated::types::ChatSummary =
+            serde_json::from_value(c.summary()).unwrap();
+        assert_eq!(
+            typed.permission.unwrap().code.as_deref(),
+            Some("more_items")
+        );
     }
 
     #[test]
@@ -1786,6 +1853,36 @@ mod tests {
             "the one with attachments goes as its own turn"
         );
         serde_json::from_value::<faustian_proto::generated::types::ChatMeta>(back.meta()).unwrap();
+    }
+
+    #[test]
+    fn a_balance_card_has_the_agents_words_the_message_and_is_answered_by_a_handover() {
+        let mut c = chat();
+        c.add("user", "first");
+        c.add("user", "the last one");
+        let long = format!("402   Insufficient\nBalance {}", "x".repeat(400));
+        let free =
+            json!({"id": "model", "value": "zen-free", "name": "Zen (free)", "current": false});
+        let n = c.balance_card(&long, Some(free));
+        let card = &c.items[n];
+        assert_eq!(card["state"], "ask");
+        assert_eq!(card["retry"], "the last one");
+        let reason = card["reason"].as_str().unwrap();
+        assert!(reason.starts_with("402 Insufficient Balance x"), "{reason}");
+        assert_eq!(reason.chars().count(), 300, "cut, with …");
+        assert_eq!(
+            card["free"],
+            json!({"id": "model", "value": "zen-free", "name": "Zen (free)"})
+        );
+        let none = c.balance_card("402", None);
+        assert!(c.items[none].get("free").is_none());
+        // Another account: every card still asking is answered so.
+        c.update_item(none, |i| {
+            i.insert("state".into(), json!("free"));
+        });
+        c.balance_handed_over();
+        assert_eq!(c.items[n]["state"], "other");
+        assert_eq!(c.items[none]["state"], "free", "an answered one stays");
     }
 
     #[test]

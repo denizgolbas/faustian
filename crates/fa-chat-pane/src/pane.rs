@@ -32,11 +32,13 @@ pub enum HubIn {
     Delta(Value),
     /// `chat.page`'s reply (`ChatPage`) to the call [`Out::Hub`] marked with `tag`.
     Paged { tag: u32, page: Value },
-    /// A call failed. `tag` is the call's, when it had one.
+    /// A call failed. `tag` is the call's, when it had one; `code` the hub's error code
+    /// (`CONFLICT`, `NOT_FOUND`…) when it gave one.
     Failed {
         op: String,
         tag: Option<u32>,
         msg: String,
+        code: Option<String>,
     },
     /// A call the hub refused with a code and args beside its message: its error's `detail
     /// {code, args}`. A message with images that comes back to the box says why
@@ -436,13 +438,21 @@ pub fn page_item(item: &Value) -> Value {
         Some("tool" | "plan" | "subagent" | "thought") => return filled_in(item),
         Some("notice") => return crate::notice::for_page(item),
         Some("user") => return crate::notice::labelled(item),
+        Some("balance") => return crate::notice::balance_card(item),
         _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
     // b3's reach question ([`crate::reach`]): its head, what with and its answers in the user's
     // words; the hub's English title only when its `op` is not known here.
     let reach = item["code"] == crate::reach::CODE;
+    // dvvkc0's more-items question ([`crate::more`]) is drawn as that card: its head and its
+    // answers in the user's words, and the reach card's line when no one answered.
+    let more = item["code"] == crate::more::CODE;
     let lang = outcome::language();
+    if more && let Some(ask) = crate::more::ask(lang, &item["args"]) {
+        out.insert("ask".into(), json!(ask));
+        out.insert("title".into(), json!(""));
+    }
     if reach {
         if let Some(ask) = crate::reach::ask(lang, &item["args"]) {
             out.insert("ask".into(), json!(ask));
@@ -468,7 +478,12 @@ pub fn page_item(item: &Value) -> Value {
             o.insert("label".into(), name);
         }
         let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
-        if let Some(words) = reach.then(|| crate::reach::answer(lang, kind)).flatten() {
+        let words = match (reach, more) {
+            (true, _) => crate::reach::answer(lang, kind),
+            (_, true) => crate::more::answer(lang, kind),
+            _ => None,
+        };
+        if let Some(words) = words {
             o.insert("label".into(), json!(words));
             o.remove("key");
             continue;
@@ -498,9 +513,13 @@ pub fn page_item(item: &Value) -> Value {
         }
         // A reach question no one answered, or one whose chat was closed: why it is closed,
         // with no buttons.
-        Some(state @ ("expired" | "cancelled")) if reach => {
+        Some(state @ ("expired" | "cancelled")) if reach || more => {
             let by = item["decidedBy"].as_str().unwrap_or("timeout");
-            (Some(json!(crate::reach::closed(lang, state, by))), None)
+            let said = match more {
+                true => crate::more::closed(lang, state, by),
+                false => crate::reach::closed(lang, state, by),
+            };
+            (Some(json!(said)), None)
         }
         Some("cancelled") => (Some(json!("Stopped.")), Some(json!("stopCancelled"))),
         Some(_) => (Some(Value::Null), None),
@@ -952,6 +971,26 @@ impl ChatPane {
                 })],
                 None => vec![],
             },
+            // A balance card's "Ücretsiz modelle devam et": the free model the card names goes
+            // on, and the message the turn failed on goes again (the hub's chat.balanceFree).
+            "chat.balanceFree" => match b["item"].as_str() {
+                Some(item) => vec![Out::Hub(Call {
+                    op: "chat.balanceFree",
+                    args: json!({ "chat": self.chat, "item": item }),
+                    tag: None,
+                })],
+                None => vec![],
+            },
+            // The account picked from a balance card's "Başka hesap seç": the chat goes on with
+            // it, as from the account pill's menu, which answers the card (state other).
+            "chat.balanceOther" => match b["account"].as_str().filter(|a| self.offers(a)) {
+                Some(account) => vec![Out::Hub(Call {
+                    op: "chat.handover",
+                    args: json!({ "chat": self.chat, "account": account }),
+                    tag: None,
+                })],
+                None => vec![],
+            },
             // What is in the message box, kept on disk.
             "chat.draft" => {
                 if let Some(text) = b["text"].as_str() {
@@ -1081,6 +1120,15 @@ impl ChatPane {
                 }
                 _ => vec![],
             },
+            // A balance card's free model the hub did not put on: why, in the page's words,
+            // beside the message box (the card still asks).
+            HubIn::Failed { op, code, .. } if op == "chat.balanceFree" => {
+                let note = crate::notice::balance_free_failed(outcome::language(), code.as_deref());
+                vec![post(Envelope::event(
+                    "chat.draft",
+                    Some(json!({ "text": "", "note": note })),
+                ))]
+            }
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
             }
@@ -1093,11 +1141,17 @@ impl ChatPane {
                 let why = crate::notice::refused_in(outcome::language(), &detail).unwrap_or(msg);
                 self.sent_back(tag, why)
             }
-            HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed { op, tag, msg }),
+            HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed {
+                op,
+                tag,
+                msg,
+                code: None,
+            }),
             HubIn::Failed {
                 op,
                 tag: Some(tag),
                 msg,
+                ..
             } if op == "chat.send" && self.sending.iter().any(|(t, _)| *t == tag) => {
                 self.sent_back(tag, msg)
             }

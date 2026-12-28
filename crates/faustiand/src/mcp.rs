@@ -7,6 +7,7 @@
 
 pub mod clients;
 pub mod keep;
+pub mod launcher;
 pub mod serve;
 
 use crate::team::{self, LINE_MAX};
@@ -20,8 +21,8 @@ const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or starte
 
 /// An outside client's words when the hub is not there, and when its token opens nothing (v2's
 /// mcp-server/server.js).
-const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
-const OUTSIDE_NOT_CONNECTED: &str = "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.";
+pub const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
+pub const OUTSIDE_NOT_CONNECTED: &str = "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.";
 
 /// Runs the server on stdin and stdout until stdin ends; the exit code. A chat's token wins
 /// (v2): an agent whose tool also reads a `faustian` server set up with a client token acts as
@@ -116,7 +117,25 @@ pub fn tools() -> Value {
         from_ops("projects.list"),
         from_ops("chat.setOption"),
         from_ops("project.create"),
+        from_ops("items.create"),
+        from_ops("items.update"),
+        from_ops("limits.list"),
     ])
+}
+
+/// The tools only an outside client lists, as its grants allow: answer_permission (v2's, with the
+/// permissions grant; agents never answer the user's questions).
+fn client_only_tools() -> Value {
+    json!([from_ops("permission.answer")])
+}
+
+/// Every tool: the agents' ([`tools`]) and the outside clients' own ([`client_only_tools`]).
+fn all_tools() -> Value {
+    let mut all = tools();
+    if let (Some(a), Value::Array(more)) = (all.as_array_mut(), client_only_tools()) {
+        a.extend(more);
+    }
+    all
 }
 
 /// The op table (`schema/ops.json`), as the hub's `hub.ops` gives it.
@@ -124,7 +143,8 @@ const OPS_JSON: &str = include_str!("../../../schema/ops.json");
 
 /// The MCP tool of hub op `name` as the op table has it, so its name, arguments, limits and
 /// words are the table's (v2's, for a v2 op): the arguments for the user's terminal only
-/// (`x-cli`) are left out.
+/// (`x-cli`) are left out, and `folders`, which only the app gives
+/// ([`crate::projects::only_the_app_gives_folders`]).
 fn from_ops(name: &str) -> Value {
     let op = kept_ops()
         .iter()
@@ -137,6 +157,7 @@ fn from_ops(name: &str) -> Value {
         .flatten()
         .filter(|(_, p)| p["x-cli"] == true)
         .map(|(k, _)| k.clone())
+        .chain(["folders".to_string()])
         .collect();
     if let Some(props) = schema["properties"].as_object_mut() {
         props.retain(|k, _| !cli.contains(k));
@@ -166,6 +187,10 @@ const TABLE_OPS: &[&str] = &[
     "projects.list",
     "chat.setOption",
     "project.create",
+    "permission.answer",
+    "items.create",
+    "items.update",
+    "limits.list",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -259,6 +284,15 @@ fn team_words(name: &str, words: &str) -> Value {
 /// sign-in command, `auth` or `setup` ([`crate::hub`]'s team tools), so its words do not name
 /// them.
 fn agents_words(op: &str) -> Option<&'static str> {
+    if op == "limits.list" {
+        return Some(
+            "The limits Faustian applies (its limit registry): each one's key, class (neutral; \
+             protective: spending, quotas, rate limits; security: approvals, file access), its \
+             parts with their unit, default, safe range (min, max) or choices, and the value that \
+             applies now, and whether the user set it; or only the one named (key). Only the user \
+             changes them, in Faustian's settings.",
+        );
+    }
     (op == "accounts.list").then_some(
         "The agent accounts set up in Faustian, with each one's group, plan and usage limits \
          (percent used, when the limit resets) where its tool reports them. Its label is its \
@@ -281,7 +315,7 @@ fn agents_words(op: &str) -> Option<&'static str> {
 /// 19). The hub checks it, not this server: an agent may call the team socket itself.
 pub fn bad_args(op: &str, args: &serde_json::Map<String, Value>) -> Option<String> {
     static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let tools = TOOLS.get_or_init(tools);
+    let tools = TOOLS.get_or_init(all_tools);
     let tool = tools
         .as_array()?
         .iter()
@@ -365,6 +399,10 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "list_projects" => Some("team.projects"),
         "set_chat_option" => Some("team.option"),
         "create_project" => Some("team.createProject"),
+        "answer_permission" => Some("team.permission"),
+        "create_items" => Some("team.createItems"),
+        "update_items" => Some("team.updateItems"),
+        "get_limits" => Some("team.limits"),
         _ => None,
     }
 }
@@ -556,7 +594,7 @@ fn client_tools(grants: &[String]) -> Value {
                 .is_some_and(|row| grants.iter().any(|g| g == row.grant))
     };
     Value::Array(
-        tools()
+        all_tools()
             .as_array()
             .into_iter()
             .flatten()
@@ -651,6 +689,8 @@ mod tests {
     /// | start_agent | agent.start | start | yes |
     /// | list_accounts, list_projects, list_machines | accounts.list, projects.list, machines.list | read | yes |
     /// | create_project | project.create | projects, `agentGrant` items | yes (while `agentsIf` lets it) |
+    /// | create_items, update_items | items.create, items.update | items | yes (as its item lets it) |
+    /// | get_limits | limits.list | read | yes (v3's own, plan/18: reading only) |
     /// | list_jobs, run_job, job_history, get_run, cancel_run | jobs.* , runs.* | jobs | yes |
     /// | create_job, update_job | jobs.create, jobs.update | jobsAdmin, `agents: false` | no |
     /// | the 8 browser tools | browser.* | browser | yes (while `agentsIf` lets it) |
@@ -671,6 +711,9 @@ mod tests {
             "list_accounts",
             "list_projects",
             "create_project",
+            "create_items",
+            "update_items",
+            "get_limits",
             "list_machines",
             "list_jobs",
             "run_job",
@@ -799,7 +842,8 @@ mod tests {
     /// made of, each once, and no other op: a chat's server does not hold the whole table.
     #[test]
     fn the_tools_keep_only_their_ops_of_the_table() {
-        let tools = tools();
+        // The agents' tools and the outside clients' own (answer_permission).
+        let tools = all_tools();
         let mut kept: Vec<&str> = kept_ops()
             .iter()
             .map(|o| o["name"].as_str().unwrap())
@@ -823,8 +867,10 @@ mod tests {
         }
     }
 
-    /// Each tool is a tool of the op table (v2's name) and reaches a hub op; the ones made from
-    /// the table take what it says, as v2's tools did, without the terminal's arguments.
+    /// Each tool is a tool of the op table (v2's name; `create_items` the name v2's planner's
+    /// prompt gives it and `update_items` its pair, where v2's table had no tool for either) and reaches a hub
+    /// op; the ones made from the table take what it says, as v2's tools did, without the
+    /// terminal's arguments.
     #[test]
     fn the_tools_are_v2s_tools_and_each_reaches_the_hub() {
         let tools = tools();
@@ -846,11 +892,20 @@ mod tests {
                 "list_projects",
                 "set_chat_option",
                 "create_project",
+                "create_items",
+                "update_items",
+                "get_limits",
             ]
             .contains(&name)
             {
                 let schema = &t["inputSchema"];
-                let args: Vec<&str> = op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
+                // Never the folders to look in: the app's only.
+                let args: Vec<&str> = op
+                    .args
+                    .iter()
+                    .filter(|a| !a.cli && a.name != "folders")
+                    .map(|a| a.name)
+                    .collect();
                 let props = schema["properties"].as_object().unwrap();
                 assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), args);
                 let required: Vec<&str> = op
@@ -883,7 +938,10 @@ mod tests {
                 "list_accounts",
                 "list_projects",
                 "set_chat_option",
-                "create_project"
+                "create_project",
+                "create_items",
+                "update_items",
+                "get_limits"
             ]
         );
         // A page is v2's, and the hub reads it within the same bounds.

@@ -9,10 +9,12 @@
 //! Moving an item (`item.move`) and a list of changes (`items.update`) are v2's too, written the
 //! same way, each item it changes logged.
 //!
-//! For now the Faustian app's only (`item_edit_ui_only`, `item_move_ui_only`,
-//! `items_update_ui_only` to any other connection, refused in [`super::call`]): what an agent
-//! may change of an item comes with v2's permissions, later.
+//! The Faustian app's only (`item_edit_ui_only`, `item_move_ui_only`, `items_update_ui_only` to
+//! any other connection, refused in [`super::call`]), but for `items.update` from a chat's agent
+//! ([`super::agent`]): each change as [`model::may`] lets it (a worker's criteria for its own item
+//! only proposed, in its log), the whole list checked before any of it is written.
 
+use super::agent::Who;
 use super::model::{self, Entry, Item, Items};
 use super::write::{self, bad_coded, conflict, failed};
 use super::{Project, Projects, frontmatter, plain};
@@ -298,8 +300,18 @@ impl Now {
 }
 
 fn log(p: &Project, id: &str, kind: &str, more: Map<String, Value>) -> Result<(), HubError> {
+    log_by(p, id, "user", kind, more)
+}
+
+fn log_by(
+    p: &Project,
+    id: &str,
+    by: &str,
+    kind: &str,
+    more: Map<String, Value>,
+) -> Result<(), HubError> {
     let mut entry = Map::new();
-    entry.insert("by".into(), json!("user"));
+    entry.insert("by".into(), json!(by));
     entry.insert("kind".into(), json!(kind));
     entry.extend(more);
     write::append_log(&p.dir, id, entry)
@@ -439,8 +451,13 @@ fn not_sibling(side: &str) -> HubError {
 
 /// v2's `updateItems`: a list of changes, each to one item, each written (its revision counted)
 /// and logged with the keys it gave. An empty title is no change. A change refused after others
-/// were written leaves them written, as v2 does, and says which.
-fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+/// were written leaves them written, as v2 does, and says which; but an agent's (`who`) list is
+/// checked whole first, so that what it may not do writes nothing.
+pub(super) fn update(
+    p: &Project,
+    args: &Map<String, Value>,
+    who: Option<&Who>,
+) -> Result<Value, HubError> {
     let Some(Value::Array(specs)) = args.get("items") else {
         return Err(bad_coded(
             "items_not_a_list",
@@ -448,8 +465,11 @@ fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
             "items must be a list",
         ));
     };
+    if let Some(w) = who {
+        check_each(p, specs, w)?;
+    }
     let mut out = Vec::new();
-    match update_each(p, specs, &mut out) {
+    match update_each(p, specs, &mut out, who) {
         Ok(()) => Ok(json!({"items": out})),
         // v2 keeps what was written before a change it refuses: the refusal says which
         // (`written`, their briefs), for the page to say what was not.
@@ -463,23 +483,115 @@ fn update(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
     }
 }
 
-/// Each change of [`update`] in turn, its brief in `out` once written.
-fn update_each(p: &Project, specs: &[Value], out: &mut Vec<Value>) -> Result<(), HubError> {
+/// The item a change names (v2's `itemOf`): an agent's own by default.
+fn changed_item(
+    at: &Project,
+    spec: &Map<String, Value>,
+    who: Option<&Who>,
+) -> Result<String, HubError> {
+    let named = spec.get("item").map(js_string).filter(|s| !s.is_empty());
+    if named.is_none()
+        && let Some(own) = who.and_then(|w| w.own_in(at))
+    {
+        return Ok(own.to_string());
+    }
+    Ok(at.item_of(named.as_deref())?.id.clone())
+}
+
+/// One change as an object, else v2's refusal.
+fn change(spec: &Value) -> Result<&Map<String, Value>, HubError> {
+    match spec {
+        Value::Object(spec) => Ok(spec),
+        _ => Err(bad_coded(
+            "item_not_an_object",
+            json!({}),
+            "every change must be an object",
+        )),
+    }
+}
+
+/// What agent `w` may not do of a change to `it`, in v2's order (`updateItems`' `allow`s); and
+/// whether its criteria are only proposed (its own item's, which it may not set).
+fn judged(
+    p: &Project,
+    items: &Items,
+    w: &Who,
+    spec: &Map<String, Value>,
+    it: &Item,
+) -> Result<bool, HubError> {
+    let no = |action: &str| w.refusal(p, items, action, Some(it));
+    let has = |k: &str| spec.contains_key(k);
+    let mut checks = Vec::new();
+    if has("title") || has("description") {
+        checks.push("edit");
+    }
+    if has("appendDescription") {
+        checks.push(if w.planner() { "edit" } else { "editAppend" });
+    }
+    for action in checks {
+        if let Some(e) = no(action) {
+            return Err(e);
+        }
+    }
+    let mut proposed = false;
+    if has("criteria")
+        && let Some(e) = no("criteria")
+    {
+        if w.own_in(p) == Some(it.id.as_str()) {
+            proposed = true;
+        } else {
+            return Err(e);
+        }
+    }
+    if has("flags")
+        && let Some(e) = no("flags")
+    {
+        return Err(e);
+    }
+    if has("size")
+        && let Some(e) = no("edit")
+    {
+        return Err(e);
+    }
+    Ok(proposed)
+}
+
+/// An agent's list of changes checked as [`update_each`] makes them, nothing written: each item
+/// found (a title changed before it counts), readable, and each change one it may make.
+fn check_each(p: &Project, specs: &[Value], w: &Who) -> Result<(), HubError> {
     let mut items = p.items.clone();
     for spec in specs {
-        let Value::Object(spec) = spec else {
-            return Err(bad_coded(
-                "item_not_an_object",
-                json!({}),
-                "every change must be an object",
-            ));
-        };
+        let spec = change(spec)?;
         let at = with_items(p, items.clone());
-        let id = at
-            .item_of(spec.get("item").map(js_string).as_deref())?
-            .id
-            .clone();
+        let id = changed_item(&at, spec, Some(w))?;
+        let mut it = read_now(p, &id)?.item;
+        judged(p, &items, w, spec, &it)?;
+        let t = frontmatter::js_trim(&text(spec.get("title"), 200)).to_string();
+        if spec.contains_key("title") && !t.is_empty() {
+            it.title = t;
+        }
+        items.insert(id, Entry::Item(Box::new(it)));
+    }
+    Ok(())
+}
+
+/// Each change of [`update`] in turn, its brief in `out` once written.
+fn update_each(
+    p: &Project,
+    specs: &[Value],
+    out: &mut Vec<Value>,
+    who: Option<&Who>,
+) -> Result<(), HubError> {
+    let mut items = p.items.clone();
+    for spec in specs {
+        let spec = change(spec)?;
+        let at = with_items(p, items.clone());
+        let id = changed_item(&at, spec, who)?;
         let now = read_now(p, &id)?;
+        let proposed = match who {
+            Some(w) => judged(p, &items, w, spec, &now.item)?,
+            None => false,
+        };
         let mut it = now.item.clone();
         let mut lines: Vec<(&str, Value)> = Vec::new();
         let mut body = false;
@@ -505,9 +617,20 @@ fn update_each(p: &Project, specs: &[Value], out: &mut Vec<Value>) -> Result<(),
                 body = true;
             }
         }
+        let mut notes = Vec::new();
         if spec.contains_key("criteria") {
-            it.body.criteria = criteria(spec.get("criteria"));
-            body = true;
+            let list = criteria(spec.get("criteria"));
+            if proposed {
+                // A worker or reviewer only proposes criteria; the user takes them or not.
+                let texts: Vec<&String> = list.iter().map(|(t, _)| t).collect();
+                let mut more = Map::new();
+                more.insert("criteria".into(), json!(texts));
+                log_by(p, &id, by(who), "proposal", more)?;
+                notes.push("criteria proposed to the user");
+            } else {
+                it.body.criteria = list;
+                body = true;
+            }
         }
         if spec.contains_key("flags") {
             it.flags = match spec.get("flags") {
@@ -538,11 +661,20 @@ fn update_each(p: &Project, specs: &[Value], out: &mut Vec<Value>) -> Result<(),
         let keys: Vec<&String> = spec.keys().filter(|k| *k != "item").collect();
         let mut more = Map::new();
         more.insert("fields".into(), json!(keys));
-        log(p, &it.id, "edit", more)?;
+        log_by(p, &it.id, by(who), "edit", more)?;
         items.insert(it.id.clone(), Entry::Item(Box::new(it.clone())));
-        out.push(brief_in(p, &items, &it));
+        let mut brief = brief_in(p, &items, &it);
+        if !notes.is_empty() {
+            brief["notes"] = json!(notes);
+        }
+        out.push(brief);
     }
     Ok(())
+}
+
+/// Who a log line says made a change: the user, or the agent.
+fn by(who: Option<&Who>) -> &str {
+    who.map_or("user", |w| w.by.as_str())
 }
 
 /// The project as it is with `items` instead of its own.
@@ -566,7 +698,7 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
     match op {
         "item.edit" => edit(p, args),
         "item.move" => move_item(p, args),
-        "items.update" => update(p, args),
+        "items.update" => update(p, args, None),
         other => Err(HubError::new(
             faustian_proto::ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),

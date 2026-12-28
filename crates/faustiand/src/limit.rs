@@ -243,6 +243,13 @@ pub fn is_limit_error(text: &str) -> bool {
     !BALANCE.is_match(last) && LIMIT.is_match(last)
 }
 
+/// Whether a turn's error (or its agent's last words) is about money: a used-up balance, too
+/// little credit, a payment needed, as the agent or its provider said it (v2's
+/// `balance.isBalanceError`). A usage or rate limit is not.
+pub fn is_balance_error(text: &str) -> bool {
+    BALANCE.is_match(text)
+}
+
 /// Whether a turn's answer is the limit's words (a short answer saying so).
 pub fn is_limit_reply(text: &str) -> bool {
     let t = text.trim();
@@ -404,6 +411,16 @@ mod tests {
             "a balance"
         );
         assert!(!is_limit_error("the agent process exited"));
+        // Money, not a limit: a balance card (v2's isBalanceError).
+        assert!(is_balance_error(
+            "402 Insufficient Balance: top up your account"
+        ));
+        assert!(is_balance_error("Credit balance is too low"));
+        assert!(is_balance_error("insufficient_quota: add funds"));
+        assert!(!is_balance_error(
+            "Claude AI usage limit reached|1767225600"
+        ));
+        assert!(!is_balance_error("429 Too Many Requests"));
 
         assert!(is_limit_reply(
             "You've hit your limit · resets 7pm (Europe/Istanbul)"

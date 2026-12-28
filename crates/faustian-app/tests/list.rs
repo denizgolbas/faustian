@@ -292,8 +292,14 @@ fn a_row_shows_its_chat_and_its_x_closes_it() {
         // each row is seen whole and a click at its middle lands on it.
         let was = call("window.place", json!({}))?;
         call("window.resize", json!({"w": 900.0, "h": 640.0}))?;
+        // The page has the width, and has drawn its rail for it: the narrow rail is the body's
+        // class, which the page sets as `matchMedia` says the width changed (shell/rail.css),
+        // a moment after `innerWidth` is the new one.
         for _ in 0..500 {
-            let w = in_shell("return innerWidth;".into())?;
+            let w = in_shell(
+                "return document.body.classList.contains('fa-narrowrail') ? innerWidth : null;"
+                    .into(),
+            )?;
             if w.as_f64().is_some_and(|w| w <= 900.0) {
                 break;
             }

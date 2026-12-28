@@ -776,6 +776,100 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     stop(app, &root).await;
 }
 
+/// A terminal opened beside another (`term.open` `beside`: the drawer's split) shares its tab:
+/// `term.list` gives both the same group, the first one's id; one opened on its own is its own
+/// group. Beside a terminal that is not there is NOT_FOUND, and nothing
+/// starts. When the first one closes the second is left alone in the group, a tab of its own
+/// again (no other row has its group), and a third beside it joins it. Each runs its own
+/// program.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_opened_beside_another_shares_its_group() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let open = |beside: Option<&str>| {
+        let mut args = open_args(&home);
+        if let Some(b) = beside {
+            args["beside"] = json!(b);
+        }
+        args
+    };
+    let id = |v: Value| v["term"].as_str().unwrap().to_string();
+    let first = id(app.call_raw("term.open", open(None)).await.unwrap());
+    let second = id(app.call_raw("term.open", open(Some(&first))).await.unwrap());
+    let alone = id(app.call_raw("term.open", open(None)).await.unwrap());
+    let groups = || async {
+        let list = app.call_raw("term.list", json!({})).await.unwrap();
+        list["terms"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["term"].as_str().unwrap().to_string(),
+                    t["group"].as_str().unwrap_or("none").to_string(),
+                    t["pid"].as_u64(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let now = groups().await;
+    let group_of = |now: &[(String, String, Option<u64>)], t: &str| {
+        now.iter()
+            .find(|(term, ..)| term == t)
+            .map(|(_, g, _)| g.clone())
+    };
+    assert_eq!(group_of(&now, &first).as_deref(), Some(first.as_str()));
+    assert_eq!(
+        group_of(&now, &second).as_deref(),
+        Some(first.as_str()),
+        "{now:?}"
+    );
+    assert_eq!(group_of(&now, &alone).as_deref(), Some(alone.as_str()));
+    let pids: Vec<_> = now.iter().map(|(.., p)| *p).collect();
+    assert!(
+        pids.iter().all(Option::is_some) && pids[0] != pids[1],
+        "each its own program: {now:?}"
+    );
+
+    // Beside one that is not there: refused, and no terminal more.
+    let r = app.call_raw("term.open", open(Some("t99"))).await;
+    match r {
+        Err(LinkError::Hub { code, .. }) => assert_eq!(code, Some(ErrorCode::NotFound)),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(groups().await.len(), 3, "nothing started");
+
+    // The first closes: the second is alone in its group, a tab of its own.
+    app.call_raw("term.close", json!({"term": first}))
+        .await
+        .unwrap();
+    let now = groups().await;
+    let g = group_of(&now, &second).unwrap();
+    assert_eq!(
+        now.iter().filter(|(_, other, _)| *other == g).count(),
+        1,
+        "the second alone: {now:?}"
+    );
+    // A third beside it joins it.
+    let third = id(app
+        .call_raw("term.open", open(Some(&second)))
+        .await
+        .unwrap());
+    let now = groups().await;
+    assert_eq!(group_of(&now, &first), None, "closed");
+    assert_eq!(group_of(&now, &second).as_deref(), Some(first.as_str()));
+    assert_eq!(
+        group_of(&now, &third).as_deref(),
+        Some(first.as_str()),
+        "{now:?}"
+    );
+    stop(app, &root).await;
+}
+
 /// A terminal whose program ended starts it again (`term.rerun`): the same program in the
 /// same place, under the same id, with no exit; one whose program runs is refused, an unknown one
 /// is not found. Started again, it keeps the hub as any running terminal does.

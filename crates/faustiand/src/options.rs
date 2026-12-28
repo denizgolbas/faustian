@@ -67,6 +67,56 @@ pub fn parse(raw: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The free model the agent offers among its own models (v2's `balance.freeModel`): one whose
+/// value or name says free ("…-free", "… Free", Big Pickle), the current one first, then
+/// OpenCode's own, then the first. `{id, value, name, current}`; `None` when it offers none.
+/// Only what the agent lists: nothing is guessed.
+pub fn free_model(options: &[Value]) -> Option<Value> {
+    static FREE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)(?:^|[\s/(_-])free\b|\bbig[\s-]?pickle\b").unwrap()
+    });
+    let model = options.iter().find(|o| {
+        o["category"] == "model"
+            || (o["category"].as_str().unwrap_or("").is_empty()
+                && o["id"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains("model"))
+    })?;
+    let current = model["current"].as_str().unwrap_or("");
+    let free: Vec<&Value> = model["choices"]
+        .as_array()?
+        .iter()
+        .filter(|c| {
+            let text = format!(
+                "{} {}",
+                c["value"].as_str().unwrap_or(""),
+                c["name"].as_str().unwrap_or("")
+            );
+            FREE.is_match(&text)
+        })
+        .collect();
+    let pick = free
+        .iter()
+        .find(|c| c["value"] == current)
+        .or_else(|| {
+            free.iter().find(|c| {
+                c["value"]
+                    .as_str()
+                    .is_some_and(|v| v.to_lowercase().starts_with("opencode/"))
+            })
+        })
+        .or(free.first())?;
+    let value = pick["value"].as_str()?;
+    Some(json!({
+        "id": model["id"],
+        "value": value,
+        "name": pick["name"].as_str().unwrap_or(value),
+        "current": value == current,
+    }))
+}
+
 /// Whether `option` decides how much the agent may do on its own.
 /// ACP's category "mode", or an id that says so. A model or an effort (ACP's "model" and
 /// "thought_level") is never a mode, though "model" contains "mode".
@@ -161,6 +211,42 @@ mod tests {
             {"id": "broken"},
             {"id": "empty", "options": []}
         ])
+    }
+
+    #[test]
+    fn the_free_model_is_one_the_agent_lists_its_current_one_first_then_opencodes() {
+        let rows = |current: &str, models: Value| {
+            parse(
+                &json!([{"id": "model", "name": "Model", "category": "model",
+                "currentValue": current, "options": models}]),
+            )
+        };
+        let zen = json!([
+            {"value": "deepseek/chat", "name": "DeepSeek"},
+            {"value": "other/x-free", "name": "X"},
+            {"value": "opencode/big-pickle", "name": "Big Pickle"}]);
+        assert_eq!(
+            free_model(&rows("deepseek/chat", zen.clone())),
+            Some(json!({"id": "model", "value": "opencode/big-pickle",
+                "name": "Big Pickle", "current": false})),
+            "OpenCode's own before another free one"
+        );
+        assert_eq!(
+            free_model(&rows("other/x-free", zen))
+                .map(|f| (f["value"].clone(), f["current"].clone())),
+            Some((json!("other/x-free"), json!(true))),
+            "the one in use is the free one"
+        );
+        assert_eq!(
+            free_model(&rows(
+                "opus",
+                json!([{"value": "opus", "name": "Opus"},
+                {"value": "freedom", "name": "Freedom"}])
+            )),
+            None,
+            "nothing guessed: no model says free"
+        );
+        assert_eq!(free_model(&parse(&claude("default"))), None);
     }
 
     #[test]

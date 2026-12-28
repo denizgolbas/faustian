@@ -700,6 +700,12 @@ pub fn words_at(
     if code == "reach_ask" {
         return reach_asks(lang, args);
     }
+    // The card of an agent that would make or change more work items than it may (dvvkc0's
+    // `more_items {what, count, most, fromName}`, a permission item): v2's words
+    // (`mcpMoreItemsCall`, `mcpMoreItemsChat`). Its options are [`reach_option_in`]'s too.
+    if code == "more_items" {
+        return more_items_asks(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -878,6 +884,17 @@ pub fn words_at(
         ),
         // An agent of the team stopped this chat's turn (its `stop` tool): who.
         "stopped_by" => format!("Bu turu {} durdurdu: ekibin bir ajanı.", s("name")?),
+        // An MCP client outside Faustian started this chat (its start_agent), or stopped its
+        // turn: its name ("Desk (MCP)"), and the account it started it with.
+        "started_by_client" => format!(
+            "Bu sohbeti {} {} ile başlattı: Faustian'ın dışındaki bir MCP istemcisi.",
+            s("name")?,
+            s("account")?
+        ),
+        "stopped_by_client" => format!(
+            "Bu turu {} durdurdu: Faustian'ın dışındaki bir MCP istemcisi.",
+            s("name")?
+        ),
         // A team's agents wrote to one another as many times in a row as they may: the chain
         // stops in this chat until its owner writes.
         "team_hops" => format!(
@@ -893,9 +910,92 @@ pub fn words_at(
             "Faustian yeniden başladı; kart cevapsız kapandı. {} bu sohbete ulaşamadı.",
             s("fromName")?
         ),
+        // A HEIC picture the hub kept as it came, sent as a file (the agents read none): turned
+        // into a JPEG on macOS only, or `sips` could not read it. The system's words stay out.
+        "attachment_not_converted" => match s("reason")? {
+            "no_converter" => format!(
+                "\"{}\" bir HEIC resmi; ajanlar bunu okuyamıyor. Faustian HEIC'i yalnızca \
+                 macOS'ta JPEG'e çeviriyor, bu yüzden dosya olarak gidiyor.",
+                s("name")?
+            ),
+            _ => format!(
+                "\"{}\" bir HEIC resmi; ajanlar bunu okuyamıyor ve JPEG'e çevrilemedi, bu \
+                 yüzden dosya olarak gidiyor.",
+                s("name")?
+            ),
+        },
+        // A balance card's free model (`chat.balanceFree`): on, and the message goes again; or
+        // the agent did not take it. In v2's words (`balanceFreeOn`, `balanceFreeRefused`).
+        "balance_free_on" => format!(
+            "Ücretsiz model {} seçildi; son mesaj yeniden gönderiliyor.",
+            s("name")?
+        ),
+        "balance_free_refused" => "Ajan ücretsiz modele geçmedi; başka bir hesap seç.".to_string(),
         // `agent_note` is the adapter's own line; a code that came after this table.
         _ => return None,
     })
+}
+
+/// A balance card as the page draws it: with v2's line of what happened and the way on in the
+/// user's language (`text`, v2's `balanceFailed` and `balanceFailedHint`, or
+/// `balanceFailedNoFree` when the card has no free model), which faustiand's card does not carry
+/// (the agent's own words are its `reason`, under it). One with a `text` keeps it.
+pub fn balance_card(item: &Value) -> Value {
+    let mut out = item.clone();
+    if item["text"].as_str().is_some_and(|t| !t.is_empty()) {
+        return out;
+    }
+    let free = item["free"].is_object();
+    let text = match (language(), free) {
+        (Lang::Tr, true) => {
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Lang::Tr, false) => {
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model \
+             sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Lang::En, true) => {
+            "The account has no balance or credit left for this model. Continue on a free \
+             model, or hand the chat to another account."
+        }
+        (Lang::En, false) => {
+            "The account has no balance or credit left for this model. This agent offers no \
+             free model: hand the chat to another account."
+        }
+    };
+    out["text"] = Value::String(text.into());
+    out
+}
+
+/// Why `chat.balanceFree` did not put a balance card's free model on, by the hub's error `code`,
+/// in `lang` (said beside the message box; the card still asks): the card is gone (NOT_FOUND),
+/// answered already (CONFLICT), offers no free model (REFUSED), or its chat's agent is not
+/// running (FAILED). Any other, or none, says only that it could not.
+pub fn balance_free_failed(lang: Lang, code: Option<&str>) -> String {
+    let tr = lang == Lang::Tr;
+    match (code, tr) {
+        (Some("NOT_FOUND"), true) => "Bu bakiye kartı artık yok.",
+        (Some("NOT_FOUND"), false) => "This balance card is gone.",
+        (Some("CONFLICT"), true) => "Bu kart zaten cevaplandı.",
+        (Some("CONFLICT"), false) => "This card was answered already.",
+        (Some("REFUSED"), true) => {
+            "Bu ajan ücretsiz model sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Some("REFUSED"), false) => {
+            "This agent offers no free model: hand the chat to another account."
+        }
+        (Some("FAILED"), true) => {
+            "Ajan çalışmıyor, ücretsiz modele geçilemedi. Sohbet yeniden çalışınca tekrar dene."
+        }
+        (Some("FAILED"), false) => {
+            "The agent is not running, so the free model could not be put on. Try again once \
+             the chat runs."
+        }
+        (_, true) => "Ücretsiz modele geçilemedi.",
+        (_, false) => "The free model could not be put on.",
+    }
+    .to_string()
 }
 
 /// A `reach_ask` card's question in `lang`, by its `op`: `read`, `message`, `stop`, `flag`
@@ -978,10 +1078,46 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
     })
 }
 
+/// A `more_items` card's question in `lang`: the agent (`fromName`) would change `count` items
+/// in one call (`what: "call"`), or reach `count` items made in its chat (`"chat"`). v2's
+/// words. None with no name, count or a `what` not known.
+fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
+    let name = args["fromName"].as_str().filter(|n| !n.is_empty())?;
+    let count = args["count"].as_u64()?;
+    Some(match (lang, args["what"].as_str()?) {
+        (Lang::Tr, "call") => {
+            format!(
+                "{name}, tek seferde {count} iş kalemini değiştirmek istiyor. İzin verilsin mi?"
+            )
+        }
+        (Lang::Tr, "chat") => format!(
+            "{name}, bu sohbette oluşturduğu iş kalemlerini {count} yapmak üzere. Daha fazla \
+             oluştursun mu?"
+        ),
+        (Lang::En, "call") => {
+            format!("{name} wants to change {count} work items in one go. Allow?")
+        }
+        (Lang::En, "chat") => format!(
+            "{name} is about to reach {count} work items created in this chat. Let it create more?"
+        ),
+        _ => return None,
+    })
+}
+
 /// A card's option in `lang`, by its code and the option's `kind`; `None` for one this pane
 /// does not know (the hub's `name` is said then). A `reach_ask` card's "Allow" lets the two
-/// reach each other for an hour, so it says so.
+/// reach each other for an hour, so it says so; a `more_items` card's are v2's
+/// (`mcpReachAllow`, `mcpReachDeny`).
 pub fn reach_option_in(lang: Lang, code: &str, kind: &str) -> Option<&'static str> {
+    if code == "more_items" {
+        return Some(match (lang, kind) {
+            (Lang::Tr, "allow_once") => "İzin Ver",
+            (Lang::Tr, "reject_once") => "Reddet",
+            (Lang::En, "allow_once") => "Allow",
+            (Lang::En, "reject_once") => "Deny",
+            _ => return None,
+        });
+    }
     if code != "reach_ask" {
         return None;
     }
@@ -1010,6 +1146,17 @@ pub fn reach_closed_in(lang: Lang, why: &str) -> Option<&'static str> {
         (Lang::En, "cancelled") => "Cancelled (the chat was closed)",
         _ => return None,
     })
+}
+
+/// Why a `more_items` card closed with no one's answer, as [`reach_closed_in`] says it, but for
+/// the hub starting again: the agent is told it was refused then (the hub writes `reject_once`),
+/// so the card says "Reddedildi", as it does when no answer came.
+pub fn more_closed_in(lang: Lang, why: &str) -> Option<&'static str> {
+    match (lang, why) {
+        (Lang::Tr, "restart") => Some("Reddedildi (Faustian yeniden başladı)"),
+        (Lang::En, "restart") => Some("Denied (Faustian started again)"),
+        _ => reach_closed_in(lang, why),
+    }
 }
 
 /// The user's reach setting (`reach.get`/`reach.set`'s `reach`) in `lang`.
@@ -1379,6 +1526,37 @@ mod tests {
         assert_eq!(words_in(Lang::Tr, "stopped_by", &json!({})), None);
     }
 
+    /// An MCP client outside Faustian that started a chat or stopped a turn (HUB-31): said in
+    /// Turkish by its name, and the account it started it with; English is the hub's own line,
+    /// and a notice without them keeps the hub's too.
+    #[test]
+    fn an_outside_clients_start_and_stop_are_said_in_turkish() {
+        let args = json!({"name": "Desk (MCP)", "account": "Claude Code · İş"});
+        assert_eq!(
+            words_in(Lang::Tr, "started_by_client", &args).as_deref(),
+            Some(
+                "Bu sohbeti Desk (MCP) Claude Code · İş ile başlattı: Faustian'ın dışındaki bir \
+                 MCP istemcisi."
+            )
+        );
+        assert_eq!(
+            words_in(Lang::Tr, "stopped_by_client", &args).as_deref(),
+            Some("Bu turu Desk (MCP) durdurdu: Faustian'ın dışındaki bir MCP istemcisi.")
+        );
+        for code in ["started_by_client", "stopped_by_client"] {
+            assert_eq!(words_in(Lang::En, code, &args), None, "{code}");
+            assert_eq!(words_in(Lang::Tr, code, &json!({})), None, "{code}");
+        }
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "started_by_client",
+                &json!({"name": "Desk (MCP)"})
+            ),
+            None
+        );
+    }
+
     /// g19yb1's card (`reach_ask`): what the agent asks, by op, in Turkish and in English; its
     /// options by kind ("Allow" is for an hour); the notices and the card's short line of one
     /// not answered, closed by a restart or by a closed chat; the reach setting's names.
@@ -1583,6 +1761,139 @@ mod tests {
         assert_eq!(
             words_in(Lang::Tr, "started_by", &json!({"chat": "hub:1"})),
             None
+        );
+    }
+
+    #[test]
+    fn a_heic_picture_that_went_as_it_came_is_said_in_turkish() {
+        let say = |reason: &str| {
+            let args = json!({"name": "photo.HEIC", "reason": reason, "error": "sips could not read it (exit status: 13)"});
+            words_in(Lang::Tr, "attachment_not_converted", &args)
+        };
+        assert_eq!(
+            say("no_converter").as_deref(),
+            Some(
+                "\"photo.HEIC\" bir HEIC resmi; ajanlar bunu okuyamıyor. Faustian HEIC'i yalnızca \
+                 macOS'ta JPEG'e çeviriyor, bu yüzden dosya olarak gidiyor."
+            )
+        );
+        // The system's words are not said.
+        assert_eq!(
+            say("failed").as_deref(),
+            Some(
+                "\"photo.HEIC\" bir HEIC resmi; ajanlar bunu okuyamıyor ve JPEG'e çevrilemedi, bu \
+                 yüzden dosya olarak gidiyor."
+            )
+        );
+        // English is the hub's own line; a notice with no name keeps the hub's too.
+        assert_eq!(
+            words_in(
+                Lang::En,
+                "attachment_not_converted",
+                &json!({"name": "a", "reason": "failed"})
+            ),
+            None
+        );
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "attachment_not_converted",
+                &json!({"reason": "failed"})
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_balance_card_says_what_happened_and_the_way_on_in_v2s_words() {
+        crate::outcome::set_language(Lang::Tr);
+        let card = json!({"kind": "balance", "state": "ask", "reason": "402", "retry": "x"});
+        assert_eq!(
+            balance_card(&card)["text"],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model \
+             sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        );
+        let mut free = card.clone();
+        free["free"] = json!({"id": "model", "value": "zen-free", "name": "Zen (free)"});
+        let out = balance_card(&free);
+        assert_eq!(
+            out["text"],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin."
+        );
+        assert_eq!(
+            (&out["reason"], &out["free"]),
+            (&free["reason"], &free["free"])
+        );
+        // One that says it already keeps it.
+        let mut said = card.clone();
+        said["text"] = json!("as it came");
+        assert_eq!(balance_card(&said)["text"], "as it came");
+    }
+
+    #[test]
+    fn a_balance_cards_free_model_is_said_in_turkish_and_why_it_could_not_be_put_on() {
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "balance_free_on",
+                &json!({"model": "zen-free", "name": "Zen (free)"})
+            )
+            .as_deref(),
+            Some("Ücretsiz model Zen (free) seçildi; son mesaj yeniden gönderiliyor.")
+        );
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "balance_free_refused",
+                &json!({"model": "zen-free"})
+            )
+            .as_deref(),
+            Some("Ajan ücretsiz modele geçmedi; başka bir hesap seç.")
+        );
+        // English is the hub's own line; a notice with no name keeps the hub's too.
+        assert_eq!(
+            words_in(Lang::En, "balance_free_on", &json!({"name": "Zen"})),
+            None
+        );
+        assert_eq!(
+            words_in(Lang::Tr, "balance_free_on", &json!({"model": "z"})),
+            None
+        );
+        // Each of chat.balanceFree's refusals by its code, never the hub's raw message.
+        for (code, tr, en) in [
+            (
+                "NOT_FOUND",
+                "Bu bakiye kartı artık yok.",
+                "This balance card is gone.",
+            ),
+            (
+                "CONFLICT",
+                "Bu kart zaten cevaplandı.",
+                "This card was answered already.",
+            ),
+            (
+                "REFUSED",
+                "Bu ajan ücretsiz model sunmuyor: sohbeti başka bir hesaba devredebilirsin.",
+                "This agent offers no free model: hand the chat to another account.",
+            ),
+            (
+                "FAILED",
+                "Ajan çalışmıyor, ücretsiz modele geçilemedi. Sohbet yeniden çalışınca tekrar dene.",
+                "The agent is not running, so the free model could not be put on. Try again once \
+                 the chat runs.",
+            ),
+        ] {
+            assert_eq!(balance_free_failed(Lang::Tr, Some(code)), tr, "{code}");
+            assert_eq!(balance_free_failed(Lang::En, Some(code)), en, "{code}");
+        }
+        assert_eq!(
+            balance_free_failed(Lang::Tr, None),
+            "Ücretsiz modele geçilemedi."
+        );
+        assert_eq!(
+            balance_free_failed(Lang::Tr, Some("TIMEOUT")),
+            "Ücretsiz modele geçilemedi."
         );
     }
 

@@ -150,6 +150,419 @@
     },
     {
       "area": "hub",
+      "name": "limits.list",
+      "grant": "read",
+      "tool": "get_limits",
+      "agents": true,
+      "since": "v3",
+      "cli": {
+        "none": "faustian limit get comes with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named. For the app, the CLI, and agents and outside MCP clients (get_limits).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Only this limit's row (NOT_FOUND when there is none)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "class": {
+                  "type": "string",
+                  "enum": [
+                    "neutral",
+                    "protective",
+                    "security"
+                  ],
+                  "description": "plan/18 §2: who may loosen it (N, K, G)."
+                },
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                      },
+                      "unit": {
+                        "type": "string"
+                      },
+                      "default": {
+                        "type": "integer",
+                        "description": "Absent: none, or no limit."
+                      },
+                      "min": {
+                        "type": "integer"
+                      },
+                      "max": {
+                        "type": "integer",
+                        "description": "Absent: no upper bound."
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "A choice's words; its value is the word's index."
+                      },
+                      "value": {
+                        "type": "integer",
+                        "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                      }
+                    },
+                    "required": [
+                      "unit",
+                      "min"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "set": {
+                  "type": "boolean",
+                  "description": "A value other than the default was set."
+                },
+                "list": {
+                  "type": "object",
+                  "properties": {
+                    "most": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "default": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "value": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "required": [
+                    "most",
+                    "default",
+                    "value"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A row whose value is a list of one to most values of its one part."
+                }
+              },
+              "required": [
+                "key",
+                "class",
+                "parts",
+                "set"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "limits"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "hub",
+      "name": "limits.set",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "value": {
+            "type": "integer",
+            "description": "A row of one value."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 16,
+            "description": "A row of parts (in order) or a list."
+          },
+          "choice": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "A choice's word."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "protective",
+                  "security"
+                ],
+                "description": "plan/18 §2: who may loosen it (N, K, G)."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "integer",
+                      "description": "Absent: none, or no limit."
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "description": "Absent: no upper bound."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A choice's words; its value is the word's index."
+                    },
+                    "value": {
+                      "type": "integer",
+                      "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "min"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "set": {
+                "type": "boolean",
+                "description": "A value other than the default was set."
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "required": [
+                  "most",
+                  "default",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "description": "A row whose value is a list of one to most values of its one part."
+              }
+            },
+            "required": [
+              "key",
+              "class",
+              "parts",
+              "set"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "hub",
+      "name": "limits.reset",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "protective",
+                  "security"
+                ],
+                "description": "plan/18 §2: who may loosen it (N, K, G)."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "integer",
+                      "description": "Absent: none, or no limit."
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "description": "Absent: no upper bound."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A choice's words; its value is the word's index."
+                    },
+                    "value": {
+                      "type": "integer",
+                      "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "min"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "set": {
+                "type": "boolean",
+                "description": "A value other than the default was set."
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "required": [
+                  "most",
+                  "default",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "description": "A row whose value is a list of one to most values of its one part."
+              }
+            },
+            "required": [
+              "key",
+              "class",
+              "parts",
+              "set"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "hub",
       "name": "hub.status",
       "grant": "read",
       "agents": true,
@@ -608,7 +1021,7 @@
       "cli": {
         "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
       },
-      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
       "args": {
         "type": "object",
         "properties": {
@@ -662,12 +1075,25 @@
           },
           "token": {
             "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "What the client runs: the command Faustian writes at each start (R/bin/faustian-mcp), or cmd on Windows."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its arguments: none, or on Windows /c and the command (R/bin/faustian-mcp.cmd)."
           }
         },
         "required": [
           "id",
           "name",
-          "token"
+          "token",
+          "command",
+          "args"
         ]
       }
     },
@@ -1004,7 +1430,7 @@
           "attachments": {
             "type": "array",
             "maxItems": 10,
-            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
+            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
             "items": {
               "type": "object",
               "properties": {
@@ -1283,7 +1709,7 @@
           "attachments": {
             "type": "array",
             "maxItems": 10,
-            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
+            "description": "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. A HEIC picture (known by its bytes, whatever its name) the hub copies becomes a real JPEG on macOS (its sips), named .jpg (pasted: an image/jpeg image; a file: a file of type image/jpeg); where it cannot (Windows, Linux, or sips failing) it is kept as it came, named .heic, a file, and the chat gets the notice attachment_not_converted. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).",
             "items": {
               "type": "object",
               "properties": {
@@ -1536,6 +1962,53 @@
         "required": [
           "chat",
           "options"
+        ]
+      }
+    },
+    {
+      "area": "chats",
+      "name": "chat.balanceFree",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's balance card only"
+      },
+      "description": "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The balance card's id.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "chat",
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "free": {
+            "type": "boolean",
+            "description": "Whether the agent took the free model."
+          }
+        },
+        "required": [
+          "chat",
+          "free"
         ]
       }
     },
@@ -3659,6 +4132,7 @@
       "area": "projects",
       "name": "items.create",
       "grant": "items",
+      "tool": "create_items",
       "agents": true,
       "since": "v2",
       "cli": {
@@ -3711,6 +4185,7 @@
       "area": "projects",
       "name": "items.update",
       "grant": "items",
+      "tool": "update_items",
       "agents": true,
       "since": "v2",
       "cli": {
@@ -4230,6 +4705,58 @@
           "title"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "area": "projects",
+      "name": "project.delete",
+      "grant": "projects",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the user's only, from the app (the Delete of the notice that an agent made a project)"
+      },
+      "description": "Deletes a project's own files, as Faustian 2 does after the user said yes: its .faustian/project in the repository (and the .faustian around it when nothing else is left in it), or a personal project's folder in the home, then its runtime folder in the home. The folder's other files, its worktrees and branches stay; no link is followed. The app's only: any other connection is refused project_delete_ui_only. Refused with detail {code, args}: project_missing {project} (no such project), project_delete_outside {project} (its files are not where Faustian keeps a project's; nothing is deleted).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project: its id, folder or title.",
+            "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.list's.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The project's id."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Its folder, a full path (still there)."
+          }
+        },
+        "required": [
+          "id",
+          "folder"
+        ]
       }
     },
     {
@@ -8016,6 +8543,11 @@
             "x-open-enum": true,
             "maxLength": 20,
             "description": "user (default) or signin (an account's sign-in card)."
+          },
+          "beside": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal."
           }
         },
         "required": [

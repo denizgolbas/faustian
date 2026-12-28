@@ -972,6 +972,66 @@ fn asking(key: &str, item: &str, at: u64) -> Value {
     c
 }
 
+/// A card of the hub's own (`reach_ask`, `more_items`) is listed in the user's words, as the
+/// chat's card says it: its question for the hub's English title and its answers' names
+/// ("İzin Ver", "1 saat izin ver"); one whose args are not known keeps the hub's.
+#[test]
+fn bekleyenler_says_a_hub_cards_question_in_the_users_words() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let mut more = asking("hub:4", "q-more", 1_000);
+    more["permission"] = json!({"title": "Uşak 1 wants to change 60 work items in one go. Allow?",
+        "item": "q-more", "askedAt": 1_000, "detail": "", "code": "more_items",
+        "args": {"what": "call", "count": 60, "most": 50, "fromName": "Uşak 1"},
+        "options": [{"id": "allow", "name": "Allow", "kind": "allow_once"},
+            {"id": "reject", "name": "Deny", "kind": "reject_once"}]});
+    let mut reach = asking("hub:5", "q-reach", 2_000);
+    reach["permission"] = json!({"title": "Chat 1 wants to read this chat's messages",
+        "item": "q-reach", "askedAt": 2_000, "detail": "", "code": "reach_ask",
+        "args": {"from": "w:c9", "fromName": "Sohbet 1", "op": "read"},
+        "options": [{"id": "allow_hour", "name": "Allow for an hour", "kind": "allow_once"},
+            {"id": "reject", "name": "Deny", "kind": "reject_once"}]});
+    let mut odd = asking("hub:6", "q-odd", 3_000);
+    odd["permission"]["code"] = json!("more_items");
+    odd["permission"]["args"] = json!({"what": "else"});
+    pane.on_hub(HubIn::List(vec![more, reach, odd]));
+    let s = state_of(&pane.on_page(&area(json!({"op": "route", "route": "pending"}))));
+    let list = s["areaData"]["pending"].as_array().unwrap().clone();
+    let said = |q: &Value| {
+        let names: Vec<String> = q["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["name"].as_str().unwrap().to_string())
+            .collect();
+        (
+            q["title"].as_str().unwrap().to_string(),
+            names,
+            q["code"].clone(),
+        )
+    };
+    assert_eq!(
+        said(&list[0]),
+        (
+            "Uşak 1, tek seferde 60 iş kalemini değiştirmek istiyor. İzin verilsin mi?".into(),
+            vec!["İzin Ver".to_string(), "Reddet".into()],
+            json!("more_items")
+        )
+    );
+    assert_eq!(
+        said(&list[1]),
+        (
+            "Sohbet 1 bu sohbetin mesajlarını okumak istiyor.".into(),
+            vec!["1 saat izin ver".to_string(), "Reddet".into()],
+            json!("reach_ask")
+        )
+    );
+    // Not known: the hub's title; its answers are still the card's.
+    assert_eq!(said(&list[2]).0, "touch a file");
+    // The ids answered with are the hub's.
+    assert_eq!(list[1]["options"][0]["id"], "allow_hour");
+}
+
 #[test]
 fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
     let mut pane = ShellPane::new("/w", "/v2/tools/");
@@ -1080,13 +1140,15 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
     assert_eq!(s["areaData"]["route"], "settings");
     assert_eq!(
         s["areaData"]["settings"],
-        json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": []})
+        json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": [],
+            "clients": null, "clientsError": null, "clientsBusy": null, "clientsNote": null,
+            "connected": null})
     );
     let c = calls(&out);
     assert_eq!(
         c.iter().map(|c| c.op).collect::<Vec<_>>(),
-        ["reach.get", "accounts.list"],
-        "the setting, and the accounts for their models: {out:?}"
+        ["reach.get", "accounts.list", "mcpClients.list"],
+        "the setting, the accounts for their models, and the MCP clients: {out:?}"
     );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.
@@ -7025,4 +7087,164 @@ fn the_projects_view_moves_an_item() {
         Some("Projenin hedefi taşınamaz.")
     );
     assert_eq!(tr(json!({"code": "item_not_sibling", "args": {}})), None);
+}
+
+/// The settings' "MCP istemcileri" (HUB-31; v2's "Faustian: Connect An MCP Client" and "MCP
+/// Clients"): the list is read when the settings open; "İstemci bağla" (`clientAdd {name,
+/// grants}`) goes to `mcpClients.add`, v2's grants alone, one change at a time; its token is
+/// shown once (`connected`), until "Tamam" or the settings are left, and the list read again
+/// has the client (never a token). A client's grants (`mcpClients.update`) and its "Kaldır"
+/// (`mcpClients.remove`) say what they did, or why not.
+#[test]
+fn the_settings_connect_change_and_remove_an_mcp_client() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let open =
+        |pane: &mut ShellPane| pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let out = open(&mut pane);
+    let list = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "mcpClients.list")
+        .expect("the clients are read")
+        .tag
+        .unwrap();
+    let desk = json!({"id": "c1", "name": "Desk", "grants": {"read": true, "message": true,
+        "autoChats": false, "start": false, "permissions": false, "jobs": false,
+        "jobsAdmin": false}, "created": 1, "lastSeen": 0, "online": 0});
+    let out = pane.on_hub(HubIn::Reply {
+        tag: list,
+        result: Ok(json!({"clients": [desk]})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["clients"]["clients"][0]["name"], "Desk", "{v}");
+    assert_eq!(v["connected"], Value::Null);
+
+    for bad in [
+        json!({"op": "clientAdd", "name": " ", "grants": {}}),
+        json!({"op": "clientAdd", "name": "x".repeat(61), "grants": {}}),
+        json!({"op": "clientAdd", "name": "Cursor", "grants": {"admin": true}}),
+        json!({"op": "clientAdd", "name": "Cursor", "grants": {"read": "yes"}}),
+        json!({"op": "clientAdd", "name": "Cursor"}),
+        json!({"op": "clientGrants", "client": "c1", "grants": {"browser": true}}),
+        json!({"op": "clientRemove", "client": " "}),
+    ] {
+        assert!(pane.on_page(&area(bad.clone())).is_empty(), "{bad}");
+    }
+
+    // Connected: the name trimmed, the grants as ticked; one at a time.
+    let out = pane.on_page(&area(
+        json!({"op": "clientAdd", "name": "  Cursor ", "grants": {"read": true, "start": true}}),
+    ));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["clientsBusy"],
+        json!({"add": "Cursor"})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "mcpClients.add"));
+    assert_eq!(
+        c[0].args,
+        json!({"name": "Cursor", "grants": {"read": true, "start": true}})
+    );
+    assert!(
+        pane.on_page(&area(json!({"op": "clientRemove", "client": "c1"})))
+            .is_empty(),
+        "one at a time"
+    );
+    let made = json!({"id": "c2", "name": "Cursor", "token": "fmcp_made_up_for_this_test",
+        "command": "/r/bin/faustian-mcp", "args": []});
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(made.clone()),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!((&v["clientsBusy"], &v["connected"]), (&Value::Null, &made));
+    let again = calls(&out);
+    assert_eq!(
+        again.iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["mcpClients.list"],
+        "the list read again has it"
+    );
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(json!({"clients": [desk, {"id": "c2", "name": "Cursor"}]})),
+    });
+    // "Tamam": not shown again.
+    let out = pane.on_page(&area(json!({"op": "clientShown"})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["connected"],
+        Value::Null
+    );
+
+    // Shown until the settings are left: back there, it is gone.
+    let out = pane.on_page(&area(
+        json!({"op": "clientAdd", "name": "Codex", "grants": {}}),
+    ));
+    let out = pane.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(
+            json!({"id": "c3", "name": "Codex", "token": "fmcp_other_made_up",
+            "command": "/r/bin/faustian-mcp", "args": []}),
+        ),
+    });
+    pane.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"clients": [desk]})),
+    });
+    pane.on_page(&area(json!({"op": "route", "route": "chat"})));
+    let out = open(&mut pane);
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["connected"], Value::Null);
+    assert!(!v.to_string().contains("fmcp_"), "no token after: {v}");
+    let list = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "mcpClients.list")
+        .expect("read again as they open")
+        .tag
+        .unwrap();
+    pane.on_hub(HubIn::Reply {
+        tag: list,
+        result: Ok(json!({"clients": [desk]})),
+    });
+
+    // Its grants: what the hub kept; its "Kaldır": said by its name; a refusal: why.
+    let out = pane.on_page(&area(
+        json!({"op": "clientGrants", "client": "c1", "grants": {"start": true}}),
+    ));
+    let c = calls(&out);
+    let c = c.iter().find(|c| c.op == "mcpClients.update").unwrap();
+    assert_eq!(c.args, json!({"client": "c1", "grants": {"start": true}}));
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"id": "c1", "grants": {"read": true, "start": true}})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["clientsNote"], json!({"saved": "c1"}));
+    let out = pane.on_page(&area(json!({"op": "clientRemove", "client": "c1"})));
+    let c = calls(&out);
+    let c = c.iter().find(|c| c.op == "mcpClients.remove").unwrap();
+    assert_eq!(c.args, json!({"client": "c1"}));
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["clientsNote"],
+        json!({"removed": "Desk"})
+    );
+    assert!(calls(&out).iter().any(|c| c.op == "mcpClients.list"));
+    let out = pane.on_page(&area(json!({"op": "clientRemove", "client": "c9"})));
+    let out = pane.on_hub(HubIn::Refused {
+        tag: calls(&out)
+            .iter()
+            .find(|c| c.op == "mcpClients.remove")
+            .unwrap()
+            .tag
+            .unwrap(),
+        text: "no such client".into(),
+        detail: json!({}),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["clientsNote"]["error"],
+        "no such client"
+    );
 }

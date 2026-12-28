@@ -297,6 +297,9 @@ impl Pane {
 struct TermIsland {
     page: Page,
     open: bool,
+    /// It shows two terminals side by side (the pane's last `term.layout`): ⌥⌘→ / ⌥⌘← go
+    /// between them while it has the keyboard.
+    split: bool,
     /// Maximised (⇧Esc, `term.max`): the drawer fills the island area, the pages above it are
     /// not drawn. Only while it is open and has the keyboard; pressed again, its height again.
     max: bool,
@@ -1028,6 +1031,7 @@ impl AppWindow {
                     self.term = Some(TermIsland {
                         page,
                         open: false,
+                        split: false,
                         max: false,
                         to_pane,
                         posts,
@@ -1149,6 +1153,13 @@ impl AppWindow {
             if env.t == term::TO_CHAT {
                 to_chat.push(env);
                 continue;
+            }
+            if env.t == "term.layout" {
+                t.split = env
+                    .b
+                    .as_ref()
+                    .and_then(|b| b["terms"].as_array())
+                    .is_some_and(|l| l.len() > 1);
             }
             t.page.island.post(&env.to_page_script());
         }

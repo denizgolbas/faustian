@@ -13,6 +13,7 @@
 //! not followed ([`plain`]), and only the Faustian app (the `ui` connection) may give `folders`
 //! to look in, so an agent cannot have the hub read a folder of its choosing.
 
+pub mod agent;
 pub mod close;
 pub mod create;
 pub mod edit;
@@ -23,6 +24,7 @@ pub mod model;
 pub mod plain;
 pub mod plan;
 pub mod prompt;
+pub mod remove;
 pub mod roles;
 pub mod start;
 pub mod watch;
@@ -35,7 +37,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 19] = [
+pub const OPS: [&str; 20] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -50,6 +52,7 @@ pub const OPS: [&str; 19] = [
     "items.create",
     "item.delete",
     "project.create",
+    "project.delete",
     "plan.accept",
     "plan.discard",
     "plan.versions",
@@ -891,11 +894,23 @@ pub fn call_seen(
     seqs: &Seqs,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
-    // Items, projects and plans are made, changed and deleted by the app only, for now:
+    // Items, projects and plans are made, changed and deleted by the app only on this link (a
+    // chat's agent makes and changes items with its team tools, [`agent`]):
     // `item_edit_ui_only`, `item_move_ui_only`, `items_update_ui_only`, `items_create_ui_only`,
     // `item_delete_ui_only`, `project_create_ui_only`, `plan_accept_ui_only`,
     // `plan_discard_ui_only`, `plan_versions_ui_only`, `plan_saveVersion_ui_only`,
     // `plan_dropVersion_ui_only` (v2: "not allowed: only the user ...").
+    // Deleting a project is the user's for good, in v2's words (`project_delete_ui_only`).
+    if !ui && remove::OPS.contains(&op) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            "not allowed: only the user deletes projects",
+        );
+        e.detail = json!({"code": "project_delete_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
     if !ui
         && (edit::OPS.contains(&op)
             || create::OPS.contains(&op)
@@ -924,6 +939,11 @@ pub fn call_seen(
             seqs.wrote(&id);
         }
         r["seq"] = json!(seqs.of(&id));
+        return Ok(r);
+    }
+    if remove::OPS.contains(&op) {
+        let r = remove::call(home, args)?;
+        seqs.seen(&Projects::discover(home, &folders_of(args)));
         return Ok(r);
     }
     let writes = write::OPS.contains(&op)

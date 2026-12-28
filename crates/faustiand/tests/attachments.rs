@@ -508,3 +508,167 @@ async fn a_deleted_chat_takes_the_images_it_alone_kept_and_no_file_of_the_user()
     );
     stop(c, &root).await;
 }
+
+/// A HEIC picture (`tests/fixtures/heic/red.heic`, 16×16, made by macOS's sips): one the hub
+/// copies becomes a real JPEG on macOS, as v2's saveDropped made it: pasted, an image the agent
+/// gets as `image/jpeg`; a file from outside the folder (an HDR screenshot named `.jpg`), a JPEG
+/// file. One sips cannot read is kept as it came, named `.heic`, and the chat says so in words.
+/// On Windows and Linux none is turned: each is kept as `.heic` and the chat says there is no
+/// converter here. The message goes all the same, and nothing half made is left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_heic_picture_becomes_a_jpeg_on_macos_and_the_chat_says_when_it_cannot() {
+    const HEIC: &[u8] = include_bytes!("fixtures/heic/red.heic");
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("work");
+    let outside = dir.path().join("outside");
+    for d in [&work, &outside] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let shot = outside.join("Screenshot.jpg");
+    std::fs::write(&shot, HEIC).unwrap();
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let mut broken = b"\0\0\0\x18ftypheic".to_vec();
+    broken.extend_from_slice(&[7; 64]);
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": work.to_string_lossy(), "prompt": "look",
+            "attachments": [
+                {"name": "photo.HEIC", "mimeType": "image/heic", "data": b64(HEIC)},
+                {"path": shot.to_string_lossy()},
+                {"name": "broken.heic", "mimeType": "image/heic", "data": b64(&broken)},
+            ]}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let said = answer(&c, &chat, "look").await;
+    let item = user_item(&c, &chat, "look").await;
+    serde_json::from_value::<faustian_proto::generated::types::UserItem>(item.clone()).unwrap();
+    let atts = item["attachments"].as_array().expect("attachments").clone();
+    let part = |a: &Value| {
+        (
+            a["kind"].as_str().unwrap_or("").to_string(),
+            a["name"].as_str().unwrap_or("").to_string(),
+            a["mimeType"].as_str().unwrap_or("").to_string(),
+            a["rel"].as_str().unwrap_or("").to_string(),
+        )
+    };
+    let parts: Vec<_> = atts.iter().map(part).collect();
+    let p = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap();
+    let notes: Vec<(String, String)> = p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["code"] == "attachment_not_converted")
+        .map(|i| {
+            let text = i["text"].as_str().unwrap_or("");
+            assert!(
+                text.contains("is a HEIC picture") && text.ends_with("so it goes as a file."),
+                "{i}"
+            );
+            (
+                i["args"]["name"].as_str().unwrap_or("").to_string(),
+                i["args"]["reason"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    let mut kept = kept(&work);
+    kept.sort();
+    let at = |rel: &str| work.join(rel);
+    let s = |v: &str| v.to_string();
+    if cfg!(target_os = "macos") {
+        assert_eq!(
+            parts,
+            [
+                (
+                    s("image"),
+                    s("photo.HEIC"),
+                    s("image/jpeg"),
+                    s(".faustian/attachments/photo.jpg")
+                ),
+                (
+                    s("file"),
+                    s("Screenshot.jpg"),
+                    s("image/jpeg"),
+                    s(".faustian/attachments/Screenshot.jpg")
+                ),
+                (
+                    s("file"),
+                    s("broken.heic"),
+                    s("image/heic"),
+                    s(".faustian/attachments/broken.heic")
+                ),
+            ]
+        );
+        for a in &atts[..2] {
+            let bytes = std::fs::read(at(a["rel"].as_str().unwrap())).unwrap();
+            assert_eq!(&bytes[..3], [0xFF, 0xD8, 0xFF], "a real JPEG: {a}");
+            assert_eq!(a["size"], json!(bytes.len()), "{a}");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mode = std::fs::metadata(at(a["rel"].as_str().unwrap()))
+                    .unwrap()
+                    .permissions()
+                    .mode();
+                assert_eq!(mode & 0o777, 0o600, "the user's alone: {a}");
+            }
+        }
+        assert!(
+            said.starts_with("echo: look [image image/jpeg, "),
+            "the agent gets a JPEG: {said}"
+        );
+        assert_eq!(notes, [(s("broken.heic"), s("failed"))]);
+        assert_eq!(
+            kept,
+            ["Screenshot.jpg", "broken.heic", "photo.jpg"],
+            "nothing half made"
+        );
+    } else {
+        assert_eq!(
+            parts,
+            [
+                (
+                    s("file"),
+                    s("photo.HEIC"),
+                    s("image/heic"),
+                    s(".faustian/attachments/photo.heic")
+                ),
+                (
+                    s("file"),
+                    s("Screenshot.jpg"),
+                    s(""),
+                    s(".faustian/attachments/Screenshot.heic")
+                ),
+                (
+                    s("file"),
+                    s("broken.heic"),
+                    s("image/heic"),
+                    s(".faustian/attachments/broken.heic")
+                ),
+            ]
+        );
+        assert_eq!(
+            std::fs::read(at(".faustian/attachments/photo.heic")).unwrap(),
+            HEIC,
+            "kept as it came"
+        );
+        assert!(!said.contains("[image"), "no image block of a HEIC: {said}");
+        assert_eq!(
+            notes,
+            [
+                (s("photo.HEIC"), s("no_converter")),
+                (s("Screenshot.jpg"), s("no_converter")),
+                (s("broken.heic"), s("no_converter")),
+            ]
+        );
+        assert_eq!(kept, ["Screenshot.heic", "broken.heic", "photo.heic"]);
+    }
+    stop(c, &root).await;
+}

@@ -137,7 +137,34 @@ impl Run {
         }
     }
 
+    /// A driver call; one to a chat's page (named, or the one in front) or a pane's once the
+    /// window draws it ([`shown`]): the driver answers a call to one not drawn at once
+    /// ("hidden"), and the window draws a chat just started, or shown again after another
+    /// place of the rail, a moment later. Answered "hidden" all the same (the shell's next
+    /// layout took its place away for a moment, seen on Windows' CI right after a chat
+    /// started), it is asked again once the island is drawn: the driver ran nothing then.
+    /// [`Run::raw`] asks at once.
     fn call(&self, m: &str, p: Value) -> Result<Value, String> {
+        let page = matches!(
+            m,
+            "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
+        );
+        let island = p["island"].as_str().unwrap_or("chat");
+        if !(page && (island == "chat" || island.starts_with("side"))) {
+            return self.raw(m, p);
+        }
+        let island = island.to_string();
+        loop {
+            shown(self, &island)?;
+            match self.c.call(m, p.clone(), CALL) {
+                Err(Fail { code, .. }) if code == "hidden" => {}
+                done => return done.map_err(|Fail { code, msg }| format!("{m}: {code}: {msg}")),
+            }
+        }
+    }
+
+    /// A driver call as it is.
+    fn raw(&self, m: &str, p: Value) -> Result<Value, String> {
         self.c
             .call(m, p, CALL)
             .map_err(|Fail { code, msg }| format!("{m}: {code}: {msg}"))
@@ -311,6 +338,19 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Once the island `island` is drawn: the driver answers a call to one that is not at once
+/// ("hidden"), and the window draws it a moment later (a chat just started, with the shell's
+/// next layout; a pane put in its place). An error when it stays hidden for 20 s.
+fn shown(r: &Run, island: &str) -> Result<(), String> {
+    let until = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < until {
+        if r.raw("island.hidden", json!({"island": island}))? != true {
+            return Ok(());
+        }
+    }
+    Err(format!("the {island} island stays hidden (20 s)"))
+}
+
 /// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
 /// drawn it, as a user waits for it to show: a slow machine draws the shell's chats view a moment
 /// after the chat's page is ready (no element yet, on the CI's).
@@ -323,14 +363,28 @@ fn go_to(r: &Run, route: &str) -> Result<Value, String> {
     r.call("island.click", json!({"island": "shell", "selector": sel}))
 }
 
-/// Waits until the chat page's transcript holds `text`; the transcript.
+/// Waits until the chat page's transcript holds `text`; the transcript. When it does not, the
+/// error says what the transcript ends with, or that the page does not answer at all (a wait
+/// that ran out says neither).
 fn drawn(r: &Run, text: &str) -> Result<String, String> {
     let drawn = r
         .call(
             "island.wait_for",
             json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
         )
-        .map_err(|e| format!("#log {text:?}: {e}"))?;
+        .map_err(|e| {
+            let now = r
+                .raw(
+                    "island.eval",
+                    json!({"js": "const l = document.getElementById('log'); \
+                        return l ? l.textContent.slice(-300) : null;", "timeout_ms": 5000}),
+                )
+                .map_or_else(
+                    |e| format!("the page then: {e}"),
+                    |v| format!("the log ends: {v}"),
+                );
+            format!("#log {text:?}: {e}; {now}")
+        })?;
     Ok(drawn["text"].as_str().unwrap_or_default().to_string())
 }
 
@@ -1586,6 +1640,172 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
     r.end(steps, "quit");
 }
 
+/// A recorded subagent turn (the stand-in plays `tests/fixtures/streams/subagent-turn.json` of
+/// faustiand): its box says its whole title and its tags, its type and how many tools it used;
+/// while it runs its state, the bar's dot and count are green and the subagent list draws it
+/// green, once done grey. The subagent's own modes, model and commands (it sends only some) leave
+/// the chat's mode, settings and command menus as they were. A picture of the running box goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn a_recorded_subagent_is_one_whole_box_green_while_it_runs_and_leaves_the_chats_menus() {
+    const TITLE: &str = "Map every caller of the hub's start path across all of the crates";
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The stand-in sends the chat's commands when asked.
+        send(&r, "commands?")?;
+        drawn(&r, "echo: commands?")?;
+        // The items of a menu of the bar, opened by its button and closed again. They are read in
+        // a call of their own: the page sets a mark's colour once the menu is drawn (chat-compat.js
+        // gives the style attributes again, the CSP letting none through).
+        let menu = |act: &str| -> Result<Value, String> {
+            let js = format!(
+                "const b = document.querySelector('#bar [data-act=\"{act}\"]'); \
+                 if (b) {{ b.click(); }} return b ? 'open' : 'none';"
+            );
+            let open = r.call("island.eval", json!({ "js": js }))?;
+            if open != "open" {
+                return Err(format!("no {act} button: {open}"));
+            }
+            let v = r.call(
+                "island.eval",
+                json!({"js": "const m = document.getElementById('menu'); \
+                    const out = JSON.stringify([...m.querySelectorAll('h6, .it')].map((e) => ({ \
+                      text: e.textContent.trim(), \
+                      color: e.querySelector('.chk') ? getComputedStyle(e.querySelector('.chk')).color : null }))); \
+                    m.hidden = true; return out;"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let modes = menu("mode")?;
+        let settings = menu("settings")?;
+        let commands = menu("commands")?;
+        assert!(commands.to_string().contains("/review"), "{commands}");
+        assert!(modes.to_string().contains("Önce plan"), "{modes}");
+        assert!(
+            settings.as_array().is_some_and(|s| !s.is_empty()),
+            "{settings}"
+        );
+
+        send(&r, "play-subagent-start")?;
+        drawn(&r, "echo: play-subagent-start")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.run > .sub-head", "timeout_ms": 20000}),
+        )?;
+        // The colours the page names, as the page draws them.
+        let look = || -> Result<Value, String> {
+            let v = r.call(
+                "island.eval",
+                json!({"js": "const paint = (c) => { const t = document.createElement('i'); t.style.color = c; \
+                    document.body.append(t); const v = getComputedStyle(t).color; t.remove(); return v; }; \
+                  const boxes = [...document.querySelectorAll('#log > .step')].filter((n) => n.querySelector(':scope > .sub-head')); \
+                  const pill = document.querySelector('#bar [data-act=\"subs\"]'); \
+                  const dot = pill && pill.querySelector('.dot'); const count = pill && pill.querySelector('.dim'); \
+                  return JSON.stringify({ ok: paint('var(--ok)'), muted: paint('var(--muted)'), \
+                    boxes: boxes.map((n) => { const h = n.querySelector('.sub-head'), sum = h.querySelector('.sum'); \
+                      return { cls: n.className, sum: sum.textContent, clipped: sum.scrollWidth > sum.clientWidth, \
+                        state: { text: getComputedStyle(h, '::after').content, color: getComputedStyle(h, '::after').color }, \
+                        tags: [...h.querySelectorAll('.tag')].map((t) => t.textContent) }; }), \
+                    pill: pill ? pill.textContent : null, \
+                    dot: dot ? { live: dot.classList.contains('live'), bg: getComputedStyle(dot).backgroundColor } : null, \
+                    count: count ? { text: count.textContent, color: getComputedStyle(count).color } : null, \
+                    tops: [...document.querySelectorAll('#log > .step > .head:not(.sub-head)')].map((h) => h.textContent), \
+                    text: document.getElementById('log').textContent });"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let page = look()?;
+        let boxes = page["boxes"].as_array().cloned().unwrap_or_default();
+        assert_eq!(boxes.len(), 1, "{page}");
+        assert_eq!(boxes[0]["sum"], TITLE, "{page}");
+        assert_eq!(boxes[0]["clipped"], false, "the whole title: {page}");
+        assert_eq!(
+            boxes[0]["tags"],
+            json!(["general-purpose", "2 araç"]),
+            "{page}"
+        );
+        assert_eq!(boxes[0]["state"]["text"], "\"ÇALIŞIYOR\"", "{page}");
+        // The subagent's own words and tool calls are in its box, not the chat's.
+        let text = page["text"].as_str().unwrap_or("");
+        assert!(!text.contains("Looking for the hub's start."), "{page}");
+        assert!(!page["tops"].to_string().contains("grep"), "{page}");
+        // Green while it works: its state, the dot and how many still run.
+        let ok = page["ok"].clone();
+        assert_eq!(boxes[0]["state"]["color"], ok, "{page}");
+        assert_eq!(page["dot"]["live"], true, "{page}");
+        assert_eq!(page["dot"]["bg"], ok, "{page}");
+        assert_eq!(page["count"]["text"], "1 çalışıyor", "{page}");
+        assert_eq!(page["count"]["color"], ok, "{page}");
+        let subs = menu("subs")?;
+        assert_eq!(subs[0]["text"], "Çalışıyor", "{subs}");
+        assert!(
+            subs[1]["text"].as_str().unwrap_or("").contains(TITLE),
+            "{subs}"
+        );
+        assert_eq!(subs[1]["color"], ok, "{subs}");
+        assert_eq!(
+            menu("mode")?,
+            modes,
+            "the subagent's modes are not the chat's"
+        );
+        assert_eq!(
+            menu("settings")?,
+            settings,
+            "the subagent's model is not the chat's"
+        );
+        assert_eq!(
+            menu("commands")?,
+            commands,
+            "the subagent's commands are not the chat's"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("subagent-running.png")}),
+            )?;
+        }
+
+        send(&r, "play-subagent-end")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.ok > .sub-head", "timeout_ms": 20000}),
+        )?;
+        drawn(&r, "echo: play-subagent-end")?;
+        let page = look()?;
+        assert_eq!(page["boxes"].as_array().map(Vec::len), Some(1), "{page}");
+        assert_eq!(page["boxes"][0]["sum"], TITLE, "{page}");
+        assert_eq!(page["dot"], Value::Null, "no dot once none runs: {page}");
+        assert_eq!(page["count"]["text"], "bitti", "{page}");
+        let state = &page["boxes"][0]["state"];
+        assert_eq!(state["text"], "\"BİTTİ\"", "{page}");
+        assert_eq!(state["color"], page["muted"], "grey once done: {page}");
+        let subs = menu("subs")?;
+        assert_eq!(subs[0]["text"], "Bitti", "{subs}");
+        assert_eq!(subs[1]["color"], page["muted"], "grey once done: {subs}");
+        assert_eq!(
+            menu("mode")?,
+            modes,
+            "the subagent's modes are not the chat's"
+        );
+        assert_eq!(
+            menu("settings")?,
+            settings,
+            "the subagent's model is not the chat's"
+        );
+        assert_eq!(
+            menu("commands")?,
+            commands,
+            "the subagent's commands are not the chat's"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What Claude's adapter sends besides answers (faustiand's stand-in, #314): its reasoning in two
 /// chunks is one thought box; a command that fails is a failed card with the compiler's error;
 /// a long output is cut where the hub cuts it and says how much more there was; a turn that
@@ -2058,6 +2278,219 @@ fn a_failed_chats_start_again_brings_its_agent_back() {
         // The same chat: its earlier messages are still there.
         let log = drawn(&r, "echo: merhaba")?;
         assert!(log.contains("echo: tekrar"), "{log}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A turn out of balance shows v2's card ("Bakiye yetmedi", faustiand's `balance` item, HUB-15)
+/// with its title and v2's line of what happened and the way on, and its buttons reach the hub. With a free model the agent lists (the stand-in's in a folder
+/// named `with-free`): "Ücretsiz modelle devam et" puts it on (`chat.balanceFree`), the chat
+/// says so in Turkish and the message goes again, now answered; the card says it went on so, and
+/// asked again (a button gone, from the bridge) the page says in its words that it was answered
+/// already, not the hub's. With none: only "Başka hesap seç", whose account picked hands the
+/// chat over (`chat.handover`), which answers the card. A picture of the card with its free
+/// model goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    // The stand-in lists a free model only in a folder named so.
+    let folder = s.work().join("with-free");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let card = |r: &Run| -> Result<Value, String> {
+            let v = r.call(
+                "island.eval",
+                json!({"js": "const c = [...document.querySelectorAll('#log .perm.balance')].pop(); \
+                    if (!c) return null; \
+                    const b = c.querySelector('.head b'); \
+                    return JSON.stringify({ title: getComputedStyle(b).display !== 'none' ? b.textContent : 'hidden', \
+                      free: c.querySelector('.head .sum').textContent, \
+                      buttons: [...c.querySelectorAll('button')].map((b) => ({ act: b.dataset.act, \
+                        text: b.textContent, pri: b.classList.contains('pri'), item: b.dataset.item })), \
+                      said: [...c.querySelectorAll(':scope > .dec')].map((d) => d.textContent) });"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+
+        // No free model (a chat in the home folder): only another account, as the first way.
+        let plain = chat(&r, "merhaba")?;
+        send(&r, "no-balance")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm.balance button[data-act=\"balanceOther\"]", "timeout_ms": 20000}),
+        )?;
+        let c = card(&r)?;
+        assert_eq!(c["title"], "Bakiye yetmedi", "{c}");
+        assert_eq!(c["free"], "", "{c}");
+        assert_eq!(
+            c["said"][0],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model sunmuyor: \
+             sohbeti başka bir hesaba devredebilirsin.",
+            "{c}"
+        );
+        let buttons = c["buttons"].as_array().cloned().unwrap_or_default();
+        assert_eq!(buttons.len(), 1, "only another account: {c}");
+        assert_eq!(
+            (&buttons[0]["text"], &buttons[0]["pri"]),
+            (&json!("Başka hesap seç"), &json!(true)),
+            "{c}"
+        );
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "document.querySelector('#log .perm.balance button[data-act=\"balanceOther\"]').click(); \
+                return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+        )?;
+        assert_eq!(
+            offered,
+            json!(["●claude-2"]),
+            "the other account, not the chat's own"
+        );
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"selector": "#menu [data-pick=\"0\"]"}),
+        )?;
+        let handed = r.event("chat_handed_over", after)?;
+        assert_eq!(handed["from"], json!(plain), "{handed}");
+        let hub = s.client(&rt);
+        let state = rt
+            .block_on(hub.call_raw("chat.page", json!({"chat": plain, "tail": 200})))
+            .map_err(|e| format!("chat.page: {e}"))?["items"]
+            .as_array()
+            .and_then(|i| i.iter().rev().find(|i| i["kind"] == "balance").cloned())
+            .unwrap_or(Value::Null);
+        assert_eq!(
+            state["state"], "other",
+            "the handover answers the card: {state}"
+        );
+
+        // A free model: "Ücretsiz modelle devam et" first, another account beside it.
+        new_agent(&r)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": folder}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
+                "text": "with-free", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        send(&r, "no-balance")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm.balance button[data-act=\"balanceFree\"]", "timeout_ms": 20000}),
+        )?;
+        let c = card(&r)?;
+        assert_eq!(c["free"], "Zen (free)", "{c}");
+        assert_eq!(c["title"], "Bakiye yetmedi", "{c}");
+        assert_eq!(
+            c["said"][0],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin.",
+            "{c}"
+        );
+        let texts: Vec<(&Value, &Value, &Value)> = c["buttons"]
+            .as_array()
+            .map(|b| {
+                b.iter()
+                    .map(|b| (&b["act"], &b["text"], &b["pri"]))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            texts,
+            [
+                (
+                    &json!("balanceFree"),
+                    &json!("Ücretsiz modelle devam et"),
+                    &json!(true)
+                ),
+                (
+                    &json!("balanceOther"),
+                    &json!("Başka hesap seç"),
+                    &json!(false)
+                ),
+            ],
+            "{c}"
+        );
+        let item = c["buttons"][0]["item"].as_str().unwrap_or("").to_string();
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("balance-card.png")}),
+            )?;
+        }
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm.balance button[data-act=\"balanceFree\"]"}),
+        )?;
+        drawn(
+            &r,
+            "Ücretsiz model Zen (free) seçildi; son mesaj yeniden gönderiliyor.",
+        )?;
+        drawn(&r, "echo: no-balance")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm.balance", "text": "Ücretsiz modelle devam edildi.", "timeout_ms": 20000}),
+        )?;
+        let c = card(&r)?;
+        assert_eq!(c["buttons"], json!([]), "answered: {c}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"settings\"]", "text": "Zen (free)", "timeout_ms": 20000}),
+        )?;
+
+        // Asked again (its button is gone; the bridge asks as the page would): answered already,
+        // in the page's words.
+        r.call(
+            "island.eval",
+            json!({"js": format!("window.faustianBridge.send('chat.balanceFree', {{ item: {} }}); return 'sent';", json!(item))}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ".fa-attach-note", "text": "Bu kart zaten cevaplandı.", "timeout_ms": 20000}),
+        )?;
+        let note = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelector('.fa-attach-note').textContent + '|' + document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(
+            note, "Bu kart zaten cevaplandı.|",
+            "nothing typed is touched"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -5595,7 +6028,7 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
         r.event("chat_ready", after)?;
         drawn(
             &r,
-            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_project]",
+            "echo: team-tools [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_project,create_items,update_items,get_limits]",
         )
         .map_err(|e| format!("the agent started without its team: {e}"))?;
         Ok(())
@@ -6963,6 +7396,8 @@ fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat). A page too
 /// busy to answer in time (a loaded machine) still has it back: what it saved as it was typed.
+/// A page hidden behind another place answers the freeze too: the driver says a hidden island
+/// is hidden to a test's call at once, and holds back nothing the app sends it.
 #[test]
 fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     let s = Scratch::new();
@@ -7017,6 +7452,51 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         assert_eq!(
             input[0]["value"],
             typed.as_str(),
+            "the draft is back: {input}"
+        );
+
+        // Hidden behind another place of the rail: the driver's calls to it are answered at
+        // once ("hidden"), the app's own message is not held back. Told it freezes, the page
+        // answers with its draft (`answered`), and has it back when shown again.
+        let hidden = format!("{draft}, gizliyken");
+        let got = r.call("island.type", json!({"selector": "#input", "text": hidden}))?;
+        assert_eq!(got["value"], hidden.as_str());
+        go_to(&r, "projects")?;
+        let mut call = Err(String::new());
+        for _ in 0..2000 {
+            let t = std::time::Instant::now();
+            call = r
+                .raw(
+                    "island.eval",
+                    json!({"island": "chat", "js": "return true;", "timeout_ms": 20000}),
+                )
+                .map(|_| t.elapsed());
+            if call.is_err() {
+                assert!(t.elapsed().as_millis() < 2000, "answered at once: {call:?}");
+                break;
+            }
+        }
+        assert!(
+            call.as_ref().is_err_and(|e| e.contains(": hidden: ")),
+            "the chat is hidden behind the projects: {call:?}"
+        );
+        let after = r.seq()?;
+        r.call("chat.freeze", json!({}))?;
+        let frozen = r.event("chat_frozen", after)?;
+        assert_eq!(
+            (&frozen["saved"], &frozen["answered"]),
+            (&json!(true), &json!(true)),
+            "the hidden page answered the freeze: {frozen}"
+        );
+        go_to(&r, "chat")?;
+        let after = r.seq()?;
+        r.call("chat.thaw", json!({}))?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(
+            input[0]["value"],
+            hidden.as_str(),
             "the draft is back: {input}"
         );
         Ok(())
@@ -7498,7 +7978,7 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
         assert_eq!(seen["title"], "Ayarlar", "{seen}");
         assert_eq!(
             seen["nav"],
-            json!([["Ajanlar ve hesaplar", "page"]]),
+            json!([["Ajanlar ve hesaplar", "page"], ["MCP istemcileri", null]]),
             "{seen}"
         );
         assert_eq!(
@@ -10675,10 +11155,14 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                     .path()
                     .join(format!("{}.png", island.replace(':', ""))),
             };
-            let got = r.call(
+            // A pane not drawn: the driver says it is hidden (no picture, no place).
+            let got = match r.call(
                 "island.snapshot",
                 json!({"island": island, "path": path, "timeout_ms": 20000}),
-            )?;
+            ) {
+                Err(e) if e.contains(": hidden: ") => return Ok(None),
+                got => got?,
+            };
             Ok(got["place"].as_array().and_then(|p| {
                 let p: Vec<f64> = p.iter().filter_map(Value::as_f64).collect();
                 (p.len() == 4).then(|| [p[0], p[1], p[2], p[3]])
@@ -10864,16 +11348,23 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 "{layout}: larger than a cell: {page_at:?} {a:?}"
             );
             assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
-            // One not drawn has no picture, and the driver says so at once: WebView2 never
-            // answers a hidden web view's `CapturePreview`.
+            // One not drawn has no picture, and the driver says so at once, as it does for any
+            // call to it: WebView2 never answers a hidden web view's `CapturePreview`.
             let none = r.call(
                 "island.snapshot",
                 json!({"island": "side", "path": s.dir.path().join("none.png"), "timeout_ms": 2000}),
-            )?;
-            assert_eq!(
-                (&none["path"], &none["place"]),
-                (&Value::Null, &Value::Null),
-                "{layout}: {none}"
+            );
+            assert!(
+                none.as_ref().is_err_and(|e| e.contains(": hidden: ")),
+                "{layout}: {none:?}"
+            );
+            let none = r.raw(
+                "island.eval",
+                json!({"island": "side", "js": "return 1;", "timeout_ms": 2000}),
+            );
+            assert!(
+                none.as_ref().is_err_and(|e| e.contains(": hidden: ")),
+                "{layout}: {none:?}"
             );
         }
         let after = r.seq()?;
@@ -16101,22 +16592,23 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
 
         // Scrolled through in steps of 40 px, as a wheel does: each step laid out (its rows'
         // places read) in well under a frame, the median of three tries of the step (from the
-        // step's start again each time; the worst step's three are said, `worstTries`), the
+        // step's start again each time; the worst step's three are said, `worstTries`, with
+        // which step it is and where it starts, `worstStep` and `worstFrom`), the
         // page's nodes untouched by the scrolling, and the last row in view at the end.
         let scrolled = shell(
             "const l = document.querySelector('#root .ajan .inbox .list'); let changed = 0; \
              const o = new MutationObserver((ms) => { changed += ms.length; }); \
              o.observe(document.querySelector('#root'), { childList: true, subtree: true, attributes: true }); \
-             let worst = 0, worstTries = [], steps = 0; l.scrollTop = 0; \
+             let worst = 0, worstTries = [], worstStep = -1, worstFrom = -1, steps = 0; l.scrollTop = 0; \
              const laid = () => { for (const it of l.querySelectorAll('.it')) { it.getBoundingClientRect(); } }; \
              while (l.scrollTop + l.clientHeight < l.scrollHeight - 1) { \
                const from = l.scrollTop, tries = []; \
                for (let k = 0; k < 3; k++) { l.scrollTop = from; laid(); \
                  const t = performance.now(); l.scrollTop = from + 40; laid(); tries.push(performance.now() - t); } \
-               const mid = [...tries].sort((a, b) => a - b)[1]; if (mid >= worst) { worst = mid; worstTries = tries; } steps++; if (steps > 1000) break; } \
+               const mid = [...tries].sort((a, b) => a - b)[1]; if (mid >= worst) { worst = mid; worstTries = tries; worstStep = steps; worstFrom = from; } steps++; if (steps > 1000) break; } \
              changed += o.takeRecords().length; o.disconnect(); \
              const last = [...l.querySelectorAll('.it')].pop().getBoundingClientRect(), box = l.getBoundingClientRect(); \
-             return { worst, worstTries, steps, changed, end: l.scrollTop, lastIn: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 };",
+             return { worst, worstTries, worstStep, worstFrom, steps, changed, end: l.scrollTop, lastIn: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 };",
         )?;
         eprintln!("scrolled: {scrolled}");
         assert!(
@@ -16141,12 +16633,14 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
              const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
              addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
                if (window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
-                 {{ window.__st.word = performance.now(); window.__st.built = window.FaustianRail.rowsBuilt(); window.__st.was = lines(); }} }}, true); \
+                 {{ window.__st.word = performance.now(); }} }}, true); \
+             let before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; \
              window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
                const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
                if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
-                 window.__st.built = window.FaustianRail.rowsBuilt() - window.__st.built; \
-                 const was = window.__st.was; window.__st.changed = [...lines()].filter(([n, t]) => was.get(n) !== t).length; delete window.__st.was; }} }}); \
+                 window.__st.built = window.FaustianRail.rowsBuilt() - before.built; \
+                 window.__st.changed = [...lines()].filter(([n, t]) => before.lines.get(n) !== t).length; }} \
+               else {{ before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; }} }}); \
              window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
              window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
              window.__kept.focus({{ preventScroll: true }}); \
@@ -16185,9 +16679,11 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             "the row changed {} ms after the hub's word: {st}",
             row - word
         );
-        // Built for the word: its row, and any other whose words changed meanwhile (a time
-        // that went from "şimdi" to "1 dk"); none the same as it was (a row that only moved, as
-        // one at work goes to its project's top, is the same row).
+        // Built in the draw that showed it: its row, and any other whose words changed in that
+        // draw (a time that went from "şimdi" to "1 dk"); none the same as it was (a row that
+        // only moved, as one at work goes to its project's top, is the same row). Counted from
+        // the page's last change before that draw, not from the word's receipt: on Windows the
+        // shell hears the word, and draws it, before a listener the test adds.
         assert!(
             st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
             "rows built for one row's change: {st}"
@@ -16373,6 +16869,186 @@ fn an_answer_in_bekleyenler_closes_the_chats_card_and_one_on_the_card_takes_its_
             json!({"island": "shell", "selector": "#root .fa-wq .fa-wq-none", "text": "Her şey yolunda",
                 "timeout_ms": 20000}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// `name` (`list_chats`, say) called through the command a client keeps (`R/bin/faustian-mcp`,
+/// which runs this app's `mcp`), with `token`: the call's MCP result. Its failure says no token.
+fn through_command(home: &std::path::Path, token: &str, name: &str) -> Result<Value, String> {
+    use std::io::Write as _;
+    let command = home.join("bin").join(if cfg!(windows) {
+        "faustian-mcp.cmd"
+    } else {
+        "faustian-mcp"
+    });
+    let mut child = Command::new(&command)
+        .env("FAUSTIAN_MCP_TOKEN", token)
+        .env_remove("FAUSTIAN_TEAM_TOKEN")
+        .env_remove("FAUSTIAN_TEAM_ADDRESS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", command.display()))?;
+    {
+        let mut input = child.stdin.take().ok_or("no stdin")?;
+        for line in [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18"}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": name, "arguments": {}}}),
+        ] {
+            writeln!(input, "{line}").map_err(|e| e.to_string())?;
+        }
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let last = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["id"] == 2)
+        .ok_or("no answer to the call")?;
+    Ok(last["result"].clone())
+}
+
+/// The settings' "MCP istemcileri" with the app as its own hub: "İstemci bağla" connects a client
+/// (`mcpClients.add`) and shows the settings to paste, its token in them this once, the command
+/// in them the one the hub wrote; through that command the token reads the chats. "Tamam" and
+/// the token is not on the page any more; "Kaldır", asked once more, and the token opens nothing.
+/// No "Kopyala" is clicked (it would write to the computer's clipboard). A picture goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        open_chat(&r)?;
+        // A failure says where the page is, never what it shows (a token may be on it).
+        let wait = |selector: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? [...f.querySelectorAll('[class]')].map(e => e.className).slice(0, 60).join(' ') : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector}: {e}; the classes: {page}")
+            })
+        };
+        let click = |selector: &str| {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": selector}),
+            )
+        };
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait("#root .fa-sx [data-k=\"section:mcp\"]")?;
+        click("#root .fa-sx [data-k=\"section:mcp\"]")?;
+        wait("#root .fa-sx-mcp .fa-sx-none")?;
+        click("#root .fa-sx-mcp .fa-sx-connect")?;
+        wait("#fa-sx-client-name")?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-sx-client-name", "text": "Desk"}),
+        )?;
+        // v2's defaults are ticked: reading and messaging.
+        let ticked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('#root .fa-sx-form input[type=checkbox]')].filter(b => b.checked).map(b => b.dataset.grant);"}),
+        )?;
+        assert_eq!(ticked, json!(["read", "message"]), "{ticked}");
+        click("#root .fa-sx-form .fa-sx-go:not(:disabled)")?;
+        wait("#root .fa-sx-mcp .fa-sx-made .fa-sx-cmd")?;
+        let shown = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const m = document.querySelector('#root .fa-sx-made'); return {title: m.querySelector('h3').textContent, once: m.querySelector('.fa-sx-once').textContent, heads: [...m.querySelectorAll('.fa-sx-snip-h .ell')].map(e => e.textContent), copies: m.querySelectorAll('.fa-sx-snip-h button.copy').length, texts: [...m.querySelectorAll('.fa-sx-cmd')].map(e => e.textContent)};"}),
+        )?;
+        assert_eq!(shown["title"], "Desk bağlandı");
+        assert!(
+            shown["once"]
+                .as_str()
+                .is_some_and(|t| t.contains("bir daha gösterilmeyecek")),
+            "said once: {}",
+            shown["once"]
+        );
+        assert_eq!(shown["copies"], 4, "each with Kopyala");
+        assert_eq!(
+            shown["heads"][0],
+            "Claude Desktop: claude_desktop_config.json"
+        );
+        let desktop: Value = serde_json::from_str(shown["texts"][0].as_str().unwrap_or(""))
+            .map_err(|e| format!("the Claude Desktop settings are not JSON: {e}"))?;
+        let server = &desktop["mcpServers"]["faustian"];
+        let command = s.home().join("bin").join(if cfg!(windows) {
+            "faustian-mcp.cmd"
+        } else {
+            "faustian-mcp"
+        });
+        if cfg!(windows) {
+            assert_eq!(server["command"], "cmd");
+            assert_eq!(server["args"], json!(["/c", command.to_string_lossy()]));
+        } else {
+            assert_eq!(server["command"], json!(command.to_string_lossy()));
+        }
+        let token = server["env"]["FAUSTIAN_MCP_TOKEN"]
+            .as_str()
+            .filter(|t| t.starts_with("fmcp_"))
+            .ok_or("no token in the Claude Desktop settings")?
+            .to_string();
+        let texts = shown["texts"].to_string();
+        assert!(
+            texts.contains(&format!(
+                "claude mcp add faustian -e FAUSTIAN_MCP_TOKEN={token} -- "
+            )),
+            "the Claude Code line has the token"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-mcp-connected.png")}),
+            )?;
+        }
+        let read = through_command(&s.home(), &token, "list_chats")?;
+        assert!(
+            read["isError"] != true && read["structuredContent"]["chats"].is_array(),
+            "the token reads the chats through the command"
+        );
+
+        // "Tamam": the token is not on the page any more.
+        click("#root .fa-sx-made .fa-sx-ok")?;
+        wait("#root .fa-sx-mcp:not(:has(.fa-sx-made)) .fa-sx-client[data-client]")?;
+        let left = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.body.innerText.includes('fmcp_') || document.body.innerHTML.includes('fmcp_');"}),
+        )?;
+        assert_eq!(left, false, "the token is not shown again");
+
+        // "Kaldır", asked once more: gone, and the token opens nothing.
+        let id = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .fa-sx-client').dataset.client;"}),
+        )?;
+        let id = id.as_str().ok_or("no client row")?.to_string();
+        click(&format!("#root .fa-sx-client [data-k=\"remove:{id}\"]"))?;
+        wait(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
+        click(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
+        wait("#root .fa-sx-mcp .fa-sx-none")?;
+        let note = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .fa-sx-mcp .fa-sx-said').textContent;"}),
+        )?;
+        assert_eq!(note, "Desk kaldırıldı.");
+        let gone = through_command(&s.home(), &token, "list_chats")?;
+        assert_eq!(
+            gone["isError"], true,
+            "a removed client's token opens nothing"
+        );
         Ok(())
     })();
     r.end(steps, "quit");

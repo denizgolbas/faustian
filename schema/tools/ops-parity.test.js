@@ -22,7 +22,9 @@ const fromV2 = table.ops.filter((o) => o.since === 'v2');
 //   description: v3's description is v2's (its last period may become a comma or more words)
 //                and then says more: new fields of the answer, new refusals of new cases;
 //   args:        new arguments, never required, so a v2 call is still a call (v2's keep their
-//                order among themselves; arguments go by name, so where a new one sits is free).
+//                order among themselves; arguments go by name, so where a new one sits is free);
+//   tool:        an MCP tool for an op v2 gave none (its agents reached it otherwise): the op
+//                is the same, and a v2 caller never asks for a tool it did not have.
 // An op whose meaning for a v2 caller changed (what it does, what it refuses) is not listed here
 // but in V3_CHANGES, with why: its description may then differ from v2's altogether.
 const V3_ADDS = {
@@ -40,10 +42,11 @@ const V3_ADDS = {
   'item.start': { args: ['expectRev', 'folders'] },
   'item.continue': { args: ['folders'] },
   'item.edit': { args: ['folders'] },
-  'items.create': { args: ['folders'] },
+  // dvvkc0: an agent's way in, as v3 has no chat-token CLI (the name v2's planner prompt gives).
+  'items.create': { args: ['folders'], tool: 'create_items' },
   'item.delete': { args: ['folders'] },
   'item.move': { args: ['folders'] },
-  'items.update': { args: ['folders'] },
+  'items.update': { args: ['folders'], tool: 'update_items' },
 };
 // Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
 const V3_CHANGES = {
@@ -53,6 +56,14 @@ for (const [name, why] of Object.entries(V3_CHANGES)) {
   assert.ok(typeof why === 'string' && why.trim().split(/\s+/).length >= 8, `${name}: V3_CHANGES needs a sentence saying why`);
 }
 const addsOf = (name) => V3_ADDS[name] || {};
+/** v3's tool of op `name`, or v2's when v3 adds one v2 did not have (V3_ADDS). */
+function v2Tool(name, v2Tool, v3Tool) {
+  const added = addsOf(name).tool;
+  if (!added) return v3Tool;
+  assert.equal(v2Tool, undefined, `${name}: V3_ADDS gives a tool, but v2 has one`);
+  assert.equal(v3Tool, added, `${name}: V3_ADDS names tool ${added}, v3 has ${v3Tool}`);
+  return v2Tool;
+}
 /** v3's description, or v2's when v3's only goes on from it (V3_ADDS). */
 function v2Description(name, v2Text, v3Text) {
   if (V3_CHANGES[name]) return v2Text;
@@ -121,6 +132,8 @@ test('every op: the same grant, tool, agents, agentsIf, agentGrant, flags and de
     });
     const mine = pick(j);
     mine.description = v2Description(op.name, op.description, mine.description);
+    mine.tool = v2Tool(op.name, op.tool, mine.tool);
+    if (mine.tool === undefined) delete mine.tool;
     assert.deepEqual(mine, pick(op), op.name);
     assert.equal(!!j.routable, machines.ROUTABLE.has(op.name), `${op.name} routable`);
   }
@@ -145,7 +158,7 @@ test('the generated JS table (schema/gen/proto.js) is the same table', () => {
     const g = gen.byName[op.name];
     assert.ok(g, op.name);
     assert.equal(g.grant, op.grant, op.name);
-    assert.equal(g.tool, op.tool, op.name);
+    assert.equal(v2Tool(op.name, op.tool, g.tool), op.tool, op.name);
     assert.equal(g.agents, op.agents, op.name);
     const gArgs = withoutAdds(op.name, Object.entries(g.args), Object.keys(g.args).filter((n) => g.args[n].required));
     assert.deepEqual(gArgs.map(([n]) => n), Object.keys(op.args), op.name);

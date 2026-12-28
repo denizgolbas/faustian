@@ -777,6 +777,63 @@ fn a_reach_question_is_said_in_the_users_words() {
     assert_eq!(card["title"], "Chat 1 wants to send this chat a message");
 }
 
+/// dvvkc0's more-items question (`code: "more_items"`, fa_chat_pane::more) as the card draws it:
+/// what the agent wants as its head in v2's words, its answers ("İzin Ver", "Reddet"), the
+/// chosen one once answered, and why it closed when no one answered ("Reddedildi" when the hub
+/// started again too: the agent was refused).
+#[test]
+fn a_more_items_question_is_said_in_the_users_words() {
+    use fa_chat_pane::pane::page_item;
+    let ask = json!({ "id": "m1", "n": 1, "rev": 0, "kind": "permission", "code": "more_items",
+        "title": "Uşak 1 wants to change 60 work items in one go. Allow?",
+        "args": { "what": "call", "count": 60, "most": 50, "fromName": "Uşak 1" },
+        "options": [
+            { "id": "allow", "name": "Allow", "kind": "allow_once" },
+            { "id": "reject", "name": "Deny", "kind": "reject_once" }
+        ],
+        "state": "open" });
+    let card = page_item(&ask);
+    assert_eq!(
+        card["ask"],
+        "Uşak 1, tek seferde 60 iş kalemini değiştirmek istiyor. İzin verilsin mi?"
+    );
+    assert_eq!(card["title"], "", "the hub's English title is not said");
+    assert!(card["decision"].is_null(), "open: the buttons");
+    let labels: Vec<&Value> = card["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| &o["label"])
+        .collect();
+    assert_eq!(labels, [&json!("İzin Ver"), &json!("Reddet")]);
+    assert!(card.get("openFrom").is_none(), "its own chat asks");
+
+    let mut answered = ask.clone();
+    answered["state"] = "decided".into();
+    answered["chosenId"] = "reject".into();
+    assert_eq!(page_item(&answered)["decision"], "Reddet");
+    let mut late = ask.clone();
+    late["state"] = "expired".into();
+    late["decidedBy"] = "timeout".into();
+    assert_eq!(page_item(&late)["decision"], "Reddedildi (cevap gelmedi)");
+    // The hub started again: the agent was refused, so the card says so.
+    late["decidedBy"] = "restart".into();
+    assert_eq!(
+        page_item(&late)["decision"],
+        "Reddedildi (Faustian yeniden başladı)"
+    );
+
+    // Args not known here: the hub's title stays.
+    let mut other = ask.clone();
+    other["args"]["what"] = "else".into();
+    let card = page_item(&other);
+    assert!(card.get("ask").is_none());
+    assert_eq!(
+        card["title"],
+        "Uşak 1 wants to change 60 work items in one go. Allow?"
+    );
+}
+
 /// A frozen island: once the page is gone the pane keeps the chat (deltas into the model)
 /// and posts nothing; the next page's `sys.ready` gets it all in one full update, with no new
 /// subscription; an earlier page the old page asked for is dropped.
@@ -1444,12 +1501,97 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
         op: "chat.handover".into(),
         tag: None,
         msg: "BAD_ARGS".into(),
+        code: Some("BAD_ARGS".into()),
     });
     assert!(
         matches!(&out[..], [Out::Page(e)] if e.t == HANDED_OVER
             && e.b == Some(json!({"from": CHAT, "error": "BAD_ARGS"}))),
         "{out:?}"
     );
+}
+
+/// A balance card's buttons (v2's `balanceFree`, `balanceOther`): the free model is the hub's
+/// `chat.balanceFree` for the card; the account picked from "Başka hesap seç" is
+/// `chat.handover`, only with one the page offers. A free model the hub did not put on is said
+/// beside the message box in the page's words, by the hub's code, never its raw message.
+#[test]
+fn a_balance_cards_buttons_reach_the_hub_and_its_refusals_are_said_in_words() {
+    let rows = vec![
+        json!({"id": "claude", "tool": "claude", "signedIn": true}),
+        json!({"id": "claude-2", "tool": "claude", "signedIn": true}),
+    ];
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"]["account"] = json!("claude");
+    pane.on_hub(HubIn::Page(page));
+    pane.on_hub(HubIn::Accounts(json!({ "accounts": rows })));
+
+    let out = pane.on_page(&Envelope::event(
+        "chat.balanceFree",
+        Some(json!({ "item": "b1" })),
+    ));
+    assert_eq!(calls(&out).len(), 1, "{out:?}");
+    assert_eq!(
+        (calls(&out)[0].op, &calls(&out)[0].args),
+        ("chat.balanceFree", &json!({"chat": CHAT, "item": "b1"}))
+    );
+    assert!(
+        pane.on_page(&Envelope::event("chat.balanceFree", Some(json!({}))))
+            .is_empty()
+    );
+    let out = pane.on_page(&Envelope::event(
+        "chat.balanceOther",
+        Some(json!({ "item": "b1", "account": "claude-2" })),
+    ));
+    assert_eq!(calls(&out).len(), 1, "{out:?}");
+    assert_eq!(
+        (calls(&out)[0].op, &calls(&out)[0].args),
+        (
+            "chat.handover",
+            &json!({"chat": CHAT, "account": "claude-2"})
+        )
+    );
+    for not_offered in ["claude", "nobody"] {
+        assert!(
+            pane.on_page(&Envelope::event(
+                "chat.balanceOther",
+                Some(json!({ "item": "b1", "account": not_offered })),
+            ))
+            .is_empty(),
+            "{not_offered}"
+        );
+    }
+
+    for (code, said) in [
+        (Some("NOT_FOUND"), "Bu bakiye kartı artık yok."),
+        (Some("CONFLICT"), "Bu kart zaten cevaplandı."),
+        (
+            Some("REFUSED"),
+            "Bu ajan ücretsiz model sunmuyor: sohbeti başka bir hesaba devredebilirsin.",
+        ),
+        (
+            Some("FAILED"),
+            "Ajan çalışmıyor, ücretsiz modele geçilemedi. Sohbet yeniden çalışınca tekrar dene.",
+        ),
+        (None, "Ücretsiz modele geçilemedi."),
+    ] {
+        let out = pane.on_hub(HubIn::Failed {
+            op: "chat.balanceFree".into(),
+            tag: None,
+            msg: "no balance card \"b1\"".into(),
+            code: code.map(str::to_string),
+        });
+        let sent = posts(&out);
+        assert_eq!(sent.len(), 1, "{code:?}: {out:?}");
+        assert_eq!(sent[0].t, "chat.draft", "{code:?}");
+        assert_eq!(
+            sent[0].b,
+            Some(json!({"text": "", "note": said})),
+            "{code:?}: nothing typed is touched"
+        );
+    }
 }
 
 #[test]
@@ -1907,6 +2049,7 @@ fn an_image_handed_over_goes_with_the_next_message() {
         op: "chat.send".into(),
         tag: c[0].tag,
         msg: "attachment_bad_data".into(),
+        code: None,
     });
     match &back[..] {
         [Out::Page(env)] => {
