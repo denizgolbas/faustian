@@ -1544,7 +1544,13 @@ fn term_ops_are_the_apps_alone_and_typed() {
     let named = serde_json::json!({"term": "t1", "title": "zsh"});
     same::<faustian_proto::generated::ops::TermRenameData>(&named, "term.rename data");
     assert_eq!(check_data("term.rename", Some(&named)), "");
-    // The app's windows hear of each change of the list (term.list on events.subscribe).
+    // The app's windows hear of each change of the list (term.list on events.subscribe), and a
+    // rename tells them only when the name changes, as the op says.
+    let said = op("term.rename").unwrap().description;
+    assert!(
+        said.contains("when the name changes, not for the same name again"),
+        "{said}"
+    );
     let changed = serde_json::json!({"terms": [{"term": "t1", "title": "derleme",
         "purpose": "user", "cols": 80, "rows": 24, "offset": 0}]});
     same::<faustian_proto::generated::types::TermList>(&changed, "term.list event");

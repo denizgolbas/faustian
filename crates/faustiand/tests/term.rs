@@ -630,8 +630,10 @@ async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
 /// program's file name (`command`), and `term.rerun` keeps it; an empty name gives
 /// back the one it was opened with. A line break or another control character is refused, as an
 /// unknown terminal is. Every window of the app hears of each change (`term.list` on
-/// events.subscribe: opened, renamed, ended, started again, closed); a connection that is not
-/// the app's, subscribed to every event, hears of none.
+/// events.subscribe: opened, renamed, ended, started again, closed), and only of a change: the
+/// same name again, or an empty one on a tab with its starting name, sends none (the event that
+/// comes next is the next change's). A connection that is not the app's, subscribed to every
+/// event, hears of none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let dir = scratch();
@@ -701,12 +703,24 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     assert_eq!(code(r), Some(ErrorCode::NotFound));
     let list = app.call_raw("term.list", json!({})).await.unwrap();
     assert_eq!(list["terms"][0]["title"], "derleme 1", "refused: as it was");
+    // The same name again, spaces or not, is answered and changes nothing: no event.
+    for same in ["derleme 1", " derleme 1 "] {
+        let r = app
+            .call_raw("term.rename", json!({"term": term, "title": same}))
+            .await
+            .unwrap();
+        assert_eq!(r, json!({"term": term, "title": "derleme 1"}), "{same:?}");
+    }
 
     // Its program ends, it runs again: the name stays.
     app.call_raw("term.input", json!({"term": term, "data": "quit\r"}))
         .await
         .unwrap();
-    assert_eq!(next_list(&mut lists).await, row("derleme 1", true), "ended");
+    assert_eq!(
+        next_list(&mut lists).await,
+        row("derleme 1", true),
+        "ended, the same name having sent nothing"
+    );
     app.call_raw("term.rerun", json!({"term": term}))
         .await
         .unwrap();
@@ -727,10 +741,22 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
         row("probe", false),
         "named back"
     );
+    // Empty or its starting name, on a tab that has it: no event either.
+    for same in ["", "probe"] {
+        let r = app
+            .call_raw("term.rename", json!({"term": term, "title": same}))
+            .await
+            .unwrap();
+        assert_eq!(r["title"], "probe", "{same:?}");
+    }
     app.call_raw("term.close", json!({"term": term}))
         .await
         .unwrap();
-    assert_eq!(next_list(&mut lists).await, vec![], "closed");
+    assert_eq!(
+        next_list(&mut lists).await,
+        vec![],
+        "closed, the starting name again having sent nothing"
+    );
 
     // The outsider heard of none of it: every event went to every subscriber at once, the
     // window has had its last, so the outsider's would have come by now.
