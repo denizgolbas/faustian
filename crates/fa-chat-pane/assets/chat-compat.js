@@ -203,27 +203,46 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", keep, { once: true });
   else keep();
 })();
+// macOS 15's WebKit keeps the style it worked out for an element (v2 lays a menu out at once to
+// place it) though the element's own style changes after: a running subagent's mark stayed the
+// menu's accent, not green, in a window shown or not. Taken out of the layout and put back once,
+// the element is styled again; the ones set in one go are taken out together.
 (() => {
   const restyled = new WeakMap();
-  const restyle = (el) => {
+  const restyle = (el, again) => {
     const text = el.getAttribute("style");
     if (text === null || restyled.get(el) === text) return;
     el.style.cssText = text;
-    // Setting cssText rewrites the attribute; that change is ours, not a new style.
-    restyled.set(el, el.getAttribute("style"));
+    again.push(el);
   };
-  const walk = (node) => {
+  const drawAgain = (again) => {
+    if (!again.length) return;
+    const was = again.map((el) => [el.style.getPropertyValue("display"), el.style.getPropertyPriority("display")]);
+    for (const el of again) el.style.setProperty("display", "none");
+    void document.documentElement.offsetWidth;
+    again.forEach((el, i) => {
+      if (was[i][0]) el.style.setProperty("display", was[i][0], was[i][1]);
+      else el.style.removeProperty("display");
+      // Setting the style rewrites the attribute; that change is ours, not a new style.
+      restyled.set(el, el.getAttribute("style"));
+    });
+  };
+  const walk = (node, again) => {
     if (node.nodeType !== 1) return;
-    if (node.hasAttribute("style")) restyle(node);
-    for (const el of node.querySelectorAll("[style]")) restyle(el);
+    if (node.hasAttribute("style")) restyle(node, again);
+    for (const el of node.querySelectorAll("[style]")) restyle(el, again);
   };
   new MutationObserver((records) => {
+    const again = [];
     for (const r of records) {
-      if (r.type === "attributes") restyle(r.target);
-      else for (const n of r.addedNodes) walk(n);
+      if (r.type === "attributes") restyle(r.target, again);
+      else for (const n of r.addedNodes) walk(n, again);
     }
+    drawAgain(again);
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
-  walk(document.documentElement);
+  const again = [];
+  walk(document.documentElement, again);
+  drawAgain(again);
 })();
 (() => {
   const B = window.faustianBridge;
