@@ -11176,6 +11176,9 @@ fn files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean(
         r.event("ready", 0)?;
         // No pane and no chat came back, and the window is at the first run's place.
         r.event("nothing_to_reopen", 0)?;
+        // Why no pane, the word only.
+        let why = r.event("panes_not_reopened", 0)?;
+        assert_eq!(why, json!({"ms": why["ms"], "why": "broken"}), "{why}");
         let at = r.call("window.place", json!({}))?;
         let n = |k: &str| at["screen"][k].as_f64().map(|n| n as f32);
         let (w, h) = n("w").zip(n("h")).ok_or(format!("no screen: {at}"))?;
@@ -13260,6 +13263,8 @@ fn a_pane_whose_chat_was_deleted_while_the_app_was_closed_does_not_come_back_emp
     let r = Run::start(&s, &drv);
     let steps = (|| {
         r.event("nothing_to_reopen", 0)?;
+        // The panes were kept, their chats are gone.
+        assert_eq!(r.event("panes_not_reopened", 0)?["why"], "gone");
         let since = r.call("events", json!({"after": 0}))?;
         assert!(
             !since.to_string().contains("chat_started"),

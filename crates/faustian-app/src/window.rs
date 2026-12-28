@@ -1424,6 +1424,13 @@ impl AppWindow {
                     }
                 }
             }
+            // Why no panes came back, before the last chat or nothing_to_reopen.
+            FromHub::NoPanes { why } => {
+                report(
+                    "panes_not_reopened",
+                    json!({"ms": ms(self.started), "why": why}),
+                );
+            }
             FromHub::Kept { chats, layout } => {
                 report(
                     "panes_kept",

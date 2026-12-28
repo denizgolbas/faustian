@@ -10,6 +10,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kept {
@@ -28,20 +30,74 @@ pub fn path(root: &Path) -> PathBuf {
     root.join("app").join("panes.json")
 }
 
-/// Keeps `kept` (a temporary file, then a rename: a crash leaves the old one or the new one).
+/// Keeps `kept` ([`write`]).
 pub fn save(root: &Path, kept: &Kept) -> std::io::Result<()> {
-    let file = path(root);
+    write(
+        &path(root),
+        &serde_json::to_vec(kept).expect("plain strings"),
+    )
+}
+
+/// Writes one of the app's own files: `bytes` into a temporary file beside it, then a rename,
+/// so a crash leaves the old file or the new one. Each write has a temporary file of its own
+/// (`<name>.<pid>.<n>.tmp`): two at the same time do not write into one, or rename it from under
+/// each other (the one renamed second then failed), and the app's writes go one at a time
+/// (Windows may refuse a rename onto a file another rename is replacing). The rename that comes
+/// last is the one on disk. A temporary file that is left (a failed write) is taken away.
+pub fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    static ONE: Mutex<()> = Mutex::new(());
     let dir = file.parent().expect("the file has a folder");
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("panes.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(kept).expect("plain strings"))?;
-    std::fs::rename(&tmp, &file)
+    let mut name = file.file_name().expect("a file name").to_owned();
+    name.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let tmp = dir.join(name);
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let done = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, file));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// The kept panes, if there is a readable file. One that cannot be read is moved aside to
 /// `panes.json.bak` ([`read`]), and the app starts as if there were none.
 pub fn load(root: &Path) -> Option<Kept> {
+    loaded(root).ok()
+}
+
+/// [`load`], or why there are none.
+pub fn loaded(root: &Path) -> Result<Kept, Unread> {
     read(&path(root))
+}
+
+/// Why one of the app's own files gave nothing ([`read`]): said without its path or what is in
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unread {
+    /// No file: nothing kept yet.
+    Missing,
+    /// The system would not give it.
+    Unreadable,
+    /// Its bytes do not read as what it keeps: moved aside.
+    Broken,
+}
+
+impl Unread {
+    /// Its word in the app's events.
+    pub fn word(self) -> &'static str {
+        match self {
+            Unread::Missing => "missing",
+            Unread::Unreadable => "unreadable",
+            Unread::Broken => "broken",
+        }
+    }
 }
 
 /// What one of the app's own files keeps (`app/panes.json`, `app/window.json`,
@@ -50,17 +106,18 @@ pub fn load(root: &Path) -> Option<Kept> {
 /// app starts clean for that part and writes the file anew when it next keeps it. There is no
 /// last good copy to go back to. A file that is not there, or that the system will not give,
 /// is none and stays where it is.
-pub fn read<T: DeserializeOwned>(file: &Path) -> Option<T> {
-    let bytes = std::fs::read(file).ok()?;
-    match serde_json::from_slice(&bytes) {
-        Ok(kept) => Some(kept),
-        Err(_) => {
-            let mut bak = file.as_os_str().to_owned();
-            bak.push(".bak");
-            let _ = std::fs::rename(file, PathBuf::from(bak));
-            None
-        }
-    }
+pub fn read<T: DeserializeOwned>(file: &Path) -> Result<T, Unread> {
+    let bytes = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Unread::Missing),
+        Err(_) => return Err(Unread::Unreadable),
+    };
+    serde_json::from_slice(&bytes).map_err(|_| {
+        let mut bak = file.as_os_str().to_owned();
+        bak.push(".bak");
+        let _ = std::fs::rename(file, PathBuf::from(bak));
+        Unread::Broken
+    })
 }
 
 impl Kept {
@@ -151,9 +208,43 @@ mod tests {
     }
 
     #[test]
+    fn saves_at_the_same_time_each_keep_a_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = |layout: &str, n: usize| Kept {
+            layout: layout.into(),
+            panes: (1..=n)
+                .map(|i| Last {
+                    chat: format!("hub:{i}"),
+                    account: "claude".into(),
+                    folder: "/a".into(),
+                })
+                .collect(),
+            focused: Some(0),
+        };
+        let (grid, stack) = (kept("grid", 2), kept("stack", 3));
+        std::thread::scope(|s| {
+            for k in [&grid, &stack] {
+                let root = dir.path();
+                s.spawn(move || {
+                    for _ in 0..300 {
+                        save(root, k).unwrap();
+                    }
+                });
+            }
+        });
+        let got = load(dir.path()).expect("a whole file");
+        assert!(got == grid || got == stack, "{got:?}");
+        assert!(!dir.path().join("app").join("panes.json.bak").exists());
+    }
+
+    #[test]
     fn a_file_that_cannot_be_read_is_moved_aside() {
         let dir = tempfile::tempdir().unwrap();
+        assert_eq!(loaded(dir.path()), Err(Unread::Missing));
         std::fs::create_dir_all(dir.path().join("app")).unwrap();
+        std::fs::write(path(dir.path()), b"{not json").unwrap();
+        assert_eq!(loaded(dir.path()), Err(Unread::Broken));
+        assert_eq!(loaded(dir.path()), Err(Unread::Missing));
         std::fs::write(path(dir.path()), b"{not json").unwrap();
         assert_eq!(load(dir.path()), None);
         assert!(!path(dir.path()).exists());

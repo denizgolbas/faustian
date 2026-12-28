@@ -18,20 +18,18 @@ pub fn path(root: &Path) -> PathBuf {
     root.join("app").join("last-chat.json")
 }
 
-/// Keeps `last` (a temporary file, then a rename: a crash leaves the old one or the new one).
+/// Keeps `last` ([`crate::kept::write`]).
 pub fn save(root: &Path, last: &Last) -> std::io::Result<()> {
-    let file = path(root);
-    let dir = file.parent().expect("the file has a folder");
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("last-chat.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(last).expect("plain strings"))?;
-    std::fs::rename(&tmp, &file)
+    crate::kept::write(
+        &path(root),
+        &serde_json::to_vec(last).expect("plain strings"),
+    )
 }
 
 /// The kept last chat, if there is a readable one. One that cannot be read is moved aside to
 /// `last-chat.json.bak` ([`crate::kept::read`]): no chat is opened again.
 pub fn load(root: &Path) -> Option<Last> {
-    crate::kept::read(&path(root))
+    crate::kept::read(&path(root)).ok()
 }
 
 impl Last {

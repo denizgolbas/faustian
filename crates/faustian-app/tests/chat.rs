@@ -136,6 +136,12 @@ fn a_first_start_has_nothing_to_open_again() {
         ev.iter().any(|e| e["event"] == "nothing_to_reopen"),
         "{ev:?}"
     );
+    // No panes kept yet.
+    assert!(
+        ev.iter()
+            .any(|e| e["event"] == "panes_not_reopened" && e["why"] == "missing"),
+        "{ev:?}"
+    );
 }
 
 /// While the hub still has the last chat (another client keeps it running), the next start
