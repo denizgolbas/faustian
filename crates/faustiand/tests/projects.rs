@@ -4608,13 +4608,40 @@ async fn an_items_agent_that_says_done_closes_its_chat_as_the_switch_says() {
     stop(c, &root).await;
 }
 
+/// `op` `item.answer` with `args` on a team connection opened with `token`, as `faustiand mcp`
+/// opens one: the hub's answer to it.
+#[cfg(unix)]
+async fn team_answer(root: &Root, token: &str, args: Value) -> Value {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let address = faustiand::team::address(root.path(), &root.address());
+    let io = faustian_link::transport::Target::from(address)
+        .dial()
+        .await
+        .unwrap()
+        .io;
+    let (r, mut w) = tokio::io::split(io);
+    let mut r = tokio::io::BufReader::new(r);
+    w.write_all(format!("{}\n", json!({"token": token})).as_bytes())
+        .await
+        .unwrap();
+    let mut hello = String::new();
+    r.read_line(&mut hello).await.unwrap();
+    let call = json!({"id": 1, "op": "item.answer", "args": args});
+    w.write_all(format!("{call}\n").as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    r.read_line(&mut answer).await.unwrap();
+    serde_json::from_str(&answer).unwrap_or_else(|e| panic!("{e}: {hello} {answer}"))
+}
+
 /// The user answers the question an item's agent asked (`ITEM: ask:`), as v2's `item.answer`
 /// takes it: the item's question is gone from its runtime and its log says it was answered;
 /// the answer goes to the item's last worker chat once, as Faustian's message labelled
 /// `▣ <the item's title>`, and the answer says where (`sent`). An item with no worker chat
 /// sends nothing (`sent: null`); its question is answered all the same. An empty answer is
 /// refused and the question stays open. The item's agent never answers its own question: no
-/// tool of its answers one, nor an `ITEM:` line (v2: "only the user answers").
+/// tool of its answers one, nor an `ITEM:` line, and the hub refuses `item.answer` to anyone
+/// but the user (its team connection, an MCP connection) in v2's words, "not allowed: only the
+/// user answers".
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
@@ -4680,6 +4707,56 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
         assert!(op.is_some_and(|o| o.name != "item.answer"), "{name}");
     }
     agent_says(&c, &chat, "Myself.\nITEM: answer: Blue.").await;
+    assert_eq!(question("m0n1p2")["text"], "Which colour?");
+    assert_eq!(last_log("m0n1p2"), asked);
+    // Nor by a way in added later: the hub refuses `item.answer` to anyone but the user, in
+    // v2's words: on its own team connection (its token, as the stand-in wrote its MCP servers
+    // in its worktree), and on the hub's socket as an MCP connection.
+    let token = {
+        let servers: Value = serde_json::from_str(
+            &std::fs::read_to_string(Path::new(started["cwd"].as_str().unwrap()).join("mcp.json"))
+                .unwrap(),
+        )
+        .unwrap();
+        servers[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "FAUSTIAN_TEAM_TOKEN")
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    let team = team_answer(&root, &token, json!({"item": "m0n1p2", "answer": "Blue."})).await;
+    assert_eq!(
+        (&team["error"]["code"], &team["error"]["message"]),
+        (
+            &json!("item_answer_user_only"),
+            &json!("not allowed: only the user answers")
+        ),
+        "{team}"
+    );
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Mcp;
+    let mcp = HubClient::connect(o).await.unwrap();
+    match mcp
+        .call_raw("item.answer", json!({"item": "m0n1p2", "answer": "Blue."}))
+        .await
+    {
+        Err(LinkError::Hub {
+            message,
+            detail: Some(d),
+            ..
+        }) => assert_eq!(
+            (d["code"].as_str(), message.as_str()),
+            (
+                Some("item_answer_user_only"),
+                "not allowed: only the user answers"
+            )
+        ),
+        other => panic!("an MCP connection answered: {other:?}"),
+    }
+    mcp.close().await;
     assert_eq!(question("m0n1p2")["text"], "Which colour?");
     assert_eq!(last_log("m0n1p2"), asked);
 

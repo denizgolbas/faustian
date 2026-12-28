@@ -70,6 +70,13 @@ impl Hub {
                 "grants": c.grants});
             return conn.reply(call.id, Ok(r));
         }
+        // Only the user's ([`crate::mcp::user_only`]), in v2's words.
+        if let Some((code, why)) = crate::mcp::user_only(op) {
+            return conn.reply(
+                call.id,
+                Err(refused(&Notice::new(code, json!({"op": op}), why))),
+            );
+        }
         if !op.starts_with("team.") {
             let why = format!(
                 "not allowed: {op} is not open to an outside client (FAUSTIAN_TOKEN); it calls \
