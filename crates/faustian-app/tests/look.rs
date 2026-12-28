@@ -930,8 +930,12 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
             "1",
         )?;
 
-        // The chat island's place as the driver has it: none while it is hidden.
+        // The chat island's place as the driver has it: none while it is hidden (the driver
+        // says so, `island.hidden`, and draws no picture of it then).
         let chat_place = || -> Result<Option<Value>, String> {
+            if l.call("island.hidden", json!({"island": "chat"}))? == true {
+                return Ok(None);
+            }
             let got = l.call(
                 "island.snapshot",
                 json!({"island": "chat", "path": l.dir.join("rail-chat.png"), "timeout_ms": 20000}),
@@ -998,6 +1002,7 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
         l.in_shell("#root > .ajan section.panel.chat", "")?;
         let now = page()?;
         assert_eq!((&now[0], &now[2]), (&json!(1), &json!("chat")), "{now}");
+        l.shown()?;
         assert!(chat_place()?.is_some(), "the chat is not shown on Ajanlar");
 
         // İnceleme: the chat's changed file.
@@ -1049,6 +1054,7 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
         // Back to Ajanlar: the chat in its place again.
         let after = go("chat")?;
         l.event("chat_slot", after)?;
+        l.shown()?;
         assert!(chat_place()?.is_some(), "the chat is not shown again");
         Ok(())
     })();
