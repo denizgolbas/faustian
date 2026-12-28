@@ -779,8 +779,9 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
 /// A terminal opened beside another (`term.open` `beside`: the drawer's split) shares its tab:
 /// `term.list` gives both the same group, the first one's id; one opened on its own is its own
 /// group. Beside a terminal that is not there is NOT_FOUND, and nothing
-/// starts. The group stays when the first one closes, and a third beside the second joins it
-/// (the app shows at most two; the hub does not count). Each runs its own program.
+/// starts. When the first one closes the second is left alone in the group, a tab of its own
+/// again (no other row has its group), and a third beside it joins it. Each runs its own
+/// program.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_terminal_opened_beside_another_shares_its_group() {
     let dir = scratch();
@@ -842,10 +843,18 @@ async fn a_terminal_opened_beside_another_shares_its_group() {
     }
     assert_eq!(groups().await.len(), 3, "nothing started");
 
-    // The first closes: the second keeps the group, and a third beside it joins.
+    // The first closes: the second is alone in its group, a tab of its own.
     app.call_raw("term.close", json!({"term": first}))
         .await
         .unwrap();
+    let now = groups().await;
+    let g = group_of(&now, &second).unwrap();
+    assert_eq!(
+        now.iter().filter(|(_, other, _)| *other == g).count(),
+        1,
+        "the second alone: {now:?}"
+    );
+    // A third beside it joins it.
     let third = id(app
         .call_raw("term.open", open(Some(&second)))
         .await

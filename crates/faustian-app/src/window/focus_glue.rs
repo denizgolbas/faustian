@@ -459,13 +459,33 @@ impl AppWindow {
             }
             // The chat shown before beside the one shown now, or no longer (with the next
             // tick: opening an island wants the window's context).
-            Some(AppAction::Split) => self.split_wanted = true,
+            // In the terminal it splits the terminal (its page asks for the second one).
+            Some(AppAction::Split) => {
+                if self.focus_state.focus.term_owns()
+                    && let Some(t) = &self.term
+                {
+                    let split = Envelope::event("term.split", Some(json!({})));
+                    t.page.island.post(&split.to_page_script());
+                } else {
+                    self.split_wanted = true;
+                }
+            }
             // The terminal drawer opens or closes (with the next tick: making its island
             // wants the window's context).
             Some(AppAction::ToggleDrawer) => self.drawer_wanted = true,
             // With the window split, the next pane's (or the one before's) chat is shown where
             // it is: the keyboard and the orange edge go to it, the panes stay.
-            Some(AppAction::OtherPane { back }) => self.focus_pane(back),
+            // In a split terminal, its other side gets the keyboard instead.
+            Some(AppAction::OtherPane { back }) => {
+                if self.focus_state.focus.term_owns()
+                    && let Some(t) = self.term.as_ref().filter(|t| t.split)
+                {
+                    let other = Envelope::event("term.other", Some(json!({})));
+                    t.page.island.post(&other.to_page_script());
+                } else {
+                    self.focus_pane(back);
+                }
+            }
             // The panes' layout: a grid, a stack, one in focus.
             Some(AppAction::Layout(layout)) => self.set_layout(layout),
             // Carried out with the next tick, like what a page asks for.
