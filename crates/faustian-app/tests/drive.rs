@@ -9040,6 +9040,18 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
         // and the hub's notice has `…\team\birinci`.
         let first_dir = s.dir.path().join("team").join("birinci");
         let second_dir = s.dir.path().join("team").join("ikinci");
+        // What the page did between the notices being drawn and read (told when they were not
+        // clear at once): its size and state changes, and where the chat's place was at each.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "window.__madeSeen = []; \
+                const at = (e) => { const s = document.querySelector('#root .ajan .slot'); \
+                  const r = s && s.getBoundingClientRect(); \
+                  if (__madeSeen.length < 40) __madeSeen.push([e, Math.round(performance.now()), innerWidth, \
+                    r ? [Math.round(r.left), Math.round(r.right)] : null]); }; \
+                addEventListener('resize', () => at('resize')); \
+                addEventListener('faustian-state', () => at('state')); return true;"}),
+        )?;
         let first = create(&first_dir, "Birinci iş")?;
         let second = create(&second_dir, "İkinci iş")?;
         assert!(!first.is_empty() && !second.is_empty() && first != second);
@@ -9108,7 +9120,21 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
                 format!("the notices over the chat: {seen:?}: {e}")
             })
         };
-        clear()?;
+        const PLACES: &str = "const b = document.querySelector('body > .fa-made'); \
+            const s = document.querySelector('#root .ajan .slot'); \
+            const f = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }; \
+            return {t: Math.round(performance.now()), width: innerWidth, chat: f(s), notices: f(b), \
+              style: [b.style.left, b.style.right, b.style.width], seen: window.__madeSeen};";
+        let at_once = r.call("island.eval", json!({"island": "shell", "js": CLEAR}))?;
+        if at_once != json!([true, true, true]) {
+            let first = r.call("island.eval", json!({"island": "shell", "js": PLACES}));
+            let waited = clear();
+            let then = r.call("island.eval", json!({"island": "shell", "js": PLACES}));
+            eprintln!(
+                "the notices were not clear of the chat at once: {at_once} {first:?}; then {then:?}"
+            );
+            waited?;
+        }
         if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
