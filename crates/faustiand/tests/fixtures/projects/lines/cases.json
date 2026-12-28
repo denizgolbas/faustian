@@ -11,5 +11,11 @@
   {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "Shown there now.\n\nITEM: review: Look at the form.\n\n"}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]},
   {"op": "turn.end", "as": {"session": "s-r1", "chat": "k-r1"}, "args": {"reply": "Looked.\nITEM: done: The reviewer says done.\nITEM: review:\nITEM: ask: Is this right?\nITEM: flag: +checked"}, "file": "r1ag00", "paths": ["repo/.faustian/project/items/r1ag00.log.jsonl"]},
   {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "One thing first.\nITEM: ask: Which file should it read?"}, "paths": ["home/.faustian/projects/agnt01/runtime.json"]},
-  {"op": "item.answer", "args": {"item": "e1ag00", "answer": "The CSV."}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]}
+  {"op": "item.answer", "args": {"item": "e1ag00", "answer": "The CSV."}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-r1", "chat": "k-r1"}, "args": {"reply": "Looked again.\nITEM: finding: high src/import.rs:12 Drops the last row.\nITEM: verdict: accept: Fine otherwise."}, "file": "r1ag00", "paths": ["repo/.faustian/project/items/r1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Mine.\nITEM: finding: low a.js:1 Not mine to judge."}, "paths": ["repo/.faustian/project/items/w1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-v1", "chat": "k-v1"}, "args": {"reply": "Two notes.\nITEM: finding: medium src/a.rs:3 Unclear name.\nITEM: finding: odd b.rs Odd severity, no line."}, "file": "v1ag00", "paths": ["repo/.faustian/project/items/v1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-v1", "chat": "k-v1"}, "args": {"reply": "No.\nITEM: verdict: reopen"}, "file": "v1ag00", "paths": ["repo/.faustian/project/items/v1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-v1", "chat": "k-v1"}, "args": {"reply": "Back to you.\nITEM: finding: high src/a.rs:7 Off by one.\nITEM: verdict: reopen"}, "file": "v1ag00", "paths": ["repo/.faustian/project/items/v1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-v1", "chat": "k-v1"}, "args": {"reply": "Good now.\nITEM: verdict: reopen: Not yet.\nITEM: verdict: accept: Well done."}, "file": "v1ag00", "paths": ["repo/.faustian/project/items/v1ag00.log.jsonl"]}
 ]

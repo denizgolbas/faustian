@@ -48,6 +48,19 @@
       "question": null,
       "queued": false,
       "auto": false
+    },
+    "v1ag00": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "",
+      "base": "",
+      "chats": [
+        {"sessionId": "s-v2", "account": "example-account", "nickname": "Builder", "role": "worker", "started": "2026-12-27T09:00:00Z", "ended": null, "chat": "k-v2"},
+        {"sessionId": "s-v1", "account": "example-account", "nickname": "Judge", "role": "reviewer", "started": "2026-12-27T10:00:00Z", "ended": null, "chat": "k-v1", "mayAccept": true}
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
     }
   }
 }

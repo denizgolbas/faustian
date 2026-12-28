@@ -79,13 +79,24 @@ async function turnEnded(svc, as, reply) {
   const base = { project: b.p.id, item: b.it.id };
   const { actions, problems } = protocol.itemLines(reply);
   for (const problem of problems) { notice(`Work item: not read: ${problem}`); }
+  const findings = [];
+  let verdict = null;
   for (const a of actions) {
     let r = { ok: true };
     if (a.kind === 'done') { r = await call('item.setStatus', { ...base, status: 'done', summary: a.text }); }
     else if (a.kind === 'review') { r = await call('item.requestReview', { ...base, note: a.text }); }
     else if (a.kind === 'ask') { r = await call('item.ask', { ...base, question: a.text }); }
     else if (a.kind === 'flag') { r = await call('item.flags', { ...base, add: a.add, remove: a.remove }); }
+    else if (a.kind === 'finding') { findings.push({ severity: a.severity, file: a.file, line: a.line, text: a.text }); }
+    else if (a.kind === 'verdict') { verdict = a; }
     if (!r.ok) { notice(`Work item: ${r.error}`); }
+  }
+  // i18n.js's wiVerdictApplied (with wiStatus), wiVerdictRecommended and wiFindingsLogged.
+  if (findings.length || verdict) {
+    const r = await call('review.submit', { ...base, findings, verdict: verdict ? verdict.verdict : undefined, comment: verdict ? verdict.comment : undefined });
+    const word = { accepted: 'Accepted', reopened: 'Reopened' };
+    if (!r.ok) { notice(`Work item: ${r.error}`); }
+    else { notice(r.data.applied ? `Review applied: ${word[r.data.status] || r.data.status}.` : r.data.recommendation ? `Review recorded; the verdict "${r.data.recommendation}" is a recommendation for the user.` : `${findings.length} findings recorded.`); }
   }
   if (b.chat.role === 'worker' && b.it.status === 'reopened' && !actions.some((a) => a.kind === 'done' || a.kind === 'review')) {
     await call('item.setStatus', { ...base, status: 'running' });

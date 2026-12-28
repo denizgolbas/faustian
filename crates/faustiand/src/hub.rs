@@ -2590,20 +2590,24 @@ impl Hub {
         } else {
             edit::text(args.get("comment"), 10000)
         };
-        self.tell_worker(
-            args,
-            &comment,
-            |last| {
-                // v2's label: `Review → <the chat's nickname>`.
-                let nickname = if last.nickname.is_empty() {
-                    "agent"
-                } else {
-                    &last.nickname
-                };
-                format!("Review → {nickname}")
-            },
-            answer,
-        )
+        self.tell_worker(args, &comment, review_label, answer)
+    }
+
+    /// A reviewer's verdict reopened item `item` of `project` (its `ITEM: verdict:` line, v2's
+    /// `review.submit` deliver): `comment` goes to the item's last worker chat as
+    /// [`Hub::tell_reopened`] sends it. `folders`: where the hub looks for the project.
+    pub(super) fn tell_reviewed(
+        self: &Arc<Self>,
+        project: &str,
+        item: &str,
+        comment: &str,
+        folders: &[String],
+    ) {
+        let mut args = Map::new();
+        args.insert("project".into(), json!(project));
+        args.insert("item".into(), json!(item));
+        args.insert("folders".into(), json!(folders));
+        self.tell_worker(&args, comment, review_label, json!({}));
     }
 
     /// v2's `item.answer` delivered: the answer goes to the item's last worker chat, as
@@ -4999,6 +5003,16 @@ impl Hub {
         }
         Ok(json!({"sub": sub}))
     }
+}
+
+/// v2's label of a review's comment sent to an item's agent: `Review → <the chat's nickname>`.
+fn review_label(last: &crate::projects::start::Last) -> String {
+    let nickname = if last.nickname.is_empty() {
+        "agent"
+    } else {
+        &last.nickname
+    };
+    format!("Review → {nickname}")
 }
 
 /// `whoami` on the hub's own socket: who is calling and what it may do, as v2 said it. Only

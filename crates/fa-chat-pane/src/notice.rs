@@ -907,6 +907,21 @@ pub fn words_at(
         // (their inner words are the hub's, in English, as v2 gives them).
         "item_line_not_read" => format!("İş: okunamadı: {}", s("problem")?),
         "item_line_refused" => format!("İş: {}", s("error")?),
+        // A reviewer's findings and verdict, sent together: v2's `wiVerdictApplied` (with
+        // `wiStatus`'s word), `wiVerdictRecommended` and `wiFindingsLogged`.
+        "item_review_applied" => format!(
+            "İnceleme uygulandı: {}.",
+            match s("status")? {
+                "accepted" => "Kabul edildi",
+                "reopened" => "Geri gönderildi",
+                _ => return None,
+            }
+        ),
+        "item_review_recommended" => format!(
+            "İnceleme kaydedildi; \"{}\" kararı kullanıcı için bir öneri.",
+            s("verdict")?
+        ),
+        "item_findings_logged" => format!("{} bulgu kaydedildi.", args["count"].as_u64()?),
         // A card no one answered in time: its notice (the card's own line is
         // [`reach_closed_in`]'s).
         "reach_timeout" => format!("Cevap verilmedi; {} bu sohbete ulaşamadı.", s("fromName")?),
@@ -1918,6 +1933,34 @@ mod tests {
         // English is the hub's own line (v2's "Work item: …"); so is one with its arg missing.
         assert_eq!(words_in(Lang::En, "item_line_refused", &error), None);
         assert_eq!(words_in(Lang::Tr, "item_line_refused", &json!({})), None);
+    }
+
+    /// v2's `wiVerdictApplied`, `wiVerdictRecommended` and `wiFindingsLogged` in Turkish.
+    #[test]
+    fn a_reviewers_findings_and_verdict_are_said_in_turkish_as_v2_says_them() {
+        let said = |code: &str, args: Value| words_in(Lang::Tr, code, &args);
+        assert_eq!(
+            said("item_review_applied", json!({"status": "accepted"})).as_deref(),
+            Some("İnceleme uygulandı: Kabul edildi.")
+        );
+        assert_eq!(
+            said("item_review_applied", json!({"status": "reopened"})).as_deref(),
+            Some("İnceleme uygulandı: Geri gönderildi.")
+        );
+        assert_eq!(
+            said("item_review_recommended", json!({"verdict": "accept"})).as_deref(),
+            Some("İnceleme kaydedildi; \"accept\" kararı kullanıcı için bir öneri.")
+        );
+        assert_eq!(
+            said("item_findings_logged", json!({"count": 2})).as_deref(),
+            Some("2 bulgu kaydedildi.")
+        );
+        // A status it has no word for, or English, is the hub's own line.
+        assert_eq!(said("item_review_applied", json!({"status": "done"})), None);
+        assert_eq!(
+            words_in(Lang::En, "item_findings_logged", &json!({"count": 2})),
+            None
+        );
     }
 
     #[test]

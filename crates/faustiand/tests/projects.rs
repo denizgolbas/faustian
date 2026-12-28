@@ -3199,7 +3199,7 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
 /// running again once its agent answered. The same notices, files, logs and runtime as v2's.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_agent_acts_with_its_replys_item_lines_as_v2_reads_them() {
-    answers_as_v2(&fixture().join("lines"), 13).await;
+    answers_as_v2(&fixture().join("lines"), 19).await;
 }
 
 /// A hub whose cards wait `seconds` for the user's answer.
@@ -4606,6 +4606,102 @@ async fn an_items_agent_that_says_done_closes_its_chat_as_the_switch_says() {
         "closed while the setting was off"
     );
     stop(c, &root).await;
+}
+
+/// A reviewer ends its reply with its findings and verdict (`ITEM: finding:`, `ITEM: verdict:`),
+/// sent together as v2's window sends them (`review.submit`): one that may accept applies its
+/// reopen, says so in its chat (`item_review_applied`), and the comment goes to the item's last
+/// worker chat as Faustian's message labelled `Review → <the worker's nickname>`, as a reopen
+/// the user makes does. The worker takes it up: the item is running again.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewers_verdict_reopens_its_item_and_its_comment_goes_to_the_worker() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &a, "You are working on item 3.2").await;
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    let review = c
+        .call_raw(
+            "review.start",
+            json!({"item": "m0n1p2", "account": "claude", "mayAccept": true}),
+        )
+        .await
+        .unwrap();
+    let r = review["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &r, review["prompt"].as_str().unwrap()).await;
+    assert_eq!(status_and_result(&c, "m0n1p2").await.0, "toReview");
+
+    agent_says(
+        &c,
+        &r,
+        "Not yet.\nITEM: finding: high src/a.rs:7 Off by one.\nITEM: verdict: reopen: Show the error.",
+    )
+    .await;
+    let said = notices(&c, &r, "item_review_applied").await;
+    assert_eq!(
+        (&said[0]["args"], &said[0]["text"]),
+        (
+            &json!({"status": "reopened"}),
+            &json!("Review applied: Reopened.")
+        )
+    );
+    // The worker is told, and takes it up.
+    agent_answers(&c, &a, "Show the error.").await;
+    until_status(&c, "m0n1p2", "running").await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": a, "tail": 50}))
+        .await
+        .unwrap();
+    let told: Vec<(Value, Value)> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user" && i["text"] == "Show the error.")
+        .map(|i| (i["text"].clone(), i["label"].clone()))
+        .collect();
+    let label = format!("Review → {}", started["nickname"].as_str().unwrap());
+    assert_eq!(told, [(json!("Show the error."), json!(label))]);
+    stop(c, &root).await;
+    let log: Vec<Value> = std::fs::read_to_string(items.join("m0n1p2.log.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let reviewed = log.iter().rfind(|e| e["kind"] == "review").unwrap();
+    assert_eq!(
+        (
+            &reviewed["verdict"],
+            &reviewed["comment"],
+            &reviewed["applied"]
+        ),
+        (&json!("reopen"), &json!("Show the error."), &json!(true))
+    );
+    assert_eq!(
+        reviewed["findings"],
+        json!([{"severity": "high", "file": "src/a.rs", "line": 7, "text": "Off by one."}])
+    );
 }
 
 /// `op` `item.answer` with `args` on a team connection opened with `token`, as `faustiand mcp`
