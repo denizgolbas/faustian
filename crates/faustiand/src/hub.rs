@@ -196,6 +196,10 @@ struct Session {
     self_turn_started_at: Option<i64>,
     /// The MCP servers its session was given (ACP `mcpServers`): they may run under its agent.
     mcp_given: Vec<Value>,
+    /// Messages being steered into the running turn ([`Hub::steer_in`]), by their tag, with
+    /// their place in the queue: the agent's answer ([`AgentEvent::Steered`]) shows one or puts
+    /// it back.
+    steering: HashMap<u64, (Waiting, usize)>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -397,6 +401,7 @@ impl Session {
             self_turn_at: None,
             self_turn_started_at: None,
             mcp_given: Vec::new(),
+            steering: HashMap::new(),
         }
     }
 }
@@ -414,6 +419,8 @@ pub struct Hub {
     chats: Mutex<BTreeMap<String, Entry>>,
     next_chat: AtomicU64,
     next_sub: AtomicU64,
+    /// The tag of the next message steered into a turn ([`Hub::steer_in`]).
+    next_steer: AtomicU64,
     stop: watch::Sender<bool>,
     me: Weak<Hub>,
     /// `FAUSTIAN_TEST_OPS=1`: the test ops are answered.
@@ -1257,6 +1264,13 @@ fn set_waiting(e: &mut Entry) {
         .set_queued(waiting, held, attachments, steerable, from);
 }
 
+/// A message the agent did not take into its turn waits at `index` again.
+fn put_back(e: &mut Entry, waiting: Waiting, index: usize) {
+    let at = index.min(e.session.queue.len());
+    e.session.queue.insert(at, waiting);
+    set_waiting(e);
+}
+
 /// Whether a message waits that goes by itself (not a held one).
 fn has_waiting(s: &Session) -> bool {
     s.queue.iter().any(|w| !w.held)
@@ -1505,6 +1519,7 @@ impl Hub {
             chats: Mutex::new(BTreeMap::new()),
             next_chat: AtomicU64::new(0),
             next_sub: AtomicU64::new(0),
+            next_steer: AtomicU64::new(0),
             stop,
             me: me.clone(),
             test_ops,
@@ -3670,8 +3685,11 @@ impl Hub {
     }
 
     /// A waiting message into the running turn (`_session/steering`): taken, its user item
-    /// follows what the agent said so far; not (the agent would not, or the turn ended
-    /// meanwhile), it waits at `index` again as before, and goes when the turn is over.
+    /// follows what the agent said so far and comes before what it says after taking it (the
+    /// agent's answer is an event in its order, [`AgentEvent::Steered`]); not (the agent would
+    /// not, or the turn ended meanwhile), it waits at `index` again as before, and goes when the
+    /// turn is over. An answer that never comes (the agent took too long, or ended) leaves the
+    /// message waiting too: it is never lost.
     async fn steer_in(
         self: &Arc<Self>,
         key: &str,
@@ -3680,21 +3698,32 @@ impl Hub {
         index: usize,
         waiting: Waiting,
     ) -> bool {
-        let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &waiting.text)).await;
+        let tag = self.next_steer.fetch_add(1, Ordering::Relaxed);
+        let text = waiting.text.clone();
+        let asked = self
+            .with_chat(key, |e| {
+                e.session.steering.insert(tag, (waiting, index));
+            })
+            .is_some();
+        if !asked {
+            return false;
+        }
+        let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &text, tag)).await;
         let taken = matches!(steered, Ok(Ok(true)));
-        if taken {
-            self.with_chat(key, |e| {
-                e.chat.close_open();
-                show_waiting(e, &waiting);
-            });
-        } else if self.is_current(key, agent) {
-            self.with_chat(key, |e| {
-                let at = index.min(e.session.queue.len());
-                e.session.queue.insert(at, waiting);
-                set_waiting(e);
-            });
-            // The turn may have ended while the agent was asked.
-            self.next_turn(key);
+        // Still there: no answer came as an event.
+        let left = self
+            .with_chat(key, |e| e.session.steering.remove(&tag))
+            .flatten();
+        if let Some((waiting, index)) = left {
+            if taken {
+                self.with_chat(key, |e| {
+                    e.chat.close_open();
+                    show_waiting(e, &waiting);
+                });
+            } else {
+                self.with_chat(key, |e| put_back(e, waiting, index));
+                self.next_turn(key);
+            }
         }
         taken
     }
@@ -3864,6 +3893,8 @@ impl Hub {
         // Something new said of the account's rate limit: accounts.changed, once the chat is let
         // go (its row reads every chat).
         let rate_new = std::cell::Cell::new(false);
+        // A message the agent did not take into its turn waits again: the turn may be over.
+        let put_back_one = std::cell::Cell::new(false);
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -3905,6 +3936,20 @@ impl Hub {
                             });
                             if let Some(m) = update["messageId"].as_str() {
                                 e.session.task_ids.insert(m.to_string(), to.to_string());
+                            }
+                        }
+                        false
+                    }
+                    // A message steered into the turn: taken, its user item now, before what the
+                    // agent says after it; not, it waits again.
+                    AgentEvent::Steered { tag, injected, .. } => {
+                        if let Some((waiting, index)) = e.session.steering.remove(&tag) {
+                            if injected {
+                                e.chat.close_open();
+                                show_waiting(e, &waiting);
+                            } else {
+                                put_back(e, waiting, index);
+                                put_back_one.set(true);
                             }
                         }
                         false
@@ -4226,6 +4271,8 @@ impl Hub {
         if turn_over {
             self.next_turn(key);
             self.finished_turn(key);
+        } else if put_back_one.get() {
+            self.next_turn(key);
         }
     }
 

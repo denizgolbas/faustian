@@ -527,10 +527,23 @@ async fn the_users_message_joins_the_running_turn() {
         .await
         .unwrap();
     assert_eq!(r["queued"], false, "{r}");
+    // Its line, then the agent's answer to it: in that order however busy the machine is (the
+    // agent's answer to the steering comes before what it says after taking the message).
+    let at =
+        |p: &Value, kind: &str, has: &str| {
+            p["items"].as_array().unwrap().iter().position(|i| {
+                i["kind"] == kind && i["text"].as_str().is_some_and(|t| t.contains(has))
+            })
+        };
     let page = page_until(&c, &chat, |p| {
-        texts(p).iter().any(|t| t.contains("steered: join me"))
+        at(p, "agent", "steered: join me").is_some() && at(p, "user", "join me").is_some()
     })
     .await;
+    assert!(
+        at(&page, "user", "join me") < at(&page, "agent", "steered: join me"),
+        "{:?}",
+        page["items"]
+    );
     assert_eq!(page["meta"]["state"], "running", "the same turn goes on");
     assert_eq!(page["meta"]["queued"], json!([]));
     assert_eq!(users(&page).iter().filter(|u| *u == "join me").count(), 1);
