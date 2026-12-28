@@ -145,6 +145,19 @@ fn result(echo: &str, tool: &str) -> Value {
         .unwrap()
 }
 
+/// How many wait_reply calls of chat `from` the hub has taken (its log says each as it takes
+/// it, its wait then set).
+fn waits_of(root: &Root, from: &str) -> usize {
+    let from = format!("\"from\":{}", json!(from));
+    std::fs::read_to_string(root.log_file())
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| {
+            l.contains(" team.call ") && l.contains("\"op\":\"team.wait\"") && l.contains(&from)
+        })
+        .count()
+}
+
 fn refused(echo: &str, tool: &str, code: &str) -> bool {
     echo.contains(&format!("[team {tool} refused: {code}: "))
 }
@@ -217,10 +230,20 @@ async fn an_agent_waits_for_an_answer_later_and_another_stops_the_turn_before_it
     // a waits in a later call; the third agent stops b's turn; b then takes a's message, and
     // its answer comes to a's waiting call.
     let waiting = call("wait_reply", json!({"messageId": id, "timeoutSeconds": 60}));
+    let before = waits_of(&root, &a);
     c.call_raw("chat.send", json!({"chat": a, "text": waiting}))
         .await
         .unwrap();
-    page_until(&c, &a, |p| p["meta"]["state"] == "running").await;
+    // Its call waits at the hub before b is stopped: else b may answer first, and the answer
+    // comes to a's chat as a message, with nothing left to wait for (as on a slow machine).
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while waits_of(&root, &a) == before {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("a's wait_reply reaches the hub within 20 s");
     let r = said(&c, &third, &call("stop", json!({"chat": b}))).await;
     assert_eq!(result(&r, "stop")["chat"], json!(b), "{r}");
     let got = answered(&c, &a, &format!("echo: {waiting}")).await;
