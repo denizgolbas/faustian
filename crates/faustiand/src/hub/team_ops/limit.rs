@@ -4,12 +4,14 @@
 //!   from the agent of chat `me`, checked as the owner's are (an unknown key: `limit_unknown
 //!   {key}`; a value out of its range, or arguments it does not take: `limit_refused {key}`, the
 //!   registry's words). A change that leaves the value as it is answers at once and is no line.
-//! - A neutral limit (N) changes at once: a line of the limit history with `who: agent`, `from:
-//!   mcp`, `approval: none`.
+//! - A neutral limit (N) changes at once, and so does a protective or security one made tighter
+//!   (in every part the way [`registry::LOOSE`] says lets less, [`registry::tighter`]): a line of
+//!   the limit history with `who: agent`, `from: mcp`, `approval: none`.
 //! - Every change an agent made (one that changed the value) leaves a line in its own chat, a
 //!   notice `limit_set_by_agent {key, class, old, new, approval: none | card}`; a refused one
 //!   leaves its card as it was decided (`reject_once`, `expired`, `cancelled`).
-//! - A protective (K) or security (G) limit waits for the owner: a card in the agent's own chat,
+//! - A protective (K) or security (G) limit made looser (or changed where no way is tighter)
+//!   waits for the owner: a card in the agent's own chat,
 //!   a permission item (`kind: "permission"`, `code: "set_limit"`, `args: {key, class, old, new,
 //!   fromName}`, its `title` the warning line: the class, the key, the value before and after in
 //!   their units, and for a security limit that only the owner allows it), with `allow`
@@ -20,9 +22,7 @@
 //!   "restart"`), it is refused (`limit_not_allowed {key}`) and nothing is written. Only the app's
 //!   own connection (role `ui`) answers it (`limit_answer_ui_only`).
 //!
-//! Plan/18 lets an agent tighten a protective limit at once; the registry does not say yet which
-//! way each row tightens, so every change of a K or G row takes the card. "The owner wrote it"
-//! (plan/18 §4) comes after.
+//! "The owner wrote it" (plan/18 §4) comes after.
 
 use super::ask::{self, ask_seconds};
 use super::{Answer, Hub};
@@ -73,10 +73,10 @@ fn changed(row: &registry::Row, old: &[i64], new: &[i64], approval: &str) -> Not
         crate::limits::shown(row.key, old),
         crate::limits::shown(row.key, new),
     );
-    let how = if approval == "card" {
-        "the user allowed it on its card"
-    } else {
-        "a neutral limit, changed at once"
+    let how = match (approval, row.class) {
+        ("card", _) => "the user allowed it on its card",
+        (_, Class::Neutral) => "a neutral limit, changed at once",
+        _ => "a tighter value, changed at once",
     };
     Notice::new(
         "limit_set_by_agent",
@@ -128,7 +128,7 @@ impl Hub {
                 .map_err(|e| notice(row.key, e))?;
             (limits.kept(row.key), next.kept(row.key))
         };
-        if old == new || row.class == Class::Neutral {
+        if old == new || row.class == Class::Neutral || registry::tighter(row.key, &old, &new) {
             return self.agent_changes(me, row, args, "none").map(Answer::Now);
         }
         let (rx, id) = {
