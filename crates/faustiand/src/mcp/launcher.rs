@@ -20,6 +20,18 @@ pub fn path(root: &Path) -> PathBuf {
     root.join("bin").join(NAME)
 }
 
+/// What a client runs for the data root `root`: the command, or on Windows `cmd /c` with it (most
+/// clients there cannot start a batch file on their own; v2's `run()`). The settings to paste
+/// are made of these.
+pub fn run_of(root: &Path) -> (String, Vec<String>) {
+    let at = path(root).to_string_lossy().into_owned();
+    if cfg!(windows) {
+        ("cmd".into(), vec!["/c".into(), at])
+    } else {
+        (at, vec![])
+    }
+}
+
 /// What the command says above its call (v2's words).
 const ABOUT: [&str; 3] = [
     "The Faustian MCP server, for MCP clients outside Faustian. Faustian writes this file each time",

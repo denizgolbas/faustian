@@ -608,7 +608,7 @@
       "cli": {
         "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
       },
-      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
       "args": {
         "type": "object",
         "properties": {
@@ -662,12 +662,25 @@
           },
           "token": {
             "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "What the client runs: the command Faustian writes at each start (R/bin/faustian-mcp), or cmd on Windows."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its arguments: none, or on Windows /c and the command (R/bin/faustian-mcp.cmd)."
           }
         },
         "required": [
           "id",
           "name",
-          "token"
+          "token",
+          "command",
+          "args"
         ]
       }
     },

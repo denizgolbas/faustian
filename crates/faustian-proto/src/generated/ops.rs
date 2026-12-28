@@ -260,6 +260,10 @@ pub struct McpClientsAddData {
     pub id: String,
     pub name: String,
     pub token: String,
+    /// What the client runs: the command Faustian writes at each start (R/bin/faustian-mcp), or cmd on Windows.
+    pub command: String,
+    /// Its arguments: none, or on Windows /c and the command (R/bin/faustian-mcp.cmd).
+    pub args: Vec<String>,
 }
 
 /// `mcpClients.update` arguments.
@@ -3931,7 +3935,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
             ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },

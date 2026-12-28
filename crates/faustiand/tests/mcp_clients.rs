@@ -491,6 +491,21 @@ async fn the_app_connects_changes_and_removes_an_outside_client() {
         "a new token"
     );
     assert_eq!(added["name"], "Desk");
+    // What it runs, for the settings the user pastes: the command the hub writes.
+    let command = root.path().join("bin").join(if cfg!(windows) {
+        "faustian-mcp.cmd"
+    } else {
+        "faustian-mcp"
+    });
+    let run: Vec<Value> = if cfg!(windows) {
+        vec![json!("cmd"), json!("/c"), json!(command.to_string_lossy())]
+    } else {
+        vec![json!(command.to_string_lossy())]
+    };
+    let mut said = vec![added["command"].clone()];
+    said.extend(added["args"].as_array().unwrap().iter().cloned());
+    assert_eq!(said, run, "{added}");
+    assert!(command.is_file(), "the command is there to run");
     let file = root.path().join("remote").join("clients.json");
     let kept = std::fs::read_to_string(&file).unwrap();
     assert!(!kept.contains(&token), "only its hash is kept");
