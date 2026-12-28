@@ -2882,6 +2882,60 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
                 )
             }
         }
+        // The item's own settings (its front matter's tool, model, effort, mode, account): each
+        // one not right, what it may be.
+        "item_run_invalid" => {
+            let said: Vec<String> = args["errors"]
+                .as_array()?
+                .iter()
+                .map(|e| {
+                    let value = e["value"].as_str().unwrap_or("").trim();
+                    let allowed: Vec<&str> = e["allowed"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    let name = match e["field"].as_str().unwrap_or("") {
+                        "tool" => "araç",
+                        "effort" => "efor",
+                        "mode" => "mod",
+                        "account" => "hesap",
+                        _ => "model",
+                    };
+                    match (e["field"].as_str(), value) {
+                        (_, "") => format!("{name} yazı olmalı"),
+                        (Some("tool"), v) => format!(
+                            "araç \"{v}\": maddenin ajanı şimdilik yalnız Claude Code ile çalışır"
+                        ),
+                        (Some("account"), v) if allowed.is_empty() => {
+                            format!("hesap \"{v}\" kullanılamaz")
+                        }
+                        (Some("account"), v) => format!(
+                            "hesap \"{v}\" kullanılamaz; olabilecekler: {}",
+                            allowed.join(", ")
+                        ),
+                        (Some("model"), v) => format!(
+                            "model \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
+                             adı (claude-opus-5-5 gibi)",
+                            allowed.join(", ")
+                        ),
+                        (_, v) => format!(
+                            "{name} \"{v}\" bu araçta yok; olabilecekler: {}",
+                            allowed.join(", ")
+                        ),
+                    }
+                })
+                .collect();
+            if said.is_empty() {
+                return None;
+            }
+            format!(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: {}. Maddenin dosyasında \
+                 düzelt ya da sil.",
+                said.join("; ")
+            )
+        }
         "item_worktree_failed" => {
             let t = text.trim();
             if t.is_empty() {
@@ -3729,6 +3783,29 @@ mod tests {
                  ajanı başlatabilirsin."
             )
         );
+        assert_eq!(
+            say(
+                "item_run_invalid",
+                json!({"errors": [
+                    {"field": "tool", "value": "codex", "allowed": ["claude"]},
+                    {"field": "model", "value": "gpt-9", "allowed": ["opus", "haiku"]},
+                    {"field": "effort", "value": "turbo", "allowed": ["low", "high"]},
+                    {"field": "mode", "value": "", "allowed": []},
+                    {"field": "account", "value": "nobody", "allowed": ["claude"]},
+                    {"field": "account", "value": "x", "allowed": []}]}),
+                "model \"gpt-9\" does not fit"
+            )
+            .as_deref(),
+            Some(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: araç \"codex\": \
+                 maddenin ajanı şimdilik yalnız Claude Code ile çalışır; model \"gpt-9\" bu \
+                 araçta yok; olabilecekler: opus, haiku, ya da tam bir model adı \
+                 (claude-opus-5-5 gibi); efor \"turbo\" bu araçta yok; olabilecekler: low, high; \
+                 mod yazı olmalı; hesap \"nobody\" kullanılamaz; olabilecekler: claude; hesap \
+                 \"x\" kullanılamaz. Maddenin dosyasında düzelt ya da sil."
+            )
+        );
+        assert_eq!(say("item_run_invalid", json!({"errors": []}), "x"), None);
         assert_eq!(say("a_new_code", json!({}), "x"), None);
         let known = json!({"code": "item_draft", "args": {}});
         assert_eq!(

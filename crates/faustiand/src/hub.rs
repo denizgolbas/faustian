@@ -2345,7 +2345,7 @@ impl Hub {
         let all = tokio::task::block_in_place(|| {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
         });
-        let accounts = agent::list_accounts(&self.root);
+        let accounts = self.accounts();
         let tool_of = |account: &str| {
             accounts
                 .iter()
@@ -2360,7 +2360,7 @@ impl Hub {
         let account_ok = |account: &str| self.item_account_ok(account);
         // 1. Checked, nothing made. 2. Its worktree and branch, then its chat. 3. Its files.
         // A step that fails takes back the ones before it.
-        let plan = tokio::task::block_in_place(|| start::check(&all, args, account_ok))?;
+        let plan = tokio::task::block_in_place(|| start::check(&all, args, &accounts, account_ok))?;
         let made = tokio::task::block_in_place(|| start::worktree(&plan))?;
         let undo = || {
             if let Some(w) = &made {
@@ -2376,7 +2376,8 @@ impl Hub {
             Some(&started.prompt),
             Some(&started.label),
             Default::default(),
-            Vec::new(),
+            // The item's own model, effort and mode ([`start::run`]).
+            plan.start_with.clone(),
             None,
             |_| {},
         ) {

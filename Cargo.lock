@@ -2069,6 +2069,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "faustian-item-run"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "faustian-link"
 version = "0.0.0"
 dependencies = [
@@ -2189,6 +2198,7 @@ dependencies = [
  "faustian-hub-client",
  "faustian-hub-life",
  "faustian-hub-wire",
+ "faustian-item-run",
  "faustian-link",
  "faustian-proto",
  "faustian-term",
