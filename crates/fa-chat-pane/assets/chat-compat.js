@@ -700,8 +700,9 @@
   B.on("sys.visibility", (env) => {
     if (!env.b || env.b.state !== "freezing") return;
     kept = draftNow();
-    B.send("sys.stateSave", { data: { draft: saved(kept) } });
+    // The pane's copy first: the web view goes once the state came.
     toDisk(kept);
+    B.send("sys.stateSave", { data: { draft: saved(kept) } });
   });
   // The box goes to the host as chat.draft {text} too, which the pane keeps on disk
   // (fa_chat_pane::drafts), so a crash or a quit loses no typing: 1 s after the last change,
@@ -728,7 +729,8 @@
     if (now === kept || (kept === null && !now)) return;
     kept = now;
     B.send("sys.stateSave", { data: { draft: saved(now) } });
-    if (!now) toDisk("");
+    // Empty, or too long for the state (only the pane's copy has it then): to the pane at once.
+    if (!now || !saved(now)) toDisk(now);
     else {
       clearTimeout(diskTimer);
       diskTimer = setTimeout(() => toDisk(draftNow()), DISK_MS);
