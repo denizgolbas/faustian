@@ -68,6 +68,7 @@
       linkBrowser: "Tarayıcıda aç",
       linkCopy: "Adresi kopyala",
       linkCopied: "Adres kopyalandı",
+      linkHint: (k) => `Bağlantıyı aç (${k} + tıkla)`,
       findIn: "Terminalde ara",
       findHint: "Ara: metin ya da /düzenli ifade/",
       matches: (n) => `${n} eşleşme`,
@@ -112,6 +113,7 @@
       linkBrowser: "Open In Browser",
       linkCopy: "Copy Address",
       linkCopied: "Address copied",
+      linkHint: (k) => `Follow link (${k} + click)`,
       findIn: "Search the terminal",
       findHint: "Search: text, or /a regular expression/",
       matches: (n) => `${n} matches`,
@@ -331,12 +333,19 @@
     menu.replaceChildren();
     term.focus();
   }
+  // As in v2's terminal (VS Code's), a link follows only with ⌘ held (Ctrl on Windows and
+  // Linux); a plain click stays the program's or the selection's, and opens nothing.
   function askLink(e, url) {
-    if (e && e.preventDefault) e.preventDefault();
+    if (!e || !(mac ? e.metaKey : e.ctrlKey)) return;
+    if (e.preventDefault) e.preventDefault();
     showMenu(e, url, [
       [W.linkBrowser, () => B.send("link.open", { url, where: "browser" })],
       [W.linkCopy, () => copyAddress(url)],
     ]);
+  }
+  // Pointing at a link says how it follows (the terminal's tooltip, as VS Code's hover does).
+  function linkTip(on) {
+    if (term.element) term.element.title = on ? W.linkHint(mac ? "⌘" : "Ctrl") : "";
   }
   // A menu at the pointer: its title (cut at 60 characters, whole on hover) and [label, pick]s.
   function showMenu(e, heading, picks) {
@@ -439,6 +448,8 @@
       activate: (e, url) => {
         if (webUrl(url)) askLink(e, url);
       },
+      hover: (_e, url) => linkTip(webUrl(url)),
+      leave: () => linkTip(false),
       allowNonHttpProtocols: false,
     },
     theme: THEME,
@@ -543,6 +554,8 @@
           range: { start: { x: sx + 1, y: sy + 1 }, end: { x: ex + ew, y: ey + 1 } },
           text: url,
           activate: (e) => askLink(e, url),
+          hover: () => linkTip(true),
+          leave: () => linkTip(false),
         });
       }
       done(links.length ? links : undefined);
