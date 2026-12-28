@@ -686,30 +686,21 @@
     keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
   });
-  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are. A longer draft is
-  // kept that far (sys.stateSave, chat.draft), and the box says so once it is that long; sending
-  // still sends all of it, up to the hub's chat.draftMax, which refuses a longer one in words.
+  // sys.stateSave is at most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // A longer draft is not cut short there: the frozen page's state then carries none, and the
+  // whole draft comes back from the pane's disk copy (chat.draft, up to chat.draftMax's most),
+  // which the next page gets when its box is empty.
   const DRAFT_MAX = 15000;
-  let cutSaid = false;
-  const sayCut = () => {
-    const input = box();
-    const long = !!input && String(input.value).length > DRAFT_MAX;
-    if (long && !cutSaid && window.faustianAttach) {
-      window.faustianAttach.note((window.STR && window.STR.lang) === "en"
-        ? `Only the first ${DRAFT_MAX} characters of this draft come back if the page opens again; sending sends all of it (at most: setting chat.draftMax).`
-        : `Sayfa yeniden açılırsa bu taslağın yalnız ilk ${DRAFT_MAX} karakteri geri gelir; gönderince tamamı gider (en çok: ayar chat.draftMax).`);
-    }
-    cutSaid = long;
-  };
+  const saved = (text) => (text.length <= DRAFT_MAX ? text : "");
   const box = () => document.getElementById("input");
   const draftNow = () => {
     const input = box();
-    return input ? String(input.value).slice(0, DRAFT_MAX) : "";
+    return input ? String(input.value) : "";
   };
   B.on("sys.visibility", (env) => {
     if (!env.b || env.b.state !== "freezing") return;
     kept = draftNow();
-    B.send("sys.stateSave", { data: { draft: kept } });
+    B.send("sys.stateSave", { data: { draft: saved(kept) } });
     toDisk(kept);
   });
   // The box goes to the host as chat.draft {text} too, which the pane keeps on disk
@@ -723,7 +714,8 @@
     diskTimer = 0;
     if (text === onDisk) return;
     onDisk = text;
-    B.send("chat.draft", { text });
+    // At most chat.draftMax's most (the bridge's chat.draft): no message may be longer.
+    B.send("chat.draft", { text: text.slice(0, 1000000) });
   }
   // The half-typed message is saved as it changes too (typed, sent, put back), not only on a
   // freeze: a page whose web content process ended is loaded again (fa-island-host), and its
@@ -732,11 +724,10 @@
   let kept = null;
   function keepDraft() {
     if (!live) return;
-    sayCut();
     const now = draftNow();
     if (now === kept || (kept === null && !now)) return;
     kept = now;
-    B.send("sys.stateSave", { data: { draft: now } });
+    B.send("sys.stateSave", { data: { draft: saved(now) } });
     if (!now) toDisk("");
     else {
       clearTimeout(diskTimer);

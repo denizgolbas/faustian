@@ -864,8 +864,8 @@ fn the_chat_page_takes_no_dropped_or_pasted_file() {
 }
 
 /// A message longer than the hub's `chat.draftMax` (set here as the user sets it, `limits.set`)
-/// comes back to the box whole, and the box names the limit; a draft longer than the page keeps
-/// across a page opened again (15,000 characters) is said so, not cut short silently.
+/// comes back to the box whole, and the box names the limit; a draft longer than a frozen page's
+/// state carries (15,000 characters, v3's old cut) comes back whole with the page.
 #[test]
 fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_limit() {
     let s = Scratch::new();
@@ -906,20 +906,31 @@ fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_l
             json!({"js": "return document.getElementById('input').value.length;"}),
         )?;
         assert_eq!(back, 10_001, "the whole message back in the box");
-        // Longer than the page keeps: said once it is.
+        // A draft longer than a frozen page's state carries (15,000 characters) comes back
+        // whole when the page is made again: from the pane's copy, not cut short.
         r.call(
             "island.eval",
-            json!({"js": "const i = document.getElementById('input'); i.value = 'b'.repeat(15001); \
+            json!({"js": "const i = document.getElementById('input'); i.value = 'b'.repeat(20001); \
                 i.dispatchEvent(new Event('input')); return true;"}),
         )?;
-        r.call(
+        let after = r.seq()?;
+        r.call("chat.freeze", json!({}))?;
+        let frozen = r.event("chat_frozen", after)?;
+        assert_eq!(frozen["saved"], true, "{frozen}");
+        let after = r.seq()?;
+        r.call("chat.thaw", json!({}))?;
+        r.event("chat_ready", after)?;
+        let back = r.call(
             "island.wait_for",
-            json!({"selector": "#composer .fa-attach .fa-attach-note[role=status]",
-                "text": "Sayfa yeniden açılırsa bu taslağın yalnız ilk 15000 karakteri geri gelir; \
-                    gönderince tamamı gider (en çok: ayar chat.draftMax).",
-                "timeout_ms": 10000}),
-        )
-        .map_err(|e| format!("the box does not say the draft is kept only so far: {e}"))?;
+            json!({"selector": "#log", "timeout_ms": 10000, "until":
+                "const v = document.getElementById('input').value; \
+                 return v.length === 20001 && /^b+$/.test(v) ? 'whole' : null;"}),
+        );
+        let now = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value.length;"}),
+        );
+        assert!(back.is_ok(), "the long draft back whole: {now:?}");
         Ok(())
     })();
     r.end(steps, "quit");
