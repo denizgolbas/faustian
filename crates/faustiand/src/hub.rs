@@ -1680,7 +1680,6 @@ impl Hub {
         );
     }
 
-    /// `test.limit`: sets (or, without `value`, resets) a row of the limit registry's stand-in.
     /// `limits.list {key?}`: the limit registry's rows with their values ([`crate::limits::list`]).
     fn limits_list(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let key = args.get("key").and_then(Value::as_str);
@@ -1695,24 +1694,27 @@ impl Hub {
 
     /// `limits.set {key, value | values | choice}` and `limits.reset {key}` (`reset`): checked
     /// against the key's row (out of its range: refused, the words naming the range), kept in
-    /// the data root ([`crate::limits::save`]), applied at once; the row as `limits.list` says it.
-    /// Not saved: nothing changes.
-    fn limits_set(&self, args: &Map<String, Value>, reset: bool) -> Result<Value, HubError> {
-        use crate::limits::LimitError;
+    /// the data root ([`crate::limits::save`]) with its line of the history, applied at once;
+    /// the row as `limits.list` says it. Not saved: nothing changes.
+    fn limits_set(
+        &self,
+        conn: &Conn,
+        args: &Map<String, Value>,
+        reset: bool,
+    ) -> Result<Value, HubError> {
         let key = args
             .get("key")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("limits.set needs key"))?;
-        let mut limits = self.limits.lock().unwrap();
-        let mut next = limits.clone();
-        let done = if reset {
-            next.reset(key)
-        } else {
+        self.limits_change(conn, key, None, |next| {
+            if reset {
+                return Ok(next.reset(key));
+            }
             let given: Vec<&str> = ["value", "values", "choice"]
                 .into_iter()
                 .filter(|a| args.get(*a).is_some_and(|v| !v.is_null()))
                 .collect();
-            match given.as_slice() {
+            Ok(match given.as_slice() {
                 ["value"] => {
                     let v = args["value"]
                         .as_i64()
@@ -1733,12 +1735,85 @@ impl Hub {
                     next.set_choice(key, word)
                 }
                 _ => return Err(bad("limits.set takes one of value, values or choice")),
-            }
-        };
-        done.map_err(|e| match e {
+            })
+        })
+    }
+
+    /// `limits.history {key?}`: the limit history's lines, oldest first ([`crate::limits::history`]).
+    fn limits_history(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let key = args.get("key").and_then(Value::as_str);
+        if let Some(k) = key
+            && crate::limits::registry::row_of(k).is_none()
+        {
+            return Err(HubError::new(
+                ErrorCode::NotFound,
+                format!("no limit {k:?}"),
+            ));
+        }
+        let limits = self.limits.lock().unwrap();
+        let lines: Vec<Value> = limits
+            .history(key)
+            .map(crate::limits::history::Change::json)
+            .collect();
+        Ok(json!({"changes": lines}))
+    }
+
+    /// `limits.undo {id}`: the limit of the history's line `id` back to its old value, as a set
+    /// of it is (checked, kept, a line of its own that says which line it undid).
+    fn limits_undo(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let id = args
+            .get("id")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| bad("limits.undo needs id"))?;
+        let (key, old) = self
+            .limits
+            .lock()
+            .unwrap()
+            .history(None)
+            .find(|c| c.id == id)
+            .map(|c| (c.key, c.old.clone()))
+            .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no change {id}")))?;
+        self.limits_change(conn, key, Some(id), |next| Ok(next.put(key, old)))
+    }
+
+    /// Changes `key` with `change` on a copy of the values; a change that leaves the value as it
+    /// was is not a line. Kept with its line, then applied; `limits.set {key, reset}` is said
+    /// (never a value).
+    fn limits_change(
+        &self,
+        conn: &Conn,
+        key: &str,
+        undoes: Option<u64>,
+        change: impl FnOnce(
+            &mut crate::limits::MemLimits,
+        ) -> Result<Result<(), crate::limits::LimitError>, HubError>,
+    ) -> Result<Value, HubError> {
+        use crate::limits::{LimitError, history};
+        let mut limits = self.limits.lock().unwrap();
+        let mut next = limits.clone();
+        change(&mut next)?.map_err(|e| match e {
             LimitError::UnknownKey(_) => HubError::new(ErrorCode::NotFound, e.to_string()),
             _ => bad(e.to_string()),
         })?;
+        let (old, new) = (limits.kept(key), next.kept(key));
+        if old != new {
+            let row = crate::limits::registry::row_of(key).expect("a key set is a row's");
+            let role = serde_json::to_value(conn.role()).unwrap_or_default();
+            next.record(history::Change {
+                id: 0,
+                at_ms: u64::try_from(self.now_ms()).unwrap_or_default(),
+                key: row.key,
+                who: "owner",
+                from: role
+                    .as_str()
+                    .and_then(|r| history::word_of(history::FROM, r))
+                    .unwrap_or("client"),
+                approval: "owner",
+                old,
+                new: new.clone(),
+                undoes,
+            });
+        }
         crate::limits::save(&self.root, &next)
             .map_err(|why| HubError::new(ErrorCode::Failed, format!("not kept: {why}")))?;
         *limits = next;
@@ -1746,10 +1821,14 @@ impl Hub {
             .and_then(|mut rows| rows.pop())
             .unwrap_or_default();
         drop(limits);
-        (self.say)("limits.set", json!({"key": key, "reset": reset}));
+        (self.say)(
+            "limits.set",
+            json!({"key": key, "reset": new.is_empty(), "undoes": undoes}),
+        );
         Ok(json!({"limit": row}))
     }
 
+    /// `test.limit`: sets (or, without `value`, resets) a row of the limit registry's stand-in.
     fn test_limit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let key = args
             .get("key")
@@ -4927,8 +5006,10 @@ impl Handler for Hub {
         let r = match call.op.as_str() {
             "whoami" => Ok(whoami(conn)),
             "limits.list" => self.limits_list(&args),
-            "limits.set" => self.limits_set(&args, false),
-            "limits.reset" => self.limits_set(&args, true),
+            "limits.set" => self.limits_set(conn, &args, false),
+            "limits.reset" => self.limits_set(conn, &args, true),
+            "limits.history" => self.limits_history(&args),
+            "limits.undo" => self.limits_undo(conn, &args),
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
                 "version": env!("CARGO_PKG_VERSION"),
