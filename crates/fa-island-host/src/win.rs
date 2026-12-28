@@ -274,6 +274,8 @@ pub struct Web {
     id: usize,
     slot: Rc<Slot>,
     made: Made,
+    /// The GPUI window's HWND: [`Web::unfocus`] gives it the keyboard back.
+    parent: NonZeroIsize,
 }
 
 impl Web {
@@ -317,7 +319,12 @@ impl Web {
                 }
             });
         });
-        Ok(Self { id, slot, made })
+        Ok(Self {
+            id,
+            slot,
+            made,
+            parent,
+        })
     }
 
     /// Whether the web view was made: None while the island thread is still at it, then
@@ -400,13 +407,18 @@ impl Web {
         });
     }
 
-    /// Gives the keyboard back to the GPUI window.
+    /// Gives the keyboard back to the GPUI window, from the window's own thread (the caller's):
+    /// asked on the island thread (`focus_parent`), a window that is not the foreground one
+    /// did not take it (pull request #538). The two threads' input is tied together (a child
+    /// window of another thread), so the window's thread may move the focus off the child.
     pub fn unfocus(&self) {
-        on_view(self.id, |view| {
-            if view.focus_parent().is_err() {
-                errln!("fa-island-host: the window did not take the focus back");
-            }
-        });
+        use windows::Win32::{Foundation::HWND, UI::Input::KeyboardAndMouse::SetFocus};
+        // SAFETY: the GPUI window's own HWND, on the thread that made it; SetFocus takes no
+        // pointer but the handle.
+        let took = unsafe { SetFocus(Some(HWND(self.parent.get() as *mut core::ffi::c_void))) };
+        if took.is_err() {
+            errln!("fa-island-host: the window did not take the focus back");
+        }
     }
 
     /// A picture of the page as WebView2 draws it (`CapturePreview`), as PNG bytes, handed

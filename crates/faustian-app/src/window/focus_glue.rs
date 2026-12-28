@@ -70,11 +70,17 @@ fn focus_view(island: &Island, _root: &FocusHandle, window: &mut Window, cx: &mu
 /// A child window's island: GPUI's focus leaves the stop it was on for the window's root, as
 /// it leaves it on macOS when the island's view takes it. Left on the stop, the next tick took
 /// it for a click on that stop and handed the keyboard straight back (seen on Linux: `focus`
-/// chat, then the account button again). The OS focus is not moved yet (see the module
-/// comment); the page is told where.
+/// chat, then the account button again). On Windows the web view also gets the OS focus
+/// (WebView2's `MoveFocus`, on the island thread), so the keys typed go to the page; a stop
+/// takes it back with [`Island::unfocus`]. Linux: the page is told where (see the module
+/// comment).
 #[cfg(not(target_os = "macos"))]
-fn focus_view(_: &Island, root: &FocusHandle, window: &mut Window, cx: &mut App) {
+fn focus_view(island: &Island, root: &FocusHandle, window: &mut Window, cx: &mut App) {
     window.focus(root, cx);
+    #[cfg(windows)]
+    island.focus();
+    #[cfg(not(windows))]
+    let _ = island;
 }
 
 pub(super) struct FocusState {
@@ -94,6 +100,10 @@ pub(super) struct FocusState {
     /// stop of the top bar (as a page's `:focus-visible`). The window starts on the title, and
     /// a ring there before any key was pressed is only noise.
     pub(super) keyed: bool,
+    /// Windows: a web view has the OS focus (given by the handover or taken by a click), so a
+    /// stop of the top bar takes it back first.
+    #[cfg(windows)]
+    os_in_island: bool,
 }
 
 impl FocusState {
@@ -121,6 +131,8 @@ impl FocusState {
             entered: false,
             reported,
             keyed: false,
+            #[cfg(windows)]
+            os_in_island: false,
         }
     }
 
@@ -341,6 +353,15 @@ impl AppWindow {
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
+                    #[cfg(windows)]
+                    if std::mem::take(&mut self.focus_state.os_in_island) {
+                        // Every island's child window has the same parent: any of them gives
+                        // the GPUI window the keyboard back.
+                        if let Some(island) = self.focus_island(focus::SHELL) {
+                            island.unfocus();
+                            report("focus_host", json!({"call": "unfocus"}));
+                        }
+                    }
                     let handle = self.focus_state.handle(&stop, cx);
                     window.focus(&handle, cx);
                     self.say_stop(&stop);
@@ -355,6 +376,10 @@ impl AppWindow {
                         // The web view becomes first responder; then the page is told where.
                         focus_view(island, &self.focus_state.root, window, cx);
                         island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
+                        #[cfg(windows)]
+                        {
+                            self.focus_state.os_in_island = true;
+                        }
                     }
                     self.focus_state.native = None;
                 }
@@ -368,6 +393,10 @@ impl AppWindow {
                     {
                         window.focus(&self.focus_state.root, cx);
                         report("focus_host", json!({"call": "root"}));
+                    }
+                    #[cfg(windows)]
+                    {
+                        self.focus_state.os_in_island = true;
                     }
                 }
                 Effect::Run {
