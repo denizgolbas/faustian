@@ -2347,17 +2347,21 @@ pub fn ask(m: &Value) -> Ask {
                     }
                 }
                 // An item's question answered in Bekleyenler, as v2's page sends it (`answer`):
-                // trimmed; none when empty or longer than [`ITEM_ANSWER_MAX`].
+                // trimmed; none when empty or longer than [`ITEM_ANSWER_MAX`] as it is sent (the
+                // white space around it not counted, as the page counts it).
                 Some("pendingAnswer") => {
-                    match (text(&a["project"]), text(&a["item"]), a["text"].as_str()) {
+                    match (
+                        text(&a["project"]),
+                        text(&a["item"]),
+                        a["text"].as_str().map(str::trim),
+                    ) {
                         (Some(project), Some(item), Some(t))
-                            if !t.trim().is_empty()
-                                && t.encode_utf16().count() <= ITEM_ANSWER_MAX =>
+                            if !t.is_empty() && t.encode_utf16().count() <= ITEM_ANSWER_MAX =>
                         {
                             Ask::Answer {
                                 project,
                                 item,
-                                text: t.trim().to_string(),
+                                text: t.to_string(),
                             }
                         }
                         _ => Ask::Nothing,

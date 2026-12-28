@@ -1320,10 +1320,11 @@ fn bekleyenler_lists_a_work_items_question_and_answers_it_with_item_answer() {
     let answer = |text: &str| {
         area(json!({"op": "pendingAnswer", "project": "p1", "item": "ab12cd", "text": text}))
     };
-    let out = pane.on_page(&answer(&format!("  {}  ", "x".repeat(3996))));
+    // Up to 4000 as it is sent: the white space around it is not counted.
+    let out = pane.on_page(&answer(&format!("  {}  \n", "x".repeat(4000))));
     let c = calls(&out);
     assert_eq!((c.len(), c[0].op), (1, "item.answer"));
-    assert_eq!(c[0].args["answer"], "x".repeat(3996));
+    assert_eq!(c[0].args["answer"], "x".repeat(4000));
     assert_eq!(state_of(&out)["areaData"]["pending"][0]["writing"], true);
     assert!(pane.on_page(&answer("Evet")).is_empty(), "not sent twice");
     // Refused: why, under the row; it can be answered again.
