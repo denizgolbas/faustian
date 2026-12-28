@@ -1062,6 +1062,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         (&args["label"], &args["last"]),
         (&serde_json::json!("Work"), &serde_json::json!(true))
     );
+    // An agent's limit change: the key, its class, the values in their units, how approved.
+    let changed: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-l",
+            "text": "This chat's agent changed ui.fontSize from 13 pt to 15 pt: a neutral limit, changed at once.",
+            "code": "limit_set_by_agent", "args": {"key": "ui.fontSize", "class": "neutral",
+            "old": "13 pt", "new": "15 pt", "approval": "none"}}))
+        .unwrap();
+    assert_eq!(
+        (changed.code.as_deref(), &changed.args.unwrap()["approval"]),
+        (Some("limit_set_by_agent"), &serde_json::json!("none"))
+    );
     // A turn out of balance: the agent's words, the message again and the free model it lists.
     let balance: faustian_proto::generated::types::BalanceItem =
         serde_json::from_value(serde_json::json!({"kind": "balance", "id": "i-b",
