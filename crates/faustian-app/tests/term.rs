@@ -580,9 +580,25 @@ fn page_says(d: &Driven, js: &str) -> Result<(), String> {
         "island.wait_for",
         json!({"island": "term", "until": format!("return ({js}) ? 'yes' : null;"), "timeout_ms": WAIT_MS}),
     )
-    .map_err(|e| format!("waiting for {js}: {e}"))?;
+    .map_err(|e| {
+        let now = in_term(d, DRAWER_JS).unwrap_or_default();
+        format!("waiting for {js}: {e}; the drawer is {now}")
+    })?;
     Ok(())
 }
+
+/// What the drawer shows, for a failure's message: its terminals (each one's id and last lines),
+/// which has the keyboard, its question if one is open, its error and its tabs.
+const DRAWER_JS: &str = "const f = window.faustianTerm; const ask = document.getElementById('ask'); \
+     const err = document.getElementById('err'); \
+     const last = (t) => { const b = t.buffer.active; const out = []; \
+       for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
+       return out.filter((l) => l.trim()).slice(-6); }; \
+     return { ids: f.ids(), active: f.active(), lines: f.terms().map(last), \
+       ask: ask.hidden ? null : document.getElementById('ask-text').textContent, \
+       err: err.hidden ? null : err.textContent, \
+       tabs: [...document.querySelectorAll('#tabs [role=tab][data-term]')].map((b) => \
+         [b.dataset.term, b.querySelector('.ell').textContent, b.getAttribute('aria-selected')]) };";
 
 /// The `tty` line a shown terminal printed.
 fn tty_of(text: &str) -> Option<String> {
