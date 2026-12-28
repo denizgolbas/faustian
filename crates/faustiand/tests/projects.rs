@@ -3909,7 +3909,8 @@ async fn settled(events: &mut EventStream) {
 /// (`projects.closeFinishedChats`, on by default): once its item went from working (running,
 /// reopened) to finished (done, toReview) and the agent's turn is over, its row in the item's
 /// runtime says when (`closed`), and the item's log says so (`chat closed`, `auto`). It stays
-/// open when the user wrote to it since Faustian's last message, and while the setting is off.
+/// open when the user wrote to it since Faustian's last message, and while the user's switch
+/// (`limits.set {key: "projects.closeFinishedChats", choice}`) is off.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
@@ -3988,26 +3989,31 @@ async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
     until_closed(&c, &b).await;
     assert!(open_chats(&c).await.contains(&a), "the user wrote to it");
 
-    // Turned off: done, it stays open. Turned on again, the first item's chat, sent back and
-    // finished after it, is closed: the second was looked at and kept.
-    c.call_raw(
-        "test.limit",
-        json!({"key": "projects.closeFinishedChats", "value": 0}),
-    )
-    .await
-    .unwrap();
+    // Turned off with the user's switch (`limits.set`, as Ayarlar sets it): done, it stays
+    // open. Turned on again, the first item's chat, sent back and finished after it, is
+    // closed: the second was looked at and kept.
+    let row = c
+        .call_raw(
+            "limits.set",
+            json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(row["limit"]["parts"][0]["value"], json!(0), "{row}");
     reopen("t6v7w8", "Look again.").await.unwrap();
     let (snap, mut chat_events) = c.subscribe_chat(&b).await.unwrap();
     answered(&snap, &mut chat_events, "echo: Look again.").await;
     settled(&mut events).await;
     status("t6v7w8", "done").await.unwrap();
     settled(&mut events).await;
-    c.call_raw(
-        "test.limit",
-        json!({"key": "projects.closeFinishedChats", "value": 1}),
-    )
-    .await
-    .unwrap();
+    let row = c
+        .call_raw(
+            "limits.set",
+            json!({"key": "projects.closeFinishedChats", "choice": "on"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(row["limit"]["parts"][0]["value"], json!(1), "{row}");
     reopen("m0n1p2", "Once more.").await.unwrap();
     let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
     answered(&snap, &mut chat_events, "echo: Once more.").await;
