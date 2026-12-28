@@ -178,6 +178,15 @@ fn the_op_table_is_complete() {
         "{}",
         plan_discard.description
     );
+    // An item starts on its own settings, each refused when it is not right (dvvkc0, v3's).
+    let item_start = op("item.start").unwrap();
+    assert!(
+        item_start
+            .description
+            .contains("the item's own front matter writes (each that is not right refused"),
+        "{}",
+        item_start.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

@@ -1390,6 +1390,160 @@ async fn a_start_is_refused_before_anything_is_made() {
     assert!(before == after, "nothing is made or written");
 }
 
+/// An item starts its agent on its own settings, written in its front matter (7yk7kf's
+/// contract): its `model` and `mode` set before its first message goes, its own `account` the one
+/// it starts with when none is given. A mode never taken from an item (bypassPermissions) is
+/// not set, and its log's start says so. Settings that are not right are refused before anything
+/// is made, each saying which and why, all in one (`item_run_invalid {errors}`): a tool other
+/// than Claude Code's, a model, an effort or a mode the tool does not have, an account not set
+/// up. No file, branch, worktree or chat is left by them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_item_starts_its_agent_on_its_own_settings() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let file = repo.join(".faustian/project/items/m0n1p2.md");
+    let plain = std::fs::read_to_string(&file).unwrap();
+    // The stand-in agent says its mode and model in its answer to a message asking "options?".
+    let with = |lines: &str| {
+        let text = plain
+            .replacen("\nstatus: done\n", &format!("\nstatus: done\n{lines}"), 1)
+            .replacen("bump rev.", "bump rev. options?", 1);
+        std::fs::write(&file, text).unwrap();
+    };
+    let log = || std::fs::read_to_string(file.with_extension("log.jsonl")).unwrap_or_default();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let start = || c.call_raw("item.start", json!({"item": "m0n1p2"}));
+    let refused = |r: &Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            code: Some(ErrorCode::BadArgs),
+            message,
+            detail: Some(d),
+            ..
+        }) if d["code"] == "item_run_invalid" => {
+            let fields: Vec<Value> = d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["field"].clone())
+                .collect();
+            (message.clone(), fields)
+        }
+        other => panic!("not refused for its settings: {other:?}"),
+    };
+
+    with("tool: codex\n");
+    let before = (
+        files(&base.join("home")),
+        log(),
+        branches_and_worktrees(&repo),
+    );
+    let codex = start().await;
+    with("model: gpt-9\neffort: turbo\nmode: yolo\naccount: nobody\n");
+    let wrong = start().await;
+    let after = (
+        files(&base.join("home")),
+        log(),
+        branches_and_worktrees(&repo),
+    );
+    let none = c.call_raw("chats.list", json!({})).await.unwrap();
+
+    with("model: opus\nmode: plan\naccount: claude\n");
+    let started = start().await.unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item").await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let first_log = log();
+
+    with("mode: bypassPermissions\naccount: claude\n");
+    let again = start().await.unwrap();
+    let chat = again["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are working on item").await;
+    let bypass = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+
+    assert_eq!(
+        refused(&codex),
+        (
+            "tool \"codex\" does not start an item's agent: only claude (Claude Code) runs \
+             chats in Faustian so far"
+                .to_string(),
+            vec![json!("tool")]
+        )
+    );
+    let (message, fields) = refused(&wrong);
+    assert_eq!(
+        fields,
+        [
+            json!("model"),
+            json!("effort"),
+            json!("mode"),
+            json!("account")
+        ]
+    );
+    for said in [
+        "model \"gpt-9\" does not fit the tool claude",
+        "effort \"turbo\" does not fit the tool claude",
+        "mode \"yolo\" does not fit the tool claude",
+        "account \"nobody\" is not an account set up in Faustian",
+    ] {
+        assert!(message.contains(said), "{said}: {message}");
+    }
+    assert!(before == after, "nothing is made or written");
+    assert_eq!(none, json!([]), "no chat");
+
+    // Its own model and mode, set before its first message went; its own account.
+    let answer = |page: &Value| -> String {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|i| i["kind"] == "agent")
+            .and_then(|i| i["text"].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    assert!(
+        answer(&page).contains(" [mode=plan model=opus]"),
+        "{}",
+        answer(&page)
+    );
+    assert_eq!(started["account"], "claude");
+    let starts = |text: &str| -> Vec<Value> {
+        text.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["start"] == true)
+            .collect()
+    };
+    let first = starts(&first_log);
+    assert_eq!(first.len(), 1, "{first_log}");
+    assert_eq!(first[0]["account"], "claude");
+    assert!(first[0].get("warnings").is_none(), "{}", first[0]);
+    // A mode never taken from an item: the agent's own, said in the log's start.
+    assert!(
+        answer(&bypass).contains(" [mode=default model=default]"),
+        "{}",
+        answer(&bypass)
+    );
+    let second = starts(&log());
+    assert_eq!(
+        second.last().unwrap()["warnings"],
+        json!(["mode \"bypassPermissions\" is never taken from an item; started in default mode"])
+    );
+}
+
 /// A step of an item's start that fails takes back the ones before it. The chat cannot start
 /// (its account's folder cannot be made): its worktree and branch go. The files cannot be
 /// written (a folder is where the runtime file is written first): its chat is forgotten too,

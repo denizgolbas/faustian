@@ -22,7 +22,44 @@
   // resized (`nudge_islands`), and the rail stayed as it was (seen locally too).
   const narrowRail = window.matchMedia ? window.matchMedia('(max-width: 959.98px)') : null;
   const narrow = () => window.innerWidth <= 959.98;
-  const narrowBody = () => { if (document.body) { document.body.classList.toggle('fa-narrowrail', narrow()); } };
+  /**
+   * The body's class for the rail set (`change`), and the agents' grid laid out anew, as macOS
+   * 15's WebKit needs where it changed: it restyles the grid's children but keeps the grid's own
+   * columns as they were (the rail stayed 56 px in a window widened past 960 px, and with its
+   * search in use; hidden, shown, minimized or behind another window, CI's macOS 15; macOS 26's
+   * WebKit is right). Taken out of the layout and put back in the same task, before any paint:
+   * the element with the keyboard in it has it back, and every list in it keeps its scroll, read
+   * before the class changes (macOS 15 lays the page out with the new class first, at its top).
+   * (`regridding`: the search's blur that may come meanwhile is not the user's.)
+   */
+  let regridding = false;
+  const regrid = (change) => {
+    const grids = [...document.querySelectorAll('#root .ajanlar.ajan')];
+    const a = document.activeElement;
+    const inside = a && grids.some((g) => g.contains(a)) ? a : null;
+    const scrolled = [];
+    for (const g of grids) { for (const e of g.querySelectorAll('*')) { if (e.scrollTop || e.scrollLeft) { scrolled.push([e, e.scrollTop, e.scrollLeft]); } } }
+    change();
+    if (!grids.length) { return; }
+    regridding = true;
+    try {
+      for (const g of grids) {
+        const was = g.style.display;
+        g.style.display = 'none';
+        void g.offsetWidth;
+        g.style.display = was;
+      }
+      void grids[0].offsetWidth;
+      for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; }
+      if (inside && inside.isConnected && document.activeElement !== inside) { inside.focus({ preventScroll: true }); }
+    } finally { regridding = false; }
+  };
+  /** The body's class for the rail set, and the grid laid out anew only where it changed. */
+  const bodyClass = (name, on) => {
+    if (!document.body || document.body.classList.contains(name) === on) { return; }
+    regrid(() => document.body.classList.toggle(name, on));
+  };
+  const narrowBody = () => bodyClass('fa-narrowrail', narrow());
   const narrowAgain = () => { if (document.body && document.body.classList.contains('fa-narrowrail') !== narrow()) { narrowBody(); redraw(); } };
   if (narrowRail) { narrowRail.addEventListener('change', narrowAgain); }
   window.addEventListener('resize', narrowAgain);
@@ -514,7 +551,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // the rail says so itself (`fa-wide`), and the body for the grid around it (`fa-railwide`).
     // The search in use is also the one with the keyboard (`document.activeElement`) and one just
     // pressed: a window without the system's focus (Windows) gives the page no focus event.
-    const wide = (on) => { col.classList.toggle('fa-wide', on); document.body.classList.toggle('fa-railwide', on); };
+    const wide = (on) => { col.classList.toggle('fa-wide', on); bodyClass('fa-railwide', on); };
     narrowBody();
     drawnRows = new Set([...document.querySelectorAll('#root .ajan .inbox > .list > .it')].map((x) => x.faRow));
     const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
@@ -530,7 +567,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     input.value = inboxQuery;
     input.addEventListener('focus', () => wide(true));
     input.addEventListener('pointerdown', () => wide(true));
-    input.addEventListener('blur', () => { if (!inboxQuery.trim() && !rowMenu) { wide(false); } });
+    input.addEventListener('blur', () => { if (!regridding && !inboxQuery.trim() && !rowMenu) { wide(false); } });
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
     top.append(search);
@@ -853,9 +890,16 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       if (was && railRows(old, fresh)) { return; }
       builtRows(fresh);
       const top = was ? was.scrollTop : 0;
+      // The rail's search with the keyboard (the window crossing 960 px draws the rail anew)
+      // keeps it in the new rail, with its selection: focus-start.js would put focus back on it,
+      // with the caret at its end.
+      const a = document.activeElement;
+      const typing = a && a.matches('.search input') && old.contains(a) ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : null;
       old.replaceWith(fresh);
       const list = top ? fresh.querySelector('.list') : null;
       if (list) { list.scrollTop = top; }
+      const box = typing ? fresh.querySelector('.search input') : null;
+      if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(typing[0], typing[1], typing[2] || 'none'); }
     });
     p.keys = keys;
     return p.main;
@@ -1094,6 +1138,10 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   let reviewTab = 'changes';
   /** chat id -> [{ file, line, text }]: the comments written on the diff, sent to the agent together. */
   const comments = new Map();
+  // A chat's comments as one note, each under its file's name: the last part of its path, by either
+  // separator (Windows says `C:\…\src\topla.py`; split at `/` alone, the whole path went to the agent).
+  // "Yeniden aç", "Ajana gönder" and the R key all send this.
+  const noteOf = (list) => list.map((x) => `${x.file.split(/[\\/]/).pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n');
   let commentAt = null;
 
   function reviewList(queue, r) {
@@ -1238,7 +1286,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     col.append(body);
     // The decision: a work item is accepted or reopened; any chat gets the comments as one message.
     const mine = comments.get(r.id) || [];
-    const note = () => mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n');
+    const note = () => noteOf(mine);
     const decide = el('div', 'decide');
     const nx = el('div', 'nx grow');
     // Why the last decision was not written (the hub's words), above the buttons.
@@ -1323,7 +1371,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if ((k === 'j' || k === 'k') && queue.length) { const next = queue[Math.max(0, Math.min(queue.length - 1, i + (k === 'j' ? 1 : -1)))]; if (next) { post({ op: 'route', route: 'review', chat: next.id }); } }
     if (k === 'c' && r) { post({ op: 'show', chat: r.id }); }
     if (k === 'a' && r && r.item && r.item.canDecide) { post({ op: 'reviewDecide', chat: r.id, decision: 'accept' }); }
-    if (k === 'r' && r && r.item && r.item.canDecide && (comments.get(r.id) || []).length) { const mine = comments.get(r.id); post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n') }); comments.delete(r.id); }
+    if (k === 'r' && r && r.item && r.item.canDecide && (comments.get(r.id) || []).length) { const mine = comments.get(r.id); post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: noteOf(mine) }); comments.delete(r.id); }
   });
 
   // ---------------------------------------------------------------- history (12-gecmis.html)
