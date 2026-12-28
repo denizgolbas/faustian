@@ -30,15 +30,26 @@
    * WebKit is right). Taken out of the layout and put back in the same task, before any paint:
    * the element with the keyboard in it has it back, and every list in it keeps its scroll, read
    * before the class changes (macOS 15 lays the page out with the new class first, at its top).
-   * (`regridding`: the search's blur that may come meanwhile is not the user's.)
+   * A list keeps the row at its top where it was (`anchor`), not its pixels: the narrow rail's
+   * rows are lower than the wide one's, and WebKit kept the pixels, so other chats were at the
+   * top; WebView2's own scroll anchoring kept the row. (`regridding`: the search's blur that may
+   * come meanwhile is not the user's.)
    */
+  const anchor = (e) => {
+    const top = e.getBoundingClientRect().top;
+    for (const c of e.children) {
+      const r = c.getBoundingClientRect();
+      if (r.height && r.bottom > top) { return { c, part: (top - r.top) / r.height }; }
+    }
+    return null;
+  };
   let regridding = false;
   const regrid = (change) => {
     const grids = [...document.querySelectorAll('#root .ajanlar.ajan')];
     const a = document.activeElement;
     const inside = a && grids.some((g) => g.contains(a)) ? a : null;
     const scrolled = [];
-    for (const g of grids) { for (const e of g.querySelectorAll('*')) { if (e.scrollTop || e.scrollLeft) { scrolled.push([e, e.scrollTop, e.scrollLeft]); } } }
+    for (const g of grids) { for (const e of g.querySelectorAll('*')) { if (e.scrollTop || e.scrollLeft) { scrolled.push([e, e.scrollTop, e.scrollLeft, e.scrollTop ? anchor(e) : null]); } } }
     change();
     if (!grids.length) { return; }
     regridding = true;
@@ -50,14 +61,24 @@
         g.style.display = was;
       }
       void grids[0].offsetWidth;
-      for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; }
+      for (const [e, top, left, at] of scrolled) {
+        e.scrollLeft = left;
+        if (!at || !at.c.isConnected || !e.contains(at.c)) { e.scrollTop = top; continue; }
+        const r = at.c.getBoundingClientRect();
+        e.scrollTop += r.top + at.part * r.height - e.getBoundingClientRect().top;
+      }
       if (inside && inside.isConnected && document.activeElement !== inside) { inside.focus({ preventScroll: true }); }
     } finally { regridding = false; }
   };
-  /** The body's class for the rail set, and the grid laid out anew only where it changed. */
-  const bodyClass = (name, on) => {
-    if (!document.body || document.body.classList.contains(name) === on) { return; }
-    regrid(() => document.body.classList.toggle(name, on));
+  /**
+   * The body's class for the rail set, and the grid laid out anew only where it changed. `with`
+   * is changed with it, in the same change (the rail's own `fa-wide`: its rows are as wide as the
+   * body's class says, so the list's top row is read before either).
+   */
+  const bodyClass = (name, on, withIt) => {
+    if (!document.body) { return; }
+    if (document.body.classList.contains(name) === on) { if (withIt) { withIt(); } return; }
+    regrid(() => { if (withIt) { withIt(); } document.body.classList.toggle(name, on); });
   };
   const narrowBody = () => bodyClass('fa-narrowrail', narrow());
   const narrowAgain = () => { if (document.body && document.body.classList.contains('fa-narrowrail') !== narrow()) { narrowBody(); redraw(); } };
@@ -551,7 +572,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // the rail says so itself (`fa-wide`), and the body for the grid around it (`fa-railwide`).
     // The search in use is also the one with the keyboard (`document.activeElement`) and one just
     // pressed: a window without the system's focus (Windows) gives the page no focus event.
-    const wide = (on) => { col.classList.toggle('fa-wide', on); bodyClass('fa-railwide', on); };
+    const wide = (on) => bodyClass('fa-railwide', on, () => col.classList.toggle('fa-wide', on));
     narrowBody();
     drawnRows = new Set([...document.querySelectorAll('#root .ajan .inbox > .list > .it')].map((x) => x.faRow));
     const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
