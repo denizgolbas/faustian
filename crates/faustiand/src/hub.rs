@@ -1467,6 +1467,75 @@ fn bad(msg: impl Into<String>) -> HubError {
 
 /// A refusal the window can say in the user's language: `n`'s English text as the message, and
 /// its code and args as the error's `detail` (`{code, args}`, as a notice has them).
+/// Who changes a limit, from where and how it was approved: a line of the limit history's words
+/// ([`crate::limits::history`]).
+#[derive(Clone, Copy)]
+pub(super) struct LimitBy {
+    pub(super) who: &'static str,
+    pub(super) from: &'static str,
+    pub(super) approval: &'static str,
+}
+
+impl LimitBy {
+    /// The owner, from the app, the CLI or a client: the connection's role.
+    fn owner(conn: &Conn) -> Self {
+        use crate::limits::history;
+        let role = serde_json::to_value(conn.role()).unwrap_or_default();
+        LimitBy {
+            who: "owner",
+            from: role
+                .as_str()
+                .and_then(|r| history::word_of(history::FROM, r))
+                .unwrap_or("client"),
+            approval: "owner",
+        }
+    }
+
+    /// An agent, from its MCP tool, approved as `approval` (`card`, or `none` for a neutral row).
+    pub(super) fn agent(approval: &'static str) -> Self {
+        LimitBy {
+            who: "agent",
+            from: "mcp",
+            approval,
+        }
+    }
+}
+
+/// Sets `key` in `next` as `args` say (`limits.set`'s and `set_limit`'s: one of `value`,
+/// `values` or `choice`): the registry's refusal, or what the arguments lack.
+pub(super) fn limit_args(
+    next: &mut crate::limits::MemLimits,
+    key: &str,
+    args: &Map<String, Value>,
+) -> Result<Result<(), crate::limits::LimitError>, HubError> {
+    let given: Vec<&str> = ["value", "values", "choice"]
+        .into_iter()
+        .filter(|a| args.get(*a).is_some_and(|v| !v.is_null()))
+        .collect();
+    Ok(match given.as_slice() {
+        ["value"] => {
+            let v = args["value"]
+                .as_i64()
+                .ok_or_else(|| bad("limits.set's value is a whole number"))?;
+            next.set(key, v)
+        }
+        ["values"] => {
+            let list = args["values"]
+                .as_array()
+                .and_then(|a| a.iter().map(Value::as_i64).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| bad("limits.set's values are whole numbers"))?;
+            next.set_list(key, list)
+        }
+        ["choice"] => {
+            let word = args["choice"]
+                .as_str()
+                .ok_or_else(|| bad("limits.set's choice is a word"))?;
+            next.set_choice(key, word)
+        }
+        _ => return Err(bad("limits.set takes one of value, values or choice")),
+    })
+}
+
 fn refused(code: ErrorCode, n: Notice) -> HubError {
     let mut e = HubError::new(code, n.text);
     e.detail = json!({"code": n.code, "args": n.args}).as_object().cloned();
@@ -1707,36 +1776,11 @@ impl Hub {
             .get("key")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("limits.set needs key"))?;
-        self.limits_change(conn, key, None, |next| {
+        self.limits_change(LimitBy::owner(conn), key, None, |next| {
             if reset {
                 return Ok(next.reset(key));
             }
-            let given: Vec<&str> = ["value", "values", "choice"]
-                .into_iter()
-                .filter(|a| args.get(*a).is_some_and(|v| !v.is_null()))
-                .collect();
-            Ok(match given.as_slice() {
-                ["value"] => {
-                    let v = args["value"]
-                        .as_i64()
-                        .ok_or_else(|| bad("limits.set's value is a whole number"))?;
-                    next.set(key, v)
-                }
-                ["values"] => {
-                    let list = args["values"]
-                        .as_array()
-                        .and_then(|a| a.iter().map(Value::as_i64).collect::<Option<Vec<_>>>())
-                        .ok_or_else(|| bad("limits.set's values are whole numbers"))?;
-                    next.set_list(key, list)
-                }
-                ["choice"] => {
-                    let word = args["choice"]
-                        .as_str()
-                        .ok_or_else(|| bad("limits.set's choice is a word"))?;
-                    next.set_choice(key, word)
-                }
-                _ => return Err(bad("limits.set takes one of value, values or choice")),
-            })
+            limit_args(next, key, args)
         })
     }
 
@@ -1774,15 +1818,17 @@ impl Hub {
             .find(|c| c.id == id)
             .map(|c| (c.key, c.old.clone()))
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no change {id}")))?;
-        self.limits_change(conn, key, Some(id), |next| Ok(next.put(key, old)))
+        self.limits_change(LimitBy::owner(conn), key, Some(id), |next| {
+            Ok(next.put(key, old))
+        })
     }
 
     /// Changes `key` with `change` on a copy of the values; a change that leaves the value as it
-    /// was is not a line. Kept with its line, then applied; `limits.set {key, reset}` is said
-    /// (never a value).
-    fn limits_change(
+    /// was is not a line. Kept with its line (`by` says who, from where, how approved), then
+    /// applied; `limits.set {key, reset}` is said (never a value).
+    pub(super) fn limits_change(
         &self,
-        conn: &Conn,
+        by: LimitBy,
         key: &str,
         undoes: Option<u64>,
         change: impl FnOnce(
@@ -1799,17 +1845,13 @@ impl Hub {
         let (old, new) = (limits.kept(key), next.kept(key));
         if old != new {
             let row = crate::limits::registry::row_of(key).expect("a key set is a row's");
-            let role = serde_json::to_value(conn.role()).unwrap_or_default();
             next.record(history::Change {
                 id: 0,
                 at_ms: u64::try_from(self.now_ms()).unwrap_or_default(),
                 key: row.key,
-                who: "owner",
-                from: role
-                    .as_str()
-                    .and_then(|r| history::word_of(history::FROM, r))
-                    .unwrap_or("client"),
-                approval: "owner",
+                who: by.who,
+                from: by.from,
+                approval: by.approval,
                 old,
                 new: new.clone(),
                 undoes,
@@ -1824,7 +1866,7 @@ impl Hub {
         drop(limits);
         (self.say)(
             "limits.set",
-            json!({"key": key, "reset": new.is_empty(), "undoes": undoes}),
+            json!({"key": key, "reset": new.is_empty(), "undoes": undoes, "who": by.who}),
         );
         Ok(json!({"limit": row}))
     }
@@ -4957,8 +4999,9 @@ impl Hub {
     }
 
     /// `permission.answer`: the user's choice for an open permission question.
-    /// A card asking whether an agent may reach the chat ([`team_ops::ask`]), or make more work
-    /// items ([`team_ops::more`]), is answered there: by the app's own connection only.
+    /// A card asking whether an agent may reach the chat ([`team_ops::ask`]), make more work
+    /// items ([`team_ops::more`]) or change a limit ([`team_ops::limit`]), is answered there: by
+    /// the app's own connection only.
     fn answer_permission(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| {
             args.get(k)
@@ -4971,6 +5014,9 @@ impl Hub {
         if !e.session.perms.contains_key(item) {
             if self.is_more_card(item) {
                 return self.answer_more(conn, e, item, option);
+            }
+            if self.is_limit_card(item) {
+                return self.answer_limit(conn, e, item, option);
             }
             return self.answer_reach(conn, e, item, option);
         }
@@ -5257,6 +5303,16 @@ impl Handler for Hub {
             }
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.limit" if self.test_ops => self.test_limit(&args),
+            // An agent's `set_limit` as chat `chat`'s agent calls it (MCP's tool comes with g19yb1).
+            "test.agentLimit" if self.test_ops => {
+                let (me, conn, id) = (self.arc(), conn.clone(), call.id);
+                tokio::spawn(async move {
+                    let chat = args.get("chat").and_then(Value::as_str).unwrap_or("");
+                    let r = team_ops::ask::settle(me.team_set_limit(chat, &args)).await;
+                    conn.reply(id, r.map_err(|n| refused(ErrorCode::Refused, n)));
+                });
+                return;
+            }
             "test.renewals" if self.test_ops => {
                 let all = self.renewals.lock().unwrap();
                 let rows: Map<String, Value> =

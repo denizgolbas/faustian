@@ -75,6 +75,8 @@ pub(in crate::hub) struct ReachNow {
     asks: HashMap<String, Ask>,
     /// The open cards asking whether an agent may make more work items ([`super::more`]).
     pub(in crate::hub) more: HashMap<String, super::more::Card>,
+    /// The open cards asking whether an agent may change a limit ([`super::limit`]).
+    pub(in crate::hub) limit: HashMap<String, super::limit::Card>,
 }
 
 impl ReachNow {
@@ -85,6 +87,7 @@ impl ReachNow {
             denials: HashMap::new(),
             asks: HashMap::new(),
             more: HashMap::new(),
+            limit: HashMap::new(),
         }
     }
 
@@ -242,7 +245,7 @@ pub(super) fn refusal(chat: &str, seen: &Seen, pair: &Pair) -> Option<Notice> {
 }
 
 /// Its result, once it is there.
-pub(super) async fn settle(called: Result<Answer, Notice>) -> Result<Value, Notice> {
+pub(in crate::hub) async fn settle(called: Result<Answer, Notice>) -> Result<Value, Notice> {
     match called {
         Ok(Answer::Now(v)) => Ok(v),
         Ok(Answer::Wait { rx, seconds, sent }) => super::waited(rx, seconds, sent).await,
@@ -467,6 +470,7 @@ impl Hub {
             drop(ask.tx);
         }
         self.cancel_more_cards(chats, key);
+        self.cancel_limit_cards(chats, key);
     }
 
     /// Chat `key` is deleted: the pairs it is in, allowed for good, go with it (the file and
@@ -527,7 +531,9 @@ pub(in crate::hub) fn expire_on_load(chat: &mut Chat) {
         .enumerate()
         .filter(|(_, i)| {
             i["kind"] == "permission"
-                && (i["code"] == CODE || i["code"] == super::more::CODE)
+                && (i["code"] == CODE
+                    || i["code"] == super::more::CODE
+                    || i["code"] == super::limit::CODE)
                 && i["state"] == "open"
         })
         .map(|(n, _)| n)

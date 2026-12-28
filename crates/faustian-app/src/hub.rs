@@ -755,16 +755,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (keep, keeping) = watch::channel(None);
         let (tx, rx) = mpsc::channel();
-        // The first ask's chats.list comes back late: on a task of its own each, the later ask
-        // was on disk first and the first one then over it.
+        // The first ask's chats.list comes back only when let go (`go`), once the later asks
+        // were made and the runtime had its turn: on a task of its own each, the later ask was
+        // on disk by then and the first one went over it.
         let calls = Arc::new(AtomicUsize::new(0));
+        let go = Arc::new(tokio::sync::Notify::new());
         let list = {
-            let calls = calls.clone();
+            let (calls, go) = (calls.clone(), go.clone());
             move || {
                 let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+                let go = go.clone();
                 async move {
                     if first {
-                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                        go.notified().await;
                     }
                     let row = |k: &str| json!({"key": k, "account": "claude", "folder": "/a"});
                     Some(json!([row("hub:1"), row("hub:2"), row("hub:3")]))
@@ -790,6 +793,12 @@ mod tests {
         }
         keep.send_replace(ask(&["hub:1", "hub:2"], Layout::Grid));
         keep.send_replace(ask(&["hub:1", "hub:2", "hub:3"], Layout::Stack));
+        // The test's runtime has one thread: each yield lets every task that can go on run
+        // (an ask on a task of its own: its chats.list, its file and its word, without a wait).
+        for _ in 0..16 {
+            tokio::task::yield_now().await;
+        }
+        go.notify_one();
         drop(keep);
         keeper.await.unwrap();
         let on_disk = kept::load(dir.path()).expect("kept");

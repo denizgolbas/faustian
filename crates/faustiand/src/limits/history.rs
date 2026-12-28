@@ -10,14 +10,17 @@
 use super::registry;
 use serde_json::{Value, json};
 
-/// Who changed a limit. Only the owner can today (an agent's change waits for the owner's card).
-pub const WHO: &[&str] = &["owner"];
+/// Who changed a limit: the owner, or an agent (MCP `set_limit`).
+pub const WHO: &[&str] = &["owner", "agent"];
 
-/// From where: the connection's role as the wire says it (the app's window, the CLI, a client).
+/// From where: the connection's role as the wire says it (the app's window, the CLI, a client;
+/// `mcp` for an agent's MCP tool).
 pub const FROM: &[&str] = &["ui", "window", "cli", "client", "mcp", "runner"];
 
-/// How it was approved: `owner`, the owner changed it themselves (no approval needed).
-pub const APPROVAL: &[&str] = &["owner"];
+/// How it was approved: `owner`, the owner changed it themselves; `card`, the owner allowed an
+/// agent's change on its card; `none`, an agent's change of a neutral limit (plan/18 §2: it
+/// applies at once).
+pub const APPROVAL: &[&str] = &["owner", "card", "none"];
 
 /// One line of the history.
 #[derive(Debug, Clone, PartialEq, Eq)]
