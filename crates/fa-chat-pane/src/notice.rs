@@ -725,6 +725,11 @@ pub fn words_at(
     if code == "limit_set_by_agent" {
         return limit_set_line(lang, args);
     }
+    // The line an agent's refused loosening leaves in its chat (`limit_refused_for_agent {key,
+    // class, old, wanted, oldParts, wantedParts, reason}`): in Turkish; the hub's English stays.
+    if code == "limit_refused_for_agent" {
+        return limit_refused_line(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -1292,6 +1297,26 @@ fn limit_part_tr(part: &Value) -> Option<String> {
     }
 }
 
+/// A `limit_refused_for_agent` line in `lang`: this chat's agent wanted to change the limit
+/// `key` (its `label` when the hub names it) from `old` to `wanted` (in Turkish from
+/// `oldParts`/`wantedParts`, else the hub's words), and was refused at once, as an agent cannot
+/// loosen it (`reason: "agent_cannot_loosen"`): only the user does. None in English (the hub's
+/// line is English), for another reason, and with a part missing.
+fn limit_refused_line(lang: Lang, args: &Value) -> Option<String> {
+    if lang == Lang::En || args["reason"].as_str() != Some("agent_cannot_loosen") {
+        return None;
+    }
+    let s = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
+    let (old, wanted) = (s("old")?, s("wanted")?);
+    let old = limit_value_in(lang, &args["oldParts"]).unwrap_or_else(|| old.to_string());
+    let wanted = limit_value_in(lang, &args["wantedParts"]).unwrap_or_else(|| wanted.to_string());
+    let key = s("label").or(s("key"))?;
+    Some(format!(
+        "Bu sohbetin ajanı {key} limitini {old} → {wanted} yapmak istedi: reddedildi, ajan bunu \
+         gevşetemez; yalnız sen Ayarlar'dan ya da CLI'dan değiştirebilirsin."
+    ))
+}
+
 /// A `limit_set_by_agent` line in `lang`: this chat's agent changed the limit `key` (its `label`
 /// when the hub names it) from `old` to `new` (in Turkish from `oldParts`/`newParts`, as the
 /// card says them, else the hub's words), and why at once or not: the user allowed it on its
@@ -1581,6 +1606,63 @@ mod tests {
             for_page(&item)["text"],
             "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: 13 → 16 (nötr bir limit, \
              hemen uygulandı)."
+        );
+    }
+
+    /// An agent's loosening the hub refused, as its chat's line says it: its values from their
+    /// parts, the limit's name when the hub gives one, only the user may; the hub's English line
+    /// in English, for another reason, and for a part missing.
+    #[test]
+    fn an_agents_refused_loosening_is_said_in_turkish() {
+        let line = || {
+            json!({"key": "git.pushNeedsApproval", "class": "security", "old": "on",
+                "wanted": "off", "oldParts": [{"unit": "on"}], "wantedParts": [{"unit": "off"}],
+                "reason": "agent_cannot_loosen"})
+        };
+        let tr = |args: &Value| words_in(Lang::Tr, "limit_refused_for_agent", args);
+        let said = |key: &str, old: &str, wanted: &str| {
+            format!(
+                "Bu sohbetin ajanı {key} limitini {old} → {wanted} yapmak istedi: reddedildi, \
+                 ajan bunu gevşetemez; yalnız sen Ayarlar'dan ya da CLI'dan değiştirebilirsin."
+            )
+        };
+        assert_eq!(
+            tr(&line()),
+            Some(said("git.pushNeedsApproval", "açık", "kapalı"))
+        );
+        let mut named = line();
+        named["label"] = "Push onayı".into();
+        assert_eq!(tr(&named), Some(said("Push onayı", "açık", "kapalı")));
+        // A part not known here: the hub's words, for that value only.
+        let mut unknown = line();
+        unknown["wantedParts"] = json!([{"unit": "sometimes"}]);
+        assert_eq!(
+            tr(&unknown),
+            Some(said("git.pushNeedsApproval", "açık", "off"))
+        );
+        let mut no_parts = line();
+        no_parts.as_object_mut().unwrap().remove("oldParts");
+        assert_eq!(
+            tr(&no_parts),
+            Some(said("git.pushNeedsApproval", "on", "kapalı"))
+        );
+        assert_eq!(words_in(Lang::En, "limit_refused_for_agent", &line()), None);
+        let mut other = line();
+        other["reason"] = "else".into();
+        assert_eq!(tr(&other), None);
+        for part in ["key", "old", "wanted", "reason"] {
+            let mut cut = line();
+            cut.as_object_mut().unwrap().remove(part);
+            assert_eq!(tr(&cut), None, "{part}");
+        }
+        // As the page gets it: the line's text in Turkish.
+        let item = json!({"id": "x", "n": 3, "rev": 0, "kind": "notice",
+            "code": "limit_refused_for_agent", "args": line(),
+            "text": "This chat's agent wanted to change git.pushNeedsApproval from on to off: \
+                refused, an agent cannot loosen it; only you do, in the settings or the CLI."});
+        assert_eq!(
+            for_page(&item)["text"],
+            said("git.pushNeedsApproval", "açık", "kapalı")
         );
     }
 
