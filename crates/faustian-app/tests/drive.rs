@@ -10205,6 +10205,121 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
     r.end(steps, "quit");
 }
 
+/// A permission question waiting, ↵ answers it ("allow once") only from the message box or the
+/// page itself (v2's shell-ajanlar: "Enter on a button of the chat is the button's"): ↵ on a
+/// button of the chat (its mode button, the card's own "Reddet") is that button's and answers
+/// nothing, and a letter of the card's keys (Y) pressed in the message box is a letter of the
+/// message. Esc from the page then rejects it: had any of the keys before allowed it, the agent
+/// would have said "(allowed)" and the Esc found nothing to answer.
+#[test]
+fn enter_on_a_button_of_the_chat_is_that_buttons_and_never_allows_the_question() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "permission please")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "button[data-act=\"decide\"].pri", "timeout_ms": 20000}),
+        )?;
+        let key = |selector: &str, key: &str, cmd: bool| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": format!("const t = document.querySelector({sel}); if (!t) return 'none'; \
+                    t.focus(); t.dispatchEvent(new KeyboardEvent('keydown', \
+                      {{ key: {key}, metaKey: {cmd}, ctrlKey: {cmd}, bubbles: true, cancelable: true }})); \
+                    return 'pressed';", sel = json!(selector), key = json!(key))}),
+            )
+        };
+        for (at, k, cmd) in [
+            ("#bar [data-act=\"mode\"]", "Enter", false),
+            ("#bar [data-act=\"mode\"]", "Enter", true),
+            (
+                "#log .perm button[data-act=\"decide\"]:not(.pri)",
+                "Enter",
+                false,
+            ),
+            ("#input", "y", false),
+        ] {
+            assert_eq!(key(at, k, cmd)?, "pressed", "{at}");
+        }
+        let card = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log .perm button[data-act=\"decide\"]:not([disabled])').length;"}),
+        )?;
+        assert_eq!(
+            card, 2,
+            "the card is still open: nothing was answered on the page"
+        );
+        // Esc from the page itself (the message box empty): "reject once".
+        key("body", "Escape", false)?;
+        let seen = drawn(&r, "echo: permission please (")?;
+        assert!(
+            seen.contains("echo: permission please (rejected)") && !seen.contains("(allowed)"),
+            "{seen:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Esc leaves the history for the chats, but not from a box being written in (its search box:
+/// v2's shell-ajanlar, "Esc leaves the review and the history, not from a box being written
+/// in"; the review's note box is `the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent`).
+/// The page's asks go to the shell pane in order, so a period picked after the Esc in the box is
+/// drawn on the history only if that Esc took the page nowhere.
+#[test]
+fn esc_leaves_the_history_but_not_from_its_search_box() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        go_to(&r, "history")?;
+        let srch = "#root .hs .srch input";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": srch, "timeout_ms": 20000}),
+        )?;
+        let esc = |selector: &str| {
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": format!("const t = document.querySelector({}); t.focus(); \
+                    t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape', bubbles: true, cancelable: true }})); \
+                    return true;", json!(selector))}),
+            )
+        };
+        esc(srch)?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .hs .seg > a:last-child"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root > .hs .seg > a.on", "text": "30 gün",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("Esc in the search box left the history: {e}"))?;
+        // Esc on the page: back to the chats.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "if (document.activeElement) document.activeElement.blur(); return true;"}),
+        )?;
+        esc("body")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell",
+                "selector": "#root > .ajan .fa-place[data-route=\"chat\"][aria-current=\"page\"]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("Esc on the history did not leave it: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Faustian's automatic approval on the chat page ("Kip" menu, "İzinleri otomatik onayla"):
 /// turning it on asks first in a dialog ("Vazgeç" leaves it off); on, the mode button says
 /// "Otomatik onay", a line in the chat says it, and a permission question is answered by itself,
