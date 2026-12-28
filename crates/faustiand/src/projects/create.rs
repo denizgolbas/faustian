@@ -11,9 +11,12 @@
 //! under it only when asked (`withChildren`); the goal is never deleted. Their runtime entries
 //! go with them.
 //!
-//! For now the Faustian app's only, as [`super::edit`]'s: refused in [`super::call`] to any other
-//! connection. v2's limits for an agent's batches come with v2's permissions.
+//! From the Faustian app (any other connection is refused in [`super::call`]), or from a chat's
+//! agent ([`super::agent`]): then under its own item by default and only where [`model::may`]
+//! lets it, with no owner, made by `agent` (a planner's: `planner`, and drafts), its name in the
+//! logs.
 
+use super::agent::Who;
 use super::edit::{flag_word, size_word, text, with_items};
 use super::model::{self, Entry, Item};
 use super::write::{self, bad_coded, failed};
@@ -24,6 +27,11 @@ use std::collections::{HashMap, HashSet};
 
 /// The ops this module answers.
 pub const OPS: [&str; 2] = ["items.create", "item.delete"];
+
+/// v2's `countBatch` of a call's `items`: how many items it makes, nested ones too.
+pub(super) fn count_batch(list: Option<&Value>) -> Result<usize, HubError> {
+    count(list, 0)
+}
 
 /// v2's `countBatch`: every item an object with a title, at most six levels under the first.
 fn count(list: Option<&Value>, depth: usize) -> Result<usize, HubError> {
@@ -78,6 +86,11 @@ struct Made {
 struct Batch<'a> {
     p: &'a Project,
     draft: bool,
+    /// Its owner (the user's: `user`; an agent's: none), who made it (`createdBy`) and who the
+    /// log says made it (`by`).
+    owner: &'a str,
+    created_by: &'a str,
+    by: &'a str,
     taken: HashSet<String>,
     by_title: HashMap<String, String>,
     made: Vec<Made>,
@@ -127,13 +140,13 @@ impl Batch<'_> {
             title: title.clone(),
             status: "todo".into(),
             flags,
-            owner: "user".into(),
+            owner: self.owner.into(),
             folder: String::new(),
             branch: String::new(),
             blocked_by: Vec::new(),
             pr: String::new(),
             size,
-            created_by: "user".into(),
+            created_by: self.created_by.into(),
             draft: self.draft,
             created: now.clone(),
             updated: now.clone(),
@@ -152,12 +165,14 @@ impl Batch<'_> {
             ("title", json!(title)),
             ("status", json!("todo")),
             ("flags", json!(item.flags)),
-            ("owner", json!("user")),
         ];
+        if !self.owner.is_empty() {
+            fields.push(("owner", json!(self.owner)));
+        }
         if !item.size.is_empty() {
             fields.push(("size", json!(item.size)));
         }
-        fields.push(("createdBy", json!("user")));
+        fields.push(("createdBy", json!(self.created_by)));
         if self.draft {
             fields.push(("draft", json!(true)));
         }
@@ -169,7 +184,7 @@ impl Batch<'_> {
         let file = self.p.dir.join("items").join(format!("{id}.md"));
         write::replace(&file, None, &text)?;
         let mut entry = Map::new();
-        entry.insert("by".into(), json!("user"));
+        entry.insert("by".into(), json!(self.by));
         entry.insert("kind".into(), json!("created"));
         if self.draft {
             entry.insert("draft".into(), json!(true));
@@ -234,19 +249,44 @@ fn numbered(list: &mut [Value], numbers: &HashMap<String, String>) {
     }
 }
 
-fn create(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+/// `items.create` in `p`, by the user or, `who`, an agent (nothing is made when it may not).
+pub(super) fn create(
+    p: &Project,
+    args: &Map<String, Value>,
+    who: Option<&Who>,
+) -> Result<Value, HubError> {
     let root = p.root_id();
-    let parent = match args.get("parent").filter(|v| super::truthy(v)) {
-        Some(r) => p.item_of(Some(&reference(r)))?.id.clone(),
-        None => match p.items.get(&root).and_then(Entry::item) {
+    let own = who.and_then(|w| w.own_in(p));
+    let parent = match (args.get("parent").filter(|v| super::truthy(v)), own) {
+        (Some(r), _) => p.item_of(Some(&reference(r)))?.id.clone(),
+        (None, Some(own)) => own.to_string(),
+        (None, None) => match p.items.get(&root).and_then(Entry::item) {
             Some(r) => r.id.clone(),
             None => return Err(bad_coded("item_no_parent", json!({}), "no parent item")),
         },
     };
+    if let Some(w) = who
+        && let Some(no) = w.refusal(
+            p,
+            &p.items,
+            "create",
+            p.items.get(&parent).and_then(Entry::item),
+        )
+    {
+        return Err(no);
+    }
     count(args.get("items"), 0)?;
+    let planner = who.is_some_and(Who::planner);
+    let (owner, created_by, by) = match who {
+        None => ("user", "user", "user"),
+        Some(w) => ("", if planner { "planner" } else { "agent" }, w.by.as_str()),
+    };
     let mut batch = Batch {
         p,
-        draft: args.get("draft").is_some_and(super::truthy),
+        draft: planner || args.get("draft").is_some_and(super::truthy),
+        owner,
+        created_by,
+        by,
         taken: p.items.keys().cloned().collect(),
         by_title: HashMap::new(),
         made: Vec::new(),
@@ -394,7 +434,7 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
     let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let p = all.project_for_item(args)?;
     match op {
-        "items.create" => create(p, args),
+        "items.create" => create(p, args, None),
         "item.delete" => delete(all, p, args),
         other => Err(HubError::new(
             faustian_proto::ErrorCode::UnknownOp,

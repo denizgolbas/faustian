@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "agnt01",
+  "title": "Agents' items",
+  "root": "g0ag00",
+  "baseBranch": "main",
+  "review": "always",
+  "depsNeed": "accepted",
+  "branching": "nested",
+  "defaults": {
+    "tool": "claude",
+    "mode": "default"
+  }
+}

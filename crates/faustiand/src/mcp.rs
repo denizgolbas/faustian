@@ -117,6 +117,8 @@ pub fn tools() -> Value {
         from_ops("projects.list"),
         from_ops("chat.setOption"),
         from_ops("project.create"),
+        from_ops("items.create"),
+        from_ops("items.update"),
     ])
 }
 
@@ -140,7 +142,8 @@ const OPS_JSON: &str = include_str!("../../../schema/ops.json");
 
 /// The MCP tool of hub op `name` as the op table has it, so its name, arguments, limits and
 /// words are the table's (v2's, for a v2 op): the arguments for the user's terminal only
-/// (`x-cli`) are left out.
+/// (`x-cli`) are left out, and `folders`, which only the app gives
+/// ([`crate::projects::only_the_app_gives_folders`]).
 fn from_ops(name: &str) -> Value {
     let op = kept_ops()
         .iter()
@@ -153,6 +156,7 @@ fn from_ops(name: &str) -> Value {
         .flatten()
         .filter(|(_, p)| p["x-cli"] == true)
         .map(|(k, _)| k.clone())
+        .chain(["folders".to_string()])
         .collect();
     if let Some(props) = schema["properties"].as_object_mut() {
         props.retain(|k, _| !cli.contains(k));
@@ -183,6 +187,8 @@ const TABLE_OPS: &[&str] = &[
     "chat.setOption",
     "project.create",
     "permission.answer",
+    "items.create",
+    "items.update",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -276,6 +282,13 @@ fn team_words(name: &str, words: &str) -> Value {
 /// sign-in command, `auth` or `setup` ([`crate::hub`]'s team tools), so its words do not name
 /// them.
 fn agents_words(op: &str) -> Option<&'static str> {
+    // v3 refuses past v2's limits for now, where v2 asked the user (moreItems, later).
+    if op == "items.create" {
+        return Some(
+            "Create work items, nested, under an item (a planner's are drafts). More than 50 in \
+             one call, or more than 200 made in a chat, is refused.",
+        );
+    }
     (op == "accounts.list").then_some(
         "The agent accounts set up in Faustian, with each one's group, plan and usage limits \
          (percent used, when the limit resets) where its tool reports them. Its label is its \
@@ -383,6 +396,8 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "set_chat_option" => Some("team.option"),
         "create_project" => Some("team.createProject"),
         "answer_permission" => Some("team.permission"),
+        "create_items" => Some("team.createItems"),
+        "update_items" => Some("team.updateItems"),
         _ => None,
     }
 }
@@ -669,6 +684,7 @@ mod tests {
     /// | start_agent | agent.start | start | yes |
     /// | list_accounts, list_projects, list_machines | accounts.list, projects.list, machines.list | read | yes |
     /// | create_project | project.create | projects, `agentGrant` items | yes (while `agentsIf` lets it) |
+    /// | create_items, update_items | items.create, items.update | items | yes (as its item lets it) |
     /// | list_jobs, run_job, job_history, get_run, cancel_run | jobs.* , runs.* | jobs | yes |
     /// | create_job, update_job | jobs.create, jobs.update | jobsAdmin, `agents: false` | no |
     /// | the 8 browser tools | browser.* | browser | yes (while `agentsIf` lets it) |
@@ -689,6 +705,8 @@ mod tests {
             "list_accounts",
             "list_projects",
             "create_project",
+            "create_items",
+            "update_items",
             "list_machines",
             "list_jobs",
             "run_job",
@@ -842,8 +860,10 @@ mod tests {
         }
     }
 
-    /// Each tool is a tool of the op table (v2's name) and reaches a hub op; the ones made from
-    /// the table take what it says, as v2's tools did, without the terminal's arguments.
+    /// Each tool is a tool of the op table (v2's name; `create_items` the name v2's planner's
+    /// prompt gives it and `update_items` its pair, where v2's table had no tool for either) and reaches a hub
+    /// op; the ones made from the table take what it says, as v2's tools did, without the
+    /// terminal's arguments.
     #[test]
     fn the_tools_are_v2s_tools_and_each_reaches_the_hub() {
         let tools = tools();
@@ -865,11 +885,19 @@ mod tests {
                 "list_projects",
                 "set_chat_option",
                 "create_project",
+                "create_items",
+                "update_items",
             ]
             .contains(&name)
             {
                 let schema = &t["inputSchema"];
-                let args: Vec<&str> = op.args.iter().filter(|a| !a.cli).map(|a| a.name).collect();
+                // Never the folders to look in: the app's only.
+                let args: Vec<&str> = op
+                    .args
+                    .iter()
+                    .filter(|a| !a.cli && a.name != "folders")
+                    .map(|a| a.name)
+                    .collect();
                 let props = schema["properties"].as_object().unwrap();
                 assert_eq!(props.keys().map(String::as_str).collect::<Vec<_>>(), args);
                 let required: Vec<&str> = op
@@ -902,7 +930,9 @@ mod tests {
                 "list_accounts",
                 "list_projects",
                 "set_chat_option",
-                "create_project"
+                "create_project",
+                "create_items",
+                "update_items"
             ]
         );
         // A page is v2's, and the hub reads it within the same bounds.

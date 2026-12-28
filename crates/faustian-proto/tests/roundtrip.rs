@@ -158,6 +158,17 @@ fn the_op_table_is_complete() {
         "{}",
         nickname.description
     );
+    // An agent makes and changes work items with its own tools (dvvkc0).
+    for (name, tool) in [
+        ("items.create", "create_items"),
+        ("items.update", "update_items"),
+    ] {
+        let row = op(name).unwrap();
+        assert_eq!(
+            (row.tool, row.grant, row.agents),
+            (Some(tool), "items", true)
+        );
+    }
 }
 
 #[test]

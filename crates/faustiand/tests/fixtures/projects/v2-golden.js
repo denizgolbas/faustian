@@ -10,7 +10,9 @@
 // case that names a `file` (an item id, or a list of them) records those files after the call
 // too, their `updated:` line as @NOW@ (the cases run in order, on the same files). An item a case makes has
 // a random id: each is @ID1@, @ID2@, ... in the order the answers first give them, and a case
-// with `files` records the files it made (their `created:` line as @NOW@ too).
+// with `files` records the files it made (their `created:` line as @NOW@ too). A case with `as`
+// is asked by the agent of that chat (`session`: its session id, which v2 knows it by; `chat`:
+// its key, which v3 does), not the user.
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -71,7 +73,7 @@ async function answer(dir) {
   try {
     for (const c of cases) {
       const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(inJson(path.join(root, 'repo'))));
-      const r = await svc.run({ kind: 'user' }, c.op, args);
+      const r = await svc.run(c.as ? { kind: 'agent', sessionId: c.as.session } : { kind: 'user' }, c.op, args);
       const real = (id) => [...fresh].find(([, k]) => k === id)?.[0] || id;
       const itemFile = (id) => {
         const text = fs.readFileSync(path.join(root, 'repo', '.faustian', 'project', 'items', `${real(id)}.md`), 'utf8').replace(/^updated: .*$/m, 'updated: @NOW@');
@@ -99,7 +101,7 @@ async function answer(dir) {
         ? { file: c.file, text: c.file.map((id) => hide(itemFile(id))) }
         : { file: c.file, text: hide(itemFile(c.file)) };
       const files = c.files ? { texts: made.map((id) => hide(itemFile(fresh.get(id)))) } : {};
-      out.push({ op: c.op, args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files, ...(c.paths ? { paths: c.paths } : {}), ...saved });
+      out.push({ op: c.op, ...(c.as ? { as: c.as } : {}), args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files, ...(c.paths ? { paths: c.paths } : {}), ...saved });
     }
   } finally {
     svc.close();
@@ -138,7 +140,8 @@ function prompts() {
 }
 
 (async () => {
-  // The fixture, the tree of v2's roll-up test (tree/), projects made (create/), plans (plan/).
-  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create'), path.join(here, 'plan')]) { await answer(dir); }
+  // The fixture, the tree of v2's roll-up test (tree/), projects made (create/), plans (plan/),
+  // agents' items (agent/).
+  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create'), path.join(here, 'plan'), path.join(here, 'agent')]) { await answer(dir); }
   prompts();
 })();
