@@ -3,13 +3,15 @@
 //! one operation on the chat's own item, made as that agent, so [`model::may`] judges it by its
 //! role. Only the agent's own reply is read (the hub gives it), and only its closing lines.
 //!
-//! `done`, `review`, `ask` and `flag` act here; `finding` and `verdict` are read (a malformed
-//! one is said) and not acted on yet. A planner's lines are not read (v2 reads its
-//! `faustian-items` block only), nor those of a chat no item names.
+//! `done`, `review`, `ask` and `flag` act here, one by one; a reviewer's `finding` and `verdict`
+//! lines are sent together after them (v2's `review.submit`). A planner's lines are not read:
+//! v2 reads its `faustian-items` block instead ([`items_block`]), whose items become its item's
+//! draft, made by the hub as the planner's own `items.create` ([`Plan`]). A chat no item names
+//! is not read.
 
 use super::frontmatter::{js_space, js_trim};
 use super::write::{self, bad};
-use super::{Projects, Seqs, agent, edit, start, truthy};
+use super::{Projects, Seqs, agent, edit, model, plan, start, truthy};
 use faustian_hub_wire::HubError;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -199,6 +201,209 @@ pub fn item_lines(text: &str) -> Lines {
     out
 }
 
+/// One item of a planner's `faustian-items` block, as v2's `itemsBlock` reads it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Planned {
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
+    pub after: Vec<String>,
+    pub children: Vec<Planned>,
+    /// `S`, `M` or `L`, from a `size:` line.
+    pub size: Option<String>,
+}
+
+impl Planned {
+    /// As v2 sends it to `items.create`.
+    fn to_json(&self) -> Value {
+        let mut out = Map::new();
+        out.insert("title".into(), json!(self.title));
+        out.insert("description".into(), json!(self.description));
+        out.insert("criteria".into(), json!(self.criteria));
+        out.insert("after".into(), json!(self.after));
+        let children: Vec<Value> = self.children.iter().map(Planned::to_json).collect();
+        out.insert("children".into(), Value::Array(children));
+        if let Some(size) = &self.size {
+            out.insert("size".into(), json!(size));
+        }
+        Value::Object(out)
+    }
+}
+
+/// v2's `countItems`: the items of `list` and everything under them.
+fn count_planned(list: &[Planned]) -> usize {
+    list.iter().map(|x| 1 + count_planned(&x.children)).sum()
+}
+
+/// What a planner's `faustian-items` block says: its items, and the lines not read, in v2's
+/// words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Block {
+    pub items: Vec<Planned>,
+    pub problems: Vec<String>,
+}
+
+/// The inside of the last `faustian-items` block of `text`, as v2's
+/// `` /```faustian-items[^\n]*\n([\s\S]*?)```/g `` finds them.
+fn last_block(text: &str) -> Option<&str> {
+    const OPEN: &str = "```faustian-items";
+    let mut last = None;
+    let mut from = 0;
+    while let Some(i) = text[from..].find(OPEN).map(|i| i + from) {
+        let Some(nl) = text[i + OPEN.len()..].find('\n') else {
+            break;
+        };
+        let start = i + OPEN.len() + nl + 1;
+        let Some(end) = text[start..].find("```").map(|e| e + start) else {
+            break;
+        };
+        last = Some(&text[start..end]);
+        from = end + 3;
+    }
+    last
+}
+
+/// v2's `^[-*]\s+`: what follows a list mark and its white space.
+fn after_mark(body: &str) -> Option<&str> {
+    let rest = body.strip_prefix(['-', '*'])?;
+    let after = skip_space(rest);
+    (after.len() < rest.len()).then_some(after)
+}
+
+/// `(.+)$`: at least one character, none a line end.
+fn rest_of_line(s: &str) -> Option<&str> {
+    (!s.is_empty() && !has_line_end(s)).then_some(s)
+}
+
+/// v2's `^[-*]\s+\[([ xX])\]\s+(.+)$`: a criterion's text.
+fn criterion(body: &str) -> Option<&str> {
+    let rest = after_mark(body)?;
+    let rest = ["[ ]", "[x]", "[X]"]
+        .into_iter()
+        .find_map(|m| rest.strip_prefix(m))?;
+    let text = skip_space(rest);
+    if text.len() == rest.len() {
+        return None;
+    }
+    rest_of_line(text).map(js_trim)
+}
+
+/// v2's `^size:\s*([sml])\s*$` (`/i`): the size, upper case.
+fn size_line(body: &str) -> Option<String> {
+    let rest = skip_space(after_word(body, "size:")?);
+    let c = rest.chars().next().filter(|c| "smlSML".contains(*c))?;
+    rest[1..]
+        .chars()
+        .all(js_space)
+        .then(|| c.to_ascii_uppercase().to_string())
+}
+
+/// v2's `^after:\s*(.*)$` (`/i`): the titles or ids it names.
+fn after_line(body: &str) -> Option<Vec<String>> {
+    let rest = skip_space(after_word(body, "after:")?);
+    (!has_line_end(rest)).then(|| {
+        rest.split(',')
+            .map(|s| js_trim(s).to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    })
+}
+
+/// The item at `path` (each step a child's place) under `roots`.
+fn planned_at<'a>(roots: &'a mut [Planned], path: &[usize]) -> &'a mut Planned {
+    let (first, rest) = path.split_first().expect("a path to an item");
+    rest.iter()
+        .fold(&mut roots[*first], |it, i| &mut it.children[*i])
+}
+
+/// v2's `itemsBlock`: the items of the last `faustian-items` block in `text`, or none when
+/// there is no block. `- Title` starts an item, the lines deeper than it are its description,
+/// `- [ ]` lines its criteria, `after:` its dependencies, `size:` its size, and deeper
+/// `- Title` lines its children.
+pub fn items_block(text: &str) -> Option<Block> {
+    let inside = last_block(text)?.replace('\t', "  ");
+    let mut out = Block::default();
+    // Each open item: its line's indent and where it is.
+    let mut stack: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (n, line) in inside.split('\n').enumerate() {
+        let body = js_trim(line);
+        if body.is_empty() {
+            continue;
+        }
+        // In UTF-16 units, as v2 counts them (JavaScript's white space is all one unit each).
+        let indent = line.chars().take_while(|c| js_space(*c)).count();
+        // Lines that belong to an item are deeper than its `- `.
+        while stack.last().is_some_and(|(i, _)| *i >= indent) {
+            stack.pop();
+        }
+        let owner = stack.last().map(|(_, path)| path.clone());
+        let line_no = n + 1;
+        if let Some(text) = criterion(body) {
+            match &owner {
+                Some(path) => planned_at(&mut out.items, path)
+                    .criteria
+                    .push(text.to_string()),
+                None => out
+                    .problems
+                    .push(format!("line {line_no}: a criterion outside an item")),
+            }
+            continue;
+        }
+        if let Some(size) = size_line(body) {
+            match &owner {
+                Some(path) => planned_at(&mut out.items, path).size = Some(size),
+                None => out
+                    .problems
+                    .push(format!("line {line_no}: size: outside an item")),
+            }
+            continue;
+        }
+        if let Some(after) = after_line(body) {
+            match &owner {
+                Some(path) => planned_at(&mut out.items, path).after.extend(after),
+                None => out
+                    .problems
+                    .push(format!("line {line_no}: after: outside an item")),
+            }
+            continue;
+        }
+        if let Some(title) = after_mark(body).and_then(rest_of_line) {
+            let item = Planned {
+                title: head(js_trim(title), 200),
+                ..Planned::default()
+            };
+            let path = match &owner {
+                Some(path) => {
+                    let parent = planned_at(&mut out.items, path);
+                    parent.children.push(item);
+                    let mut p = path.clone();
+                    p.push(parent.children.len() - 1);
+                    p
+                }
+                None => {
+                    out.items.push(item);
+                    vec![out.items.len() - 1]
+                }
+            };
+            stack.push((indent, path));
+            continue;
+        }
+        match &owner {
+            Some(path) => {
+                let it = planned_at(&mut out.items, path);
+                if !it.description.is_empty() {
+                    it.description.push('\n');
+                }
+                it.description.push_str(body);
+            }
+            None => out
+                .problems
+                .push(format!("line {line_no}: text outside an item")),
+        }
+    }
+    Some(out)
+}
+
 /// What the chat is told of its lines (v2's notices): its code, arguments and words.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Said {
@@ -246,6 +451,17 @@ fn review_recommended(verdict: &str) -> Said {
         args: json!({"verdict": verdict}),
         text: format!(
             "Review recorded; the verdict \"{verdict}\" is a recommendation for the user."
+        ),
+    }
+}
+
+/// v2's `wiDraftsMade`.
+fn drafts_made(count: usize) -> Said {
+    Said {
+        code: "item_drafts_made",
+        args: json!({"count": count}),
+        text: format!(
+            "{count} draft items were added to the project. Accept the plan in the Projects view."
         ),
     }
 }
@@ -556,6 +772,39 @@ pub struct Turn {
     /// A reviewer's verdict reopened the item: `(project, item, comment)`, for the item's last
     /// worker chat (v2's `reviewMessage`, `Review → <nickname>`).
     pub deliver: Option<(String, String, String)>,
+    /// A planner's `faustian-items` block with items in it: the drafts it makes, as its own
+    /// `items.create` (the hub's, within the user's limits: [`planned`] says what came of it).
+    pub plan: Option<Plan>,
+}
+
+/// A planner's block to make (v2's `items.create` of it, as the planner): its args, how many
+/// items it has, and its lines not read (said after it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    pub args: Map<String, Value>,
+    pub count: usize,
+    pub problems: Vec<Said>,
+}
+
+/// What a planner's chat is told of its block once its `items.create` is answered (`refused`:
+/// the refusal's words): its drafts made, or the refusal, then the lines not read.
+pub fn planned(plan: &Plan, refused_with: Option<&str>) -> Vec<Said> {
+    let first = match refused_with {
+        None => drafts_made(plan.count),
+        Some(e) => refused(e),
+    };
+    std::iter::once(first)
+        .chain(plan.problems.iter().cloned())
+        .collect()
+}
+
+/// Notes in chat `me`'s row of `item` that its reply `turn` was read.
+fn mark_read(file: &Path, folder: &Path, item: &str, me: &str, turn: &str) {
+    let (old, mut runtime) = start::read_runtime(file, folder);
+    if let Some(row) = row_of(&mut runtime, item, me) {
+        row.insert(READ.into(), json!(turn));
+        let _ = start::save_runtime(file, old.as_deref(), &runtime);
+    }
 }
 
 /// The turn of chat `me` ended with `reply`, its agent's own words in it (the hub's, never the
@@ -576,7 +825,7 @@ pub fn turn_ended(
     let f = Fresh::read(home, folders);
     seqs.seen(&f.all);
     let w = agent::who(&f.all, me);
-    if w.item.is_empty() || w.planner() {
+    if w.item.is_empty() {
         return Turn::default();
     }
     let Ok((p, it)) = f.at(&w) else {
@@ -590,6 +839,9 @@ pub fn turn_ended(
         if read.as_ref().and_then(Value::as_str) == Some(turn) {
             return Turn::default();
         }
+    }
+    if w.planner() {
+        return plan_ended(&f, &w, &file, me, turn, reply, seqs, home, folders);
     }
     let lines = item_lines(reply);
     let mut said: Vec<Said> = lines.problems.iter().map(|p| not_read(p)).collect();
@@ -637,17 +889,69 @@ pub fn turn_ended(
         }
     }
     if !lines.actions.is_empty() || !lines.problems.is_empty() {
-        let (old, mut runtime) = start::read_runtime(&file, &p.folder);
-        if let Some(row) = row_of(&mut runtime, &w.item, me) {
-            row.insert(READ.into(), json!(turn));
-            let _ = start::save_runtime(&file, old.as_deref(), &runtime);
-        }
+        mark_read(&file, &p.folder, &w.item, me, turn);
     }
     seqs.seen(&Projects::discover(home, folders));
     Turn {
         said,
         was: acted.then_some(was),
         deliver,
+        plan: None,
+    }
+}
+
+/// A planner's turn ended (v2's `turnEnded` for one): the last `faustian-items` block of its
+/// reply, if any. One with items replaces the item's draft (the planner answers a change with the
+/// whole block again): the drafts under it go first, as v2's window discards them, then its
+/// items are for the hub to make as the planner's own `items.create`. A block's lines not read
+/// are said.
+#[allow(clippy::too_many_arguments)]
+fn plan_ended(
+    f: &Fresh,
+    w: &agent::Who,
+    file: &Path,
+    me: &str,
+    turn: &str,
+    reply: &str,
+    seqs: &Seqs,
+    home: Option<&Path>,
+    folders: &[String],
+) -> Turn {
+    let Some(block) = items_block(reply) else {
+        return Turn::default();
+    };
+    let Ok((p, _)) = f.at(w) else {
+        return Turn::default();
+    };
+    mark_read(file, &p.folder, &w.item, me, turn);
+    let problems: Vec<Said> = block.problems.iter().map(|x| not_read(x)).collect();
+    if block.items.is_empty() {
+        return Turn {
+            said: problems,
+            ..Turn::default()
+        };
+    }
+    let drafted = p.items.values().any(|e| {
+        matches!(e, model::Entry::Item(i) if i.draft && i.parent.as_deref() == Some(w.item.as_str()))
+    });
+    if drafted {
+        // v2's window does not look at what its discard answers.
+        let _ = plan::discard(&f.all, p, &w.item);
+        seqs.seen(&Projects::discover(home, folders));
+    }
+    let mut args = Map::new();
+    args.insert("project".into(), json!(w.project));
+    args.insert("item".into(), json!(w.item));
+    args.insert("parent".into(), json!(w.item));
+    let items: Vec<Value> = block.items.iter().map(Planned::to_json).collect();
+    args.insert("items".into(), Value::Array(items));
+    Turn {
+        plan: Some(Plan {
+            args,
+            count: count_planned(&block.items),
+            problems,
+        }),
+        ..Turn::default()
     }
 }
 

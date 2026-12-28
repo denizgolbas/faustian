@@ -399,5 +399,211 @@
     "saved": [
       "{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"medium\",\"file\":\"src/a.rs\",\"line\":3,\"text\":\"Unclear name.\"},{\"severity\":\"medium\",\"file\":\"b.rs\",\"line\":null,\"text\":\"Odd severity, no line.\"}],\"applied\":false}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[],\"verdict\":\"reopen\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"high\",\"file\":\"src/a.rs\",\"line\":7,\"text\":\"Off by one.\"}],\"verdict\":\"reopen\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"status\",\"from\":\"toReview\",\"to\":\"reopened\",\"comment\":\"- high src/a.rs:7 Off by one.\",\"reviewer\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[],\"verdict\":\"accept\",\"comment\":\"Well done.\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"status\",\"from\":\"reopened\",\"to\":\"accepted\",\"comment\":\"Well done.\",\"reviewer\":true}\n"
     ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Here is the plan.\n```faustian-items\nStray words first.\n- Login page\n  Email and password sign-in.\n  On the web app.\n  - [ ] A wrong password shows an error.\n  - [x] It remembers the email.\n  size: m\n  after: Auth API, nothing such\n  - Form validation\n- Auth API\n```\nAccept it in Faustian."
+    },
+    "data": {
+      "said": [
+        "3 draft items were added to the project. Accept the plan in the Projects view.",
+        "Work item: not read: line 1: text outside an item"
+      ]
+    },
+    "file": "p1ag00",
+    "text": "---\nid: p1ag00\nparent: g0ag00\norder: \"n\"\ntitle: The planner's item\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nPlan the export.\n",
+    "texts": [
+      "---\nid: @ID1@\nparent: p1ag00\norder: \"n\"\ntitle: Login page\nstatus: todo\nflags: []\nblockedBy: [@ID3@]\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\nsize: M\n---\nEmail and password sign-in.\nOn the web app.\n\n## Acceptance\n\n- [ ] A wrong password shows an error.\n- [ ] It remembers the email.\n",
+      "---\nid: @ID2@\nparent: @ID1@\norder: \"n\"\ntitle: Form validation\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n",
+      "---\nid: @ID3@\nparent: p1ag00\norder: t\ntitle: Auth API\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n"
+    ],
+    "paths": [
+      "repo/.faustian/project/items/p1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Changed.\n```faustian-items\n- Login page\n\t- [X] Errors show under the field.\n\tSIZE:  L \n```"
+    },
+    "data": {
+      "said": [
+        "1 draft items were added to the project. Accept the plan in the Projects view."
+      ]
+    },
+    "texts": [
+      "---\nid: @ID4@\nparent: p1ag00\norder: \"n\"\ntitle: Login page\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\nsize: L\n---\n## Acceptance\n\n- [ ] Errors show under the field.\n"
+    ],
+    "paths": [
+      "repo/.faustian/project/items/p1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "First a try.\n```faustian-items\n- First\n```\nThen the real one.\n```faustian-items ignored words\r\n- Second\r\n  Its words.\r\nsize: l\r\n```\n```faustian-items\n- Never closed"
+    },
+    "data": {
+      "said": [
+        "1 draft items were added to the project. Accept the plan in the Projects view.",
+        "Work item: not read: line 3: size: outside an item"
+      ]
+    },
+    "texts": [
+      "---\nid: @ID5@\nparent: p1ag00\norder: \"n\"\ntitle: Second\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\nIts words.\n"
+    ],
+    "paths": [
+      "repo/.faustian/project/items/p1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Only notes.\n```faustian-items\n- [ ] A criterion alone\nafter: x\n```"
+    },
+    "data": {
+      "said": [
+        "Work item: not read: line 1: a criterion outside an item",
+        "Work item: not read: line 2: after: outside an item"
+      ]
+    },
+    "paths": [
+      "repo/.faustian/project/items/p1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Too many.\n```faustian-items\n- Step 1\n- Step 2\n- Step 3\n- Step 4\n- Step 5\n- Step 6\n- Step 7\n- Step 8\n- Step 9\n- Step 10\n- Step 11\n- Step 12\n- Step 13\n- Step 14\n- Step 15\n- Step 16\n- Step 17\n- Step 18\n- Step 19\n- Step 20\n- Step 21\n- Step 22\n- Step 23\n- Step 24\n- Step 25\n- Step 26\n- Step 27\n- Step 28\n- Step 29\n- Step 30\n- Step 31\n- Step 32\n- Step 33\n- Step 34\n- Step 35\n- Step 36\n- Step 37\n- Step 38\n- Step 39\n- Step 40\n- Step 41\n- Step 42\n- Step 43\n- Step 44\n- Step 45\n- Step 46\n- Step 47\n- Step 48\n- Step 49\n- Step 50\n- Step 51\n```"
+    },
+    "data": {
+      "said": [
+        "Work item: more than 50 items in one call, and the user did not allow it"
+      ]
+    },
+    "paths": [
+      "repo/.faustian/project/items/p1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Fifty.\n```faustian-items\n- Step 1\n- Step 2\n- Step 3\n- Step 4\n- Step 5\n- Step 6\n- Step 7\n- Step 8\n- Step 9\n- Step 10\n- Step 11\n- Step 12\n- Step 13\n- Step 14\n- Step 15\n- Step 16\n- Step 17\n- Step 18\n- Step 19\n- Step 20\n- Step 21\n- Step 22\n- Step 23\n- Step 24\n- Step 25\n- Step 26\n- Step 27\n- Step 28\n- Step 29\n- Step 30\n- Step 31\n- Step 32\n- Step 33\n- Step 34\n- Step 35\n- Step 36\n- Step 37\n- Step 38\n- Step 39\n- Step 40\n- Step 41\n- Step 42\n- Step 43\n- Step 44\n- Step 45\n- Step 46\n- Step 47\n- Step 48\n- Step 49\n- Step 50\n```"
+    },
+    "data": {
+      "said": [
+        "50 draft items were added to the project. Accept the plan in the Projects view."
+      ]
+    }
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Fifty more.\n```faustian-items\n- Step 1\n- Step 2\n- Step 3\n- Step 4\n- Step 5\n- Step 6\n- Step 7\n- Step 8\n- Step 9\n- Step 10\n- Step 11\n- Step 12\n- Step 13\n- Step 14\n- Step 15\n- Step 16\n- Step 17\n- Step 18\n- Step 19\n- Step 20\n- Step 21\n- Step 22\n- Step 23\n- Step 24\n- Step 25\n- Step 26\n- Step 27\n- Step 28\n- Step 29\n- Step 30\n- Step 31\n- Step 32\n- Step 33\n- Step 34\n- Step 35\n- Step 36\n- Step 37\n- Step 38\n- Step 39\n- Step 40\n- Step 41\n- Step 42\n- Step 43\n- Step 44\n- Step 45\n- Step 46\n- Step 47\n- Step 48\n- Step 49\n- Step 50\n```"
+    },
+    "data": {
+      "said": [
+        "50 draft items were added to the project. Accept the plan in the Projects view."
+      ]
+    }
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "And more.\n```faustian-items\n- Step 1\n- Step 2\n- Step 3\n- Step 4\n- Step 5\n- Step 6\n- Step 7\n- Step 8\n- Step 9\n- Step 10\n- Step 11\n- Step 12\n- Step 13\n- Step 14\n- Step 15\n- Step 16\n- Step 17\n- Step 18\n- Step 19\n- Step 20\n- Step 21\n- Step 22\n- Step 23\n- Step 24\n- Step 25\n- Step 26\n- Step 27\n- Step 28\n- Step 29\n- Step 30\n- Step 31\n- Step 32\n- Step 33\n- Step 34\n- Step 35\n- Step 36\n- Step 37\n- Step 38\n- Step 39\n- Step 40\n- Step 41\n- Step 42\n- Step 43\n- Step 44\n- Step 45\n- Step 46\n- Step 47\n- Step 48\n- Step 49\n- Step 50\n```"
+    },
+    "data": {
+      "said": [
+        "50 draft items were added to the project. Accept the plan in the Projects view."
+      ]
+    }
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Past the chat's.\n```faustian-items\n- Step 1\n- Step 2\n- Step 3\n- Step 4\n- Step 5\n- Step 6\n- Step 7\n- Step 8\n- Step 9\n- Step 10\n- Step 11\n- Step 12\n- Step 13\n- Step 14\n- Step 15\n- Step 16\n- Step 17\n- Step 18\n- Step 19\n- Step 20\n- Step 21\n- Step 22\n- Step 23\n- Step 24\n- Step 25\n- Step 26\n- Step 27\n- Step 28\n- Step 29\n- Step 30\n- Step 31\n- Step 32\n- Step 33\n- Step 34\n- Step 35\n- Step 36\n- Step 37\n- Step 38\n- Step 39\n- Step 40\n- Step 41\n- Step 42\n- Step 43\n- Step 44\n- Step 45\n- Step 46\n- Step 47\n- Step 48\n- Step 49\n- Step 50\n```"
+    },
+    "data": {
+      "said": [
+        "Work item: more than 200 items in this chat, and the user did not allow more"
+      ]
+    },
+    "paths": [
+      "repo/.faustian/project/items/p1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":50}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":50}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":50}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Not mine.\n```faustian-items\n- A worker's item\n```"
+    },
+    "data": {
+      "said": []
+    },
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[],\"remove\":[\"risky\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"urgent\"],\"remove\":[]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"toReview\",\"to\":\"toReview\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"refused\",\"action\":\"review\",\"why\":\"an agent may not review here\"}\n"
+    ]
   }
 ]

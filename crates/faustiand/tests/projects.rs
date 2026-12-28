@@ -368,10 +368,12 @@ async fn answers_as_v2(set: &Path, cases: usize) {
             .replace("@REPO@", &repo);
         let args: Value = serde_json::from_str(&args_text).unwrap();
         // A case `as` a chat is its agent's call (`create_items`, `update_items`), by its key;
-        // `turn.end`, the end of its turn with the reply `reply`, the notices it is told.
+        // `turn.end`, the end of its turn with the reply `reply`, the notices it is told (a
+        // planner's block made as the hub makes it, its own `items.create`, past no limit).
+        let mut planned = Value::Null;
         let got: Result<Value, String> = match case["as"]["chat"].as_str() {
             Some(chat) if op == "turn.end" => {
-                let said = tokio::task::block_in_place(|| {
+                let turn = tokio::task::block_in_place(|| {
                     faustiand::projects::lines::turn_ended(
                         Some(&home),
                         &folders,
@@ -381,7 +383,31 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                         &seqs,
                     )
                 });
-                let texts: Vec<&str> = said.said.iter().map(|s| s.text.as_str()).collect();
+                let mut said = turn.said.clone();
+                if let Some(plan) = &turn.plan {
+                    let made = tokio::task::block_in_place(|| {
+                        faustiand::projects::agent::call(
+                            Some(&home),
+                            &folders,
+                            chat,
+                            "items.create",
+                            &plan.args,
+                            &counts,
+                            &seqs,
+                            faustiand::projects::agent::Allowed::default(),
+                            faustiand::projects::Limits::default(),
+                        )
+                    });
+                    let refused = made.as_ref().err().map(|e| e.message.clone());
+                    if let Ok(v) = made {
+                        planned = v["items"].clone();
+                    }
+                    said.extend(faustiand::projects::lines::planned(
+                        plan,
+                        refused.as_deref(),
+                    ));
+                }
+                let texts: Vec<&str> = said.iter().map(|s| s.text.as_str()).collect();
                 Ok(json!({"said": texts}))
             }
             Some(chat) => tokio::task::block_in_place(|| {
@@ -405,6 +431,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
         };
         let said = format!("{op} {}", case["args"]);
         let mut made = Vec::new();
+        made_ids(&planned, &mut made);
         if let (Ok(v), "items.create") = (&got, op) {
             made_ids(&v["items"], &mut made);
         }
@@ -3199,7 +3226,7 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
 /// running again once its agent answered. The same notices, files, logs and runtime as v2's.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_agent_acts_with_its_replys_item_lines_as_v2_reads_them() {
-    answers_as_v2(&fixture().join("lines"), 19).await;
+    answers_as_v2(&fixture().join("lines"), 29).await;
 }
 
 /// A hub whose cards wait `seconds` for the user's answer.
@@ -4035,7 +4062,9 @@ fn a_planners_and_a_reviewers_context_is_what_v2_gives_them() {
 /// the item's runtime entry with its role (a reviewer's `mayAccept` too) and v3's `chat`, and
 /// the item's log saying the start (`plan`, `review started`), then the chat. Each is an agent of
 /// its account: past the account's limit of agents at work (`accounts.parallelPerAccount`) it is
-/// refused (`account_parallel_full`), and nothing is written.
+/// refused (`account_parallel_full`), and nothing is written. (The planner's stand-in says its
+/// prompt back, whose example `faustian-items` block the hub reads: its row keeps the reply read,
+/// and the item's draft is replaced.)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
     let dir = scratch();
@@ -4130,6 +4159,9 @@ async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
         );
     }
     assert_eq!(review["label"], "▣ Review 3 Phase C, done");
+    // The stand-in says its prompt back: the planner's ends with the example block, which the
+    // hub reads as its answer (the item's draft replaced). Waited for, so nothing writes after.
+    notices(&c, plan["chat"].as_str().unwrap(), "item_drafts_made").await;
     stop(c, &root).await;
     let runtime: Value = serde_json::from_slice(
         &std::fs::read(base.join("home/.faustian/projects/plid01/runtime.json")).unwrap(),
@@ -4167,13 +4199,25 @@ async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
             keys.push("mayAccept");
         }
         keys.push("chat");
+        // The reply the hub read (v3's own key).
+        if role == "planner" {
+            keys.push("linesRead");
+        }
         assert_eq!(row.keys().map(String::as_str).collect::<Vec<_>>(), keys);
         assert_eq!(row["role"], role);
         assert_eq!(row["account"], "claude");
         assert_eq!(row["chat"], answer["chat"]);
         assert_eq!(row["nickname"], answer["nickname"]);
         assert!(row["started"].is_u64() && row["ended"].is_null());
-        let said = log(id);
+        let mut said = log(id);
+        // The planner's block discarded the item's draft after the chat started.
+        if role == "planner" {
+            let discarded = said.pop().unwrap();
+            assert_eq!(
+                (&discarded["kind"], &discarded["items"]),
+                (&json!("plan discarded"), &json!(2))
+            );
+        }
         let kinds: Vec<&str> = said.iter().map(|e| e["kind"].as_str().unwrap()).collect();
         let last = &said[said.len() - 1];
         assert_eq!(last["role"], role);
@@ -4409,7 +4453,6 @@ async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() 
 
 /// The notices with `code` in chat `chat`, once there is one (at most 15 s): the hub says
 /// them just after the turn's end.
-#[cfg(unix)]
 async fn notices(c: &HubClient, chat: &str, code: &str) -> Vec<Value> {
     let mut check = tokio::time::interval(Duration::from_millis(100));
     tokio::time::timeout(Duration::from_secs(15), async {
@@ -4702,6 +4745,122 @@ async fn a_reviewers_verdict_reopens_its_item_and_its_comment_goes_to_the_worker
         reviewed["findings"],
         json!([{"severity": "high", "file": "src/a.rs", "line": 7, "text": "Off by one."}])
     );
+}
+
+/// A planner ends its reply with a `faustian-items` block, as v2's window reads it: the block's
+/// items replace the item's draft (the drafts under it go first, as the user's discard), made as
+/// the planner's own `items.create`, and its chat says how many (`item_drafts_made {count}`, v2's
+/// words). Past a limit (more than 50 in it) the user is asked in the chat's card, as for
+/// `create_items`, and the drafts are made once allowed. A reply is read once.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planners_items_block_becomes_its_items_draft_within_the_users_limits() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out_set(&fixture().join("plan"), &base);
+    let items = base.join("repo/.faustian/project/items");
+    let drafts = || -> Vec<String> {
+        let mut titles: Vec<String> = std::fs::read_dir(&items)
+            .unwrap()
+            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap_or_default())
+            // pb0001's drafts and those under them: the fixture's others (pd…) are another's.
+            .filter(|t| t.contains("\ndraft: true\n") && !t.contains("\nid: pd"))
+            .map(|t| {
+                t.lines()
+                    .find_map(|l| l.strip_prefix("title: "))
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(drafts().len(), 2, "the fixture's drafts");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let plan = c
+        .call_raw("plan.start", json!({"item": "pb0001", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = plan["chat"].as_str().unwrap().to_string();
+    // The stand-in says its prompt back: the example block in it is the planner's answer.
+    agent_answers(&c, &chat, plan["prompt"].as_str().unwrap()).await;
+    let said = notices(&c, &chat, "item_drafts_made").await;
+    assert_eq!(
+        (&said[0]["args"], &said[0]["text"]),
+        (
+            &json!({"count": 3}),
+            &json!(
+                "3 draft items were added to the project. Accept the plan in the Projects view."
+            )
+        )
+    );
+    assert_eq!(drafts(), ["Auth API", "Form validation", "Login page"]);
+
+    // 51 in the block: asked in the chat's card, allowed, made.
+    let steps: Vec<String> = (1..=51).map(|i| format!("- Step {i:02}")).collect();
+    let many = format!("Many.\n```faustian-items\n{}\n```", steps.join("\n"));
+    c.call_raw("chat.send", json!({"chat": chat, "text": many}))
+        .await
+        .unwrap();
+    let (card, state) = more_card(&c, &chat).await;
+    assert_eq!(
+        (&card["args"]["what"], &card["args"]["count"], &state),
+        (&json!("call"), &json!(51), &json!("permission"))
+    );
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": chat, "item": card["id"], "option": "allow"}),
+    )
+    .await
+    .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    let said = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            check.tick().await;
+            let said = notices(&c, &chat, "item_drafts_made").await;
+            if said.len() == 2 {
+                return said;
+            }
+        }
+    })
+    .await
+    .expect("the second block's drafts said");
+    assert_eq!(said[1]["args"], json!({"count": 51}));
+    let made = drafts();
+    assert_eq!(made.len(), 51);
+    assert_eq!(
+        (made[0].as_str(), made[50].as_str()),
+        ("Step 01", "Step 51")
+    );
+
+    // Read again, as a hub started again would read it: nothing is made twice.
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let last = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "agent")
+        .unwrap()
+        .clone();
+    stop(c, &root).await;
+    let again = tokio::task::block_in_place(|| {
+        faustiand::projects::lines::turn_ended(
+            Some(&base.join("home")),
+            &[base.join("repo").to_string_lossy().into_owned()],
+            &chat,
+            last["id"].as_str().unwrap(),
+            last["text"].as_str().unwrap(),
+            &faustiand::projects::Seqs::default(),
+        )
+    });
+    assert_eq!(again, faustiand::projects::lines::Turn::default());
+    assert_eq!(drafts().len(), 51);
 }
 
 /// `op` `item.answer` with `args` on a team connection opened with `token`, as `faustiand mcp`

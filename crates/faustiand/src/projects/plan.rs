@@ -93,7 +93,7 @@ fn accept(p: &Project, id: &str) -> Result<Value, HubError> {
 }
 
 /// Each draft goes with everything under it: its file, its log, its runtime entry.
-fn discard(all: &Projects, p: &Project, id: &str) -> Result<Value, HubError> {
+pub(super) fn discard(all: &Projects, p: &Project, id: &str) -> Result<Value, HubError> {
     let drafts = drafts(p, id);
     let mut gone: Vec<String> = Vec::new();
     for d in &drafts {
