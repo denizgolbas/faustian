@@ -3532,6 +3532,70 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
     r.end(steps, "quit");
 }
 
+/// A message half typed, the box still focused, and another chat shown by its key (⌘1…⌘9, the
+/// key table's `agent.goto`) before the page's second has passed: shown again, the chat has it
+/// in its box (the page keeps its draft 1 s after the last key, at once when the box empties or
+/// loses focus; a key the window takes leaves the focus where it was).
+#[test]
+fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_comes_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let goto = |n: usize| {
+        let keys = if cfg!(target_os = "macos") {
+            format!("cmd-{n}")
+        } else {
+            format!("ctrl-{n}")
+        };
+        r.call("key", json!({ "keys": keys }))
+    };
+    let steps = (|| {
+        let a = open_chat(&r)?;
+        let after = r.seq()?;
+        r.call("chat.start", json!({"account": "claude"}))?;
+        let b = r.event("chat_ready", after)?["chat"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        assert_ne!(b, a);
+        // The rows as drawn: which one is each chat (the shown one is B).
+        let rows = list_until(
+            &r,
+            "showed both chats",
+            "rows.length === 2 && rows.some((r) => r[1])",
+        )?;
+        let at_b = rows.iter().position(|(_, on)| *on).unwrap_or(0) + 1;
+        let at_a = 3 - at_b;
+        let draft = "yarım kalmış bir mesaj";
+        r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        let focused = r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.focus(); \
+                return document.activeElement === i;"}),
+        )?;
+        assert_eq!(focused, true, "the box has the focus");
+        // At once, well within the page's second.
+        let after = r.seq()?;
+        goto(at_a)?;
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"], json!(a), "{shown}");
+        let after = r.seq()?;
+        goto(at_b)?;
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(b), "{back}");
+        let kept = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#input", "timeout_ms": 10000, "until":
+                    "const v = document.getElementById('input').value; return v ? v : null;"}),
+            )
+            .map_err(|e| format!("the draft is gone: {e}"))?;
+        assert_eq!(kept["text"], draft, "{kept}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat handed over says at its head which chat it took the work over from, with v2's
 /// "Sohbeti aç": once the old chat has closed, the click opens it again and shows it, listed
 /// beside the new one, its agent not started by it. One deleted meanwhile: the shell's alert
