@@ -8,10 +8,9 @@ body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 296px 268px minmax(0, 1
 @media (max-width: 1120px) {
   body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 240px 220px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px); height: 100vh; }
 }
-@media (max-width: 959.98px) {
-  body .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 56px 220px minmax(0, 1fr); }
-  body.fa-railwide .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 240px 220px minmax(0, 1fr); }
-}
+/* Under 960 px: the body's `fa-narrowrail` (rail.css says why it is not a media query). */
+body.fa-narrowrail .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 56px 220px minmax(0, 1fr); }
+body.fa-narrowrail.fa-railwide .ajanlar.ajan.rv.fa-rvpage { grid-template-columns: 240px 220px minmax(0, 1fr); }
 
 /* The rail's count beside "İnceleme": the files waiting in the review's queue (design/'s quiet
    badge); said after the place's name to a screen reader. */
