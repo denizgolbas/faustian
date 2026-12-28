@@ -193,6 +193,20 @@ mod tests {
         assert!(!allow("https://example.com/", Platform::Mac));
     }
 
+    /// v2's order: the clipboard's part (shell/chat-clip.js) is the last script, after the chat
+    /// and its skin it works on.
+    #[test]
+    fn the_clipboards_script_comes_last() {
+        let html = std::str::from_utf8(asset(START).unwrap().body).unwrap();
+        let scripts: Vec<&str> = html.split('"').filter(|s| s.ends_with(".js")).collect();
+        assert_eq!(
+            scripts.last(),
+            Some(&"/v2/shell/chat-clip.js"),
+            "{scripts:?}"
+        );
+        assert_eq!(page::CHAT_JS.last(), Some(&"shell/chat-clip.js"));
+    }
+
     #[test]
     fn the_strings_are_v2s_in_both_languages() {
         let t: Value = serde_json::from_str(STRINGS).unwrap();
