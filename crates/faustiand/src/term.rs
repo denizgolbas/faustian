@@ -21,8 +21,8 @@
 //!   Code with the account's folder, purpose `signin`, its account in `term.list`.
 //! - A `term.list` row says whether another program is in the terminal's foreground than its
 //!   own (`busy`: a shell running `vim` is, one at its prompt is not) and that program's name
-//!   (`program`), read when it is asked ([`Terminal::foreground`]); without `busy` where the
-//!   system does not say it (Windows) and once the program has ended.
+//!   (`program`), read when it is asked ([`Terminal::foreground`]: on Windows, a process the
+//!   program started that still runs); without `busy` once the program has ended.
 //! - `term.rerun` starts a terminal whose program ended again as it was opened ([`Terms::rerun`]),
 //!   under the same id; what it was opened with is kept in memory only.
 //! - `term.rename` gives a tab another name ([`Terms::rename`]); an empty one gives back the name

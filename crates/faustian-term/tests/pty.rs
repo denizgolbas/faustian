@@ -95,29 +95,31 @@ fn probe() {
             park();
         }
         "hang" => park(),
-        // Hands the terminal's foreground to a child in a group of its own (as a shell does for
-        // the program it runs), says its pid, and takes the foreground back once it ends.
-        #[cfg(unix)]
+        // Runs a child as a shell runs a program (on Unix: hands it the terminal's foreground, in
+        // a group of its own; Windows has no groups, the child is only started), says its pid,
+        // and takes the foreground back once it ends.
         "group" => {
-            use std::os::unix::process::CommandExt;
-            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(probe_args())
-                .env("FT_PROBE", "hang")
-                .process_group(0)
-                .spawn()
-                .unwrap();
-            let pid = child.id() as libc::pid_t;
+            let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+            cmd.args(probe_args()).env("FT_PROBE", "hang");
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+            let mut child = cmd.spawn().unwrap();
+            let pid = child.id();
             // SAFETY: a signal disposition (a group in the background may set the foreground
             // only so), and the terminal's foreground group, on this process's own terminal.
+            #[cfg(unix)]
             unsafe {
                 libc::signal(libc::SIGTTOU, libc::SIG_IGN);
-                libc::tcsetpgrp(0, pid);
+                libc::tcsetpgrp(0, pid as libc::pid_t);
             }
             println!("fg={pid}");
             out.flush().unwrap();
             let _ = child.wait();
             // SAFETY: as above.
-            unsafe { libc::tcsetpgrp(0, libc::getpgrp()) };
+            #[cfg(unix)]
+            unsafe {
+                libc::tcsetpgrp(0, libc::getpgrp())
+            };
             println!("back");
             out.flush().unwrap();
             park();
@@ -608,8 +610,8 @@ fn resize_reaches_the_program_and_the_screen() {
 }
 
 /// A terminal says who is in its foreground: its own program, then the one it runs, by its
-/// name, then its own again; nothing once it has ended.
-#[cfg(unix)]
+/// name, then its own again; nothing once it has ended. (On Windows: whether its job holds
+/// another process than its program.)
 #[test]
 fn a_terminal_says_whether_another_program_is_in_its_foreground() {
     use faustian_term::Foreground;
@@ -650,11 +652,33 @@ fn a_terminal_says_whether_another_program_is_in_its_foreground() {
         !name.is_empty() && exe.starts_with(&name),
         "{name:?} of {exe:?}"
     );
-    // SAFETY: ends the child this probe started.
-    unsafe { libc::kill(child as libc::pid_t, libc::SIGKILL) };
+    end(child);
     more(&v, |s| s.contains("back"));
     assert_eq!(t.foreground(), Some(Foreground::Own), "its own again");
     t.close();
+}
+
+/// Ends the process `pid` at once.
+fn end(pid: u32) {
+    // SAFETY: ends a child a probe started.
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL)
+    };
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
+        };
+        // SAFETY: a handle opened, used and closed here, checked first.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            assert!(!process.is_null(), "no process {pid}");
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+        }
+    }
 }
 
 #[cfg(unix)]

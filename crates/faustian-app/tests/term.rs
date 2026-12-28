@@ -22,9 +22,8 @@
 //! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`).
 //!
 //! macOS, Linux (dash is Linux's `/bin/sh`) and Windows. Where Windows differs for the user,
-//! the test says so on that line: closing a shell at its prompt asks there (the hub cannot tell
-//! a program running in cmd.exe, no `busy`), and the sign-in stand-ins are `.cmd` files, run
-//! through cmd.exe as npm's are.
+//! the test says so on that line: the sign-in stand-ins are `.cmd` files, run through cmd.exe
+//! as npm's are.
 
 mod common;
 // The helpers this file does not use are other tests'.
@@ -144,37 +143,18 @@ const CAT: &str = if cfg!(windows) {
     "cat"
 };
 
+/// [`CAT`]'s name as the hub says it (`program`).
+const CAT_NAME: &str = if cfg!(windows) { "powershell" } else { "cat" };
+
 /// Waits for the shell's first prompt ([`PROMPT`]); the terminal's text.
 fn first_prompt(d: &Driven) -> Result<String, String> {
     shows(d, PROMPT)
 }
 
-/// The question before a terminal whose program runs is closed: naming the program (`cat`) where
-/// the hub says it (`program`), "program" on Windows, where it does not.
+/// The question before a terminal whose program runs is closed, naming the program as the hub
+/// says it (`program`).
 fn closing_asks(program: &str) -> String {
-    let program = if cfg!(windows) { "program" } else { program };
     format!("{SHELL_NAME} terminalinde {program} çalışıyor. Kapatılsın mı?")
-}
-
-/// After a × on `n` terminals whose shells are at their prompts: no question, so nothing to do.
-/// On Windows the hub cannot tell a shell at its prompt from one running a program (no `busy`),
-/// so each asks, one after the other, and "Kapat" is the answer.
-fn answer_closing_at_prompt(d: &Driven, n: usize) -> Result<(), String> {
-    if !cfg!(windows) {
-        return Ok(());
-    }
-    for _ in 0..n {
-        page_says(d, "!document.getElementById('ask').hidden")?;
-        assert_eq!(
-            in_term(d, "return document.getElementById('ask-text').textContent;")?,
-            json!(closing_asks("")),
-        );
-        in_term(
-            d,
-            "document.getElementById('ask-yes').click(); return true;",
-        )?;
-    }
-    Ok(())
 }
 
 /// The test's own program `name` (`claude`, `codex`, `opencode`) in the folder of programs of
@@ -907,7 +887,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
              document.getElementById('ask-text').textContent];";
         in_term(d, side_x)?;
         page_says(d, "!document.getElementById('ask').hidden")?;
-        assert_eq!(in_term(d, asked)?, json!([false, closing_asks("cat")]));
+        assert_eq!(in_term(d, asked)?, json!([false, closing_asks(CAT_NAME)]));
         in_term(d, "document.getElementById('ask-no').click(); return true;")?;
         assert_eq!(in_term(d, asked)?[0], json!(true));
         assert_eq!(
@@ -969,7 +949,6 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             d,
             "document.querySelectorAll('#tabs [data-close]')[0].click(); return true;",
         )?;
-        answer_closing_at_prompt(d, 2)?;
         page_says(
             d,
             &format!(
@@ -1665,11 +1644,11 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
         // (The keyboard stays the terminal's: its owner does not change, so no event says it.)
         press(d)?;
         state(d, "claude", "bitti, çıkış kodu 0")?;
-        let text = shows(d, &format!("giris: {}", account.display()))?;
-        assert!(
-            text.contains("İşlem bitti. Yeni terminal için Enter'a bas."),
-            "{text}"
-        );
+        // The line the drawer writes once the program has ended comes after the program's own
+        // (on a busy machine, later than the state line's word): the wait is for it.
+        let text = shows(d, "İşlem bitti. Yeni terminal için Enter'a bas.")?;
+        let giris = format!("giris: {}", account.display());
+        assert!(text.contains(&giris), "{text}");
         // Its tab beside the user's, said to have ended.
         let both = tabs(d, 2, 1)?;
         assert_eq!(both, json!([[SHELL_NAME, false], ["claude", true]]));
@@ -1761,8 +1740,7 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         tabs(d, 3, 0)?;
         line(d, "^bir$")?;
 
-        // The third tab's ×: at its prompt only the shell is in it, so it closes, no question
-        // (on Windows it asks: [`answer_closing_at_prompt`]).
+        // The third tab's ×: at its prompt only the shell is in it, so it closes, no question.
         let close = |i: usize| {
             format!("document.querySelectorAll('#tabs [data-close]')[{i}].click(); return true;")
         };
@@ -1776,7 +1754,6 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
             .map_err(|e| format!("waiting for {what}: {e}"))
         };
         in_term(d, &close(2))?;
-        answer_closing_at_prompt(d, 1)?;
         tabs(d, 2, 0)?;
         assert_eq!(
             in_term(d, asked)?[0],
@@ -1799,7 +1776,7 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         wait("the question", question)?;
         assert_eq!(
             in_term(d, asked)?,
-            json!([false, closing_asks("cat"), "ask-no"])
+            json!([false, closing_asks(CAT_NAME), "ask-no"])
         );
         look(d, &dir, "term-10-close-asks.png", true)?;
         in_term(d, "document.getElementById('ask-no').click(); return true;")?;

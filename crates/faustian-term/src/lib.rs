@@ -339,12 +339,13 @@ impl Shared {
 pub enum Foreground {
     /// Its own program (a shell at its prompt, or the program it was opened with).
     Own,
-    /// Another process group: a program the shell runs (`vim`, a build). `pid` is the group's
-    /// leader; `name` its name as the system gives it (at most 64 characters), when it does.
+    /// Another program: one the shell runs (`vim`, a build). `pid` is its process group's leader
+    /// (on Windows, where there are no groups: the first other process in the terminal's job);
+    /// `name` its name as the system gives it (at most 64 characters), when it does.
     Other { pid: u32, name: Option<String> },
 }
 
-/// A process's name (macOS: `proc_name`; Linux: `/proc/<pid>/comm`).
+/// A process's name (macOS: `proc_name`; Linux: `/proc/<pid>/comm`), as [`clean_name`] gives it.
 #[cfg(unix)]
 fn process_name(pid: libc::pid_t) -> Option<String> {
     #[cfg(target_os = "macos")]
@@ -362,6 +363,12 @@ fn process_name(pid: libc::pid_t) -> Option<String> {
         let _ = pid;
         return None;
     };
+    clean_name(&name)
+}
+
+/// A name as [`Foreground::Other`] says it: trimmed, no control characters, at most 64
+/// characters; `None` for an empty one.
+fn clean_name(name: &str) -> Option<String> {
     let name: String = name
         .trim()
         .chars()
@@ -475,9 +482,11 @@ impl Terminal {
         self.shared.state().ring.end()
     }
 
-    /// Who is in the terminal's foreground now, when the system says it ([`Foreground`]). Unix
-    /// only (the PTY's foreground process group); `None` on Windows, where a pseudo console has
-    /// no such group, and once the program has ended.
+    /// Who is in the terminal's foreground now, when the system says it ([`Foreground`]): on Unix
+    /// the PTY's foreground process group; on Windows, where a pseudo console has no such group,
+    /// whether the program's job holds a process other than the program (one it started that
+    /// still runs, in the foreground or not). `None` once the program has ended, and on Windows
+    /// without a job.
     pub fn foreground(&self) -> Option<Foreground> {
         #[cfg(unix)]
         {
@@ -497,7 +506,22 @@ impl Terminal {
                 name: process_name(group),
             })
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            if self.exit().is_some() {
+                return None;
+            }
+            let own = self.shared.pid?;
+            let others = self.shared.job.as_ref()?.processes()?;
+            match others.into_iter().find(|p| *p != own) {
+                None => Some(Foreground::Own),
+                Some(pid) => Some(Foreground::Other {
+                    pid,
+                    name: win::process_name(pid).as_deref().and_then(clean_name),
+                }),
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
         None
     }
 
