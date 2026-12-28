@@ -15736,10 +15736,13 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 }
 
 /// Fifty agents in the rail (UI-1.7): all fifty rows are in its list, which scrolls through
-/// them, each step laid out well within a frame (16.7 ms) and the page doing nothing else as it
+/// them, each step laid out well within a frame (16.7 ms; the median of three tries of the
+/// step, as one try may be held up by the machine) and the page doing nothing else as it
 /// scrolls. An agent that starts working while the list is scrolled to its end shows it in its
 /// row in the same turn of the page as the hub's word comes (well within a frame), and the
-/// list stays where it was scrolled to (it is drawn anew for a row's state).
+/// list stays where it was scrolled to (it is drawn anew for a row's state). Only the rows that
+/// changed are built for it (`FaustianRail.rowsBuilt`): the fifty built anew took longer than
+/// a frame on Linux' CI.
 #[test]
 fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
     const N: usize = 50;
@@ -15799,20 +15802,23 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         );
 
         // Scrolled through in steps of 40 px, as a wheel does: each step laid out (its rows'
-        // places read) in well under a frame, the page's nodes untouched by the scrolling, and
-        // the last row in view at the end.
+        // places read) in well under a frame, the median of three tries of the step (from the
+        // step's start again each time; the worst step's three are said, `worstTries`), the
+        // page's nodes untouched by the scrolling, and the last row in view at the end.
         let scrolled = shell(
             "const l = document.querySelector('#root .ajan .inbox .list'); let changed = 0; \
              const o = new MutationObserver((ms) => { changed += ms.length; }); \
              o.observe(document.querySelector('#root'), { childList: true, subtree: true, attributes: true }); \
-             let worst = 0, steps = 0; l.scrollTop = 0; \
+             let worst = 0, worstTries = [], steps = 0; l.scrollTop = 0; \
+             const laid = () => { for (const it of l.querySelectorAll('.it')) { it.getBoundingClientRect(); } }; \
              while (l.scrollTop + l.clientHeight < l.scrollHeight - 1) { \
-               const t = performance.now(); l.scrollTop += 40; \
-               for (const it of l.querySelectorAll('.it')) { it.getBoundingClientRect(); } \
-               worst = Math.max(worst, performance.now() - t); steps++; if (steps > 1000) break; } \
+               const from = l.scrollTop, tries = []; \
+               for (let k = 0; k < 3; k++) { l.scrollTop = from; laid(); \
+                 const t = performance.now(); l.scrollTop = from + 40; laid(); tries.push(performance.now() - t); } \
+               const mid = [...tries].sort((a, b) => a - b)[1]; if (mid >= worst) { worst = mid; worstTries = tries; } steps++; if (steps > 1000) break; } \
              changed += o.takeRecords().length; o.disconnect(); \
              const last = [...l.querySelectorAll('.it')].pop().getBoundingClientRect(), box = l.getBoundingClientRect(); \
-             return { worst, steps, changed, end: l.scrollTop, lastIn: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 };",
+             return { worst, worstTries, steps, changed, end: l.scrollTop, lastIn: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 };",
         )?;
         eprintln!("scrolled: {scrolled}");
         assert!(
@@ -15834,12 +15840,15 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         let (chat, name) = agents[N / 2].clone();
         shell(&format!(
             "window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
+             const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
              addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
                if (window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
-                 {{ window.__st.word = performance.now(); }} }}, true); \
+                 {{ window.__st.word = performance.now(); window.__st.built = window.FaustianRail.rowsBuilt(); window.__st.was = lines(); }} }}, true); \
              window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
                const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
-               if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); }} }}); \
+               if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
+                 window.__st.built = window.FaustianRail.rowsBuilt() - window.__st.built; \
+                 const was = window.__st.was; window.__st.changed = [...lines()].filter(([n, t]) => was.get(n) !== t).length; delete window.__st.was; }} }}); \
              window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
              window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
              window.__kept.focus({{ preventScroll: true }}); \
@@ -15877,6 +15886,13 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             row >= word && row - word < 16.7,
             "the row changed {} ms after the hub's word: {st}",
             row - word
+        );
+        // Built for the word: its row, and any other whose words changed meanwhile (a time
+        // that went from "şimdi" to "1 dk"); none the same as it was (a row that only moved, as
+        // one at work goes to its project's top, is the same row).
+        assert!(
+            st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
+            "rows built for one row's change: {st}"
         );
         assert_eq!(
             st["top"], end,
