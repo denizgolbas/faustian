@@ -359,6 +359,17 @@
         "account": "a2"
       }
     },
+    "chat.balanceFree": {
+      "b": {
+        "item": "b1"
+      }
+    },
+    "chat.balanceOther": {
+      "b": {
+        "item": "b1",
+        "account": "a2"
+      }
+    },
     "chat.showSubagent": {
       "b": {
         "item": "i4"

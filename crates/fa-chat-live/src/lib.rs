@@ -291,6 +291,31 @@ mod tests {
                 Some(HubIn::Failed { tag: Some(3), .. })
             ),);
         }
+        // A refusal with no detail keeps the hub's code, for the pane to say why (a balance
+        // card's free model: CONFLICT, NOT_FOUND…).
+        let conflict = LinkError::Hub {
+            code: Some(serde_json::from_value(json!("CONFLICT")).unwrap()),
+            message: "the card was answered".into(),
+            detail: None,
+            retry_after_ms: None,
+        };
+        match back("chat.balanceFree", None, Err(conflict)) {
+            Some(HubIn::Failed { op, code, .. }) => {
+                assert_eq!(
+                    (op.as_str(), code.as_deref()),
+                    ("chat.balanceFree", Some("CONFLICT"))
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(
+            back(
+                "chat.send",
+                Some(3),
+                Err(LinkError::Disconnected("gone".into()))
+            ),
+            Some(HubIn::Failed { code: None, .. })
+        ));
         assert!(back("chat.send", Some(3), Ok(json!({}))).is_none());
         assert!(matches!(
             back("chat.page", Some(4), Ok(json!({"items": []}))),
