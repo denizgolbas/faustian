@@ -16137,7 +16137,8 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
 /// (faustiand's fixture, `crates/faustiand/tests/fixtures/projects`) has the chat in its runtime
 /// file, as `item.start` writes it. The review says the item, its status and its criteria, the
 /// rail counts the file waiting, and "Yeniden aç" needs a comment: with one, the item's file
-/// says reopened and the hub sends the comment to the agent (#853). Set to review again by hand, "Kabul et"
+/// says reopened and the hub sends the comment to the agent (#853); once its agent has answered it
+/// the item runs again, as v2's `turnEnded` sets it. Set to review again by hand, "Kabul et"
 /// accepts it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`review-decide.png`).
 #[test]
 fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
@@ -16254,23 +16255,33 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
              const said = b.textContent; b.click(); return said;"
         ))?;
         assert_eq!(reopen, "Yeniden aç · 1 yorumla");
-        wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
         // The hub sent the comment to the item's chat (#853; the pane sends nothing, its test
         // says): its agent answered it, and the review says nothing of it. The chat's page is
         // read where it is shown: under the review it is hidden, and a hidden page on Windows
-        // does not answer. Then the review again.
+        // does not answer. Then the review again. The answer ends the agent's turn without an
+        // `ITEM:` line, so the reopened item runs again (v2's `turnEnded`). How long the review
+        // says "YENİDEN AÇILDI" is the echo's speed, so the log says it was reopened.
         go_to(&r, "chat")?;
         drawn(&r, "echo: topla.py:1 — Türünü de yaz")?;
         go_to(&r, "review")?;
-        wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
+        wait(&format!("{page} .rv-cen .aj-ph .tag"), "ÇALIŞIYOR")?;
         let note = shell(&format!(
             "const n = document.querySelector('{page} .fa-rv-note'); return n ? n.textContent : null;"
         ))?;
         assert_eq!(note, Value::Null, "nothing said of the comment");
-        assert_eq!(field("status").as_deref(), Some("reopened"));
+        assert_eq!(field("status").as_deref(), Some("running"));
         let log =
             std::fs::read_to_string(s.work().join(".faustian/project/items/h7j8k9.log.jsonl"))
                 .unwrap_or_default();
+        let went: Vec<String> = log
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter_map(|e| e["to"].as_str().map(str::to_string))
+            .collect();
+        assert!(
+            went.ends_with(&["reopened".to_string(), "running".to_string()]),
+            "reopened, then running again: {log}"
+        );
         assert!(log.contains("topla.py:1 — Türünü de yaz"), "the log: {log}");
         let buttons_now = shell(&buttons)?;
         assert!(
@@ -16284,7 +16295,7 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 
         // To review again (its agent's word, by hand here): "Kabul et" accepts it.
         let item = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, item.replace("status: reopened", "status: toReview")).unwrap();
+        std::fs::write(&file, item.replace("status: running", "status: toReview")).unwrap();
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "İNCELEMEDE")?;
         let accept = shell(&format!(
             "const b = [...document.querySelectorAll('{page} .decide button')] \
