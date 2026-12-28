@@ -291,6 +291,39 @@ pub fn bad_args(op: &str, args: &serde_json::Map<String, Value>) -> Option<Strin
     (!why.is_empty()).then_some(why)
 }
 
+/// What an agent inside Faustian may do with its chat's token: v2's `AGENT_GRANTS`
+/// (extension/remote/agents.js). Never `permissions` (answering the user's questions) nor
+/// `autoChats`; `items` because a chat's token is bound to its chat.
+pub const AGENT_GRANTS: [&str; 6] = ["read", "message", "start", "items", "jobs", "browser"];
+
+/// Whether a chat's agent may call `op`, as v2's hub let it (`refusal` in remote/agents.js): an
+/// op agents may call at all (not `agents: false`), whose grant, or whose `agentGrant` (the
+/// grant an agent reaches it with instead), is one of [`AGENT_GRANTS`]. A setting it also needs
+/// (`agentsIf`) is the op's own to check.
+pub fn agent_may(op: &faustian_proto::OpInfo) -> bool {
+    op.agents
+        && (AGENT_GRANTS.contains(&op.grant)
+            || op.agent_grant.is_some_and(|g| AGENT_GRANTS.contains(&g)))
+}
+
+/// The op table's row behind a team op (`team.list`: `chats.list`), through its tool.
+pub fn table_op(team_op: &str) -> Option<&'static faustian_proto::OpInfo> {
+    faustian_proto::OPS
+        .iter()
+        .find(|o| o.tool.and_then(op_of) == Some(team_op))
+}
+
+/// Why a chat's agent may not call `op`, in v2's words; `None` when it may.
+pub fn agent_refusal(op: &faustian_proto::OpInfo) -> Option<String> {
+    if !op.agents {
+        return Some(format!(
+            "{}: agents cannot do this; only the user can (in the chat tab or on the phone)",
+            op.name
+        ));
+    }
+    (!agent_may(op)).then(|| format!("not allowed: {} needs the {} grant", op.name, op.grant))
+}
+
 fn op_of(tool: &str) -> Option<&'static str> {
     match tool {
         "list_chats" => Some("team.list"),
@@ -455,6 +488,20 @@ pub(crate) async fn connect(token: &str, address: &str) -> Result<Conn, Dial> {
 }
 
 /// Sends one line and reads the answer; none when the connection broke.
+/// Whether the hub still takes the connection's token: asked (`team.check`) at each request
+/// the endpoint answers itself (`initialize`, `tools/list`, `ping`), so that one whose chat
+/// slept or closed is refused there too, not only at its next tool call.
+pub(crate) async fn still_open(hub: &mut Option<Conn>) -> bool {
+    let Some(conn) = hub.as_mut() else {
+        return false;
+    };
+    conn.next += 1;
+    let id = conn.next;
+    ask(conn, &json!({"id": id, "op": "team.check", "args": {}}))
+        .await
+        .is_some_and(|r| r.get("result").is_some())
+}
+
 async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
     let mut line = msg.to_string();
     line.push('\n');
@@ -467,6 +514,107 @@ async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// HUB-32: what a chat's token may do is v2's table, tool by tool. v2 (extension/remote/
+    /// agents.js) gave a chat `AGENT_GRANTS` = read, message, start, items, jobs, browser, and
+    /// refused an op `agents: false` or one whose grant (or `agentGrant`) is not among them:
+    ///
+    /// | tool | op | grant | agent |
+    /// |---|---|---|---|
+    /// | list_chats, read_chat | chats.list, chat.read | read | yes |
+    /// | send_message, wait_reply, stop, set_chat_option | chat.send, reply.wait, chat.stop, chat.setOption | message | yes |
+    /// | answer_permission | permission.answer | permissions, `agents: false` | no |
+    /// | start_agent | agent.start | start | yes |
+    /// | list_accounts, list_projects, list_machines | accounts.list, projects.list, machines.list | read | yes |
+    /// | create_project | project.create | projects, `agentGrant` items | yes (while `agentsIf` lets it) |
+    /// | list_jobs, run_job, job_history, get_run, cancel_run | jobs.* , runs.* | jobs | yes |
+    /// | create_job, update_job | jobs.create, jobs.update | jobsAdmin, `agents: false` | no |
+    /// | the 8 browser tools | browser.* | browser | yes (while `agentsIf` lets it) |
+    ///
+    /// v3's own: set_chat_flag (message) yes; changes_* (changes, changesDecide) and editor_apply
+    /// (edit) no, by the same rule.
+    #[test]
+    fn an_agent_may_what_v2s_table_lets_it_and_nothing_else() {
+        let yes = [
+            "list_chats",
+            "read_chat",
+            "send_message",
+            "wait_reply",
+            "stop",
+            "start_agent",
+            "set_chat_option",
+            "set_chat_flag",
+            "list_accounts",
+            "list_projects",
+            "create_project",
+            "list_machines",
+            "list_jobs",
+            "run_job",
+            "job_history",
+            "get_run",
+            "cancel_run",
+            "open_browser_page",
+            "list_browser_pages",
+            "navigate_page",
+            "read_page",
+            "screenshot_page",
+            "click_element",
+            "type_in_page",
+            "close_browser_page",
+        ];
+        let no = [
+            "answer_permission",
+            "create_job",
+            "update_job",
+            "changes_list",
+            "changes_get",
+            "changes_diff",
+            "changes_decide",
+            "editor_apply",
+        ];
+        let mut seen = Vec::new();
+        for op in faustian_proto::OPS.iter().filter(|o| o.tool.is_some()) {
+            let tool = op.tool.unwrap();
+            let want = if yes.contains(&tool) {
+                true
+            } else if no.contains(&tool) {
+                false
+            } else {
+                panic!("{tool} is in neither column of the table");
+            };
+            assert_eq!(agent_may(op), want, "{tool}");
+            assert_eq!(agent_refusal(op).is_none(), want, "{tool}");
+            seen.push(tool);
+        }
+        seen.sort();
+        let mut all: Vec<&str> = yes.iter().chain(no.iter()).copied().collect();
+        all.sort();
+        assert_eq!(seen, all, "every tool of the table, once");
+        // v2's words.
+        let op = |t: &str| {
+            faustian_proto::OPS
+                .iter()
+                .find(|o| o.tool == Some(t))
+                .unwrap()
+        };
+        assert_eq!(
+            agent_refusal(op("answer_permission")).unwrap(),
+            "permission.answer: agents cannot do this; only the user can (in the chat tab or on \
+             the phone)"
+        );
+        assert_eq!(
+            agent_refusal(op("changes_list")).unwrap(),
+            "not allowed: changes.list needs the changes grant"
+        );
+        // What the server lists is all the table lets an agent do, and each is a team op the
+        // hub checks again.
+        for t in tools().as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            assert!(agent_may(op(name)), "{name} is listed but not an agent's");
+            let team = op_of(name).unwrap();
+            assert_eq!(table_op(team).map(|o| o.tool), Some(Some(name)), "{name}");
+        }
+    }
 
     /// A team op's arguments are checked as v2's hub checked them: against the tool's own list
     /// (a terminal's argument the tool leaves out is unknown too) and the op table's limits.
