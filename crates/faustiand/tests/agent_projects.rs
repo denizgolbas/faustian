@@ -269,6 +269,24 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     .await;
     assert!(refused(&echo, "project_create_outside"), "{echo}");
     assert!(!apart.join(".faustian").exists(), "a chat it may not reach");
+    // Named another way, it is the same folder: a link inside its own folder, a way through
+    // `..`, the home as `~`. Each is followed to where it is, and refused there.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&apart, proj.join("to-apart")).unwrap();
+    let mut other_names = vec![
+        proj.join("sub/../../../apart")
+            .to_string_lossy()
+            .into_owned(),
+        "~/apart".to_string(),
+    ];
+    if cfg!(unix) {
+        other_names.push(proj.join("to-apart").to_string_lossy().into_owned());
+    }
+    for name in other_names {
+        let echo = create(&app, &a, json!({"folder": name, "title": "No"})).await;
+        assert!(refused(&echo, "project_create_outside"), "{name}: {echo}");
+        assert!(!apart.join(".faustian").exists(), "{name}");
+    }
     // A chat of its team, closed: its folder is no longer open in Faustian.
     let gone = home.join("gone");
     let (g, _) = start(&app, &gone, "hello gone").await;
