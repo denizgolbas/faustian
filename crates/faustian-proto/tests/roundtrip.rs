@@ -1910,6 +1910,19 @@ fn term_ops_are_the_apps_alone_and_typed() {
             "offset": 0, "busy": false}]});
     same::<faustian_proto::generated::ops::TermListData>(&list, "term.list");
     assert_eq!(check_data("term.list", Some(&list)), "");
+    // Windows has no foreground: there busy says whether a process the terminal started still
+    // runs, so it is given there too (only an ended program has none).
+    let term: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schema/hub/ops/term.json")).unwrap();
+    let busy = term["$defs"]["TermInfo"]["properties"]["busy"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(
+        busy.contains(
+            "on Windows, which has no foreground: whether a process it started still runs"
+        ) && busy.contains("Not given once the program has ended."),
+        "{busy}"
+    );
     let long = serde_json::json!({"terms": [{"term": "t1", "title": "", "purpose": "user",
         "cols": 1, "rows": 1, "offset": 0, "busy": true, "program": "x".repeat(65)}]});
     assert_ne!(
