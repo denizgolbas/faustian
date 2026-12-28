@@ -280,11 +280,13 @@ impl Island {
         }
     }
 
-    /// Windows: gives the keyboard back to the GPUI window.
+    /// Windows: gives the keyboard back to the GPUI window; true if it has it afterwards.
+    /// False while the web view is not there.
     #[cfg(windows)]
-    pub fn unfocus(&self) {
-        if let State::Live(web) = &*self.state.borrow() {
-            web.unfocus();
+    pub fn unfocus(&self) -> bool {
+        match &*self.state.borrow() {
+            State::Live(web) => web.unfocus(),
+            _ => false,
         }
     }
 

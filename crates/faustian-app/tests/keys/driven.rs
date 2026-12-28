@@ -342,7 +342,14 @@ pub fn driven_on_machine(
         }
         Ok(())
     };
-    let result = all();
+    // A failed assertion of `run` is told with what the app said too, as an error is.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(all)).unwrap_or_else(|p| {
+        Err(p
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| "a panic".into()))
+    });
     if result.is_err() {
         let _ = app.kill();
     }

@@ -152,6 +152,12 @@ impl FocusState {
         }
         // A key in the page moved the keyboard (Tab or F6 out of it).
         self.keyed |= env.t.starts_with("key.");
+        // Windows: what each page says of its focus, since the OS focus moves between the web
+        // views (read in a failed run's events).
+        #[cfg(windows)]
+        if env.t == s1_focus::msg::CHANGED {
+            report("page_focus", json!({"island": island, "said": env.b}));
+        }
         let effects = self.focus.page(island, env);
         self.pending.extend(effects);
         true
@@ -358,8 +364,8 @@ impl AppWindow {
                         // Every island's child window has the same parent: any of them gives
                         // the GPUI window the keyboard back.
                         if let Some(island) = self.focus_island(focus::SHELL) {
-                            island.unfocus();
-                            report("focus_host", json!({"call": "unfocus"}));
+                            let took = island.unfocus();
+                            report("os_focus", json!({"to": "window", "took": took}));
                         }
                     }
                     let handle = self.focus_state.handle(&stop, cx);
@@ -372,10 +378,12 @@ impl AppWindow {
                     part,
                     entry,
                 } => {
-                    if let Some(island) = self.focus_island(&island) {
+                    if let Some(view) = self.focus_island(&island) {
                         // The web view becomes first responder; then the page is told where.
-                        focus_view(island, &self.focus_state.root, window, cx);
-                        island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
+                        focus_view(view, &self.focus_state.root, window, cx);
+                        view.post(&Focus::enter(entry, part.as_deref()).to_page_script());
+                        #[cfg(windows)]
+                        report("os_focus", json!({"to": island}));
                         #[cfg(windows)]
                         {
                             self.focus_state.os_in_island = true;
