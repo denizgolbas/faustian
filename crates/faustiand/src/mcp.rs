@@ -14,8 +14,19 @@ use crate::team::{self, LINE_MAX};
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 
-/// MCP versions spoken, newest first.
+/// MCP versions spoken, newest first (v2's server). One not among them gets the newest.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Whether `protocol` has structured results (`outputSchema`, `structuredContent`): they came
+/// with 2025-06-18.
+fn structured(protocol: &str) -> bool {
+    matches!(protocol, "2025-11-25" | "2025-06-18")
+}
+
+/// What `initialize` tells an agent, and an outside client, the server is for (v2's words).
+const AGENT_INSTRUCTIONS: &str = "Reach the other agents open in Faustian: list them, read their chats, message them and wait for their replies, start agents.";
+const OUTSIDE_INSTRUCTIONS: &str =
+    "See and steer the agent chats running in Faustian on this computer.";
 
 const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or started again); the team tools work again in the chat's next session.";
 
@@ -77,43 +88,72 @@ pub fn tools() -> Value {
             "chat.read",
             "A page of a team chat, newest last, in short text: what the user and the agents wrote, and the titles of the agent's tool calls. Each item has its position (at); nextBefore, when there are earlier ones, is the before of the page before it.",
         ),
-        {
-            "name": "send_message",
-            "description": "Sends a message to another chat of your team. It waits its turn there as the user's messages do; the agent there answers it, and the answer comes back to your chat as a new message. With wait, the answer comes in this call instead (when it comes within timeoutSeconds). A chain of messages between agents stops after a few in a row; the user's next message starts a new one.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "chat": {"type": "string", "description": "The chat's key or nickname (list_chats gives them)."},
-                    "text": {"type": "string", "maxLength": team::limits::TEXT_MAX},
-                    "wait": {"type": "boolean", "description": "Wait for the answer in this call (false by default)."},
-                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": team::limits::WAIT_MAX,
-                        "description": "With wait, how long to wait (45 when not given)."},
-                },
-                "required": ["chat", "text"],
-                "additionalProperties": false,
-            },
-        },
-        {
-            "name": "start_agent",
-            "description": "Starts a new agent in a new chat of your team, with your account (or another of your own account group: account), in your folder or a folder inside it, or in a known project (a folder the user's chats work in), never in Faustian's own data, nor in your home folder unless you work there. nickname, model, effort and mode are set before its first message (none given: the account's default model, as the user set it). prompt is its first message, from you: its answer comes back to your chat as a new message (with wait, in this call). The new chat says you started it; the user sees it and may stop it. Only a few may be open at a time, and a chain of agents starting agents is short. When the user has turned agents starting agents off in Faustian's settings, none starts. An account that has as many agents at work as its limit allows (accounts.parallelPerAccount; you are one of yours while in a turn) is refused with account_parallel_full {account, most}: start it once one of them has finished, or with another account of your group.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "prompt": {"type": "string", "maxLength": team::limits::TEXT_MAX, "description": "Its first message."},
-                    "folder": {"type": "string", "description": "Where it works: your folder (when not given), a folder inside it (a full path, or one relative to your folder), or a known project's folder (a full path)."},
-                    "account": {"type": "string", "description": "The account it runs on (its id or name; list_accounts gives them): yours when not given. Only an account of your own group (the user's account groups): another group's is refused."},
-                    "nickname": {"type": "string", "maxLength": 200, "description": "The chat's name (Chat N by default)."},
-                    "model": {"type": "string", "maxLength": 200, "description": "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). One it does not offer is not set; the new chat says so."},
-                    "effort": {"type": "string", "maxLength": 100, "description": "The reasoning effort to start on, where the tool has one: a choice value of its effort option."},
-                    "mode": {"type": "string", "maxLength": 100, "description": "The mode to start in (such as plan): a choice value of its mode option; one that acts without asking is the user's choice only, never set here."},
-                    "wait": {"type": "boolean", "description": "Wait for its answer to the first message in this call (false by default)."},
-                    "timeoutSeconds": {"type": "integer", "minimum": 1, "maximum": team::limits::WAIT_MAX,
-                        "description": "With wait, how long to wait (45 when not given)."},
-                },
-                "required": ["prompt"],
-                "additionalProperties": false,
-            },
-        },
+        team_tool(
+            "chat.send",
+            &["chat", "text", "wait", "timeoutSeconds"],
+            "Sends a message to another chat of your team. It waits its turn there as the user's messages do; the agent there answers it, and the answer comes back to your chat as a new message. With wait, the answer comes in this call instead (when it comes within timeoutSeconds). A chain of messages between agents stops after a few in a row; the user's next message starts a new one.",
+            &[
+                (
+                    "chat",
+                    "The chat's key or nickname (list_chats gives them)."
+                ),
+                (
+                    "wait",
+                    "Wait for the answer in this call (false by default)."
+                ),
+                (
+                    "timeoutSeconds",
+                    "With wait, how long to wait (45 when not given)."
+                ),
+            ],
+        ),
+        team_tool(
+            "agent.start",
+            &[
+                "account",
+                "folder",
+                "prompt",
+                "nickname",
+                "model",
+                "effort",
+                "mode",
+                "wait",
+                "timeoutSeconds"
+            ],
+            "Starts a new agent in a new chat of your team, with an account of your own account group (yours, or another of it), in your folder or a folder inside it, or in a known project (a folder the user's chats work in), never in Faustian's own data, nor in your home folder unless you work there. nickname, model, effort and mode are set before its first message (none given: the account's default model, as the user set it). prompt is its first message, from you: its answer comes back to your chat as a new message (with wait, in this call); without one the chat starts and waits. The new chat says you started it; the user sees it and may stop it. Only a few may be open at a time, and a chain of agents starting agents is short. When the user has turned agents starting agents off in Faustian's settings, none starts. An account that has as many agents at work as its limit allows (accounts.parallelPerAccount; you are one of yours while in a turn) is refused with account_parallel_full {account, most}: start it once one of them has finished, or with another account of your group.",
+            &[
+                (
+                    "account",
+                    "The account it runs on (its id or name; list_accounts gives them): yours, or another of your own group (the user's account groups); another group's is refused."
+                ),
+                (
+                    "folder",
+                    "Where it works: your folder, a folder inside it (a full path, or one relative to your folder), or a known project's folder (a full path)."
+                ),
+                ("prompt", "Its first message."),
+                ("nickname", "The chat's name (Chat N by default)."),
+                (
+                    "model",
+                    "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value). One it does not offer is not set; the new chat says so."
+                ),
+                (
+                    "effort",
+                    "The reasoning effort to start on, where the tool has one: a choice value of its effort option."
+                ),
+                (
+                    "mode",
+                    "The mode to start in (such as plan): a choice value of its mode option; one that acts without asking is the user's choice only, never set here."
+                ),
+                (
+                    "wait",
+                    "Wait for its answer to the first message in this call (false by default)."
+                ),
+                (
+                    "timeoutSeconds",
+                    "With wait, how long to wait (45 when not given)."
+                ),
+            ],
+        ),
         from_ops("reply.wait"),
         from_ops("chat.stop"),
         from_ops("chat.flag"),
@@ -165,6 +205,13 @@ fn from_ops(name: &str) -> Value {
         .collect();
     if let Some(props) = schema["properties"].as_object_mut() {
         props.retain(|k, _| !cli.contains(k));
+        // A string argument with no length of its own is at most 10000 characters, as v2's
+        // server said every one.
+        for p in props.values_mut() {
+            if p["type"] == "string" && p.get("maxLength").is_none() {
+                p["maxLength"] = json!(10_000);
+            }
+        }
     }
     if let Some(required) = schema["required"].as_array_mut() {
         required.retain(|r| r.as_str().is_none_or(|r| !cli.iter().any(|c| c == r)));
@@ -183,6 +230,7 @@ fn kept_ops() -> &'static [Value] {
 const TABLE_OPS: &[&str] = &[
     "chats.list",
     "chat.read",
+    "agent.start",
     "chat.send",
     "reply.wait",
     "chat.stop",
@@ -284,6 +332,26 @@ fn team_words(name: &str, words: &str) -> Value {
     tool
 }
 
+/// The table's op `name` as a team tool: only the arguments `keep` (v2's tool's, and what the
+/// team adds: `start_agent`'s nickname; never the app's own, as attachments), each with its
+/// schema from the table, in the team's `words` (for the tool, and for those of `args` named).
+fn team_tool(name: &str, keep: &[&str], words: &str, args: &[(&str, &str)]) -> Value {
+    let mut tool = team_words(name, words);
+    let schema = &mut tool["inputSchema"];
+    if let Some(props) = schema["properties"].as_object_mut() {
+        props.retain(|k, _| keep.contains(&k.as_str()));
+        for (k, said) in args {
+            if let Some(p) = props.get_mut(*k) {
+                p["description"] = json!(said);
+            }
+        }
+    }
+    if let Some(required) = schema["required"].as_array_mut() {
+        required.retain(|r| r.as_str().is_some_and(|r| keep.contains(&r)));
+    }
+    tool
+}
+
 /// A tool's words where an agent gets less than the op's caller: `list_accounts` gives no
 /// sign-in command, `auth` or `setup` ([`crate::hub`]'s team tools), so its words do not name
 /// them.
@@ -336,24 +404,7 @@ pub fn bad_args(op: &str, args: &serde_json::Map<String, Value>) -> Option<Strin
     {
         return Some(format!("{table}: unknown argument {k}"));
     }
-    // What the table requires and the tool does not (agent.start's account and folder: a team
-    // start takes them from its caller) is filled for this check only, so that only what was
-    // given is checked.
-    let required = tool["inputSchema"]["required"].as_array();
-    let mut given = args.clone();
-    let op_info = faustian_proto::OPS.iter().find(|o| o.name == table)?;
-    for a in op_info.args.iter().filter(|a| a.required) {
-        let tool_requires = required.is_some_and(|r| r.iter().any(|x| x == a.name));
-        if tool_requires || given.contains_key(a.name) {
-            continue;
-        }
-        match a.kind {
-            "string" => given.insert(a.name.into(), json!("")),
-            "boolean" => given.insert(a.name.into(), json!(false)),
-            _ => None,
-        };
-    }
-    let why = faustian_proto::check_args(table, Some(&Value::Object(given)));
+    let why = faustian_proto::check_args(table, Some(&Value::Object(args.clone())));
     (!why.is_empty()).then_some(why)
 }
 
@@ -377,6 +428,24 @@ pub fn table_op(team_op: &str) -> Option<&'static faustian_proto::OpInfo> {
     faustian_proto::OPS
         .iter()
         .find(|o| o.tool.and_then(op_of) == Some(team_op))
+}
+
+/// The ops only the user calls, whatever the table lets agents do, with v2's refusal for anyone
+/// else (`workitems/service.js`: `if (caller.kind !== 'user') fail(...)`): a chat's or an
+/// outside client's token, or a connection that is neither the app nor the user's terminal.
+/// Here rather than only by having no route, so a route added later cannot open one.
+pub fn user_only(op: &str) -> Option<(&'static str, &'static str)> {
+    match op {
+        "item.answer" => Some((
+            "item_answer_user_only",
+            "not allowed: only the user answers",
+        )),
+        "project.commit" => Some((
+            "project_commit_user_only",
+            "not allowed: only the user commits",
+        )),
+        _ => None,
+    }
 }
 
 /// Why a chat's agent may not call `op`, in v2's words; `None` when it may.
@@ -421,11 +490,20 @@ async fn serve(token: String, address: String, outside: bool) {
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut stdout = tokio::io::stdout();
     let mut hub: Option<Conn> = None;
+    let mut protocol = VERSIONS[0];
     while let Ok(Some(line)) = team::read_line(&mut stdin, LINE_MAX).await {
-        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+        if line.trim().is_empty() {
             continue;
+        }
+        // A line that is not one JSON-RPC message is answered as v2's server answers it.
+        let answered = match serde_json::from_str::<Value>(&line) {
+            Err(_) => Some(rpc_error(Value::Null, -32700, "Parse error")),
+            Ok(m) if !m.is_object() => Some(rpc_error(Value::Null, -32600, "Invalid request")),
+            Ok(m) => answer(&m, &mut hub, &mut protocol, &token, &address, outside)
+                .await
+                .map(|(a, _)| a),
         };
-        let Some((answer, _)) = answer(&m, &mut hub, &token, &address, outside).await else {
+        let Some(answer) = answered else {
             continue;
         };
         let mut out = answer.to_string();
@@ -439,10 +517,12 @@ async fn serve(token: String, address: String, outside: bool) {
 /// The answer to one JSON-RPC message (none for a notification: `notifications/initialized`, a
 /// cancel), and whether the hub said the token no longer opens anything (`team_off`). `outside`:
 /// for an MCP client outside Faustian, which lists the tools of its grants and is told what v2
-/// told it.
+/// told it. `protocol`: the version the session's `initialize` agreed on (the newest before
+/// one).
 pub(crate) async fn answer(
     m: &Value,
     hub: &mut Option<Conn>,
+    protocol: &mut &'static str,
     token: &str,
     address: &str,
     outside: bool,
@@ -452,32 +532,48 @@ pub(crate) async fn answer(
     let answer = match m["method"].as_str().unwrap_or("") {
         "initialize" => {
             let asked = m["params"]["protocolVersion"].as_str().unwrap_or("");
-            let version = VERSIONS
+            *protocol = VERSIONS
                 .into_iter()
                 .find(|v| *v == asked)
                 .unwrap_or(VERSIONS[0]);
+            let instructions = if outside {
+                OUTSIDE_INSTRUCTIONS
+            } else {
+                AGENT_INSTRUCTIONS
+            };
             json!({"jsonrpc": "2.0", "id": id, "result": {
-                "protocolVersion": version,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "faustian", "version": env!("CARGO_PKG_VERSION")},
+                "protocolVersion": *protocol,
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "faustian", "title": "Faustian",
+                    "version": env!("CARGO_PKG_VERSION")},
+                "instructions": instructions,
             }})
         }
         "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
         "tools/list" => {
+            let me = whoami(hub, token, address).await;
             let tools = if outside {
-                client_tools(&grants(hub, token, address).await)
+                client_tools(&grants_of(me.as_ref()))
             } else {
-                tools()
+                agent_tools(me.as_ref())
             };
-            json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools}})
+            json!({"jsonrpc": "2.0", "id": id, "result": {"tools": spoken(tools, protocol)}})
         }
         "tools/call" => {
-            let (result, gone) = call(hub, token, address, &m["params"], outside).await;
-            off = gone;
-            json!({"jsonrpc": "2.0", "id": id, "result": result})
+            let name = m["params"]["name"].as_str().unwrap_or("");
+            match op_of(name) {
+                None => rpc_error(id, -32602, &format!("Unknown tool: {name}")),
+                Some(op) => {
+                    let (result, gone) =
+                        call(hub, token, address, op, &m["params"], outside, protocol).await;
+                    off = gone;
+                    json!({"jsonrpc": "2.0", "id": id, "result": result})
+                }
+            }
         }
-        _ => json!({"jsonrpc": "2.0", "id": id,
-            "error": {"code": -32601, "message": "method not found"}}),
+        "resources/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"resources": []}}),
+        "prompts/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"prompts": []}}),
+        method => rpc_error(id, -32601, &format!("Method not found: {method}")),
     };
     Some((answer, off))
 }
@@ -488,13 +584,11 @@ async fn call(
     hub: &mut Option<Conn>,
     token: &str,
     address: &str,
+    op: &str,
     params: &Value,
     outside: bool,
+    protocol: &str,
 ) -> (Value, bool) {
-    let name = params["name"].as_str().unwrap_or("");
-    let Some(op) = op_of(name) else {
-        return (failed(&format!("There is no tool named {name:?}.")), false);
-    };
     let args = match &params["arguments"] {
         Value::Null => json!({}),
         a => a.clone(),
@@ -530,13 +624,12 @@ async fn call(
     match ask(conn, &json!({"id": id, "op": op, "args": args})).await {
         Some(r) if r.get("result").is_some() => {
             let result = r["result"].clone();
-            (
-                json!({
-                    "content": [{"type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default()}],
-                    "structuredContent": result,
-                }),
-                false,
-            )
+            let text = serde_json::to_string_pretty(&result).unwrap_or_default();
+            let mut answer = json!({"content": [{"type": "text", "text": text}]});
+            if structured(protocol) {
+                answer["structuredContent"] = result;
+            }
+            (answer, false)
         }
         Some(r) => (failed(&refused(&r["error"])), is_off(&r["error"])),
         None => {
@@ -558,35 +651,60 @@ async fn call(
 
 /// The grants of the outside client `token` is the token of, as the hub says them; v2's
 /// defaults (reading and messaging) when the hub is not there or does not know the token.
-async fn grants(hub: &mut Option<Conn>, token: &str, address: &str) -> Vec<String> {
-    let defaults = || {
-        clients::GRANTS
-            .iter()
-            .filter(|(_, on)| *on)
-            .map(|(g, _)| (*g).to_string())
-            .collect()
-    };
+/// Who the caller is, as the hub says it (`team.whoami`): an outside client's grants, or for a
+/// chat's agent the user's switches its tools hang on (`agentsIf`); none without the hub.
+async fn whoami(hub: &mut Option<Conn>, token: &str, address: &str) -> Option<Value> {
     if hub.is_none() {
-        match connect(token, address).await {
-            Ok(c) => *hub = Some(c),
-            Err(_) => return defaults(),
-        }
+        *hub = Some(connect(token, address).await.ok()?);
     }
     let conn = hub.as_mut().expect("connected above");
     conn.next += 1;
     let id = conn.next;
     match ask(conn, &json!({"id": id, "op": "team.whoami", "args": {}})).await {
-        Some(r) => r["result"]["grants"].as_array().map_or_else(defaults, |g| {
-            g.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        }),
+        Some(r) => r.get("result").cloned(),
         None => {
             *hub = None;
-            defaults()
+            None
         }
     }
+}
+
+/// An outside client's grants as [`whoami`] gave them; v2's defaults without the hub.
+fn grants_of(me: Option<&Value>) -> Vec<String> {
+    match me.and_then(|m| m["grants"].as_array()) {
+        Some(g) => g
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        None => clients::GRANTS
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(g, _)| (*g).to_string())
+            .collect(),
+    }
+}
+
+/// The tools a chat's agent lists: [`tools`], but for one whose op is the agent's only while the
+/// user lets it (`agentsIf`, as `mayCreateProjects` for create_project) and the user does not,
+/// or the hub does not say so (v2's server: such a tool is not listed then).
+fn agent_tools(me: Option<&Value>) -> Value {
+    let open = |tool: &Value| {
+        let row = tool["name"].as_str().and_then(op_of).and_then(table_op);
+        match row.and_then(|r| r.agents_if) {
+            Some(flag) => me.is_some_and(|m| m[flag] == true),
+            None => true,
+        }
+    };
+    Value::Array(
+        tools()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| open(t))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// The tools an outside client with `grants` lists: those of its grants among the ones open to
@@ -613,6 +731,30 @@ fn client_tools(grants: &[String]) -> Value {
 /// The hub's refusal of a token that opens nothing (a chat closed, a session ended).
 fn is_off(e: &Value) -> bool {
     e["code"] == "team_off"
+}
+
+/// A JSON-RPC error answer.
+fn rpc_error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// `tools` as `protocol` has them (v2's server): each with its annotations (read-only when its
+/// op is of the read grant; nothing outside Faustian), and with structured results an output
+/// schema.
+fn spoken(tools: Value, protocol: &str) -> Value {
+    let mut tools = tools;
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        let read = tool["name"]
+            .as_str()
+            .and_then(op_of)
+            .and_then(table_op)
+            .is_some_and(|row| row.grant == "read");
+        tool["annotations"] = json!({"readOnlyHint": read, "openWorldHint": false});
+        if structured(protocol) {
+            tool["outputSchema"] = json!({"type": "object", "additionalProperties": true});
+        }
+    }
+    tools
 }
 
 fn failed(message: &str) -> Value {
@@ -690,6 +832,101 @@ async fn ask(conn: &mut Conn, msg: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tools v2 had take v2's arguments, as v2's server described them
+    /// (`tests/fixtures/v2_mcp_tools.json`): each argument's type and limits, and what is
+    /// required; an outside client written for v2 calls them unchanged. The words may be the
+    /// team's. Apart: `machine` (another computer's chats), which waits for the machines item
+    /// (2fv6gv); `start_agent`'s nickname, one more the team takes. The tools v2 had and v3
+    /// does not yet are the ones whose ops wait for their items.
+    #[test]
+    fn the_tools_v2_had_take_v2s_arguments() {
+        let v2: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/v2_mcp_tools.json")).unwrap();
+        let v2 = v2["tools"].as_object().unwrap();
+        let ours = all_tools();
+        let ours = ours.as_array().unwrap();
+        let words = |p: &Value| {
+            let mut p = p.clone();
+            if let Some(o) = p.as_object_mut() {
+                o.remove("description");
+            }
+            p
+        };
+        let mut same = 0;
+        for tool in ours {
+            let name = tool["name"].as_str().unwrap();
+            let Some(theirs) = v2.get(name) else {
+                continue;
+            };
+            same += 1;
+            let mine = &tool["inputSchema"];
+            let extra: &[&str] = if name == "start_agent" {
+                &["nickname"]
+            } else {
+                &[]
+            };
+            let props = mine["properties"].as_object().unwrap();
+            let wanted = theirs["properties"].as_object().unwrap();
+            for (arg, spec) in wanted.iter().filter(|(a, _)| *a != "machine") {
+                let Some(have) = props.get(arg) else {
+                    panic!("{name} has no argument {arg} (v2's: {spec})");
+                };
+                assert_eq!(&words(have), spec, "{name}'s {arg}");
+            }
+            for arg in props.keys() {
+                assert!(
+                    wanted.contains_key(arg) || extra.contains(&arg.as_str()),
+                    "{name} takes {arg}, which v2's did not"
+                );
+            }
+            let required = |s: &Value| -> Vec<String> {
+                s["required"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|r| *r != "machine")
+                    .map(str::to_string)
+                    .collect()
+            };
+            assert_eq!(required(mine), required(theirs), "{name}'s required");
+            assert_eq!(mine["type"], "object", "{name}");
+            assert_eq!(mine["additionalProperties"], false, "{name}");
+        }
+        assert_eq!(same, 12, "every tool v2 had that v3 has");
+        // What v2 had and v3 does not yet, each waiting for its item's ops.
+        let waiting = [
+            ("list_jobs", "ffpya0"),
+            ("get_run", "ffpya0"),
+            ("job_history", "ffpya0"),
+            ("cancel_run", "ffpya0"),
+            ("create_job", "ffpya0"),
+            ("update_job", "ffpya0"),
+            ("run_job", "ffpya0"),
+            ("list_machines", "2fv6gv"),
+            ("open_browser_page", "n7aczp"),
+            ("list_browser_pages", "n7aczp"),
+            ("navigate_page", "n7aczp"),
+            ("read_page", "n7aczp"),
+            ("screenshot_page", "n7aczp"),
+            ("click_element", "n7aczp"),
+            ("type_in_page", "n7aczp"),
+            ("close_browser_page", "n7aczp"),
+        ];
+        let mut missing: Vec<&str> = v2
+            .keys()
+            .map(String::as_str)
+            .filter(|n| !ours.iter().any(|t| t["name"] == *n))
+            .collect();
+        missing.sort_unstable();
+        let mut known: Vec<&str> = waiting.iter().map(|(n, _)| *n).collect();
+        known.sort_unstable();
+        assert_eq!(
+            missing, known,
+            "a tool came: compare it with v2's, and take it off here"
+        );
+    }
 
     /// HUB-32: what a chat's token may do is v2's table, tool by tool. v2 (extension/remote/
     /// agents.js) gave a chat `AGENT_GRANTS` = read, message, start, items, jobs, browser, and
@@ -835,12 +1072,35 @@ mod tests {
             )
             .is_some_and(|w| w == "agent.start: unknown argument worktree")
         );
-        // What the tool does not require is not asked for: a team start needs its prompt only.
-        assert_eq!(bad_args("team.start", &args(json!({"prompt": "go"}))), None);
+        // A start names its account and folder, as v2's did; its first message is its choice.
+        assert_eq!(
+            bad_args("team.start", &args(json!({"prompt": "go"}))),
+            Some("agent.start: account is required".into())
+        );
+        assert_eq!(
+            bad_args("team.start", &args(json!({"account": "a", "prompt": "go"}))),
+            Some("agent.start: folder is required".into())
+        );
+        let start = json!({"account": "a", "folder": "f"});
+        assert_eq!(bad_args("team.start", &args(start)), None);
         assert_eq!(
             bad_args(
                 "team.start",
-                &args(json!({"prompt": "go", "nickname": "x".repeat(201)}))
+                &args(json!({"account": "a", "folder": "f", "prompt": "x".repeat(100_000)}))
+            ),
+            None
+        );
+        assert_eq!(
+            bad_args(
+                "team.start",
+                &args(json!({"account": "a", "folder": "f", "prompt": "x".repeat(100_001)}))
+            ),
+            Some("agent.start: prompt is too long".into())
+        );
+        assert_eq!(
+            bad_args(
+                "team.start",
+                &args(json!({"account": "a", "folder": "f", "nickname": "x".repeat(201)}))
             ),
             Some("agent.start: nickname is too long".into())
         );

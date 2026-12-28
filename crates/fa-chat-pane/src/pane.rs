@@ -41,7 +41,7 @@ pub enum HubIn {
         code: Option<String>,
     },
     /// A call the hub refused with a code and args beside its message: its error's `detail
-    /// {code, args}`. A message with images that comes back to the box says why
+    /// {code, args}`. A message that comes back to the box says why
     /// ([`crate::notice::refused_in`], else `msg`); any other call is as [`HubIn::Failed`].
     Refused {
         op: String,
@@ -55,6 +55,9 @@ pub enum HubIn {
     HandedOver(Value),
     /// `chat.unqueue`'s reply (`{chat, text, queued}`): the message taken back, for the box.
     Unqueued(Value),
+    /// `limits.list {key: "chat.draftMax"}`'s reply (`{limits: [row]}`): the most characters a
+    /// message may have, which the page says while it is typed past ([`ChatPane::start`]).
+    Limits(Value),
 }
 
 /// A hub call to make. `tag` comes back in [`HubIn::Paged`] / [`HubIn::Failed`].
@@ -113,7 +116,15 @@ pub struct ChatPane {
     /// Where the chat's pages were when they went ([`crate::views`]), shared by every pane;
     /// none: a new page starts at the end.
     views: Option<Views>,
+    /// chat.draftMax as the hub last said it (`limits.list` when the pane started, a
+    /// `message_too_long` refusal's `max`); none until it did. The page gets it as
+    /// `chat.limits` and says, beside the box, when the message typed is longer. The hub reads
+    /// it again at every send: its refusal is the last word.
+    draft_max: Option<u64>,
 }
+
+/// The limit registry's row of the most characters a message may have (plan/18).
+pub const DRAFT_MAX: &str = "chat.draftMax";
 
 /// The page's envelope (never posted to it; the window takes it) saying the chat was handed
 /// over: `{chat, from}`, the new chat to show.
@@ -601,6 +612,7 @@ impl ChatPane {
             sending: Vec::new(),
             drafts: None,
             views: None,
+            draft_max: None,
         }
     }
 
@@ -635,7 +647,9 @@ impl ChatPane {
         self.model.as_ref()
     }
 
-    /// The first calls: open the chat, and read the accounts it can be handed to.
+    /// The first calls: open the chat, read the accounts it can be handed to, and read
+    /// chat.draftMax (the most characters a message may have, said on the page while it is
+    /// typed past).
     pub fn start(&mut self) -> Vec<Out> {
         vec![
             self.subscribe(),
@@ -644,7 +658,31 @@ impl ChatPane {
                 args: json!({}),
                 tag: None,
             }),
+            Out::Hub(Call {
+                op: "limits.list",
+                args: json!({ "key": DRAFT_MAX }),
+                tag: None,
+            }),
         ]
+    }
+
+    /// `chat.limits {draftMax}` for the page, once it is ready and the limit is known.
+    fn limits_for_page(&self) -> Option<Out> {
+        let most = self.draft_max.filter(|_| self.page_ready)?;
+        Some(post(Envelope::event(
+            "chat.limits",
+            Some(json!({ "draftMax": most })),
+        )))
+    }
+
+    /// chat.draftMax is now `most`: the page told when it changed.
+    fn draft_max_is(&mut self, most: Option<u64>) -> Option<Out> {
+        let most = most.filter(|m| (1..=1_000_000).contains(m))?;
+        if self.draft_max == Some(most) {
+            return None;
+        }
+        self.draft_max = Some(most);
+        self.limits_for_page()
     }
 
     /// Whether the page offers `account` to hand the chat to ([`page_accounts`]).
@@ -739,6 +777,7 @@ impl ChatPane {
         self.page_ready = true;
         self.page_waiting = true;
         let mut out = self.flush_full();
+        out.extend(self.limits_for_page());
         if let Some(text) = self.drafts.as_ref().and_then(|d| d.load(&self.chat)) {
             out.push(post(Envelope::event(
                 "chat.draft",
@@ -853,22 +892,21 @@ impl ChatPane {
                     // queue: wait for the running turn; steer: join it when the agent can take it in.
                     "queue": b["mode"] != "steer",
                 });
-                // With images, a refusal (a type or a size the hub will not take) brings the
-                // text back to the message box.
-                let tag = (!images.is_empty()).then(|| {
+                // A refusal (the text longer than chat.draftMax, an image of a type or a size the
+                // hub will not take) brings the text back to the message box, whole.
+                if !images.is_empty() {
                     args["attachments"] = Value::Array(images);
-                    let tag = self.next_tag;
-                    self.next_tag += 1;
-                    self.sending.push((tag, text.to_string()));
-                    if self.sending.len() > 16 {
-                        self.sending.remove(0);
-                    }
-                    tag
-                });
+                }
+                let tag = self.next_tag;
+                self.next_tag += 1;
+                self.sending.push((tag, text.to_string()));
+                if self.sending.len() > 16 {
+                    self.sending.remove(0);
+                }
                 vec![Out::Hub(Call {
                     op: "chat.send",
                     args,
-                    tag,
+                    tag: Some(tag),
                 })]
             }
             // An image taken off the page before its message went.
@@ -1106,6 +1144,13 @@ impl ChatPane {
                 // Drawn already: its header again, now with them.
                 self.partial(&[]).into_iter().collect()
             }
+            HubIn::Limits(list) => {
+                let row = list["limits"]
+                    .as_array()
+                    .and_then(|rows| rows.iter().find(|r| r["key"] == DRAFT_MAX));
+                let most = row.and_then(|r| r["parts"][0]["value"].as_u64());
+                self.draft_max_is(most).into_iter().collect()
+            }
             HubIn::HandedOver(done) => vec![handed_over(json!({
                 "chat": done["chat"],
                 "from": self.chat,
@@ -1139,7 +1184,16 @@ impl ChatPane {
                 detail,
             } if op == "chat.send" && self.sending.iter().any(|(t, _)| *t == tag) => {
                 let why = crate::notice::refused_in(outcome::language(), &detail).unwrap_or(msg);
-                self.sent_back(tag, why)
+                // Too long: the limit it was refused by is the one the page says from now on.
+                let mut out: Vec<Out> = if detail["code"] == "message_too_long" {
+                    self.draft_max_is(detail["args"]["max"].as_u64())
+                        .into_iter()
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                out.extend(self.sent_back(tag, why));
+                out
             }
             HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed {
                 op,
@@ -1171,8 +1225,8 @@ impl ChatPane {
         }
     }
 
-    /// A message with images the hub would not take: its text back to the box, and why (the
-    /// page says it beside the box).
+    /// A message the hub would not take: its text back to the box, and why (the page says it
+    /// beside the box).
     fn sent_back(&mut self, tag: u32, why: String) -> Vec<Out> {
         let at = self
             .sending

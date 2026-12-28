@@ -25,6 +25,8 @@ path = "src/bin/signin_stub.rs"
 base64 = "0.23"
 faustian-agent = { path = "../faustian-agent" }
 faustian-hub-life = { path = "../faustian-hub-life" }
+# The item runner contract (7yk7kf): an item's own tool, model, effort, mode and account.
+faustian-item-run = { path = "../faustian-item-run" }
 faustian-hub-wire = { path = "../faustian-hub-wire" }
 faustian-hub-client = { path = "../faustian-hub-client" }
 faustian-link = { path = "../faustian-link" }

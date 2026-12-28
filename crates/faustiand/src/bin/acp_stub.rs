@@ -119,7 +119,7 @@
 //! "team-call <tool> <json args>" (to the line's end; no args: `{}`) starts the "faustian"
 //! server as given, speaks MCP to it (initialize, then tools/call) and adds " [team <tool>:
 //! <the result's text>]" to its echo (" [team <tool> refused: <text>]" when the result is an
-//! error, " [no team]" without the server); "team-tools" adds " [tools <names>]". In a folder
+//! error, or the answer a JSON-RPC error; " [no team]" without the server); "team-tools" adds " [tools <names>]". In a folder
 //! whose name contains "mcp-http" it says it takes MCP servers over HTTP
 //! (`mcpCapabilities.http`), and a server given as `{type: "http", url, headers}` is spoken to
 //! by HTTP posts to its url with those headers.
@@ -1088,6 +1088,10 @@ fn team_call(servers: &[Value], method: &str, tool: &str, args: Value) -> String
             .filter_map(|t| t["name"].as_str())
             .collect();
         return format!(" [tools {}]", names.join(","));
+    }
+    // A JSON-RPC error (an unknown tool) is a refusal too, as an agent takes it.
+    if let Some(message) = r["error"]["message"].as_str() {
+        return format!(" [team {tool} refused: {message}]");
     }
     let text = r["result"]["content"][0]["text"].as_str().unwrap_or("");
     // One line, so the echo stays readable.

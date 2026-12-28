@@ -959,8 +959,8 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
         "its words as written: {started}"
     );
     assert!(
-        text(&r[2]).starts_with("team_no_account: "),
-        "{}",
+        text(&r[2]).ends_with(": agent.start: account is required"),
+        "v2's words: {}",
         text(&r[2])
     );
     assert!(
@@ -1381,6 +1381,11 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
             "{op}: {e}"
         );
     }
+
+    // An item's question is the user's to answer (v2's words), whatever the connection says it
+    // is.
+    let e = refused(&desk, "item.answer", json!({"item": "x", "answer": "Yes."})).await;
+    assert!(e.contains("not allowed: only the user answers"), "{e}");
 
     // Blind may not read.
     let blind = HubClient::connect(with_token(&root, Role::Client, BLIND))

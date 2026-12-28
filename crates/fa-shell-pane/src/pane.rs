@@ -140,6 +140,10 @@ pub enum HubIn {
     /// The user's reach setting or its pairs allowed for good changed (`reach.changed`: from
     /// the settings, a card's "Her zaman izin ver", a chat deleted).
     ReachChanged,
+    /// An agent made a work-item project (`projects.created {project, title, folder,
+    /// personal, by: {chat, nickname}}`, to the app only): the user is told, as v2 tells
+    /// ([`state::made_by_agent`]).
+    ProjectCreated(Value),
     /// A tagged call's answer, or why it failed.
     Reply {
         tag: u32,
@@ -211,6 +215,8 @@ enum Waiting {
     ItemStart(String),
     /// `item.edit` for an item of this project (its title, description or criteria).
     ItemEdit(String),
+    /// `item.set` for an item of this project (its agent settings).
+    ItemSet(String),
     /// `item.continue` for an item of this project ("Sürdür", "Sohbete git").
     ItemContinue(String),
     /// `items.create` of an item in this project ("Yeni madde", "Alt iş ekle").
@@ -221,6 +227,8 @@ enum Waiting {
     ItemMove(String),
     /// `project.create` ("Yeni proje"'s "Oluştur").
     ProjectCreate,
+    /// `project.commit` of this project ("Proje değişikliklerini işle").
+    ProjectCommit(String),
     /// `plan.accept` or `plan.discard` of the drafts under an item of this project.
     Plan(String),
     /// `plan.versions` of an item (project, item).
@@ -309,6 +317,11 @@ enum Waiting {
     ReviewDecide {
         chat: String,
         project: String,
+    },
+    /// Bekleyenler's `item.answer` for this item's question, in this project.
+    Answer {
+        project: String,
+        item: String,
     },
 }
 
@@ -538,7 +551,8 @@ impl ShellPane {
         vec![
             Out::Hub(Call {
                 op: "events.subscribe",
-                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed"] }),
+                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed",
+                    "projects.created"] }),
                 tag: None,
             }),
             accounts,
@@ -989,10 +1003,12 @@ impl ShellPane {
             out.extend(self.read_clients());
         }
         // Bekleyenler opens without what its last refused answer said; its list is the chats'
-        // rows, nothing to read.
+        // rows, and the questions of the work items the open chats' agents work on: their
+        // projects are read each time it opens, as the review reads them.
         if route == Route::Pending && opened {
             self.shell.pending.note = None;
             out = self.state().into_iter().collect();
+            out.extend(self.read_review_projects(true));
         }
         // The review reads what each open chat changed, the ones that did something since.
         if route == Route::Review {
@@ -1066,10 +1082,11 @@ impl ShellPane {
     }
 
     /// The review's `project.list` ([`Waiting::ReviewProjects`]), for the work items the open
-    /// chats' agents work on: each time the review opens (`again`), else only when a chat works
-    /// in a folder not asked about yet. None outside the review, nor two at once.
+    /// chats' agents work on: each time the review or Bekleyenler opens (`again`), else only
+    /// when a chat works in a folder not asked about yet. None outside those two, nor two at
+    /// once.
     fn read_review_projects(&mut self, again: bool) -> Option<Out> {
-        if self.shell.route != Route::Review
+        if !self.reads_projects()
             || self
                 .waiting
                 .iter()
@@ -1099,10 +1116,17 @@ impl ShellPane {
         ))
     }
 
+    /// The review and Bekleyenler read the open chats' work items' projects (the review its
+    /// chats' items, Bekleyenler their questions).
+    fn reads_projects(&self) -> bool {
+        matches!(self.shell.route, Route::Review | Route::Pending)
+    }
+
     /// The review's `project.snapshot` of this project, unless one is already out.
     fn read_review_snapshot(&mut self, project: String) -> Option<Out> {
         if self.waiting.iter().any(|(_, w)| {
             matches!(w, Waiting::ReviewSnapshot(p) | Waiting::ReviewDecide { project: p, .. }
+                | Waiting::Answer { project: p, .. }
                 if *p == project)
         }) {
             return None;
@@ -1565,6 +1589,32 @@ impl ShellPane {
                 ));
                 out
             }
+            // An item's question answered: its row says the answer is on its way and waits
+            // (pressed again, it is not sent twice), until `item.answer` answered.
+            Ask::Answer {
+                project,
+                item,
+                text,
+            } => {
+                let key = state::pending_key(&project, &item);
+                let view = &mut self.shell.pending;
+                if view.writing.contains(&key) {
+                    return vec![];
+                }
+                view.writing.push(key.clone());
+                if view
+                    .note
+                    .as_ref()
+                    .is_some_and(|n| n["item"] == key.as_str())
+                {
+                    view.note = None;
+                }
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                let args = json!({ "project": project, "item": item, "answer": text,
+                    "folders": self.project_folders() });
+                out.push(self.call("item.answer", args, Waiting::Answer { project, item }));
+                out
+            }
             Ask::Flag { chat, flag, on } => self.flag(&chat, flag, on),
             Ask::TeamOff(chat) => vec![self.call(
                 "chat.team",
@@ -1850,6 +1900,18 @@ impl ShellPane {
                 _ => vec![],
             },
             Ask::PaneSplit => vec![Out::App(App::Split)],
+            Ask::ProjectCommit => {
+                let pj = &self.shell.projects;
+                let Some(project) = pj.pick.clone().filter(|_| !pj.committing) else {
+                    return vec![];
+                };
+                let args = json!({"project": project, "folders": self.project_folders()});
+                self.shell.projects.committing = true;
+                self.shell.projects.commit_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("project.commit", args, Waiting::ProjectCommit(project)));
+                out
+            }
             Ask::ProjectFolder => {
                 self.folder_for_project = true;
                 vec![Out::App(App::PickFolder)]
@@ -1879,6 +1941,34 @@ impl ShellPane {
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.call("project.create", args, Waiting::ProjectCreate));
                 out
+            }
+            // The notice's "Aç": the projects view on that project (kept as the pick when
+            // the list read as it opens has it); the notice goes.
+            Ask::MadeOpen(project) => {
+                if !self
+                    .shell
+                    .made
+                    .iter()
+                    .any(|m| m["project"] == project.as_str())
+                {
+                    return vec![];
+                }
+                self.shell.made.retain(|m| m["project"] != project.as_str());
+                let pj = &mut self.shell.projects;
+                pj.pick = Some(project);
+                pj.snapshot = None;
+                pj.note = None;
+                pj.created = None;
+                self.route(Route::Projects)
+            }
+            // The notice closed: nothing else.
+            Ask::MadeClose(project) => {
+                let before = self.shell.made.len();
+                self.shell.made.retain(|m| m["project"] != project.as_str());
+                if self.shell.made.len() == before {
+                    return vec![];
+                }
+                self.state().into_iter().collect()
             }
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();
@@ -1985,9 +2075,12 @@ impl ShellPane {
                 let mut args = json!({
                     "project": project,
                     "item": item,
-                    "account": account,
                     "folders": self.project_folders(),
                 });
+                // None for a reviewer: the item's own reviewAccount.
+                if !account.is_empty() {
+                    args["account"] = json!(account);
+                }
                 if review {
                     args["mayAccept"] = json!(may_accept);
                 }
@@ -2017,7 +2110,7 @@ impl ShellPane {
                     json!({"project": project, "item": item, "folders": self.project_folders()});
                 vec![self.call("plan.versions", args, Waiting::PlanVersions(project, item))]
             }
-            Ask::PlanUndo { item, confirmed } => {
+            Ask::PlanUndo { item } => {
                 let pj = &self.shell.projects;
                 let (Some(project), Some(snap), None) =
                     (pj.pick.clone(), pj.snapshot.as_ref(), pj.writing.as_ref())
@@ -2029,10 +2122,6 @@ impl ShellPane {
                 else {
                     return vec![];
                 };
-                // Never an item that is no draft deleted unasked.
-                if !confirmed && crate::plans::kept_under_drafts(snap, &item) > 0 {
-                    return vec![];
-                }
                 let cur = crate::plans::draft_tree(snap, &item);
                 let Some((back, drop)) = crate::plans::undo(versions, &cur) else {
                     return vec![];
@@ -2083,6 +2172,36 @@ impl ShellPane {
                 self.shell.projects.note = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.call("item.edit", args, Waiting::ItemEdit(project)));
+                out
+            }
+            Ask::ItemSet { item, fields, rev } => {
+                let pj = &self.shell.projects;
+                let (Some(project), None) = (pj.pick.clone(), pj.writing.as_ref()) else {
+                    return vec![];
+                };
+                let known = pj.snapshot.as_ref().and_then(|s| s["items"].as_array());
+                if !known.is_some_and(|l| {
+                    l.iter()
+                        .any(|i| i["id"] == item.as_str() && i["error"].is_null())
+                }) {
+                    return vec![];
+                }
+                let mut args = json!({
+                    "project": project,
+                    "item": item,
+                    "folders": self.project_folders(),
+                });
+                for (k, v) in fields {
+                    args[k] = v;
+                }
+                if let Some(rev) = rev {
+                    args["expectRev"] = json!(rev);
+                }
+                self.shell.projects.writing = Some(item);
+                self.shell.projects.note = None;
+                self.shell.projects.refused_fields = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("item.set", args, Waiting::ItemSet(project)));
                 out
             }
             Ask::ItemAdd { parent, title } => {
@@ -2317,8 +2436,9 @@ impl ShellPane {
             // waiting: that answer reads it, or is it. Another project, or another view: the
             // view reads them when it opens. The review reads again a project it reads.
             HubIn::ProjectChanged(project) => {
-                // The review's: a chat's item there may have changed.
-                let review = self.shell.route == Route::Review
+                // The review's (or Bekleyenler's): a chat's item there may have changed, or its
+                // question.
+                let review = self.reads_projects()
                     && self
                         .shell
                         .review
@@ -2332,7 +2452,8 @@ impl ShellPane {
                     && self.shell.projects.pick.as_deref() == Some(project.as_str());
                 let waiting = self.waiting.iter().any(|(_, w)| {
                     matches!(w, Waiting::Snapshot(p) | Waiting::ItemStatus(p) | Waiting::ItemStart(p)
-                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemAdd(p)
+                        | Waiting::ItemContinue(p) | Waiting::ItemEdit(p) | Waiting::ItemSet(p)
+                        | Waiting::ItemAdd(p)
                         | Waiting::ItemDelete(p) | Waiting::ItemMove(p) | Waiting::Plan(p)
                         | Waiting::PlanUndo { project: p, .. }
                         if *p == project)
@@ -2341,6 +2462,29 @@ impl ShellPane {
                     return vec![];
                 }
                 vec![self.read_snapshot(project)]
+            }
+            // v2's "X, Y klasöründe Z projesini oluşturdu." with "Aç": said until the user
+            // opens it or closes it, the same project once, the last few. The projects view
+            // shown reads its list again (no `projects.changed` for a project made).
+            HubIn::ProjectCreated(ev) => {
+                let Some(made) = state::made_by_agent(&ev) else {
+                    return vec![];
+                };
+                let list = &mut self.shell.made;
+                list.retain(|m| m["project"] != made["project"]);
+                list.push(made);
+                let over = list.len().saturating_sub(state::MADE_MAX);
+                list.drain(..over);
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                if self.shell.route == Route::Projects {
+                    let folders = self.project_folders();
+                    out.push(self.call(
+                        "project.list",
+                        json!({ "folders": folders }),
+                        Waiting::Projects,
+                    ));
+                }
+                out
             }
             // Read again while the settings show it (a card's "Her zaman izin ver", a chat
             // deleted, another window); the view reads it when it opens.
@@ -2384,6 +2528,7 @@ impl ShellPane {
                         Waiting::ItemStatus(_)
                             | Waiting::ItemStart(_)
                             | Waiting::ItemEdit(_)
+                            | Waiting::ItemSet(_)
                             | Waiting::ReviewDecide { .. }
                     )
                 };
@@ -2397,7 +2542,10 @@ impl ShellPane {
                     let of = self.waiting.iter().find(|(t, _)| *t == tag).map(|(_, w)| w);
                     match of {
                         Some(
-                            Waiting::ItemStatus(p) | Waiting::ItemStart(p) | Waiting::ItemEdit(p),
+                            Waiting::ItemStatus(p)
+                            | Waiting::ItemStart(p)
+                            | Waiting::ItemEdit(p)
+                            | Waiting::ItemSet(p),
                         ) if self.shell.projects.pick.as_deref() == Some(p.as_str()) => {
                             if let Some(snap) = self.shell.projects.snapshot.as_mut() {
                                 state::item_now(snap, current);
@@ -2426,6 +2574,18 @@ impl ShellPane {
                     .waiting
                     .iter()
                     .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemEdit(_)));
+                // An item's settings refused: each one said by its field too.
+                let set = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ItemSet(_)));
+                if set {
+                    self.shell.projects.refused_fields = state::item_set_fields_refused(&detail);
+                }
+                let committed = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ProjectCommit(_)));
                 let project_made = self
                     .waiting
                     .iter()
@@ -2470,6 +2630,8 @@ impl ShellPane {
                 } else if let Some(why) = edit.then(|| state::item_edit_refusal(&detail)).flatten()
                 {
                     why
+                } else if let Some(why) = set.then(|| state::item_set_refusal(&detail)).flatten() {
+                    why
                 } else if let Some(why) = made.then(|| state::item_add_refusal(&detail)).flatten() {
                     why
                 } else if let Some(why) = moved.then(|| state::item_move_refusal(&detail)).flatten()
@@ -2477,6 +2639,11 @@ impl ShellPane {
                     why
                 } else if let Some(why) = project_made
                     .then(|| state::project_create_refusal(&detail, &text))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = committed
+                    .then(|| state::project_commit_refusal(&detail))
                     .flatten()
                 {
                     why
@@ -2614,6 +2781,39 @@ impl ShellPane {
                         self.shell.review.note =
                             said.map(|text| json!({ "chat": chat, "text": text }));
                         let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_review_snapshot(project));
+                        out
+                    }
+                    // Answered: the question is gone (the snapshot read again says so too); the
+                    // answer went to the item's chat when it has one. Refused: the row can be
+                    // answered again, with why under it.
+                    (Waiting::Answer { project, item }, result) => {
+                        let key = state::pending_key(&project, &item);
+                        self.shell.pending.writing.retain(|w| *w != key);
+                        let chat = result
+                            .as_ref()
+                            .ok()
+                            .and_then(|v| v["sent"]["chat"].as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let error = match result {
+                            Ok(_) => {
+                                let projects = self.shell.review.projects.iter_mut();
+                                for (_, snap) in projects.filter(|(p, _)| *p == project) {
+                                    let items = snap["items"].as_array_mut().into_iter().flatten();
+                                    for it in items.filter(|it| it["id"] == item.as_str()) {
+                                        it["runtime"]["question"] = Value::Null;
+                                    }
+                                }
+                                None
+                            }
+                            Err(e) => {
+                                self.shell.pending.note = Some(json!({ "item": key, "error": e }));
+                                Some(e)
+                            }
+                        };
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(called("item.answer", &chat, error));
                         out.extend(self.read_review_snapshot(project));
                         out
                     }
@@ -2894,6 +3094,17 @@ impl ShellPane {
                         ));
                         out
                     }
+                    // Committed or not: said, for the project it was asked for.
+                    (Waiting::ProjectCommit(project), result) => {
+                        let pj = &mut self.shell.projects;
+                        pj.committing = false;
+                        let (ok, text) = match result {
+                            Ok(v) => (true, state::project_committed(&v)),
+                            Err(e) => (false, e),
+                        };
+                        pj.commit_note = Some(json!({"project": project, "ok": ok, "text": text}));
+                        self.state().into_iter().collect()
+                    }
                     (Waiting::ProjectCreate, Err(e)) => {
                         self.shell.projects.creating = false;
                         self.shell.projects.create_answers += 1;
@@ -3021,12 +3232,14 @@ impl ShellPane {
                     (
                         Waiting::ItemStatus(project)
                         | Waiting::ItemEdit(project)
+                        | Waiting::ItemSet(project)
                         | Waiting::ItemMove(project)
                         | Waiting::Plan(project),
                         result,
                     ) => {
                         let pj = &mut self.shell.projects;
                         let item = pj.writing.take();
+                        let fields = pj.refused_fields.take();
                         if pj.pick.as_deref() != Some(project.as_str()) {
                             return vec![];
                         }
@@ -3035,7 +3248,13 @@ impl ShellPane {
                             Ok(v) => state::reopen_unsent(&v),
                             Err(text) => Some(text),
                         };
-                        pj.note = said.map(|text| json!({"item": item, "text": text}));
+                        pj.note = said.map(|text| {
+                            let mut n = json!({"item": item, "text": text});
+                            if let Some(f) = fields {
+                                n["fields"] = f;
+                            }
+                            n
+                        });
                         let mut out: Vec<Out> = self.state().into_iter().collect();
                         out.push(self.read_snapshot(project));
                         out

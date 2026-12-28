@@ -3,7 +3,10 @@
 //! item's worker ([`super::start`]).
 //!
 //! First [`check`]: the item, the account, and what the agent is told ([`super::prompt`]'s
-//! planner's or reviewer's first message), with nothing written. Then the chat is started, then
+//! planner's or reviewer's first message), with nothing written. A reviewer starts on the
+//! item's own `reviewModel` and `reviewAccount` ([`super::start::review`], v3's), each refused,
+//! naming it, when it is not right; on the worker's model and account it is warned of in the
+//! item's log. Then the chat is started, then
 //! [`write`]: a reviewer's done item goes to toReview (v2's `setStatus`), the item's log says it
 //! (`plan` or `review started`), and the chat is kept in the item's runtime entry with its role
 //! (and whether a reviewer's verdict is applied), its log saying so (`chat`).
@@ -27,6 +30,12 @@ pub struct Asked<'a> {
     /// `planner` or `reviewer`.
     pub role: &'static str,
     pub account: String,
+    /// What the chat starts with as the item writes it: a reviewer's `reviewModel`
+    /// ([`start::review`]); none for a planner.
+    pub start_with: Vec<(&'static str, String)>,
+    /// What 7yk7kf's contract warns of for a reviewer (on the worker's model and account), said
+    /// in the item's log; it starts all the same.
+    warnings: Vec<String>,
     pub may_accept: bool,
     pub cwd: PathBuf,
     pub prompt: String,
@@ -85,7 +94,7 @@ fn as_named<'a>(number: &'a str, i: &'a Item) -> prompt::Named<'a> {
 }
 
 /// The planner's first message, as v2's `plan.start` asks for it.
-fn planner_prompt(p: &Project, it: &Item) -> (String, String) {
+fn planner_prompt(p: &Project, it: &Item, context: usize) -> (String, String) {
     let root = p.root_id();
     let idx = model::index(&p.items, &root);
     let number = |id: &str| idx.numbers.get(id).cloned().unwrap_or_default();
@@ -109,7 +118,7 @@ fn planner_prompt(p: &Project, it: &Item) -> (String, String) {
         is_root: it.id == root,
         ancestors: ancestors.iter().map(|a| as_named("", a)).collect(),
         children: children.iter().map(|(n, c)| as_named(n, c)).collect(),
-        limit: prompt::LIMIT,
+        limit: context,
     });
     let label = if item_number.is_empty() {
         format!("▣ {}", it.title)
@@ -131,7 +140,12 @@ fn last_claims(p: &Project, id: &str) -> Vec<Value> {
 }
 
 /// The reviewer's first message, and where it works: the item's worktree when it is there.
-fn reviewer_prompt(p: &Project, it: &Item, may_accept: bool) -> (String, String, PathBuf) {
+fn reviewer_prompt(
+    p: &Project,
+    it: &Item,
+    may_accept: bool,
+    context: usize,
+) -> (String, String, PathBuf) {
     let root = p.root_id();
     let idx = model::index(&p.items, &root);
     let number = idx.numbers.get(&it.id).cloned().unwrap_or_default();
@@ -184,7 +198,7 @@ fn reviewer_prompt(p: &Project, it: &Item, may_accept: bool) -> (String, String,
             })
             .collect(),
         may_accept,
-        limit: prompt::LIMIT,
+        limit: context,
     });
     let label = format!("▣ Review {number} {}", it.title)
         .split_whitespace()
@@ -200,16 +214,33 @@ fn reviewer_prompt(p: &Project, it: &Item, may_accept: bool) -> (String, String,
 }
 
 /// Step 1: whether the chat may start, and what it is told, with nothing written or made.
-/// `account_ok`: the hub's word on the account (asked last).
+/// `account_ok`: the hub's word on the account (asked last). A reviewer starts on the item's own
+/// `reviewModel` and `reviewAccount` ([`start::review`], the account given first), each refused,
+/// naming it, when it is not right; `accounts`: the hub's `accounts.list` rows it is looked for
+/// in.
 pub fn check<'a>(
     all: &'a Projects,
     op: &str,
     args: &Map<String, Value>,
+    accounts: &[Value],
     account_ok: impl Fn(&str) -> Result<(), HubError>,
+    context: usize,
 ) -> Result<Asked<'a>, HubError> {
     let p = all.project_for_item(args)?;
     let it = p.item_of(args.get("item").and_then(Value::as_str))?.clone();
-    let account = text(args, "account");
+    let mut account = text(args, "account");
+    let (mut start_with, mut warnings) = (Vec::new(), Vec::new());
+    if op == "review.start" {
+        let file = super::edit::read_now(p, &it.id)?;
+        let worker = p
+            .runtime
+            .get("items")
+            .and_then(|i| i.get(&it.id))
+            .map(|r| js_text(&r["account"]))
+            .unwrap_or_default();
+        let r = start::review(file.text(), &account, &worker, accounts)?;
+        (account, start_with, warnings) = (r.account, r.start_with, r.warnings);
+    }
     // v2's window asks which account before it calls; the hub starts the chat, so it needs one.
     if account.is_empty() {
         let mut e = HubError::new(
@@ -225,10 +256,10 @@ pub fn check<'a>(
     let may_accept = args.get("mayAccept").is_some_and(super::truthy);
     let runtime_file = all.base.join(&p.id).join("runtime.json");
     let (role, (prompt, label, cwd)) = if op == "plan.start" {
-        let (t, l) = planner_prompt(p, &it);
+        let (t, l) = planner_prompt(p, &it, context);
         ("planner", (t, l, p.folder.clone()))
     } else {
-        ("reviewer", reviewer_prompt(p, &it, may_accept))
+        ("reviewer", reviewer_prompt(p, &it, may_accept, context))
     };
     Ok(Asked {
         all,
@@ -236,6 +267,8 @@ pub fn check<'a>(
         it,
         role,
         account,
+        start_with,
+        warnings,
         may_accept: may_accept && role == "reviewer",
         cwd,
         prompt,
@@ -264,6 +297,9 @@ pub fn write(a: &Asked, chat: &str, nickname: &str) -> Result<(), HubError> {
         said.insert("kind".into(), json!("review started"));
         said.insert("account".into(), json!(a.account));
         said.insert("mayAccept".into(), json!(a.may_accept));
+        if !a.warnings.is_empty() {
+            said.insert("warnings".into(), json!(a.warnings));
+        }
     }
     append_log(&p.dir, id, said)?;
     // The chat, as v2's `item.bind` keeps it, with v3's `chat`.

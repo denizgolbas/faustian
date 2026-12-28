@@ -12,8 +12,9 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// At most this many characters are kept and given back (the page's own `DRAFT_MAX`).
-pub const MAX_CHARS: usize = 15_000;
+/// At most this many characters are kept and given back: `chat.draftMax`'s most (plan/18), as
+/// the bridge's `chat.draft` carries them, so no draft a message may be is cut short.
+pub const MAX_CHARS: usize = 1_000_000;
 
 /// The drafts folder under a data root.
 #[derive(Debug, Clone, PartialEq, Eq)]

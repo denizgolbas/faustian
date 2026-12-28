@@ -91,6 +91,17 @@ impl Hub {
         self.items_past(me, op, args, Allowed::default())
     }
 
+    /// A planner's `faustian-items` block (`args`, an `items.create`), made as chat `me`'s
+    /// agent's own call at the end of its turn, as v2's window makes it: within the same limits,
+    /// the user asked past one in the chat's card. What it answered, once it did.
+    pub(in crate::hub) async fn plan_items(
+        self: Arc<Self>,
+        me: String,
+        args: Map<String, Value>,
+    ) -> Result<Value, Notice> {
+        settle(self.team_items(&me, "items.create", &args)).await
+    }
+
     /// The call, past the limits `allowed`; past another, the user is asked first.
     fn items_past(
         self: &Arc<Self>,
@@ -115,6 +126,7 @@ impl Hub {
                 &self.item_counts,
                 &self.projects_seq,
                 allowed,
+                self.item_limits(),
             )
         });
         let refusal = match r {

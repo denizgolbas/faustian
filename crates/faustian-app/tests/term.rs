@@ -4,7 +4,8 @@
 //!
 //! The terminal's program is `/bin/sh` (`SHELL`), in the test's scratch home, with no start
 //! file of the machine's own: `HOME`, `ZDOTDIR` are the scratch folder's, `ENV` and `BASH_ENV`
-//! are empty. Keys are dispatched in the page, on xterm.js's text area, in the order a browser
+//! are empty. On Windows it is the system's `ComSpec` (cmd.exe), as it is for the user: the
+//! lines typed into it are cmd's ([`shell`]), the same steps in one body. Keys are dispatched in the page, on xterm.js's text area, in the order a browser
 //! sends them (keydown, then keypress unless the keydown was taken, then input).
 //!
 //! With `FAUSTIAN_LOOK_DIR` set, the window before and after ⌃` is saved there
@@ -17,9 +18,13 @@
 //! Code (`term-11-no-claude.png`), a tab whose program ended with an error
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
 //! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
-//! (`term-15-find.png`).
-
-#![cfg(target_os = "macos")]
+//! (`term-15-find.png`), and the pages at 1.25 times their size (`term-18-zoom.png`), in a
+//! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`).
+//!
+//! macOS, Linux (dash is Linux's `/bin/sh`) and Windows. Where Windows differs for the user,
+//! the test says so on that line: closing a shell at its prompt asks there (the hub cannot tell
+//! a program running in cmd.exe, no `busy`), and the sign-in stand-ins are `.cmd` files, run
+//! through cmd.exe as npm's are.
 
 mod common;
 // The helpers this file does not use are other tests'.
@@ -40,11 +45,14 @@ const TEXT_JS: &str = "const b = window.faustianTerm.term.buffer.active; const o
      for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
      return out.join('\\n');";
 
-/// What the test watches in the page: every `onData` (what goes to the hub as term.input),
-/// and an attribute that changes each time xterm.js parsed a write, so that a wait on the page
-/// looks again (a hidden page may not draw).
+/// What the test watches in the page: every `onData` (what goes to the hub as term.input) but
+/// the focus reports the program asked for (`ESC[I`, `ESC[O`: ConPTY asks for them on Windows,
+/// and a test's window loses the keyboard), which are neither typing nor an answer; and an
+/// attribute that changes each time xterm.js parsed a write, so that a wait on the page looks
+/// again (a hidden page may not draw).
 const WATCH_JS: &str = "window.__sent = []; \
-     window.faustianTerm.term.onData((d) => window.__sent.push(d)); \
+     window.faustianTerm.term.onData((d) => { \
+       if (d !== '\\x1b[I' && d !== '\\x1b[O') window.__sent.push(d); }); \
      let n = 0; window.faustianTerm.term.onWriteParsed(() => \
        document.documentElement.setAttribute('data-parsed', String(++n))); \
      return true;";
@@ -80,9 +88,22 @@ const TYPE_JS: &str = "const ta = document.querySelector('.xterm-helper-textarea
        ta.dispatchEvent(new CompositionEvent('compositionend', { data: result })); };";
 
 /// The environment of a terminal whose program reads no start file of the machine's.
+///
+/// The hub gives a terminal the program folders it searches as its `PATH`, and a test makes
+/// those one empty folder of its own (no agent of the machine's is found). On macOS the login
+/// shell's `/etc/profile` adds the system's folders (`path_helper`); Linux's does not, so there
+/// the test's own home has a `.profile` that adds them, as a login shell reads it.
 fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
     let zdot = s.dir.path().join("zdot");
     std::fs::create_dir_all(&zdot).unwrap();
+    if cfg!(target_os = "linux") {
+        std::fs::create_dir_all(s.user()).unwrap();
+        std::fs::write(
+            s.user().join(".profile"),
+            "PATH=\"$PATH:/usr/local/bin:/usr/bin:/bin\"; export PATH\n",
+        )
+        .unwrap();
+    }
     vec![
         ("SHELL", "/bin/sh".into()),
         ("ZDOTDIR", zdot.display().to_string()),
@@ -90,6 +111,91 @@ fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
         ("BASH_ENV", String::new()),
         ("TERM_PROGRAM", String::new()),
     ]
+}
+
+/// The app's chord from the terminal: `mac`'s ⌘ on macOS, `other` on Windows and Linux, where
+/// a Ctrl+letter the program reads is the app's with Shift (KLAVYE.md, "Terminal odaktayken").
+fn on_os<'a>(mac: &'a str, other: &'a str) -> &'a str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    }
+}
+
+/// A line for the terminal's program: `posix` for sh (macOS, Linux), `cmd` for cmd.exe
+/// (Windows). cmd's lines need no program of the machine's but its own (the terminal's `PATH`
+/// is the test's empty folder of programs), or name it by its full path (`%SystemRoot%`).
+fn shell<'a>(posix: &'a str, cmd: &'a str) -> &'a str {
+    if cfg!(windows) { cmd } else { posix }
+}
+
+/// The name the hub gives a terminal of the user's: its shell's (sh, cmd.exe's "cmd").
+const SHELL_NAME: &str = if cfg!(windows) { "cmd" } else { "sh" };
+
+/// What the shell's first prompt ends with: sh's `$`, cmd's `>` (after its folder).
+const PROMPT: &str = if cfg!(windows) { ">" } else { "$" };
+
+/// A program that runs until it is stopped and prints back each line typed: `cat`; on Windows
+/// PowerShell reading lines (`-NoProfile`: no start file of the machine's).
+const CAT: &str = if cfg!(windows) {
+    r#"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "while (($l = [Console]::ReadLine()) -ne $null) { $l }""#
+} else {
+    "cat"
+};
+
+/// Waits for the shell's first prompt ([`PROMPT`]); the terminal's text.
+fn first_prompt(d: &Driven) -> Result<String, String> {
+    shows(d, PROMPT)
+}
+
+/// The question before a terminal whose program runs is closed: naming the program (`cat`) where
+/// the hub says it (`program`), "program" on Windows, where it does not.
+fn closing_asks(program: &str) -> String {
+    let program = if cfg!(windows) { "program" } else { program };
+    format!("{SHELL_NAME} terminalinde {program} çalışıyor. Kapatılsın mı?")
+}
+
+/// After a × on `n` terminals whose shells are at their prompts: no question, so nothing to do.
+/// On Windows the hub cannot tell a shell at its prompt from one running a program (no `busy`),
+/// so each asks, one after the other, and "Kapat" is the answer.
+fn answer_closing_at_prompt(d: &Driven, n: usize) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
+    for _ in 0..n {
+        page_says(d, "!document.getElementById('ask').hidden")?;
+        assert_eq!(
+            in_term(d, "return document.getElementById('ask-text').textContent;")?,
+            json!(closing_asks("")),
+        );
+        in_term(
+            d,
+            "document.getElementById('ask-yes').click(); return true;",
+        )?;
+    }
+    Ok(())
+}
+
+/// The test's own program `name` (`claude`, `codex`, `opencode`) in the folder of programs of
+/// [`Scratch::tools`]: `posix` as a `#!/bin/sh` script, or on Windows `cmd` as `name.cmd`, which
+/// the hub runs through cmd.exe as npm's are (the search takes a `name.exe` first: there is
+/// none). Its path, to take it away again.
+fn stand_in(s: &Scratch, name: &str, posix: &str, cmd: &str) -> PathBuf {
+    let bin = s.dir.path().join("bin");
+    let path = if cfg!(windows) {
+        let _ = std::fs::remove_file(bin.join(format!("{name}.exe")));
+        bin.join(format!("{name}.cmd"))
+    } else {
+        bin.join(name)
+    };
+    std::fs::write(&path, shell(posix, cmd)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
 }
 
 /// Runs a function body in the terminal's page.
@@ -128,7 +234,13 @@ fn line(d: &Driven, re: &str) -> Result<String, String> {
             "island.wait_for",
             json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
         )
-        .map_err(|e| format!("waiting for a line {re:?} in the terminal: {e}"))?;
+        .map_err(|e| {
+            let so_far = in_term(d, TEXT_JS).unwrap_or_default();
+            let so_far = so_far.as_str().unwrap_or_default();
+            let tail: Vec<&str> = so_far.lines().filter(|l| !l.trim().is_empty()).collect();
+            let tail = &tail[tail.len().saturating_sub(12)..];
+            format!("waiting for a line {re:?} in the terminal: {e}; it ends {tail:?}")
+        })?;
     Ok(got["text"].as_str().unwrap_or_default().to_string())
 }
 
@@ -171,7 +283,7 @@ fn tabs(d: &Driven, n: usize, at: usize) -> Result<Value, String> {
 /// cleared screen, and waits until the screen is just that prompt, so that what is typed next
 /// is not echoed before the screen is cleared.
 fn plain_prompt(d: &Driven) -> Result<(), String> {
-    run(d, "PS1='$ '; clear")?;
+    run(d, shell("PS1='$ '; clear", "prompt $$$S & cls"))?;
     let until = format!(
         "const s = (() => {{ {TEXT_JS} }})(); \
          return s.split('\\n').map((l) => l.trim()).filter((l) => l).join('\\n') === '$' ? s : null;"
@@ -191,12 +303,22 @@ fn plain_prompt(d: &Driven) -> Result<(), String> {
 /// it and the drawer (when open) at the bottom; saved as `name` when `FAUSTIAN_LOOK_DIR` is set.
 /// Checks that the drawer drew something.
 fn look(d: &Driven, dir: &std::path::Path, name: &str, drawer: bool) -> Result<(), String> {
-    look_in(d, dir, name, drawer, false)
+    look_in(d, dir, name, drawer, false, 1.0)
 }
 
 /// [`look`] with the shown chat's island laid over the shell page, where the window put it.
 fn look_with_chat(d: &Driven, dir: &std::path::Path, name: &str) -> Result<(), String> {
-    look_in(d, dir, name, true, true)
+    look_in(d, dir, name, true, true, 1.0)
+}
+
+/// [`look_with_chat`] with the pages drawn `zoom` times their size (`window.zoom`).
+fn look_with_chat_at(
+    d: &Driven,
+    dir: &std::path::Path,
+    name: &str,
+    zoom: f64,
+) -> Result<(), String> {
+    look_in(d, dir, name, true, true, zoom)
 }
 
 fn look_in(
@@ -205,6 +327,7 @@ fn look_in(
     name: &str,
     drawer: bool,
     chat: bool,
+    zoom: f64,
 ) -> Result<(), String> {
     let stem = name.trim_end_matches(".png");
     let pic = |island: Option<&str>, file: String| -> Result<RgbaImage, String> {
@@ -235,7 +358,9 @@ fn look_in(
             "island.eval",
             json!({"island": "shell", "js": "return window.innerWidth;"}),
         )?;
-        let scale = f64::from(shell.width()) / css.as_f64().ok_or("the shell has no width")?;
+        // The chat's place is in the window's px: the shell page's times its zoom.
+        let scale =
+            f64::from(shell.width()) / (css.as_f64().ok_or("the shell has no width")? * zoom);
         let c = image::open(&path)
             .map_err(|e| format!("{path:?}: {e}"))?
             .to_rgba8();
@@ -276,17 +401,26 @@ fn look_in(
     } else {
         None
     };
-    let frame = pic(None, format!("{stem}-frame.png"))?;
+    // The window's own frame: GPUI draws it offscreen on macOS only (`render_to_image`);
+    // elsewhere the picture is the pages without the top bar.
+    let frame = if cfg!(target_os = "macos") {
+        Some(pic(None, format!("{stem}-frame.png"))?)
+    } else {
+        None
+    };
     if std::env::var_os("FAUSTIAN_LOOK_DIR").is_none() {
         return Ok(());
     }
     let w = shell.width();
-    let bar = frame
-        .height()
-        .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()));
+    let bar = frame.as_ref().map_or(0, |f| {
+        f.height()
+            .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()))
+    });
     let height = bar + shell.height() + term.as_ref().map_or(0, |t| t.height());
     let mut out = RgbaImage::from_pixel(w, height, Rgba([0, 0, 0, 255]));
-    imageops::overlay(&mut out, &frame, 0, 0);
+    if let Some(frame) = &frame {
+        imageops::overlay(&mut out, frame, 0, 0);
+    }
     imageops::overlay(&mut out, &shell, 0, i64::from(bar));
     if let Some(t) = &term {
         imageops::overlay(&mut out, t, 0, i64::from(bar + shell.height()));
@@ -353,11 +487,17 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
         // The program's prompt, then what is typed runs. (The system's start file puts the
         // machine's and the user's names in the prompt: the picture gets a plain one, and the
         // screen is cleared of the first.)
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
-        run(d, "echo \"merhaba $((6*7))\"")?;
+        run(
+            d,
+            shell(
+                "echo \"merhaba $((6*7))\"",
+                "for /l %i in (42,1,42) do @echo merhaba %i",
+            ),
+        )?;
         let text = shows(d, "merhaba 42")?;
-        let user = std::env::var("USER").unwrap_or_default();
+        let user = std::env::var(shell("USER", "USERNAME")).unwrap_or_default();
         assert!(
             user.is_empty() || !text.contains(&user),
             "the picture would show the machine's user name"
@@ -388,7 +528,8 @@ fn drawer_max(d: &Driven, t: u64) -> Result<bool, String> {
 }
 
 /// Waits until the terminal has `rows` rows (`more`: more than), and the program's terminal
-/// says so too (`stty size`, typed); its rows and columns.
+/// says so too (`stty size`, typed; on Windows `mode con`'s lines and columns); its rows and
+/// columns.
 fn sized(d: &Driven, rows: u64, more: bool) -> Result<(u64, u64), String> {
     let cmp = if more { ">" } else { "===" };
     let until = format!(
@@ -405,8 +546,19 @@ fn sized(d: &Driven, rows: u64, more: bool) -> Result<(u64, u64), String> {
         })?;
     let (r, c): (u64, u64) =
         serde_json::from_str(got["text"].as_str().unwrap_or("null")).map_err(|e| e.to_string())?;
-    run(d, "clear; stty size")?;
-    line(d, &format!("^{r} {c}$"))?;
+    run(
+        d,
+        shell(
+            "clear; stty size",
+            r"cls & %SystemRoot%\System32\mode.com con",
+        ),
+    )?;
+    if cfg!(windows) {
+        line(d, &format!(r"^\s+Lines:\s+{r}$"))?;
+        line(d, &format!(r"^\s+Columns:\s+{c}$"))?;
+    } else {
+        line(d, &format!("^{r} {c}$"))?;
+    }
     Ok((r, c))
 }
 
@@ -431,7 +583,7 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         let before = in_term(d, SIZE_JS)?;
         assert_eq!(before[3], "Çekmeceyi büyüt (⇧Esc)", "{before}");
@@ -487,7 +639,7 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
         in_term(d, SHIFT_ESC_JS)?;
         assert!(drawer_max(d, t)?);
         let t = d.last_seq()?;
-        d.key("cmd-i")?;
+        d.key(on_os("cmd-i", "ctrl-shift-i"))?;
         assert!(!drawer_max(d, t)?, "a page has the keyboard");
         d.there("shell", "#root .fa-wq")?;
         Ok(())
@@ -543,8 +695,44 @@ fn page_says(d: &Driven, js: &str) -> Result<(), String> {
         "island.wait_for",
         json!({"island": "term", "until": format!("return ({js}) ? 'yes' : null;"), "timeout_ms": WAIT_MS}),
     )
-    .map_err(|e| format!("waiting for {js}: {e}"))?;
+    .map_err(|e| {
+        let now = in_term(d, DRAWER_JS).unwrap_or_default();
+        format!("waiting for {js}: {e}; the drawer is {now}")
+    })?;
     Ok(())
+}
+
+/// What the drawer shows, for a failure's message: its terminals (each one's id and last lines),
+/// which has the keyboard, its question if one is open, its error and its tabs.
+const DRAWER_JS: &str = "const f = window.faustianTerm; const ask = document.getElementById('ask'); \
+     const err = document.getElementById('err'); \
+     const last = (t) => { const b = t.buffer.active; const out = []; \
+       for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
+       return out.filter((l) => l.trim()).slice(-6); }; \
+     return { ids: f.ids(), active: f.active(), lines: f.terms().map(last), \
+       ask: ask.hidden ? null : document.getElementById('ask-text').textContent, \
+       err: err.hidden ? null : err.textContent, \
+       tabs: [...document.querySelectorAll('#tabs [role=tab][data-term]')].map((b) => \
+         [b.dataset.term, b.querySelector('.ell').textContent, b.getAttribute('aria-selected')]) };";
+
+/// A line that prints which terminal it runs in, on a line of its own that starts with `/dev/`:
+/// sh's `tty`, its PTY. cmd.exe has no such command: there it is the test's `name` for the
+/// terminal (`echo /dev/<name>`), which only the program typed into prints.
+fn tty_line(name: &str) -> String {
+    if cfg!(windows) {
+        format!("echo /dev/{name}")
+    } else {
+        "tty".into()
+    }
+}
+
+/// [`tty_line`] on a cleared screen with a plain prompt, as [`plain_prompt`] gives it.
+fn plain_tty_line(name: &str) -> String {
+    if cfg!(windows) {
+        format!("prompt $$$S & cls & {}", tty_line(name))
+    } else {
+        format!("PS1='$ '; clear; {}", tty_line(name))
+    }
 }
 
 /// The `tty` line a shown terminal printed.
@@ -578,24 +766,24 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
     driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         whole = in_term(d, "return window.faustianTerm.term.cols;")?
             .as_u64()
             .ok_or("no columns")?;
 
         // ⌘\: two, the keyboard in the second, its own program.
-        d.key("cmd-\\")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
-        on_side(d, 1, "\\$")?;
-        type_here(d, "PS1='$ '; clear; tty")?;
+        on_side(d, 1, &regex_escape(PROMPT))?;
+        type_here(d, &plain_tty_line("right"))?;
         let right = tty_of(&on_side(d, 1, "^/dev/")?).ok_or("no tty on the right")?;
 
         // ⌥⌘←: the keyboard to the first.
-        d.key("alt-cmd-left")?;
+        d.key(on_os("alt-cmd-left", "alt-shift-left"))?;
         page_says(d, "window.faustianTerm.active() === 0")?;
-        type_here(d, "tty")?;
+        type_here(d, &tty_line("left"))?;
         let left = tty_of(&on_side(d, 0, "^/dev/")?).ok_or("no tty on the left")?;
         assert_ne!(left, right, "each its own PTY");
         assert!(
@@ -606,13 +794,13 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             "the left's typing stayed on the left"
         );
         // ⌥⌘→: back to the second.
-        d.key("alt-cmd-right")?;
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         // ⌘\ on a split tab: nothing, no error (⌥⌘← after it is answered after it); the second
         // keeps its terminal and its lines.
         let ids = in_term(d, "return window.faustianTerm.ids();")?;
-        d.key("cmd-\\")?;
-        d.key("alt-cmd-left")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
+        d.key(on_os("alt-cmd-left", "alt-shift-left"))?;
         page_says(d, "window.faustianTerm.active() === 0")?;
         assert_eq!(
             in_term(
@@ -624,8 +812,9 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         );
         assert_eq!(in_term(d, "return window.faustianTerm.ids();")?, ids);
         on_side(d, 1, &format!("^{}$", regex_escape(&right)))?;
-        assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
-        d.key("alt-cmd-right")?;
+        let both = format!("{SHELL_NAME} | {SHELL_NAME}");
+        assert_eq!(in_term(d, TABS_JS)?, json!([[both, true]]));
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
 
         let cols = in_term(d, "return window.faustianTerm.terms().map((t) => t.cols);")?;
@@ -636,7 +825,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         );
         assert_eq!(
             in_term(d, TABS_JS)?,
-            json!([["sh | sh", true]]),
+            json!([[both, true]]),
             "one tab for both"
         );
         d.call(
@@ -654,12 +843,13 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         on_side(d, 0, &format!("^{}$", regex_escape(&ttys.0)))?;
         on_side(d, 1, &format!("^{}$", regex_escape(&ttys.1)))?;
-        assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
+        let both = format!("{SHELL_NAME} | {SHELL_NAME}");
+        assert_eq!(in_term(d, TABS_JS)?, json!([[both, true]]));
 
-        // `cat` in the second: its × asks first, naming it; "Vazgeç" keeps it.
-        in_term(d, "window.faustianTerm.terms()[1].focus(); return true;")?;
+        // `cat` in the second (⌥⌘→ to it): its × asks first, naming it; "Vazgeç" keeps it.
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
-        type_here(d, "cat")?;
+        type_here(d, CAT)?;
         type_here(d, "merhaba")?;
         page_says(
             d,
@@ -674,10 +864,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
              document.getElementById('ask-text').textContent];";
         in_term(d, side_x)?;
         page_says(d, "!document.getElementById('ask').hidden")?;
-        assert_eq!(
-            in_term(d, asked)?,
-            json!([false, "sh terminalinde cat çalışıyor. Kapatılsın mı?"])
-        );
+        assert_eq!(in_term(d, asked)?, json!([false, closing_asks("cat")]));
         in_term(d, "document.getElementById('ask-no').click(); return true;")?;
         assert_eq!(in_term(d, asked)?[0], json!(true));
         assert_eq!(
@@ -695,7 +882,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         page_says(d, "window.faustianTerm.terms().length === 1")?;
         page_says(d, &format!("window.faustianTerm.term.cols === {whole}"))?;
         tabs(d, 1, 0)?;
-        assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+        assert_eq!(in_term(d, TABS_JS)?, json!([[SHELL_NAME, true]]));
         on_side(d, 0, &format!("^{}$", regex_escape(&ttys.0)))?;
 
         // Split again, then the tab's ×: both close (at their prompts, no question), and a new
@@ -704,7 +891,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         // The second side again starts empty (not with the closed one's lines), and what is
         // typed into it at once, before the window says which terminal it is, is kept for it:
         // its own program runs it, not the first's.
-        d.key("cmd-\\")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         assert!(
@@ -714,25 +901,38 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
                 .contains("/dev/"),
             "the closed one's lines are gone"
         );
-        type_here(d, "PS1='$ '; clear; tty")?;
+        type_here(d, &plain_tty_line("again"))?;
         page_says(d, "!!window.faustianTerm.ids()[1]")?;
         on_side(d, 1, "^/dev/")?;
+        // Its prompt again after the `tty` line: `tty` has ended and the shell has its terminal
+        // back, so the tab's × asks nothing (before, on a loaded machine, `tty` may still be in
+        // its foreground, and the window rightly asks).
+        page_says(
+            d,
+            &format!(
+                "(() => {{ const l = (() => {{ {} }})().split('\\n').map((x) => x.trim()).filter((x) => x); \
+                 return l.length >= 2 && l[l.length - 2].startsWith('/dev/') && l[l.length - 1] === '$'; }})()",
+                side_text_js(1)
+            ),
+        )?;
         assert!(
             !in_term(d, TEXT_JS)?
                 .as_str()
                 .unwrap_or_default()
-                .contains("clear; tty"),
+                .contains(shell("clear; tty", "cls & echo")),
             "not typed into the first"
         );
         in_term(
             d,
             "document.querySelectorAll('#tabs [data-close]')[0].click(); return true;",
         )?;
+        answer_closing_at_prompt(d, 2)?;
         page_says(
             d,
             &format!(
                 "window.faustianTerm.terms().length === 1 && (() => {{ const s = (() => {{ {TEXT_JS} }})(); \
-                 return s.includes('$') && !s.split('\\n').some((l) => l.startsWith('/dev/')); }})()"
+                 return s.includes({}) && !s.split('\\n').some((l) => l.startsWith('/dev/')); }})()",
+                json!(PROMPT)
             ),
         )?;
         assert_eq!(
@@ -740,7 +940,26 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             json!(1)
         );
         tabs(d, 1, 0)?;
-        assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+        assert_eq!(in_term(d, TABS_JS)?, json!([[SHELL_NAME, true]]));
+
+        // The window's `term.reset` (a terminal shown in a side's place) clears what was written
+        // before it, also what the emulator has not drawn yet: on a slow machine the closed one's
+        // last output, which is not drawn after it over the new one. (Its lines, then the reset
+        // and a line after it, at once: the emulator draws them later, in order.)
+        in_term(
+            d,
+            "const f = window.faustianTerm; const t = f.term; t.write('eski\\r\\n'.repeat(300)); \
+             window.__faustian.receive({ v: 1, t: 'term.reset', b: { term: f.ids()[0], \
+               data: btoa('yeni\\r\\n'), cols: t.cols, rows: t.rows } }); \
+             t.write('son\\r\\n'); return true;",
+        )?;
+        shows(d, "son")?;
+        let now = in_term(d, TEXT_JS)?;
+        let now = now.as_str().unwrap_or_default();
+        assert!(
+            now.contains("yeni") && !now.contains("eski"),
+            "the reset cleared what was written before it: {now}"
+        );
         Ok(())
     });
 }
@@ -839,7 +1058,24 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
 
         let t = d.last_seq()?;
         open_drawer(d)?;
-        d.event("chat_slots", t)?;
+        // The page's report once it is laid out for its new height. On macOS 15 a report for
+        // the old height can come first: its WebKit lays a page out again only in a frame (in a
+        // window that is never shown, when the driver runs the page's resize steps, drive.rs
+        // `resized`).
+        let mut at = t;
+        loop {
+            let got = d.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": WAIT_MS}),
+            )?;
+            let h = got["event"]["data"]["slots"][0]["h"].as_f64();
+            if h.is_some_and(|h| h < left[3]) {
+                break;
+            }
+            at = got["event"]["seq"]
+                .as_u64()
+                .ok_or("a chat_slots with no seq")?;
+        }
         let (l, r, shorter, term) = (
             place("chat")?,
             place("side")?,
@@ -879,6 +1115,194 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
     });
 }
 
+/// The pages drawn 1.25 times their size (the text size at 16 pt; `window.zoom`) in a window
+/// 760 px tall line up as at 1: each page lays out in a viewport 1.25 times smaller than its
+/// island (the web view's own zoom, so its vh and vw follow), the chat is drawn where the shell
+/// page has its column (the page's px times 1.25), and the drawer's terminal, made after the
+/// zoom was set, is drawn at it too, under that area and as wide. In a 1100 px window (880 of
+/// the shell's px) the narrow rail is on, and the chat is on the column it leaves. Nothing
+/// overflows: no page is wider than its island, the chat's and the terminal's are not taller
+/// either, and the shell's column for the chat is in its view. (A 1280 px window is 1024 px of the shell's
+/// CSS at 1.25: v2's rule for 1120 px and less gives the right panel a row of its own under
+/// the chat's, which the shell page scrolls to, as in a window 1024 px wide at 1.)
+#[test]
+fn at_a_larger_text_size_the_chat_the_drawer_and_the_shell_line_up() {
+    const Z: f64 = 1.25;
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        d.call("window.resize", json!({"w": 1280.0, "h": 760.0}))?;
+        new_chat(d)?;
+        // A page's own size, and how far its content reaches (its document's scroll size). At
+        // 1.25 a viewport may be a fraction of a px: its size is rounded down, the scroll size
+        // up, so they may differ by one.
+        let size = |island: &str| -> Result<[f64; 4], String> {
+            let got = d.call(
+                "island.eval",
+                json!({"island": island, "js": "const e = document.documentElement; \
+                    return [innerWidth, innerHeight, e.scrollWidth, e.scrollHeight];"}),
+            )?;
+            let n = |i: usize| {
+                got[i]
+                    .as_f64()
+                    .ok_or(format!("{island} has no size: {got}"))
+            };
+            Ok([n(0)?, n(1)?, n(2)?, n(3)?])
+        };
+        // Nothing in it is wider than its box where it would show a scroll bar for that (WebKit
+        // laid the composer's placeholder out wider than its box at a zoom: a bar under it).
+        let fits = |island: &str, at: [f64; 4], tall: bool| -> Result<(), String> {
+            assert!(
+                at[2] <= at[0] + 1.0 && (tall || at[3] <= at[1] + 1.0),
+                "the {island} page overflows its island at {Z}: [w, h, scroll w, scroll h] {at:?}"
+            );
+            let sideways = d.call(
+                "island.eval",
+                json!({"island": island, "js": "const out = []; \
+                    for (const e of document.querySelectorAll('body *')) { \
+                      const x = getComputedStyle(e).overflowX; \
+                      if ((x === 'auto' || x === 'scroll') && e.clientWidth > 0 \
+                          && e.scrollWidth > e.clientWidth + 1) \
+                        out.push([e.tagName, e.id, e.className.toString(), e.clientWidth, \
+                          e.scrollWidth]); } \
+                    return out;"}),
+            )?;
+            assert_eq!(
+                sideways,
+                json!([]),
+                "in the {island} page, wider than their box at {Z}"
+            );
+            Ok(())
+        };
+        let near = |a: f64, b: f64| (a - b).abs() <= 1.5;
+        let before = size("shell")?;
+        assert!(near(before[0], 1280.0), "the shell at 1: {before:?}");
+
+        let t = d.last_seq()?;
+        d.call("window.zoom", json!({"zoom": Z}))?;
+        let wide = d.call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": WAIT_MS,
+                   "until": "return Math.abs(innerWidth - 1024) < 1 ? innerWidth : null;"}),
+        );
+        let shell = size("shell")?;
+        wide.map_err(|e| format!("the shell page is not 1280 / {Z} wide: {e}; {shell:?}"))?;
+        assert!(
+            near(shell[1] * Z, before[1]),
+            "the shell is as tall as its island: {shell:?} at {Z}, {before:?} at 1"
+        );
+        fits("shell", shell, true)?;
+        // The shell's column for the chat (its CSS px), and where the window drew the chat (its
+        // px): the column's times the zoom.
+        let on_column = |picture: &str| -> Result<(Vec<f64>, Vec<f64>), String> {
+            let column = d.call(
+                "island.eval",
+                json!({"island": "shell", "js": "const r = document.querySelector('#root .ajan .slot') \
+                    .getBoundingClientRect(); return [r.x, r.y, r.width, r.height];"}),
+            )?;
+            let column: Vec<f64> = column
+                .as_array()
+                .and_then(|c| c.iter().map(Value::as_f64).collect())
+                .ok_or(format!("no column: {column}"))?;
+            let got = d.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join(picture), "timeout_ms": WAIT_MS}),
+            )?;
+            let place: Vec<f64> = got["place"]
+                .as_array()
+                .and_then(|p| p.iter().map(Value::as_f64).collect())
+                .ok_or(format!("the chat has no place: {got}"))?;
+            assert!(
+                place.iter().zip(&column).all(|(p, c)| near(*p, c * Z)),
+                "the chat is drawn on the shell's column: {place:?}, the column {column:?} at {Z}"
+            );
+            Ok((column, place))
+        };
+        // The shell page said the chat's new column (its viewport is smaller); the window draws
+        // the chat there, in its px.
+        d.event("chat_slot", t)?;
+        let (column, place) = on_column("zoom-chat.png")?;
+        assert!(
+            column[0] >= 0.0
+                && column[1] >= 0.0
+                && column[0] + column[2] <= shell[0] + 0.5
+                && column[1] + column[3] <= shell[1] + 0.5,
+            "the chat's column is in the shell's view: {column:?} in {shell:?}"
+        );
+        let chat = size("chat")?;
+        assert!(
+            near(chat[0] * Z, place[2]) && near(chat[1] * Z, place[3]),
+            "the chat page is its island's size over {Z}: {chat:?} in {place:?}"
+        );
+        fits("chat", chat, false)?;
+
+        let t = d.last_seq()?;
+        open_drawer(d)?;
+        d.event("chat_slot", t)?;
+        let (shorter, term) = (size("shell")?, size("term")?);
+        assert!(
+            near(term[0], 1024.0) && near(shorter[0], 1024.0),
+            "the terminal, made at {Z}, is as wide as the shell: {term:?} {shorter:?}"
+        );
+        assert!(
+            near((shell[1] - shorter[1]) * Z, term[1] * Z) && near(term[1] * Z, 280.0),
+            "the area is shorter by the drawer, 280 px: {shell:?} {shorter:?} {term:?}"
+        );
+        fits("shell", shorter, true)?;
+        fits("term", term, false)?;
+        let got = d.call(
+            "island.snapshot",
+            json!({"island": "chat", "path": dir.join("zoom-chat-drawer.png"),
+                   "timeout_ms": WAIT_MS}),
+        )?;
+        let place: Vec<f64> = got["place"]
+            .as_array()
+            .and_then(|p| p.iter().map(Value::as_f64).collect())
+            .ok_or(format!("the chat has no place: {got}"))?;
+        assert!(
+            place[1] + place[3] <= shorter[1] * Z + 1.5,
+            "the chat is above the drawer: {place:?}, the area {shorter:?} at {Z}"
+        );
+        look_with_chat_at(d, &dir, "term-18-zoom.png", Z)?;
+
+        // 1100 px is 880 of the shell's CSS px at 1.25: under 960, the narrow rail (read from
+        // the page's width, #1035), and the chat still on the column it leaves.
+        let t = d.last_seq()?;
+        d.call("window.resize", json!({"w": 1100.0, "h": 760.0}))?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": WAIT_MS,
+                   "until": "return Math.abs(innerWidth - 880) < 1 \
+                       && document.body.classList.contains('fa-narrowrail') ? innerWidth : null;"}),
+        )
+        .map_err(|e| {
+            format!(
+                "no narrow rail at 1100 px and {Z}: {e}; {:?}",
+                size("shell")
+            )
+        })?;
+        d.event("chat_slot", t)?;
+        let (column, place) = on_column("zoom-chat-narrow.png")?;
+        assert!(
+            column[0] < 100.0 && near(place[0], column[0] * Z),
+            "the chat is right of the narrow rail: {place:?}, the column {column:?}"
+        );
+        fits("shell", size("shell")?, true)?;
+        fits("chat", size("chat")?, false)?;
+        look_with_chat_at(d, &dir, "term-19-zoom-narrow.png", Z)?;
+        Ok(())
+    });
+}
+
 /// "Hatayı ajana ver" in the band of a program that ended with an error: its last lines go, as
 /// a fenced block under a heading, into the message box of the chat in front, and nothing is
 /// sent: the user reads it and sends it. The home folder is said as `~`, and a secret-looking
@@ -901,11 +1325,14 @@ fn giving_the_error_to_an_agent_fills_the_chats_message_box_and_sends_nothing() 
         d.event("hub_ready", 0)?;
         new_chat(d)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         run(
             d,
-            "echo \"at $HOME/proj with $DEMO_API_TOKEN\"; printf 'make: *** Error 2\\n'; exit 3",
+            shell(
+                "echo \"at $HOME/proj with $DEMO_API_TOKEN\"; printf 'make: *** Error 2\\n'; exit 3",
+                r"echo at %USERPROFILE%\proj with %DEMO_API_TOKEN% & echo make: *** Error 2 & exit 3",
+            ),
         )?;
         d.call(
             "island.wait_for",
@@ -944,10 +1371,16 @@ fn giving_the_error_to_an_agent_fills_the_chats_message_box_and_sends_nothing() 
         )?;
         let text = got["text"].as_str().unwrap_or_default().to_string();
         assert!(
-            text.contains("sh terminalinin son satırları:\n```\n"),
+            text.contains(&format!("{SHELL_NAME} terminalinin son satırları:\n```\n")),
             "{text}"
         );
-        assert!(text.contains("at ~/proj with $DEMO_API_TOKEN"), "{text}");
+        assert!(
+            text.contains(shell(
+                "at ~/proj with $DEMO_API_TOKEN",
+                r"at ~\proj with $DEMO_API_TOKEN"
+            )),
+            "{text}"
+        );
         assert!(text.trim_end().ends_with("```"), "{text}");
         assert!(
             !text.contains("Enter'a bas"),
@@ -972,6 +1405,8 @@ fn giving_the_error_to_an_agent_fills_the_chats_message_box_and_sends_nothing() 
 /// Only the hub answers what the program asks the terminal. The program asks where the cursor
 /// is, reads one answer, and then finds no second one; the page's xterm.js, given the queries
 /// itself, sends nothing. (A fresh xterm.js of the same file answers them: the check can fail.)
+/// On Windows cmd.exe asks in its prompt (`$E[6n`), and the answer is typed on its line, where
+/// it shows (`^[[<row>;<column>R`): one, and still one after the page was given the queries.
 #[test]
 fn only_the_hub_answers_the_programs_queries() {
     let s = Scratch::new();
@@ -982,30 +1417,52 @@ fn only_the_hub_answers_the_programs_queries() {
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         // The program reads up to the R that ends a cursor report, then waits a second for
         // another one (`read -t 1`: time inside the program, not the test's). Echo is off
         // before it asks, as a program that asks the terminal does: else an answer that comes
         // before `read` turns echo off is echoed on the screen, before the line it prints.
-        run(
-            d,
-            "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a; \
-             printf 'one:%s:\\n' \"${a#*[}\"; \
-             IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"",
-        )?;
-        let text = line(d, "^two:\\d+:$")?;
-        let one = text
-            .lines()
-            .find_map(|l| l.strip_prefix("one:"))
-            .ok_or(format!("no answer line in {text}"))?;
-        assert!(
-            one.trim_end_matches(':').split(';').count() == 2,
-            "the hub's answer is a row and a column: {one}"
-        );
-        assert!(
-            text.lines().any(|l| l == "two:0:"),
-            "a second answer reached the program: {text}"
-        );
+        // bash's `read` (dash, Linux's sh, has no -s, -t or -d), from a file of the test's.
+        // cmd.exe's line, once the answer is on it: the answer, and how many came.
+        let on_cmds_line = |text: &str| -> Option<(String, usize)> {
+            let l = text.lines().find(|l| l.starts_with("qq$ "))?;
+            let one = l.strip_prefix("qq$ ^[[")?.trim_end().strip_suffix('R')?;
+            Some((one.to_string(), l.matches("^[[").count()))
+        };
+        if cfg!(windows) {
+            plain_prompt(d)?;
+            run(d, "prompt q$E[6nq$$$S")?;
+            let text = line(d, r"^qq\$ \^\[\[\d+;\d+R$")?;
+            let (one, n) = on_cmds_line(&text).ok_or(format!("no answer line in {text}"))?;
+            assert_eq!(
+                (one.split(';').count(), n),
+                (2, 1),
+                "the hub's answer is a row and a column, once: {text}"
+            );
+        } else {
+            let ask = s.dir.path().join("ask.sh");
+            std::fs::write(
+                &ask,
+                "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a\n\
+                 printf 'one:%s:\\n' \"${a#*[}\"\n\
+                 IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"\n",
+            )
+            .map_err(|e| e.to_string())?;
+            run(d, &format!("bash '{}'", ask.display()))?;
+            let text = line(d, "^two:\\d+:$")?;
+            let one = text
+                .lines()
+                .find_map(|l| l.strip_prefix("one:"))
+                .ok_or(format!("no answer line in {text}"))?;
+            assert!(
+                one.trim_end_matches(':').split(';').count() == 2,
+                "the hub's answer is a row and a column: {one}"
+            );
+            assert!(
+                text.lines().any(|l| l == "two:0:"),
+                "a second answer reached the program: {text}"
+            );
+        }
         let sent = in_term(d, "return window.__sent;")?;
         let answers: Vec<&Value> = sent
             .as_array()
@@ -1045,6 +1502,15 @@ fn only_the_hub_answers_the_programs_queries() {
             "a fresh xterm.js answers these: {}",
             got[1]
         );
+        if cfg!(windows) {
+            let text = in_term(d, TEXT_JS)?;
+            let text = text.as_str().unwrap_or_default();
+            assert_eq!(
+                on_cmds_line(text).map(|(_, n)| n),
+                Some(1),
+                "a second answer reached the program: {text}"
+            );
+        }
         Ok(())
     });
 }
@@ -1071,9 +1537,11 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
     for (k, v) in s.tools() {
         env.push((k, v.to_string_lossy().into_owned()));
     }
-    let claude = s.dir.path().join("bin").join("claude");
-    let says_its_folder = "#!/bin/sh\necho \"giriş: $CLAUDE_CONFIG_DIR\"\n";
-    std::fs::write(&claude, says_its_folder).unwrap();
+    let says_its_folder = (
+        "#!/bin/sh\necho \"giris: $CLAUDE_CONFIG_DIR\"\n",
+        "@echo giris: %CLAUDE_CONFIG_DIR%\r\n",
+    );
+    let claude = stand_in(&s, "claude", says_its_folder.0, says_its_folder.1);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -1133,34 +1601,35 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
             d,
             "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor.",
         )?;
-        let text = shows(d, "curl -fsSL https://claude.ai/install.sh | bash")?;
+        let text = shows(
+            d,
+            shell(
+                "curl -fsSL https://claude.ai/install.sh | bash",
+                "irm https://claude.ai/install.ps1 | iex",
+            ),
+        )?;
         assert!(
             !text.contains("Terminal açılamadı"),
             "the plain line instead of the reason: {text}"
         );
         look(d, &dir, "term-11-no-claude.png", true)?;
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
-        state(d, "sh", "")?;
-        shows(d, "$")?;
+        state(d, SHELL_NAME, "")?;
+        first_prompt(d)?;
 
         // With it: its own terminal, in the account's folder; it ends, Enter gives the user's.
-        std::fs::write(&claude, says_its_folder).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        stand_in(&s, "claude", says_its_folder.0, says_its_folder.1);
         // (The keyboard stays the terminal's: its owner does not change, so no event says it.)
         press(d)?;
         state(d, "claude", "bitti, çıkış kodu 0")?;
-        let text = shows(d, &format!("giriş: {}", account.display()))?;
+        let text = shows(d, &format!("giris: {}", account.display()))?;
         assert!(
             text.contains("İşlem bitti. Yeni terminal için Enter'a bas."),
             "{text}"
         );
         // Its tab beside the user's, said to have ended.
         let both = tabs(d, 2, 1)?;
-        assert_eq!(both, json!([["sh", false], ["claude", true]]));
+        assert_eq!(both, json!([[SHELL_NAME, false], ["claude", true]]));
         let ended = in_term(
             d,
             "return document.querySelector('#tabs [aria-selected=true] .sr-only').textContent;",
@@ -1168,7 +1637,7 @@ fn sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command() {
         assert_eq!(ended, ", bitti");
         look(d, &dir, "term-5-after-sign-in.png", true)?;
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
-        state(d, "sh", "")?;
+        state(d, SHELL_NAME, "")?;
         // Closed: the user's tab alone.
         tabs(d, 1, 0)?;
         Ok(())
@@ -1199,14 +1668,14 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         open_drawer(d)?;
-        assert_eq!(tabs(d, 1, 0)?, json!([["sh", true]]));
+        assert_eq!(tabs(d, 1, 0)?, json!([[SHELL_NAME, true]]));
         let words = in_term(
             d,
             "return [document.querySelector('#new').getAttribute('aria-label'), \
               document.querySelector('#tabs').getAttribute('aria-label')];",
         )?;
         assert_eq!(words, json!(["Yeni terminal (⌃⇧`)", "Terminaller"]));
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         run(d, "echo bir")?;
         line(d, "^bir$")?;
@@ -1231,7 +1700,7 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         )?;
         assert_eq!(taken, json!(true), "the drawer takes Ctrl+Shift+`");
         tabs(d, 3, 2)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         look(d, &dir, "term-9-three-tabs.png", true)?;
 
@@ -1243,7 +1712,8 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         tabs(d, 3, 0)?;
         line(d, "^bir$")?;
 
-        // The third tab's ×: at its prompt only the shell is in it, so it closes, no question.
+        // The third tab's ×: at its prompt only the shell is in it, so it closes, no question
+        // (on Windows it asks: [`answer_closing_at_prompt`]).
         let close = |i: usize| {
             format!("document.querySelectorAll('#tabs [data-close]')[{i}].click(); return true;")
         };
@@ -1257,6 +1727,7 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
             .map_err(|e| format!("waiting for {what}: {e}"))
         };
         in_term(d, &close(2))?;
+        answer_closing_at_prompt(d, 1)?;
         tabs(d, 2, 0)?;
         assert_eq!(
             in_term(d, asked)?[0],
@@ -1265,7 +1736,7 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         );
         // `cat` in the shown one: it runs once it prints back what is typed (the terminal's
         // echo is the first line). Its × asks first, naming it; "Vazgeç" keeps it.
-        run(d, "cat")?;
+        run(d, CAT)?;
         run(d, "merhaba")?;
         wait(
             "cat to print it back",
@@ -1279,11 +1750,7 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
         wait("the question", question)?;
         assert_eq!(
             in_term(d, asked)?,
-            json!([
-                false,
-                "sh terminalinde cat çalışıyor. Kapatılsın mı?",
-                "ask-no"
-            ])
+            json!([false, closing_asks("cat"), "ask-no"])
         );
         look(d, &dir, "term-10-close-asks.png", true)?;
         in_term(d, "document.getElementById('ask-no').click(); return true;")?;
@@ -1412,14 +1879,14 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
             json!(true),
             "no question for an ended one"
         );
-        shows(d, "$")?;
+        first_prompt(d)?;
         Ok(())
     });
 }
 
 /// Turkish as a Turkish keyboard types it reaches the program: ı, ş, ğ, ü, ö, ç as keys, İ with
 /// Shift, é as a dead key and its letter. What the page sends is the text, once each; the program
-/// prints it back.
+/// prints it back (sh's `printf`, cmd's `echo`).
 #[test]
 fn turkish_letters_and_dead_keys_reach_the_program() {
     let s = Scratch::new();
@@ -1430,15 +1897,17 @@ fn turkish_letters_and_dead_keys_reach_the_program() {
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
+        let (before, after) = (shell("printf 'tr:%s:\\n' '", "echo tr:"), shell("'", ":"));
         in_term(
             d,
             &format!(
-                "{TYPE_JS} window.__sent = []; text(\"printf 'tr:%s:\\\\n' '\"); \
+                "{TYPE_JS} window.__sent = []; text({}); \
                  key('ı', 'KeyI', 73); key('ş', 'Semicolon', 186); key('ğ', 'BracketLeft', 219); \
                  key('ü', 'BracketRight', 221); key('ö', 'Comma', 188); key('ç', 'Period', 190); \
                  key('İ', 'Quote', 222, true); dead('´', 'e', 'é'); \
-                 return true;"
+                 return true;",
+                json!(before)
             ),
         )?;
         // The composition's text goes after the event loop turns (xterm.js reads the text area
@@ -1448,9 +1917,9 @@ fn turkish_letters_and_dead_keys_reach_the_program() {
             json!({"island": "term", "timeout_ms": WAIT_MS,
                    "until": "return window.__sent.join('').endsWith('é') ? window.__sent.join('') : null;"}),
         )?;
-        assert_eq!(typed["text"], "printf 'tr:%s:\\n' 'ışğüöçİé");
-        run(d, "'")?;
-        let text = shows(d, "tr:ışğüöçİé:")?;
+        assert_eq!(typed["text"], format!("{before}ışğüöçİé"));
+        run(d, after)?;
+        let text = line(d, "^tr:ışğüöçİé:$")?;
         assert!(
             text.lines().any(|l| l == "tr:ışğüöçİé:"),
             "the program printed: {text}"
@@ -1478,7 +1947,7 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         let taken = in_term(
             d,
             &format!(
@@ -1542,8 +2011,9 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
 
 /// The terminal lives in the hub: the app closes as ⌘Q closes it (the window's own close; the
 /// hub stays, a terminal runs in it), and the next app's drawer shows the same terminal, with
-/// what it printed before and the same program (its process number, `$$`, is the one before),
-/// and a tab for each of the hub's terminals, as before.
+/// what it printed before and the same program (its process number, `$$`, is the one before; on
+/// Windows a number cmd.exe was given, `%KABUK%`, which only that one has), and a tab for each of
+/// the hub's terminals, as before.
 /// With `FAUSTIAN_LOOK_DIR` set, the window before the app closes and after it opens again is
 /// saved there (`term-2-before-restart.png`, `term-3-after-restart.png`).
 #[test]
@@ -1568,9 +2038,19 @@ fn the_terminal_outlives_the_window() {
     driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
-        run(d, "echo \"kaldı-$((40+2))\"; echo \"kabuk-$$\"")?;
+        let lines: &[&str] = if cfg!(windows) {
+            &[
+                "(for /l %i in (42,1,42) do @echo kaldı-%i) & set KABUK=%RANDOM%%RANDOM%",
+                "echo kabuk-%KABUK%",
+            ]
+        } else {
+            &["echo \"kaldı-$((40+2))\"; echo \"kabuk-$$\""]
+        };
+        for l in lines {
+            run(d, l)?;
+        }
         let text = line(d, "^kabuk-\\d+$")?;
         before = number(&text, "kabuk");
         look(d, &dir, "term-2-before-restart.png", true)?;
@@ -1585,7 +2065,10 @@ fn the_terminal_outlives_the_window() {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
         // Both tabs are back, the first terminal of the user's shown.
-        assert_eq!(tabs(d, 2, 0)?, json!([["sh", true], ["sh", false]]));
+        assert_eq!(
+            tabs(d, 2, 0)?,
+            json!([[SHELL_NAME, true], [SHELL_NAME, false]])
+        );
         let text = shows(d, "kaldı-42")?;
         assert_eq!(
             number(&text, "kabuk").as_deref(),
@@ -1593,7 +2076,7 @@ fn the_terminal_outlives_the_window() {
             "what it printed before: {text}"
         );
         look(d, &dir, "term-3-after-restart.png", true)?;
-        run(d, "echo \"yine-$$\"")?;
+        run(d, shell("echo \"yine-$$\"", "echo yine-%KABUK%"))?;
         let text = line(d, "^yine-\\d+$")?;
         assert_eq!(
             number(&text, "yine").as_deref(),
@@ -1628,14 +2111,22 @@ fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
     for (k, v) in s.tools() {
         env.push((k, v.to_string_lossy().into_owned()));
     }
-    let codex = s.dir.path().join("bin").join("codex");
     let shell_quote = |t: &str| format!("'{}'", t.replace('\'', r"'\''"));
-    let stand_in = format!(
-        "#!/bin/sh\n\
-         case \"$CODEX_HOME\" in {}) ;; *) echo \"not its folder: $CODEX_HOME\"; exit 3 ;; esac\n\
-         : > \"$CODEX_HOME/auth.json\"\n\
-         echo \"giriş: $CODEX_HOME $*\"\n",
-        shell_quote(&account.display().to_string())
+    let codex = (
+        format!(
+            "#!/bin/sh\n\
+             case \"$CODEX_HOME\" in {}) ;; *) echo \"not its folder: $CODEX_HOME\"; exit 3 ;; esac\n\
+             : > \"$CODEX_HOME/auth.json\"\n\
+             echo \"giris: $CODEX_HOME $*\"\n",
+            shell_quote(&account.display().to_string())
+        ),
+        format!(
+            "@echo off\r\n\
+             if /i not \"%CODEX_HOME%\"==\"{}\" (echo not its folder: %CODEX_HOME% & exit /b 3)\r\n\
+             type nul > \"%CODEX_HOME%\\auth.json\"\r\n\
+             echo giris: %CODEX_HOME% %*\r\n",
+            account.display()
+        ),
     );
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
@@ -1658,10 +2149,17 @@ fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
             "return document.querySelector('{card} .cmd code').textContent;"
         ))?;
         // (Its folder is not in the test's home: no `$HOME` to say; the pane's test says it.)
+        // On Windows as PowerShell sets a variable.
+        let (set, then) = shell(
+            "CODEX_HOME=| codex login --device-auth",
+            "$env:CODEX_HOME=|; codex login --device-auth",
+        )
+        .split_once('|')
+        .unwrap_or_default();
         assert!(
-            shown.as_str().is_some_and(|c| c.starts_with("CODEX_HOME=")
+            shown.as_str().is_some_and(|c| c.starts_with(set)
                 && c.contains("codex-work")
-                && c.ends_with(" codex login --device-auth")),
+                && c.ends_with(then)),
             "its tool's own command: {shown}"
         );
         // No codex: the hub refuses, and the drawer says so in the tool's name.
@@ -1674,19 +2172,14 @@ fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
         let text = shows(d, "Codex kurulu değil.")?;
         assert!(!text.contains("Claude Code"), "{text}");
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         // With it: its own sign-in, in the account's folder.
-        std::fs::write(&codex, &stand_in).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        stand_in(&s, "codex", &codex.0, &codex.1);
         let t = d.last_seq()?;
         d.call("island.click", json!({"island": "shell", "selector": sign}))?;
         let text = shows(
             d,
-            &format!("giriş: {} login --device-auth", account.display()),
+            &format!("giris: {} login --device-auth", account.display()),
         )?;
         assert!(!text.contains("not its folder"), "{text}");
         // Its sign-in file is there: the hub says it, and the card has no button left.
@@ -1740,13 +2233,20 @@ fn each_tools_card(english: bool) {
     for (k, v) in s.tools() {
         env.push((k, v.to_string_lossy().into_owned()));
     }
-    let opencode = s.dir.path().join("bin").join("opencode");
     let shell_quote = |t: &str| format!("'{}'", t.replace('\'', r"'\''"));
-    let stand_in = format!(
-        "#!/bin/sh\n\
-         case \"$XDG_DATA_HOME\" in {}) ;; *) echo \"not its folder: $XDG_DATA_HOME\"; exit 3 ;; esac\n\
-         echo \"giriş: $XDG_DATA_HOME $*\"\n",
-        shell_quote(&account.display().to_string())
+    let opencode = (
+        format!(
+            "#!/bin/sh\n\
+             case \"$XDG_DATA_HOME\" in {}) ;; *) echo \"not its folder: $XDG_DATA_HOME\"; exit 3 ;; esac\n\
+             echo \"giris: $XDG_DATA_HOME $*\"\n",
+            shell_quote(&account.display().to_string())
+        ),
+        format!(
+            "@echo off\r\n\
+             if /i not \"%XDG_DATA_HOME%\"==\"{}\" (echo not its folder: %XDG_DATA_HOME% & exit /b 3)\r\n\
+             echo giris: %XDG_DATA_HOME% %*\r\n",
+            account.display()
+        ),
     );
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -1871,19 +2371,14 @@ fn each_tools_card(english: bool) {
         let text = shows(d, "kurulu değil")?;
         assert!(text.contains("DeepSeek"), "{text}");
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         // With it: its own sign-in, in the account's folder.
-        std::fs::write(&opencode, &stand_in).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&opencode, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        stand_in(&s, "opencode", &opencode.0, &opencode.1);
         d.call("island.click", json!({"island": "shell", "selector": ds}))?;
         let text = shows(
             d,
             &format!(
-                "giriş: {} auth login --provider deepseek",
+                "giris: {} auth login --provider deepseek",
                 account.display()
             ),
         )?;
@@ -1921,8 +2416,12 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
     }
     // `claude` says the folder it is given and ends, as in
     // `sign_in_opens_the_drawer_on_a_terminal_that_runs_the_command`.
-    let says_its_folder = "#!/bin/sh\necho \"giriş: $CLAUDE_CONFIG_DIR\"\n";
-    std::fs::write(s.dir.path().join("bin").join("claude"), says_its_folder).unwrap();
+    stand_in(
+        &s,
+        "claude",
+        "#!/bin/sh\necho \"giris: $CLAUDE_CONFIG_DIR\"\n",
+        "@echo giris: %CLAUDE_CONFIG_DIR%\r\n",
+    );
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -1969,7 +2468,7 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
         d.owner(t, "term")?;
         // The hub's sign-in terminal ran it in the account's folder.
         let account = s.home().join("accounts").join("claude");
-        shows(d, &format!("giriş: {}", account.display()))?;
+        shows(d, &format!("giris: {}", account.display()))?;
         shows(d, "İşlem bitti. Yeni terminal için Enter'a bas.")?;
 
         // The accounts view's card.
@@ -2057,7 +2556,7 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
         }
         // The terminal: the letters go to its program.
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         let typed: Vec<String> = keys
             .iter()
             .map(|(k, code, n)| format!("key('{k}', '{code}', {n});"))
@@ -2066,7 +2565,7 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
         assert_eq!(in_term(d, "return window.__sent.join('');")?, json!("yan"));
 
         // ⌘I from the terminal: Bekleyenler with the question; the shell's search box first.
-        d.key("cmd-i")?;
+        d.key(on_os("cmd-i", "ctrl-shift-i"))?;
         d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "const i = document.querySelector('#root .ajan .search input'); i.focus(); return true;",
@@ -2106,8 +2605,9 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
             d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
         assert_eq!(open, json!(1), "the card is still open");
 
-        // Y on the queue (⌘I again): allowed once.
-        d.key("cmd-i")?;
+        // Y on the queue (⌘I again, from the chat: Ctrl+I there on Windows and Linux,
+        // outside the terminal): allowed once.
+        d.key(on_os("cmd-i", "ctrl-i"))?;
         d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "document.querySelector('#root .fa-wq .fa-wq-lb').dispatchEvent(new KeyboardEvent('keydown', \
@@ -2199,14 +2699,23 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         let printed = d.last_seq()?;
-        run(
-            d,
-            "printf 'bak: (bkz. https://example.com/yol?a=1).\\n'; \
-             printf '\\033]8;;https://example.com/osc\\033\\\\burada\\033]8;;\\033\\\\ yaz\\n'",
-        )?;
+        // cmd.exe prints no escape with `echo`: the OSC 8 link is in its prompt (`$E`), over a
+        // plain `$ ` on the line below (`$_`).
+        let lines: &[&str] = if cfg!(windows) {
+            &[
+                "echo bak: (bkz. https://example.com/yol?a=1).",
+                r"prompt $E]8;;https://example.com/osc$E\burada$E]8;;$E\ yaz$_$$$S",
+            ]
+        } else {
+            &["printf 'bak: (bkz. https://example.com/yol?a=1).\\n'; \
+               printf '\\033]8;;https://example.com/osc\\033\\\\burada\\033]8;;\\033\\\\ yaz\\n'"]
+        };
+        for l in lines {
+            run(d, l)?;
+        }
         line(d, "^burada yaz")?;
         // Printed: nothing opened.
         let opened = d.call("events", json!({}))?;
@@ -2352,7 +2861,7 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         // 6000 long lines (more than the 5000 rows the scrollback keeps); every 500th from 2000
         // on has a needle, so 8 stay in the buffer. Each is as long as the terminal is wide but
@@ -2362,14 +2871,34 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
             .as_u64()
             .ok_or("no columns")?;
         let pad = cols.saturating_sub(30).max(1);
-        run(
-            d,
-            &format!(
+        // On Windows the same lines from PowerShell, at once (cmd.exe's `echo`, one line after
+        // another, is too slow for them), from a file of the test's.
+        let fill = if cfg!(windows) {
+            let ps = s.dir.path().join("fill.ps1");
+            std::fs::write(
+                &ps,
+                format!(
+                    "$p = '0' * {pad}\r\n\
+                     $out = foreach ($i in 0..5999) {{ \
+                       $n = if ($i -ge 2000 -and $i % 500 -eq 0) {{ \"IGNE-$i\" }} else {{ 'saman' }}; \
+                       'satir {{0:d5}} {{1}} {{2}}' -f $i, $n, $p }}\r\n\
+                     [Console]::Out.Write(($out -join \"`r`n\") + \"`r`n\")\r\n\
+                     'dolu-bitti'\r\n"
+                ),
+            )
+            .map_err(|e| e.to_string())?;
+            format!(
+                r#"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{}""#,
+                ps.display()
+            )
+        } else {
+            format!(
                 "pad=$(printf '%0{pad}d' 0); i=0; while [ $i -lt 6000 ]; do \
                    if [ $i -ge 2000 ] && [ $((i % 500)) -eq 0 ]; then n=IGNE-$i; else n=saman; fi; \
                    printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti"
-            ),
-        )?;
+            )
+        };
+        run(d, &fill)?;
         line(d, "^dolu-bitti")?;
         let rows = in_term(d, "return window.faustianTerm.term.buffer.active.length;")?;
         assert!(rows.as_u64() > Some(5000), "a full scrollback: {rows}");
@@ -2387,11 +2916,17 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         assert!(n >= 5000, "a match on each line: {timed}");
         assert!(ms < 300.0, "searching {n} lines took {ms} ms");
 
-        // ⌘F opens the search, its box has the keyboard.
+        // ⌘F (Ctrl+Shift+F on Windows and Linux) opens the search, its box has the keyboard.
         in_term(
             d,
-            "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
-               { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true })); return true;",
+            &format!(
+                "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
+                   {{ {}, code: 'KeyF', bubbles: true, cancelable: true }})); return true;",
+                on_os(
+                    "key: 'f', metaKey: true",
+                    "key: 'F', ctrlKey: true, shiftKey: true"
+                )
+            ),
         )?;
         let opened = in_term(
             d,
@@ -2490,9 +3025,15 @@ fn the_selection_is_copied_and_a_paste_is_typed_into_the_program() {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
-        run(d, "echo kopya-$((20+3))")?;
+        run(
+            d,
+            shell(
+                "echo kopya-$((20+3))",
+                "for /l %i in (23,1,23) do @echo kopya-%i",
+            ),
+        )?;
         line(d, "^kopya-23$")?;
 
         // The printed line selected, then the copy event ⌘C's menu item sends the page.
@@ -2510,12 +3051,19 @@ fn the_selection_is_copied_and_a_paste_is_typed_into_the_program() {
         assert_eq!(copied, json!(["kopya-23", true]));
 
         // A paste is typed into the program as it is.
+        let paste = shell(
+            "echo yapis-$((40+2))",
+            "for /l %i in (42,1,42) do @echo yapis-%i",
+        );
         in_term(
             d,
-            "const dt = new DataTransfer(); dt.setData('text/plain', 'echo yapis-$((40+2))'); \
-             document.querySelector('.xterm-helper-textarea').dispatchEvent( \
-               new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); \
-             return true;",
+            &format!(
+                "const dt = new DataTransfer(); dt.setData('text/plain', {}); \
+                 document.querySelector('.xterm-helper-textarea').dispatchEvent( \
+                   new ClipboardEvent('paste', {{ clipboardData: dt, bubbles: true, cancelable: true }})); \
+                 return true;",
+                json!(paste)
+            ),
         )?;
         in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
         line(d, "^yapis-42$")?;
@@ -2556,7 +3104,7 @@ fn a_dropped_files_path_is_typed_quoted_and_not_run() {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
+        first_prompt(d)?;
         plain_prompt(d)?;
         // The tab named "pwsh": the quoting is still for what it runs, sh.
         in_term(
@@ -2684,8 +3232,8 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
     driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
         d.event("hub_ready", 0)?;
         open_drawer(d)?;
-        shows(d, "$")?;
-        tab_names(d, json!([["sh", true]]))?;
+        first_prompt(d)?;
+        tab_names(d, json!([[SHELL_NAME, true]]))?;
 
         // A double click: the field, its name selected.
         in_term(
@@ -2696,7 +3244,13 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         )?;
         assert_eq!(
             in_term(d, FIELD_JS)?,
-            json!(["sh", true, 0, 2, "sh terminalinin yeni adı"])
+            json!([
+                SHELL_NAME,
+                true,
+                0,
+                SHELL_NAME.len(),
+                format!("{SHELL_NAME} terminalinin yeni adı")
+            ])
         );
         name_tab(d, "  derleme  ", "Enter")?;
         tab_names(d, json!([["derleme", true]]))?;
@@ -2737,7 +3291,7 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         )?;
         assert_eq!(in_term(d, FIELD_JS)?[1], true, "the field has the keyboard");
         name_tab(d, "", "Enter")?;
-        tab_names(d, json!([["sh", true]]))?;
+        tab_names(d, json!([[SHELL_NAME, true]]))?;
 
         // Another window of the app renames it (the app's other connection, role ui): this
         // drawer's tab follows the hub's list.

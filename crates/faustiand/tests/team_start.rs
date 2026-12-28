@@ -123,8 +123,14 @@ async fn start(c: &HubClient, folder: &Path, prompt: &str) -> String {
     chat
 }
 
-/// A prompt that has the stand-in call `start_agent` with `args`.
-fn start_agent(args: Value) -> String {
+/// A prompt that has the stand-in call `start_agent` with `args`: with its own account and
+/// folder (`claude`, `.`: the caller's) when they do not name others, as v2's tool needs both.
+fn start_agent(mut args: Value) -> String {
+    for (k, v) in [("account", "claude"), ("folder", ".")] {
+        if args.get(k).is_none() {
+            args[k] = json!(v);
+        }
+    }
     format!("team-call start_agent {args}")
 }
 
@@ -706,6 +712,126 @@ async fn a_team_agent_is_told_when_an_account_has_as_many_agents_at_work_as_it_m
     assert_eq!(
         meta(&c, &started(&r)).await["account"],
         json!("claude-home")
+    );
+    stop(c, &root).await;
+}
+
+/// `start_agent` takes what v2's took: the account and the folder named (each refused in v2's
+/// words when it is not), and the first message only when there is one: without it (or with an
+/// empty one) the chat starts and waits, its agent told nothing; one of spaces only goes, as
+/// v2's did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_names_its_account_and_folder_and_may_leave_out_its_first_message() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+
+    for (args, why) in [
+        (
+            json!({"folder": ".", "prompt": "x"}),
+            "agent.start: account is required",
+        ),
+        (
+            json!({"account": "claude", "prompt": "x"}),
+            "agent.start: folder is required",
+        ),
+    ] {
+        let r = said(&c, &a, &format!("team-call start_agent {args}")).await;
+        assert!(
+            r.contains(&format!("[team start_agent refused: team_bad_args: {why}]")),
+            "{args}: {r}"
+        );
+    }
+
+    let r = said(
+        &c,
+        &a,
+        &format!(
+            "team-call start_agent {}",
+            json!({"account": "claude", "folder": ".", "nickname": "Quiet"})
+        ),
+    )
+    .await;
+    let child = started(&r);
+    assert!(r.contains("\"nickname\":\"Quiet\""), "{r}");
+    assert!(!r.contains("messageId"), "no message went: {r}");
+    let p = page_until(&c, &child, |p| p["meta"]["state"] == "idle").await;
+    assert!(
+        !items(&p)
+            .iter()
+            .any(|i| matches!(i["kind"].as_str(), Some("user" | "agent"))),
+        "nothing said in it: {p}"
+    );
+    let r = said(
+        &c,
+        &a,
+        &format!(
+            "team-call start_agent {}",
+            json!({"account": "claude", "folder": ".", "prompt": ""})
+        ),
+    )
+    .await;
+    assert!(!r.contains("messageId"), "an empty one is none: {r}");
+
+    // Spaces only: a first message, sent (v2: `if (m.prompt)`).
+    let r = said(
+        &c,
+        &a,
+        &format!(
+            "team-call start_agent {}",
+            json!({"account": "claude", "folder": ".", "prompt": "   "})
+        ),
+    )
+    .await;
+    let spaced = started(&r);
+    assert!(r.contains("messageId"), "{r}");
+    let p = page_until(&c, &spaced, |p| {
+        p["meta"]["state"] == "idle" && items(p).iter().any(|i| i["kind"] == "agent")
+    })
+    .await;
+    assert!(
+        items(&p).iter().any(|i| i["kind"] == "agent"),
+        "its agent answered it: {p}"
+    );
+    stop(c, &root).await;
+}
+
+/// A start without a first message is no message: it does not count in the rate of messages a
+/// chat sends (v2 charged a start's first message only), so that many messages still go after
+/// it. A start with one counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_without_a_first_message_is_not_counted_as_a_message() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+    let r = said(
+        &c,
+        &a,
+        &format!(
+            "team-call start_agent {}",
+            json!({"account": "claude", "folder": "."})
+        ),
+    )
+    .await;
+    let child = started(&r);
+    let send = |n: usize| {
+        format!(
+            "team-call send_message {}",
+            json!({"chat": child, "text": format!("job {n}")})
+        )
+    };
+    for n in 0..faustiand::team::limits::RATE {
+        let r = said(&c, &a, &send(n)).await;
+        assert!(r.contains("[team send_message: "), "message {n}: {r}");
+    }
+    let r = said(&c, &a, &send(99)).await;
+    assert!(
+        r.contains("[team send_message refused: team_rate"),
+        "past the rate: {r}"
     );
     stop(c, &root).await;
 }

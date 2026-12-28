@@ -26,7 +26,13 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// The ops this module answers.
-pub const OPS: [&str; 4] = ["item.setStatus", "item.accept", "item.reopen", "item.drop"];
+pub const OPS: [&str; 5] = [
+    "item.setStatus",
+    "item.accept",
+    "item.reopen",
+    "item.drop",
+    "item.answer",
+];
 
 /// One write at a time in this hub (v2 queues them per project).
 pub(super) static WRITING: Mutex<()> = Mutex::new(());
@@ -473,6 +479,23 @@ pub(super) fn set_status(
     args: &Map<String, Value>,
     extra: Map<String, Value>,
 ) -> Result<Value, HubError> {
+    set_status_by(all, p, it, to, args, extra, "user", None)
+}
+
+/// [`set_status`] by `by` (the user, or an agent as its log names it), with the item's result
+/// (`## Result`) as `result` says when given: written with the status, as v2 writes the result
+/// it set only when the status changes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn set_status_by(
+    all: &Projects,
+    p: &Project,
+    it: &Item,
+    to: &str,
+    args: &Map<String, Value>,
+    extra: Map<String, Value>,
+    by: &str,
+    result: Option<&str>,
+) -> Result<Value, HubError> {
     let file = p.dir.join("items").join(format!("{}.md", it.id));
     let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
     let Ok(text) = std::str::from_utf8(&old) else {
@@ -502,7 +525,7 @@ pub(super) fn set_status(
     let mut rev = now.rev;
     if from != to {
         rev += 1;
-        let new = set_fields(
+        let mut new = set_fields(
             text,
             &[
                 ("status", json!(to)),
@@ -510,13 +533,26 @@ pub(super) fn set_status(
                 ("rev", json!(rev)),
             ],
         )?;
+        if let Some(r) = result {
+            let mut body = now.body.clone();
+            body.result = r.to_string();
+            new = set_body(&new, &body)?;
+        }
         replace(&file, Some(&old), &new)?;
+    } else if let Some(r) = result.filter(|r| frontmatter::js_trim(r) != now.body.result) {
+        // A new result with the status as it was: v2 keeps it in memory and writes it with the
+        // item's next change; v3 keeps no item in memory, so it is written now.
+        rev += 1;
+        let new = set_fields(text, &[("updated", json!(now_iso())), ("rev", json!(rev))])?;
+        let mut body = now.body.clone();
+        body.result = r.to_string();
+        replace(&file, Some(&old), &set_body(&new, &body)?)?;
     }
     if to != "running" && p.needs_you(&it.id) {
         clear_question(&all.base, &p.id, &it.id)?;
     }
     let mut entry = Map::new();
-    entry.insert("by".into(), json!("user"));
+    entry.insert("by".into(), json!(by));
     entry.insert("kind".into(), json!("status"));
     entry.insert("from".into(), json!(from));
     entry.insert("to".into(), json!(to));
@@ -593,6 +629,24 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
             extra.insert("comment".into(), json!(c));
             set_status(all, p, it, "reopened", args, extra)
         }
+        // v2's `item.answer`: the item's question is answered (its runtime says none), and its
+        // log says so; the answer goes to its agent's chat (the hub sends it). Only the user
+        // answers, as in v2: an agent has no tool for it, nor an `ITEM:` line. An empty answer
+        // answers nothing and the question stays open (v3, coordinator 28 Dec; v2 cleared it).
+        "item.answer" => {
+            if frontmatter::js_trim(&super::edit::text(args.get("answer"), 10000)).is_empty() {
+                return Err(bad("an answer is needed"));
+            }
+            let file = all.base.join(&p.id).join("runtime.json");
+            let (old, mut runtime) = super::start::read_runtime(&file, &p.folder);
+            super::start::item_entry(&mut runtime, &it.id).insert("question".into(), Value::Null);
+            super::start::save_runtime(&file, old.as_deref(), &runtime)?;
+            let mut entry = Map::new();
+            entry.insert("by".into(), json!("user"));
+            entry.insert("kind".into(), json!("answer"));
+            append_log(&p.dir, &it.id, entry)?;
+            Ok(json!({}))
+        }
         "item.drop" => {
             if it.id == p.root_id() {
                 return Err(bad("the project's goal cannot be dropped"));
@@ -610,41 +664,75 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
 mod tests {
     use super::*;
 
+    /// Strings that may read as numbers, each with whether v2's `needsQuotes` quotes it (its
+    /// answers, from v2's frontmatter.js).
+    const V2_QUOTES: [(&str, bool); 23] = [
+        ("12e345", true),
+        ("0x7a9b", true),
+        ("e12345", true),
+        ("12345e", false),
+        ("1e2e34", false),
+        ("12ee34", false),
+        ("1.2.3", false),
+        ("1-2", false),
+        ("2026-12-28", false),
+        ("+", true),
+        ("1_000", true),
+        ("1.5", true),
+        ("1.5e-3", true),
+        (".5", true),
+        ("-1e+5", true),
+        ("1e", false),
+        ("e", false),
+        ("hjk2m3", false),
+        ("1234ab", false),
+        ("0o17", true),
+        ("+.inf", true),
+        ("1__2", true),
+        ("_12", false),
+    ];
+
     /// A string that reads as a number is quoted exactly where v2's `needsQuotes` quotes it (its
     /// answers, from v2's frontmatter.js): a random id may be one (`12e345`, `e12345`), and a
     /// date or version is not (`2026-12-28`, `1.2.3`).
     #[test]
     fn a_number_like_string_is_quoted_where_v2_quotes_it() {
-        let v2 = [
-            ("12e345", true),
-            ("0x7a9b", true),
-            ("e12345", true),
-            ("12345e", false),
-            ("1e2e34", false),
-            ("12ee34", false),
-            ("1.2.3", false),
-            ("1-2", false),
-            ("2026-12-28", false),
-            ("+", true),
-            ("1_000", true),
-            ("1.5", true),
-            ("1.5e-3", true),
-            (".5", true),
-            ("-1e+5", true),
-            ("1e", false),
-            ("e", false),
-            ("hjk2m3", false),
-            ("1234ab", false),
-            ("0o17", true),
-            ("+.inf", true),
-            ("1__2", true),
-            ("_12", false),
-        ];
+        let v2 = V2_QUOTES;
         let wrong: Vec<_> = v2
             .iter()
             .filter(|(s, quoted)| needs_quotes(s) != *quoted)
             .collect();
         assert!(wrong.is_empty(), "not as v2 quotes them: {wrong:?}");
+    }
+
+    /// Each of those strings, written into an item as its title, owner and a blocker, is read back
+    /// by v3's own item reader as the same string: one written plain (`2026-12-28`, `12345e`,
+    /// `1.2.3`) is not read as a date or a number.
+    #[test]
+    fn a_number_like_string_written_plain_is_read_back_as_written() {
+        let text = "---\nid: ab12cd\ntitle: T\nstatus: todo\n---\nBody\n";
+        let wrong: Vec<String> = V2_QUOTES
+            .iter()
+            .filter_map(|(s, _)| {
+                let out = set_fields(
+                    text,
+                    &[
+                        ("title", json!(s)),
+                        ("owner", json!(s)),
+                        ("blockedBy", json!([s, "hjk2m3"])),
+                    ],
+                )
+                .unwrap();
+                let entry = super::super::model::read_item(&out, "ab12cd", "ab12cd.md", "p");
+                let Some(it) = entry.item() else {
+                    return Some(format!("{s:?} not read: {entry:?}\n{out}"));
+                };
+                let back = (it.title.as_str(), it.owner.as_str(), it.blocked_by.clone());
+                (back != (*s, *s, vec![s.to_string(), "hjk2m3".into()]))
+                    .then(|| format!("{s:?} read back as {back:?} from\n{out}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// v2's writer: a list as `[a, b]`, quoted where YAML needs it; a line taken out where v2

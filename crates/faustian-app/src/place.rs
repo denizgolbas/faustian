@@ -53,9 +53,11 @@ pub fn save(root: &Path, place: &Place) -> std::io::Result<()> {
     std::fs::rename(&tmp, &file)
 }
 
-/// The kept place, if there is a readable one that [`Place::fits`] `displays`.
+/// The kept place, if there is a readable one that [`Place::fits`] `displays`. One that cannot
+/// be read is moved aside to `window.json.bak` ([`crate::kept::read`]): the window opens at the
+/// first run's place. One that does not fit stays (its display may come back).
 pub fn load(root: &Path, displays: &[Display]) -> Option<Place> {
-    let place: Place = serde_json::from_slice(&std::fs::read(path(root)).ok()?).ok()?;
+    let place: Place = crate::kept::read(&path(root))?;
     place.fits(displays).then_some(place)
 }
 
@@ -253,7 +255,14 @@ mod tests {
         save(dir.path(), &place).unwrap();
         assert_eq!(load(dir.path(), &[SCREEN]), Some(place));
         assert_eq!(load(dir.path(), &[RIGHT]), None, "its display is gone");
+        assert!(path(dir.path()).exists(), "kept for when it comes back");
+        // Unreadable: none, and its bytes moved aside to window.json.bak.
         std::fs::write(path(dir.path()), b"{").unwrap();
         assert_eq!(load(dir.path(), &[SCREEN]), None, "unreadable");
+        assert!(!path(dir.path()).exists());
+        let bak = dir.path().join("app").join("window.json.bak");
+        assert_eq!(std::fs::read(&bak).unwrap(), b"{");
+        save(dir.path(), &place).unwrap();
+        assert_eq!(load(dir.path(), &[SCREEN]), Some(place));
     }
 }

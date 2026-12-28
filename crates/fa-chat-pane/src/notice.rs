@@ -97,8 +97,8 @@ fn notice_title(title: &str) -> Option<&'static str> {
     })
 }
 
-/// Why the hub refused a message's attachments (`chat.send`'s and `agent.start`'s error
-/// `detail {code, args}`), in `lang`: too many, a file that is gone, one whose type is no media
+/// Why the hub refused a message (`chat.send`'s and `agent.start`'s error `detail {code,
+/// args}`), in `lang`: the message longer than `chat.draftMax`, or its attachments: too many, a file that is gone, one whose type is no media
 /// type, one that came broken, one too large (the hub says the most a file may be in `max`, the
 /// limit `chat.dropMax`, 50 MB unless set, for every type, and that limit's key in `setting`,
 /// which the line names so the user knows what to change), one that could not be kept. An attachment is an image or any other
@@ -144,6 +144,14 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
         "attachment_save_failed" => {
             format!("\"{}\" saklanamadı: {}", s("name")?, s("error")?)
         }
+        // The message itself is longer than `chat.draftMax` (100,000 characters unless set): it
+        // comes back to the box whole, and the line names the limit.
+        "message_too_long" => format!(
+            "Mesaj {} karakter; en çok {} karakter olabilir (ayar: {}).",
+            args["length"].as_u64()?,
+            args["max"].as_u64()?,
+            s("setting")?
+        ),
         _ => return None,
     })
 }
@@ -902,6 +910,31 @@ pub fn words_at(
              Devam etmesi için ajana yaz.",
             args["max"].as_u64()?
         ),
+        // An item's agent ended its reply with an `ITEM:` line that was not read, or that its
+        // item or role did not let it make: v2's `wiProtocolProblem` and `wiProtocolRefused`
+        // (their inner words are the hub's, in English, as v2 gives them).
+        "item_line_not_read" => format!("İş: okunamadı: {}", s("problem")?),
+        "item_line_refused" => format!("İş: {}", s("error")?),
+        // A reviewer's findings and verdict, sent together: v2's `wiVerdictApplied` (with
+        // `wiStatus`'s word), `wiVerdictRecommended` and `wiFindingsLogged`.
+        "item_review_applied" => format!(
+            "İnceleme uygulandı: {}.",
+            match s("status")? {
+                "accepted" => "Kabul edildi",
+                "reopened" => "Geri gönderildi",
+                _ => return None,
+            }
+        ),
+        "item_review_recommended" => format!(
+            "İnceleme kaydedildi; \"{}\" kararı kullanıcı için bir öneri.",
+            s("verdict")?
+        ),
+        "item_findings_logged" => format!("{} bulgu kaydedildi.", args["count"].as_u64()?),
+        // A planner's `faustian-items` block made its item's draft: v2's `wiDraftsMade`.
+        "item_drafts_made" => format!(
+            "Projeye {} taslak iş eklendi. Planı Projeler görünümünde kabul et.",
+            args["count"].as_u64()?
+        ),
         // A card no one answered in time: its notice (the card's own line is
         // [`reach_closed_in`]'s).
         "reach_timeout" => format!("Cevap verilmedi; {} bu sohbete ulaşamadı.", s("fromName")?),
@@ -1492,9 +1525,19 @@ mod tests {
             .as_deref(),
             Some("\"a.png\" saklanamadı: disk full")
         );
+        // The message itself longer than chat.draftMax: the line names the limit.
+        assert_eq!(
+            say(
+                "message_too_long",
+                json!({"length": 10_001, "max": 10_000, "setting": "chat.draftMax"})
+            )
+            .as_deref(),
+            Some("Mesaj 10001 karakter; en çok 10000 karakter olabilir (ayar: chat.draftMax).")
+        );
         // Another code, an arg that is missing, English: the hub's message.
         assert_eq!(say("a_new_code", json!({})), None);
         assert_eq!(say("attachment_too_large", json!({"name": "a.png"})), None);
+        assert_eq!(say("message_too_long", json!({"length": 10_001})), None);
         let known = json!({"code": "attachment_too_many", "args": {"max": 10}});
         assert_eq!(refused_in(Lang::En, &known), None);
     }
@@ -1894,6 +1937,66 @@ mod tests {
         assert_eq!(
             balance_free_failed(Lang::Tr, Some("TIMEOUT")),
             "Ücretsiz modele geçilemedi."
+        );
+    }
+
+    /// v2's `wiProtocolProblem` and `wiProtocolRefused` in Turkish (i18n.js).
+    #[test]
+    fn an_item_line_not_read_or_refused_is_said_in_turkish_as_v2_says_it() {
+        let problem = json!({"problem": "not understood: ITEM: nonsense"});
+        assert_eq!(
+            words_in(Lang::Tr, "item_line_not_read", &problem).as_deref(),
+            Some("İş: okunamadı: not understood: ITEM: nonsense")
+        );
+        let error = json!({"error": "not allowed: an agent may not set status done here"});
+        assert_eq!(
+            words_in(Lang::Tr, "item_line_refused", &error).as_deref(),
+            Some("İş: not allowed: an agent may not set status done here")
+        );
+        // English is the hub's own line (v2's "Work item: …"); so is one with its arg missing.
+        assert_eq!(words_in(Lang::En, "item_line_refused", &error), None);
+        assert_eq!(words_in(Lang::Tr, "item_line_refused", &json!({})), None);
+    }
+
+    /// v2's `wiDraftsMade` in Turkish (i18n.js).
+    #[test]
+    fn a_planners_drafts_are_said_in_turkish_as_v2_says_them() {
+        assert_eq!(
+            words_in(Lang::Tr, "item_drafts_made", &json!({"count": 3})).as_deref(),
+            Some("Projeye 3 taslak iş eklendi. Planı Projeler görünümünde kabul et.")
+        );
+        assert_eq!(
+            words_in(Lang::En, "item_drafts_made", &json!({"count": 3})),
+            None
+        );
+        assert_eq!(words_in(Lang::Tr, "item_drafts_made", &json!({})), None);
+    }
+
+    /// v2's `wiVerdictApplied`, `wiVerdictRecommended` and `wiFindingsLogged` in Turkish.
+    #[test]
+    fn a_reviewers_findings_and_verdict_are_said_in_turkish_as_v2_says_them() {
+        let said = |code: &str, args: Value| words_in(Lang::Tr, code, &args);
+        assert_eq!(
+            said("item_review_applied", json!({"status": "accepted"})).as_deref(),
+            Some("İnceleme uygulandı: Kabul edildi.")
+        );
+        assert_eq!(
+            said("item_review_applied", json!({"status": "reopened"})).as_deref(),
+            Some("İnceleme uygulandı: Geri gönderildi.")
+        );
+        assert_eq!(
+            said("item_review_recommended", json!({"verdict": "accept"})).as_deref(),
+            Some("İnceleme kaydedildi; \"accept\" kararı kullanıcı için bir öneri.")
+        );
+        assert_eq!(
+            said("item_findings_logged", json!({"count": 2})).as_deref(),
+            Some("2 bulgu kaydedildi.")
+        );
+        // A status it has no word for, or English, is the hub's own line.
+        assert_eq!(said("item_review_applied", json!({"status": "done"})), None);
+        assert_eq!(
+            words_in(Lang::En, "item_findings_logged", &json!({"count": 2})),
+            None
         );
     }
 

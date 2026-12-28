@@ -159,6 +159,13 @@ jobs:
           mkdir -p out
           cargo test --locked -p faustian-app --all-features --test drive --test tour --test focus_other --no-fail-fast \
             -- --nocapture 2>&1 | tee out/driver.txt
+      # The terminal drawer's tests (tests/term.rs) against cmd.exe in ConPTY; macOS runs them in its
+      # `tests` step and Linux in ci-pr-full's nextest.
+      - name: the terminal drawer's tests (tests/term.rs)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          cargo test --locked -p faustian-app --all-features --test term --no-fail-fast 2>&1 | tee out/term.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

@@ -28,9 +28,10 @@ pub fn save(root: &Path, last: &Last) -> std::io::Result<()> {
     std::fs::rename(&tmp, &file)
 }
 
-/// The kept last chat, if there is a readable one.
+/// The kept last chat, if there is a readable one. One that cannot be read is moved aside to
+/// `last-chat.json.bak` ([`crate::kept::read`]): no chat is opened again.
 pub fn load(root: &Path) -> Option<Last> {
-    serde_json::from_slice(&std::fs::read(path(root)).ok()?).ok()
+    crate::kept::read(&path(root))
 }
 
 impl Last {
@@ -74,8 +75,16 @@ mod tests {
         };
         save(dir.path(), &other).unwrap();
         assert_eq!(load(dir.path()), Some(other));
+        // Unreadable: none, and its bytes moved aside to last-chat.json.bak.
         std::fs::write(path(dir.path()), b"{not json").unwrap();
         assert_eq!(load(dir.path()), None);
+        assert!(!path(dir.path()).exists());
+        let bak = dir.path().join("app").join("last-chat.json.bak");
+        assert_eq!(std::fs::read(&bak).unwrap(), b"{not json");
+        // Kept again: a good file beside the old bytes.
+        save(dir.path(), &last()).unwrap();
+        assert_eq!(load(dir.path()), Some(last()));
+        assert_eq!(std::fs::read(&bak).unwrap(), b"{not json");
     }
 
     #[test]

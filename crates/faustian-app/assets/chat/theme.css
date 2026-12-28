@@ -36,3 +36,8 @@ body {
   font-family: var(--vscode-font-family);
   font-size: 13px;
 }
+
+/* The message box wraps its lines (pre-wrap), so it never scrolls sideways. At a page zoom (the
+   text size, the web view's own zoom) WebKit lays its placeholder out wider than the box, and the
+   box showed a scroll bar under it for that. */
+#input { overflow-x: hidden; }

@@ -54,7 +54,10 @@
 // itself (the page sees no `drop`): those come back by path too; on Windows the page reads them.
 // A paste that also has text pastes the text. A sent message's files are chips under it. A
 // message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
-// the user's language) said in the tray's line. The
+// the user's language) said in the tray's line. A message typed longer than chat.draftMax (the
+// host's chat.limits {draftMax}: when the page opens, and when a refusal names it) is said in that
+// line while it is: the words the hub would refuse it with. Nothing is cut and send still goes;
+// the hub's refusal is the last word. Back at the limit or under it, the line goes. The
 // tray itself is attach-tray.js (the shell's new agent dialog has it too), served before this.
 //
 // Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
@@ -81,6 +84,7 @@
     value: Object.freeze({
       take: tray.take,
       note: tray.note,
+      over: tray.over,
       added: (b) => {
         done();
         tray.added(b);
@@ -203,27 +207,58 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", keep, { once: true });
   else keep();
 })();
+// macOS 15's WebKit keeps the style it worked out for an element (v2 lays a menu out at once to
+// place it) though the element's own style changes after: a running subagent's mark stayed the
+// menu's accent, not green, in a window shown or not. Taken out of the layout and put back once,
+// the element is styled again; the ones set in one go are taken out together. Only a style the
+// CSP left unused is: one the page set itself through the CSSOM (the message box's height as it
+// is typed in, the root's accent) is in use already, and an element that holds the focus or the
+// log is never taken out (its caret and scroll stay).
 (() => {
   const restyled = new WeakMap();
-  const restyle = (el) => {
+  const restyle = (el, again) => {
     const text = el.getAttribute("style");
     if (text === null || restyled.get(el) === text) return;
-    el.style.cssText = text;
-    // Setting cssText rewrites the attribute; that change is ours, not a new style.
+    if (el.style.cssText !== text) {
+      el.style.cssText = text;
+      again.push(el);
+    }
     restyled.set(el, el.getAttribute("style"));
   };
-  const walk = (node) => {
+  const keeps = (el) => {
+    const log = document.getElementById("log");
+    return el === document.documentElement || el === document.body
+      || el.contains(document.activeElement) || (log !== null && el.contains(log));
+  };
+  const drawAgain = (all) => {
+    const again = all.filter((el) => !keeps(el));
+    if (!again.length) return;
+    const was = again.map((el) => [el.style.getPropertyValue("display"), el.style.getPropertyPriority("display")]);
+    for (const el of again) el.style.setProperty("display", "none");
+    void document.documentElement.offsetWidth;
+    again.forEach((el, i) => {
+      if (was[i][0]) el.style.setProperty("display", was[i][0], was[i][1]);
+      else el.style.removeProperty("display");
+      // Setting the style rewrites the attribute; that change is ours, not a new style.
+      restyled.set(el, el.getAttribute("style"));
+    });
+  };
+  const walk = (node, again) => {
     if (node.nodeType !== 1) return;
-    if (node.hasAttribute("style")) restyle(node);
-    for (const el of node.querySelectorAll("[style]")) restyle(el);
+    if (node.hasAttribute("style")) restyle(node, again);
+    for (const el of node.querySelectorAll("[style]")) restyle(el, again);
   };
   new MutationObserver((records) => {
+    const again = [];
     for (const r of records) {
-      if (r.type === "attributes") restyle(r.target);
-      else for (const n of r.addedNodes) walk(n);
+      if (r.type === "attributes") restyle(r.target, again);
+      else for (const n of r.addedNodes) walk(n, again);
     }
+    drawAgain(again);
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] });
-  walk(document.documentElement);
+  const again = [];
+  walk(document.documentElement, again);
+  drawAgain(again);
 })();
 (() => {
   const B = window.faustianBridge;
@@ -349,6 +384,7 @@
         B.send("chat.send", { text: String(m.text || ""), attachments: A ? A.take() : [], mode: "steer" });
         // v2 empties the box before it posts: what is saved is empty again.
         keepDraft();
+        sayLength();
         return;
       }
       case "cancel":
@@ -645,6 +681,7 @@
   B.on("chat.insert", (env) => {
     deliverAfter({ type: "insert", ...env.b });
     keepDraft();
+    sayLength();
   });
   B.on("attach.added", (env) => {
     if (window.faustianAttach) window.faustianAttach.added(env.b);
@@ -654,19 +691,47 @@
     deliverAfter({ type: "draft", ...draft });
     keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
+    sayLength();
   });
-  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // chat.draftMax: the most characters a message may have (null until the host says it). The
+  // hub counts characters (code points), not UTF-16 units: a text no longer in units than the
+  // most is never longer in characters, so only a longer one is counted again.
+  let draftMax = null;
+  const lengthOf = (text) => (draftMax !== null && text.length > draftMax ? [...text].length : text.length);
+  function sayLength() {
+    if (!window.faustianAttach || draftMax === null) return;
+    const n = lengthOf(draftNow());
+    if (n <= draftMax) return window.faustianAttach.over("");
+    const en = window.STR ? window.STR.lang === "en" : !(document.documentElement.lang || "tr").toLowerCase().startsWith("tr");
+    window.faustianAttach.over(
+      en
+        ? `The message has ${n} characters; it may have at most ${draftMax} (setting: chat.draftMax).`
+        : `Mesaj ${n} karakter; en çok ${draftMax} karakter olabilir (ayar: chat.draftMax).`,
+    );
+  }
+  B.on("chat.limits", (env) => {
+    const most = env.b && env.b.draftMax;
+    if (!Number.isInteger(most) || most < 1) return;
+    draftMax = most;
+    sayLength();
+  });
+  // sys.stateSave is at most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // A longer draft is not cut short there: the frozen page's state then carries none, and the
+  // whole draft comes back from the pane's disk copy (chat.draft, up to chat.draftMax's most),
+  // which the next page gets when its box is empty.
   const DRAFT_MAX = 15000;
+  const saved = (text) => (text.length <= DRAFT_MAX ? text : "");
   const box = () => document.getElementById("input");
   const draftNow = () => {
     const input = box();
-    return input ? String(input.value).slice(0, DRAFT_MAX) : "";
+    return input ? String(input.value) : "";
   };
   B.on("sys.visibility", (env) => {
     if (!env.b || env.b.state !== "freezing") return;
     kept = draftNow();
-    B.send("sys.stateSave", { data: { draft: kept } });
+    // The pane's copy first: the web view goes once the state came.
     toDisk(kept);
+    B.send("sys.stateSave", { data: { draft: saved(kept) } });
   });
   // The box goes to the host as chat.draft {text} too, which the pane keeps on disk
   // (fa_chat_pane::drafts), so a crash or a quit loses no typing: 1 s after the last change,
@@ -679,7 +744,8 @@
     diskTimer = 0;
     if (text === onDisk) return;
     onDisk = text;
-    B.send("chat.draft", { text });
+    // At most chat.draftMax's most (the bridge's chat.draft): no message may be longer.
+    B.send("chat.draft", { text: text.slice(0, 1000000) });
   }
   // The half-typed message is saved as it changes too (typed, sent, put back), not only on a
   // freeze: a page whose web content process ended is loaded again (fa-island-host), and its
@@ -691,15 +757,19 @@
     const now = draftNow();
     if (now === kept || (kept === null && !now)) return;
     kept = now;
-    B.send("sys.stateSave", { data: { draft: now } });
-    if (!now) toDisk("");
+    B.send("sys.stateSave", { data: { draft: saved(now) } });
+    // Empty, or too long for the state (only the pane's copy has it then): to the pane at once.
+    if (!now || !saved(now)) toDisk(now);
     else {
       clearTimeout(diskTimer);
       diskTimer = setTimeout(() => toDisk(draftNow()), DISK_MS);
     }
   }
   document.addEventListener("input", (e) => {
-    if (e.target && e.target.id === "input") keepDraft();
+    if (e.target && e.target.id === "input") {
+      keepDraft();
+      sayLength();
+    }
   }, true);
   document.addEventListener("blur", (e) => {
     if (e.target && e.target.id === "input" && diskTimer) toDisk(draftNow());

@@ -902,7 +902,7 @@
           "start"
         ]
       },
-      "description": "Start an item: a worktree and branch of its own, and an agent chat there with the item's context. An agent may start only its own children.",
+      "description": "Start an item: a worktree and branch of its own, and an agent chat there with the item's context, on the tool, model, effort, mode and account the item's own front matter writes (each that is not right refused, naming it: detail.code item_run_invalid; the account given goes first). An agent may start only its own children.",
       "args": {
         "type": "object",
         "properties": {
@@ -946,6 +946,102 @@
           "item"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.set",
+      "grant": "projects",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's only for now; the CLI's item set comes with the CLI's work (egt6g1)"
+      },
+      "description": "Set an item's own agent settings, in its front matter: the tool, model, effort, mode and account item.start starts its agent on, and the reviewModel and reviewAccount review.start starts its reviewer on. Each given is checked with the item's other settings as item.start and review.start check them; one that is not right is refused, naming it (detail.code item_run_invalid {errors}), and nothing is written. An empty one takes the field out (the agent starts on the default). Written in place, then one settings line in the item's log. The app's only for now: any other connection is refused item_set_ui_only. Refused item_set_nothing when no setting is given. With expectRev, a stale set is refused.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "tool": {
+            "type": "string",
+            "description": "The tool its agent runs with (claude so far); empty to take it out.",
+            "maxLength": 200
+          },
+          "model": {
+            "type": "string",
+            "description": "The model, as the tool names it (opus, or a full id such as claude-opus-5-5); empty to take it out.",
+            "maxLength": 200
+          },
+          "effort": {
+            "type": "string",
+            "description": "The effort (low, medium, high, xhigh, max); empty to take it out.",
+            "maxLength": 200
+          },
+          "mode": {
+            "type": "string",
+            "description": "The mode (default, acceptEdits, plan, auto; bypassPermissions is never taken from an item); empty to take it out.",
+            "maxLength": 200
+          },
+          "account": {
+            "type": "string",
+            "description": "The account, by its id or its name, one set up in Faustian; empty to take it out.",
+            "maxLength": 200
+          },
+          "reviewModel": {
+            "type": "string",
+            "description": "The reviewer's model, as the tool names it; empty to take it out.",
+            "maxLength": 200
+          },
+          "reviewAccount": {
+            "type": "string",
+            "description": "The reviewer's account, by its id or its name, one set up in Faustian; empty to take it out.",
+            "maxLength": 200
+          },
+          "expectRev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The item's revision the caller read: another revision is refused (CONFLICT, detail.current), and nothing is written or started."
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.snapshot's: the item's project may be found only there.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The item."
+          },
+          "rev": {
+            "type": "integer",
+            "description": "Its revision now."
+          },
+          "settings": {
+            "type": "object",
+            "description": "Its own settings now: tool, model, effort, mode, account, reviewModel, reviewAccount, each that it writes."
+          }
+        }
       }
     },
     {
@@ -1001,7 +1097,7 @@
           "answer"
         ]
       },
-      "description": "Answer the question an item's agent asked; the answer goes to its chat.",
+      "description": "Answer the question an item's agent asked; the answer goes to its chat. Only the user answers (an agent has no way to), and an empty answer is refused: the question stays open.",
       "args": {
         "type": "object",
         "properties": {
@@ -1127,6 +1223,40 @@
           "id",
           "folder"
         ]
+      }
+    },
+    {
+      "name": "project.forget",
+      "grant": "projects",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the user's only, from the app (the Remove of the Projeler page, its box for the files unticked)"
+      },
+      "description": "Takes a project off Faustian's list, as Faustian 2 does: no file is deleted. Its runtime file in the home says hidden, so the project is not listed nor read any more, and making a project in its folder again brings it back as it was, its items and their logs with it (project.create's restored). The answer is {id, folder, kept: true}; the list hears of it (projects.changed). The app's only: any other connection is refused project_forget_ui_only (v2's \"only the user removes projects from the list\"). Refused with detail {code, args}: project_missing {project} (no such project).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project: its id, folder or title.",
+            "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.list's.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -1515,7 +1645,7 @@
       "cli": {
         "none": "agents' work-item tools and the app in v2"
       },
-      "description": "Remove every draft under an item.",
+      "description": "Remove every draft under an item. An item under a draft that is not a draft moves up first, with everything under it, to the nearest parent that stays, at the end of its children there (its log says move).",
       "args": {
         "type": "object",
         "properties": {
@@ -1638,7 +1768,7 @@
       "cli": {
         "none": "agents' work-item tools and the app in v2"
       },
-      "description": "Start a reviewer chat on a done item, in its worktree; with mayAccept, its verdict is applied.",
+      "description": "Start a reviewer chat on a done item, in its worktree; with mayAccept, its verdict is applied. The reviewer starts on the item's own reviewModel and reviewAccount (its front matter, 7yk7kf's contract): the account given first, else the item's; neither, refused account_missing. One that is not right is refused, naming it (detail.code item_run_invalid {errors}), and nothing is started. A reviewer on the worker's model and account starts all the same, with a warning in the item's log (warnings).",
       "args": {
         "type": "object",
         "properties": {
@@ -1654,7 +1784,7 @@
           },
           "account": {
             "type": "string",
-            "description": "The reviewer's account.",
+            "description": "The reviewer's account; none for the item's own reviewAccount.",
             "maxLength": 10000
           },
           "mayAccept": {
@@ -1663,8 +1793,7 @@
           }
         },
         "required": [
-          "item",
-          "account"
+          "item"
         ],
         "additionalProperties": false
       }
@@ -1677,7 +1806,7 @@
       "cli": {
         "none": "no v2 command"
       },
-      "description": "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself.",
+      "description": "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. The app's only: another connection is refused project_commit_ui_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
       "args": {
         "type": "object",
         "properties": {

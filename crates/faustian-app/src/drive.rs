@@ -99,6 +99,45 @@ mod on {
     /// view) is asked to look again, besides its MutationObserver and `resize`.
     pub const LOOK_AGAIN: Duration = Duration::from_millis(250);
 
+    /// What a page runs when the hidden window resized its web view (macOS: [`resized`]): the
+    /// steps of a page's resize that macOS 15's WebKit runs only in a frame, which a window
+    /// that is never shown does not get. Its elements are laid out again from their style (a
+    /// sheet of the driver's takes the body out of the layout for a moment and gives it back:
+    /// a style change alone is not taken there, nor a new `100vh`; a sheet is no change to the
+    /// page's elements, which a page's own observer would see), with the focus, the caret and
+    /// every scrolled box where they were, then `resize` comes as it would.
+    #[cfg(target_os = "macos")]
+    const RESIZED_JS: &str = "(() => { const b = document.body; if (!b) return; \
+        const focused = document.activeElement; \
+        let caret = null; try { if (focused && typeof focused.selectionStart === 'number') \
+          caret = [focused.selectionStart, focused.selectionEnd, focused.selectionDirection]; } catch (e) {} \
+        const scrolled = [...document.querySelectorAll('*')].filter((e) => e.scrollTop || e.scrollLeft) \
+          .map((e) => [e, e.scrollTop, e.scrollLeft]); \
+        const at = [window.scrollX, window.scrollY]; \
+        const off = new CSSStyleSheet(); off.replaceSync('body { display: none !important; }'); \
+        const sheets = [...document.adoptedStyleSheets]; \
+        document.adoptedStyleSheets = [...sheets, off]; void b.offsetWidth; \
+        document.adoptedStyleSheets = sheets; void b.offsetWidth; \
+        for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; } \
+        window.scrollTo(at[0], at[1]); \
+        if (focused && focused !== document.activeElement && focused.focus) { \
+          focused.focus({ preventScroll: true }); \
+          if (caret) try { focused.setSelectionRange(caret[0], caret[1], caret[2]); } catch (e) {} } \
+        window.dispatchEvent(new Event('resize')); })();";
+
+    /// After a hand-drawn frame: each web view the frame gave another size than the last runs
+    /// [`RESIZED_JS`] (one seen the first time only has its size kept).
+    #[cfg(target_os = "macos")]
+    fn resized(w: &AppWindow) {
+        for island in w.islands_for_driver() {
+            let size = island.size();
+            let before = with(|d| d.sizes.insert(island.view_id(), size)).flatten();
+            if before.is_some_and(|b| b != size) {
+                island.post(RESIZED_JS);
+            }
+        }
+    }
+
     /// The page script that looks again for call `re` (a no-op where it does not wait).
     fn look_again(re: u64) -> String {
         format!(
@@ -135,6 +174,9 @@ mod on {
         answers: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
+        /// Each web view's size after the last hand-drawn frame, by its id ([`resized`]).
+        #[cfg(target_os = "macos")]
+        sizes: HashMap<usize, (f64, f64)>,
     }
 
     thread_local! {
@@ -202,6 +244,8 @@ mod on {
                 answers: Answers::default(),
                 #[cfg(target_os = "macos")]
                 pump: None,
+                #[cfg(target_os = "macos")]
+                sizes: HashMap::new(),
             })
         });
         Ok(())
@@ -414,6 +458,7 @@ mod on {
             if let Some(p) = pump {
                 p.draw();
                 with(|d| d.pump = Some(p));
+                let _ = this.update(cx, |w, _| resized(w));
             }
         }
         // Linux and Windows: the window is shown there (`child::run`), so it draws itself;
@@ -624,6 +669,19 @@ mod on {
                     d.send(match done {
                         Ok(true) => Response::ok(re, json!({})),
                         _ => Response::err(re, "no_chat", format!("{m}: no chat in that state")),
+                    })
+                })
+            }
+            // The pages drawn `{zoom}` times their CSS size, as the text size will set it
+            // (`AppWindow::set_zoom`): out of 0.5–3 it is refused.
+            "window.zoom" => {
+                let zoom = p["zoom"].as_f64().filter(|z| (0.5..=3.0).contains(z));
+                let done = zoom.map(|z| this.update(cx, |w, cx| w.set_zoom(z, cx)));
+                with(|d| {
+                    d.send(match done {
+                        Some(Ok(())) => Response::ok(re, json!({})),
+                        Some(Err(_)) => Response::err(re, "no_window", "window.zoom: no window"),
+                        None => Response::err(re, "bad_zoom", "window.zoom: zoom is 0.5–3"),
                     })
                 })
             }

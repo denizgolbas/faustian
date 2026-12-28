@@ -15,10 +15,13 @@
 
 pub mod agent;
 pub mod close;
+pub mod commit;
 pub mod create;
 pub mod edit;
+pub mod forget;
 pub mod frontmatter;
 pub mod git;
+pub mod lines;
 pub mod make;
 pub mod model;
 pub mod plain;
@@ -26,6 +29,7 @@ pub mod plan;
 pub mod prompt;
 pub mod remove;
 pub mod roles;
+pub mod settings;
 pub mod start;
 pub mod watch;
 pub mod write;
@@ -37,7 +41,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 20] = [
+pub const OPS: [&str; 23] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -46,6 +50,7 @@ pub const OPS: [&str; 20] = [
     "item.accept",
     "item.reopen",
     "item.drop",
+    "item.answer",
     "item.edit",
     "item.move",
     "items.update",
@@ -53,11 +58,13 @@ pub const OPS: [&str; 20] = [
     "item.delete",
     "project.create",
     "project.delete",
+    "project.forget",
     "plan.accept",
     "plan.discard",
     "plan.versions",
     "plan.saveVersion",
     "plan.dropVersion",
+    "project.commit",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -312,7 +319,7 @@ fn not_found(what: &str, msg: impl Into<String>) -> HubError {
 
 /// Every `*.md` in `dir`, by id; a link, or what is not a plain file, is left out. With them,
 /// their texts in one number ([`Project::texts`]).
-fn read_items(dir: &Path) -> (Items, u64) {
+pub(super) fn read_items(dir: &Path) -> (Items, u64) {
     use std::hash::{Hash, Hasher};
     let mut items = Items::new();
     let mut texts = std::collections::BTreeMap::new();
@@ -510,6 +517,10 @@ impl Project {
                     );
                     m.insert("needsYou".into(), json!(self.needs_you(id)));
                     m.insert("runtime".into(), self.runtime_json(id));
+                    // v3's: what its agent starts with, for the page to set (`item.set`).
+                    if !it.settings.is_empty() {
+                        m.insert("settings".into(), Value::Object(it.settings.clone()));
+                    }
                     Value::Object(m)
                 }
             })
@@ -834,6 +845,29 @@ pub fn folders_of(args: &Map<String, Value>) -> Vec<String> {
     }
 }
 
+/// The projects' limits from the limit registry ([`crate::limits::projects`]), read by the hub
+/// each time an op uses one: the items one call of an agent's team tools may make or change
+/// ([`agent`]), the items one chat's agent may make, the draft versions kept ([`plan`]) and the
+/// characters of an item's agent's first message ([`prompt`]). Its default is v2's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub per_call: usize,
+    pub per_chat: usize,
+    pub versions: usize,
+    pub context: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            per_call: agent::MAX_PER_CALL,
+            per_chat: agent::MAX_PER_CHAT,
+            versions: plan::MAX_VERSIONS,
+            context: prompt::LIMIT,
+        }
+    }
+}
+
 /// How many times each project changed as the hub saw it (`seq` of `project.snapshot`), counted as
 /// v2 counts it: 1 when first read, one more each time its items are found changed by someone
 /// else (a hand edit, another program), and one more for each op that wrote them. Kept while
@@ -882,16 +916,18 @@ pub fn call(
     home: Option<&Path>,
     ui: bool,
 ) -> Result<Value, HubError> {
-    call_seen(op, args, home, ui, &Seqs::default())
+    call_seen(op, args, home, ui, &Seqs::default(), Limits::default())
 }
 
-/// [`call`], the changes counted in `seqs` (the hub's, as long as it runs).
+/// [`call`], the changes counted in `seqs` (the hub's, as long as it runs), within `limits`
+/// (the registry's now).
 pub fn call_seen(
     op: &str,
     args: &Map<String, Value>,
     home: Option<&Path>,
     ui: bool,
     seqs: &Seqs,
+    limits: Limits,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
     // Items, projects and plans are made, changed and deleted by the app only on this link (a
@@ -907,6 +943,25 @@ pub fn call_seen(
             "not allowed: only the user deletes projects",
         );
         e.detail = json!({"code": "project_delete_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
+    // Committing is the user's, in v2's words (`project_commit_ui_only`).
+    if !ui && commit::OPS.contains(&op) {
+        let mut e = HubError::new(ErrorCode::Refused, "not allowed: only the user commits");
+        e.detail = json!({"code": "project_commit_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
+    // Taking one off the list is the user's too, in v2's words (`project_forget_ui_only`).
+    if !ui && forget::OPS.contains(&op) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            "not allowed: only the user removes projects from the list",
+        );
+        e.detail = json!({"code": "project_forget_ui_only", "args": {}})
             .as_object()
             .cloned();
         return Err(e);
@@ -941,8 +996,15 @@ pub fn call_seen(
         r["seq"] = json!(seqs.of(&id));
         return Ok(r);
     }
-    if remove::OPS.contains(&op) {
-        let r = remove::call(home, args)?;
+    if commit::OPS.contains(&op) {
+        return commit::call(home, args);
+    }
+    if remove::OPS.contains(&op) || forget::OPS.contains(&op) {
+        let r = if forget::OPS.contains(&op) {
+            forget::call(home, args)?
+        } else {
+            remove::call(home, args)?
+        };
         seqs.seen(&Projects::discover(home, &folders_of(args)));
         return Ok(r);
     }
@@ -951,7 +1013,7 @@ pub fn call_seen(
         || create::OPS.contains(&op)
         || plan::OPS.contains(&op);
     if writes {
-        let r = answer(&all, op, args);
+        let r = answer(&all, op, args, limits);
         // Written: read again, so the op counts once and its own writes are not found later
         // as someone else's.
         if r.is_ok() {
@@ -974,12 +1036,17 @@ pub fn call_seen(
             snap["seq"] = json!(seqs.of(&p.id));
             Ok(snap)
         }
-        _ => answer(&all, op, args),
+        _ => answer(&all, op, args, limits),
     }
 }
 
 /// One of [`OPS`] on the projects as read.
-fn answer(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, HubError> {
+fn answer(
+    all: &Projects,
+    op: &str,
+    args: &Map<String, Value>,
+    limits: Limits,
+) -> Result<Value, HubError> {
     let s = |k: &str| args.get(k).and_then(Value::as_str);
     match op {
         "project.list" => Ok(Value::Array(
@@ -1002,7 +1069,7 @@ fn answer(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value, 
         op if write::OPS.contains(&op) => write::call(all, op, args),
         op if edit::OPS.contains(&op) => edit::call(all, op, args),
         op if create::OPS.contains(&op) => create::call(all, op, args),
-        op if plan::OPS.contains(&op) => plan::call(all, op, args),
+        op if plan::OPS.contains(&op) => plan::call(all, op, args, limits.versions),
         other => Err(HubError::new(
             ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),

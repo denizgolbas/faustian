@@ -6,6 +6,7 @@
 use crate::last::Last;
 use crate::panes::Layout;
 use fa_islands::limits::MAX_PANES;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -38,14 +39,25 @@ pub fn save(root: &Path, kept: &Kept) -> std::io::Result<()> {
 }
 
 /// The kept panes, if there is a readable file. One that cannot be read is moved aside to
-/// `panes.json.bak` (seen, not lost), and the app starts as if there were none.
+/// `panes.json.bak` ([`read`]), and the app starts as if there were none.
 pub fn load(root: &Path) -> Option<Kept> {
-    let file = path(root);
-    let bytes = std::fs::read(&file).ok()?;
+    read(&path(root))
+}
+
+/// What one of the app's own files keeps (`app/panes.json`, `app/window.json`,
+/// `app/last-chat.json`), if it is there and reads as that. One whose bytes do not is moved
+/// aside to `<name>.bak` (the bytes kept, not lost; an older `.bak` goes), and none is read: the
+/// app starts clean for that part and writes the file anew when it next keeps it. There is no
+/// last good copy to go back to. A file that is not there, or that the system will not give,
+/// is none and stays where it is.
+pub fn read<T: DeserializeOwned>(file: &Path) -> Option<T> {
+    let bytes = std::fs::read(file).ok()?;
     match serde_json::from_slice(&bytes) {
         Ok(kept) => Some(kept),
         Err(_) => {
-            let _ = std::fs::rename(&file, file.with_extension("json.bak"));
+            let mut bak = file.as_os_str().to_owned();
+            bak.push(".bak");
+            let _ = std::fs::rename(file, PathBuf::from(bak));
             None
         }
     }

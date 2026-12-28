@@ -107,6 +107,7 @@ pub fn asset(path: &str) -> Option<Asset> {
         "/shell/attach.js" => (JS, include_bytes!("../assets/shell/attach.js")),
         // The first screen while no account is signed in: how to sign in, not "+ Yeni ajan".
         "/shell/firstrun.js" => (JS, include_bytes!("../assets/shell/firstrun.js")),
+        "/shell/made.js" => (JS, include_bytes!("../assets/shell/made.js")),
         // The app's rules over v2's (what is hidden until the app can do it).
         "/shell/app.css" => (CSS, include_bytes!("../assets/shell/app.css")),
         // The focus handover (crate::focus): the page's parts and its list's keys; Escape

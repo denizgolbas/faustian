@@ -527,8 +527,10 @@ async fn the_users_message_joins_the_running_turn() {
         .await
         .unwrap();
     assert_eq!(r["queued"], false, "{r}");
-    // Its line, then the agent's answer to it: in that order however busy the machine is (the
-    // agent's answer to the steering comes before what it says after taking the message).
+    // Its line, then the agent's answer to it, right after: in that order however busy the
+    // machine is (the agent's answer to the steering comes before what it says after taking the
+    // message, and the hub shows the message while it holds the chat once: on Linux CI the
+    // agent's next words came between, run 52236976903).
     let at =
         |p: &Value, kind: &str, has: &str| {
             p["items"].as_array().unwrap().iter().position(|i| {
@@ -539,8 +541,9 @@ async fn the_users_message_joins_the_running_turn() {
         at(p, "agent", "steered: join me").is_some() && at(p, "user", "join me").is_some()
     })
     .await;
-    assert!(
-        at(&page, "user", "join me") < at(&page, "agent", "steered: join me"),
+    assert_eq!(
+        at(&page, "user", "join me").map(|n| n + 1),
+        at(&page, "agent", "steered: join me"),
         "{:?}",
         page["items"]
     );
