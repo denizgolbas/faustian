@@ -664,23 +664,102 @@ pub fn shown(key: &str, kept: &[i64]) -> String {
     parts.join(", ")
 }
 
+/// The words a part's `unit` may be in [`shown_parts`], a closed list for a window's own words
+/// (one it does not know: it says the hub's English text instead). The registry's units as
+/// words (`messages/h` is `messages_per_hour`), a choice's own word (`ask`, `never`), and
+/// `no_limit` for a part with no value.
+pub const PART_UNITS: &[&str] = &[
+    "agents",
+    "cards",
+    "characters",
+    "commits",
+    "devices",
+    "files",
+    "islands",
+    "items",
+    "jobs",
+    "lines",
+    "messages",
+    "panes",
+    "steps",
+    "times",
+    "tokens",
+    "versions",
+    "windows",
+    "words",
+    "worktrees",
+    "kb",
+    "mb",
+    "gb",
+    "pt",
+    "seconds",
+    "minutes",
+    "hours",
+    "hour_of_day",
+    "days",
+    "fps",
+    "agents_per_hour",
+    "messages_per_hour",
+    "reads_per_minute",
+    "requests_per_10_seconds",
+    "usd",
+    "percent",
+    "port",
+    "no_limit",
+    "ask",
+    "always",
+    "never",
+    "off",
+    "on",
+    "all",
+    "pairing",
+    "no",
+    "stable",
+    "beta",
+    "keep",
+    "clean",
+];
+
+/// The words a part's `of` may be in [`shown_parts`]: which part of a value of more than one.
+pub const PART_OF: &[&str] = &["size", "age", "files", "from", "to"];
+
+/// A registry unit as its [`PART_UNITS`] word.
+fn part_unit(unit: &str) -> &str {
+    match unit {
+        "KB" => "kb",
+        "MB" => "mb",
+        "GB" => "gb",
+        "s" => "seconds",
+        "min" => "minutes",
+        "h" => "hours",
+        "hour" => "hour_of_day",
+        "agents/h" => "agents_per_hour",
+        "messages/h" => "messages_per_hour",
+        "reads/min" => "reads_per_minute",
+        "requests/10 s" => "requests_per_10_seconds",
+        "USD" => "usd",
+        other => other,
+    }
+}
+
 /// [`shown`]'s value in parts, for a window to say in its own words: one entry per part (or per
-/// value of a list), `{value?, unit, name?, choice?}`. `value` is absent for "no limit"; a
-/// choice's `value` is its index and `choice` its word; `unit` is the registry's own word.
+/// value of a list), `{n?, unit, of?}`. `unit` is a [`PART_UNITS`] word: a number's unit with
+/// `n`, a choice's word with no `n`, `no_limit` with no `n`; `of` is a [`PART_OF`] word.
 pub fn shown_parts(key: &str, kept: &[i64]) -> Vec<Value> {
     let Some(r) = registry::row_of(key) else {
         return Vec::new();
     };
     let part = |p: &registry::Part, v: Option<i64>| {
-        let mut o = json!({"unit": p.unit});
-        if let Some(v) = v {
-            o["value"] = json!(v);
-            if let Some(w) = usize::try_from(v).ok().and_then(|i| p.choices.get(i)) {
-                o["choice"] = json!(w);
+        let mut o = match v {
+            None => json!({"unit": "no_limit"}),
+            Some(v) if !p.choices.is_empty() => {
+                let word = usize::try_from(v).ok().and_then(|i| p.choices.get(i));
+                json!({"unit": word.copied().unwrap_or("no_limit")})
             }
-        }
+            Some(v) => json!({"n": v, "unit": part_unit(p.unit)}),
+        };
         if !p.name.is_empty() {
-            o["name"] = json!(p.name);
+            o["of"] = json!(p.name);
         }
         o
     };
@@ -1203,30 +1282,41 @@ mod tests {
     fn a_value_in_parts_has_its_number_unit_name_and_choice() {
         assert_eq!(
             shown_parts(SLEEP_AFTER.key, &[]),
-            [json!({"value": 15, "unit": "min"})]
+            [json!({"n": 15, "unit": "minutes"})]
         );
-        assert_eq!(
-            shown_parts("crash.send", &[2]),
-            [json!({"value": 2, "unit": "choice", "choice": "never"})]
-        );
+        assert_eq!(shown_parts("crash.send", &[2]), [json!({"unit": "never"})]);
         assert_eq!(
             shown_parts(PARALLEL_PER_ACCOUNT.key, &[]),
-            [json!({"unit": "agents"})],
-            "no limit: no value"
+            [json!({"unit": "no_limit"})]
         );
         assert_eq!(
             shown_parts("phone.outbox", &[1024, 14]),
             [
-                json!({"value": 1024, "unit": "KB", "name": "size"}),
-                json!({"value": 14, "unit": "days", "name": "age"})
+                json!({"n": 1024, "unit": "kb", "of": "size"}),
+                json!({"n": 14, "unit": "days", "of": "age"})
             ]
         );
         assert_eq!(
             shown_parts(QUOTA_WARN.key, &[]),
             [
-                json!({"value": 80, "unit": "percent"}),
-                json!({"value": 95, "unit": "percent"})
+                json!({"n": 80, "unit": "percent"}),
+                json!({"n": 95, "unit": "percent"})
             ]
         );
+        // Every unit, choice and part name of the registry is a word of the closed lists.
+        for r in registry::ROWS {
+            for p in r.parts {
+                let unit = part_unit(p.unit);
+                assert!(
+                    !p.choices.is_empty() || PART_UNITS.contains(&unit),
+                    "{} {unit}",
+                    r.key
+                );
+                for c in p.choices {
+                    assert!(PART_UNITS.contains(c), "{} {c}", r.key);
+                }
+                assert!(p.name.is_empty() || PART_OF.contains(&p.name), "{}", r.key);
+            }
+        }
     }
 }

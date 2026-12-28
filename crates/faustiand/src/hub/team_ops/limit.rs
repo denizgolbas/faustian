@@ -24,8 +24,10 @@
 //!   own connection (role `ui`) answers it (`limit_answer_ui_only`).
 //!
 //! `old` and `new` are the values in the hub's English words ([`crate::limits::shown`]);
-//! `oldParts` and `newParts` the same in parts, for the window's own words
-//! ([`crate::limits::shown_parts`]). "The owner wrote it" (plan/18 §4) comes after.
+//! `oldParts` and `newParts` the same in parts, `[{n?, unit, of?}]`, for the window's own words
+//! (closed lists [`crate::limits::PART_UNITS`] and [`crate::limits::PART_OF`],
+//! [`crate::limits::shown_parts`]). The registry gives a limit no name of its own yet, so there is
+//! no `label`: the window says the key. "The owner wrote it" (plan/18 §4) comes after.
 
 use super::ask::{self, ask_seconds};
 use super::{Answer, Hub};
