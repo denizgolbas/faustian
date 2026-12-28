@@ -226,6 +226,15 @@ fn the_op_table_is_complete() {
         "{}",
         commit.description
     );
+    // Only the app takes a project off the list, its files kept (dvvkc0).
+    let forget = op("project.forget").unwrap();
+    assert!(forget.tool.is_none() && !forget.agents);
+    assert!(
+        forget.description.contains("no file is deleted")
+            && forget.description.contains("project_forget_ui_only"),
+        "{}",
+        forget.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

@@ -5636,6 +5636,134 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
     stop(c, &root).await;
 }
 
+/// `project.forget`, as v2's `forget` takes a project off the list (the Projeler page's
+/// "Projeyi kaldır" with its box for the files unticked): no file is deleted, its runtime file
+/// says `hidden` and keeps the rest, the list no longer has it and hears so
+/// (`projects.changed`), even with its folder given. Making a project in its folder again brings
+/// it back as it was (`restored`), its items with it. The app's only
+/// (`project_forget_ui_only`, v2's words); one that is not there is `project_missing`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_it_was() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let (repo, home) = (base.join("repo"), base.join("home"));
+    let runtime_file = home.join(".faustian/projects/fixt01/runtime.json");
+    let files = || {
+        let mut all = std::collections::BTreeMap::new();
+        let mut dirs = vec![repo.join(".faustian/project")];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else {
+                    all.insert(p.clone(), std::fs::read(&p).unwrap());
+                }
+            }
+        }
+        all
+    };
+    let runtime =
+        || -> Value { serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap() };
+    let (files_before, runtime_before) = (files(), runtime());
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    let folders = json!([repo.to_string_lossy()]);
+    let listed = || async {
+        c.call_raw("project.list", json!({"folders": folders}))
+            .await
+            .unwrap()
+            .to_string()
+            .contains("fixt01")
+    };
+    assert!(listed().await);
+    let items_before = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap()["items"]
+        .clone();
+    settled(&mut events).await;
+    let code = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            message, detail, ..
+        }) => (message, detail.unwrap_or_default()["code"].clone()),
+        other => panic!("not refused: {other:?}"),
+    };
+
+    // Only the app takes one off the list: the CLI, an agent's connection and another client
+    // are refused, in v2's words, and nothing changes.
+    for role in [Role::Cli, Role::Mcp, Role::Client] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("project.forget", json!({"project": "fixt01"}))
+            .await;
+        assert_eq!(
+            code(r),
+            (
+                "not allowed: only the user removes projects from the list".into(),
+                json!("project_forget_ui_only")
+            ),
+            "{role:?}"
+        );
+        other.close().await;
+    }
+    assert_eq!(runtime(), runtime_before);
+
+    // Off the list: every file kept, the runtime the same but hidden; the list hears of it.
+    let gone = c
+        .call_raw("project.forget", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        gone,
+        json!({"id": "fixt01", "folder": repo.to_string_lossy(), "kept": true})
+    );
+    assert!(files() == files_before, "no project file changed");
+    let mut hidden = runtime_before.clone();
+    hidden["hidden"] = json!(true);
+    assert_eq!(runtime(), hidden);
+    let mut said = Vec::new();
+    while let Some(e) = told(&mut events, Duration::from_secs(10)).await {
+        said.push(e.clone());
+        if e["project"] == "fixt01" {
+            break;
+        }
+    }
+    assert!(
+        said.iter().any(|e| e["project"] == "fixt01"),
+        "the list hears of it: {said:?}"
+    );
+    assert!(!listed().await, "not listed, even with its folder given");
+    let r = c
+        .call_raw("project.forget", json!({"project": "fixt01"}))
+        .await;
+    assert_eq!(code(r).1, "project_missing");
+
+    // Made again in its folder: back as it was, its items with it.
+    let back = c
+        .call_raw(
+            "project.create",
+            json!({"folder": repo.to_string_lossy(), "title": "Another"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (&back["id"], &back["restored"]),
+        (&json!("fixt01"), &json!(true))
+    );
+    assert_eq!(back["items"], items_before);
+    assert_eq!(runtime(), runtime_before);
+    assert!(files() == files_before);
+    assert!(listed().await);
+    stop(c, &root).await;
+}
+
 /// `project.delete`, as v2's `remove` deletes a project after the user said yes: only its own
 /// files go, its `.faustian/project` (and the `.faustian` around it when nothing else is in it),
 /// or a personal project's folder in the home, and its runtime folder there; the folder's other
