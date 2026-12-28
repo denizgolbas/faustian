@@ -3608,6 +3608,9 @@ pub struct TermOpenArgs {
     /// user (default) or signin (an account's sign-in card).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<TermOpenArgsPurpose>,
+    /// Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\), and has its group in term.list. NOT_FOUND when there is no such terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -7705,6 +7708,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
             ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+            ArgInfo { name: "beside", kind: "string", required: false, cli: false, description: "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal." },
         ],
         has_data: true,
     },
