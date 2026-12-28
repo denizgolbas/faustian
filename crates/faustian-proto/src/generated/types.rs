@@ -2405,6 +2405,9 @@ pub struct TermInfo {
     /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The terminals that share a tab side by side have the same group (term.open beside): the id of the first of them; a terminal opened on its own is its own group. It stays when another of the group is closed, and lasts as long as the hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.

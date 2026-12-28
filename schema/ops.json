@@ -8128,6 +8128,11 @@
             "x-open-enum": true,
             "maxLength": 20,
             "description": "user (default) or signin (an account's sign-in card)."
+          },
+          "beside": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal."
           }
         },
         "required": [
