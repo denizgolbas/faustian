@@ -1310,6 +1310,13 @@ impl ReachChangedReach {
     }
 }
 
+/// Event `term.list`.
+/// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermList {
+    pub terms: Vec<TermInfo>,
+}
+
 /// Event `term.output`.
 /// event term.output (term.subscribe): output bytes from offset at. On a framed connection a binary frame whose header has t: term.output, sub, seq, term and at, and whose body is the bytes; on NDJSON an event with data in base64. seq is at plus the bytes' length.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2408,6 +2415,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("projects.changed", "ProjectsChanged"),
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
+    ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
     ("term.exit", "TermExit"),

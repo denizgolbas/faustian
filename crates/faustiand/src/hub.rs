@@ -1492,13 +1492,20 @@ impl Hub {
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             terms: {
-                let me = me.clone();
+                let (me, me_too) = (me.clone(), me.clone());
                 crate::term::Terms::new(
                     faustian_agent::program_path(),
                     faustian_link::discover::home_from_env(),
                     Arc::new(move || {
                         if let Some(hub) = me.upgrade() {
                             hub.poke();
+                        }
+                    }),
+                    // The app's windows get the list (`term.list` on events.subscribe).
+                    Arc::new(move || {
+                        if let Some(hub) = me_too.upgrade() {
+                            let rows = hub.terms.rows();
+                            hub.events.lock().unwrap().terms(rows);
                         }
                     }),
                 )

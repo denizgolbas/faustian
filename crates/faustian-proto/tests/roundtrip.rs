@@ -1457,6 +1457,7 @@ fn term_ops_are_the_apps_alone_and_typed() {
         "term.resize",
         "term.close",
         "term.rerun",
+        "term.rename",
     ] {
         let o = op(name).unwrap_or_else(|| panic!("{name} in the table"));
         assert_eq!((o.area, o.grant, o.since), ("term", "ui", "v3"), "{name}");
@@ -1503,6 +1504,37 @@ fn term_ops_are_the_apps_alone_and_typed() {
     let again = serde_json::json!({"term": "t2", "pid": 7, "again": true});
     same::<faustian_proto::generated::ops::TermRerunData>(&again, "term.rerun data");
     assert_eq!(check_data("term.rerun", Some(&again)), "");
+    // Renamed: a name of at most 200 characters, empty for its first one; the name it has now.
+    let rename = serde_json::json!({"term": "t1", "title": "derleme"});
+    same::<faustian_proto::generated::ops::TermRenameArgs>(&rename, "term.rename args");
+    assert_eq!(check_args("term.rename", Some(&rename)), "");
+    assert_eq!(
+        check_args(
+            "term.rename",
+            Some(&serde_json::json!({"term": "t1", "title": ""}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "term.rename",
+            Some(&serde_json::json!({"term": "t1", "title": "x".repeat(201)}))
+        ),
+        "",
+        "at most 200 characters"
+    );
+    assert_ne!(
+        check_args("term.rename", Some(&serde_json::json!({"term": "t1"}))),
+        "",
+        "the name is said"
+    );
+    let named = serde_json::json!({"term": "t1", "title": "zsh"});
+    same::<faustian_proto::generated::ops::TermRenameData>(&named, "term.rename data");
+    assert_eq!(check_data("term.rename", Some(&named)), "");
+    // The app's windows hear of each change of the list (term.list on events.subscribe).
+    let changed = serde_json::json!({"terms": [{"term": "t1", "title": "derleme",
+        "purpose": "user", "cols": 80, "rows": 24, "offset": 0}]});
+    same::<faustian_proto::generated::types::TermList>(&changed, "term.list event");
     // A row says whether another program is in its foreground, and its name.
     let list = serde_json::json!({"terms": [
         {"term": "t1", "title": "zsh", "purpose": "user", "pid": 7, "cols": 80, "rows": 24,

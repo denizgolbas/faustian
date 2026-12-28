@@ -527,6 +527,52 @@
           "term"
         ]
       }
+    },
+    {
+      "name": "term.rename",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"
+      },
+      "description": "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe). A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The new name; empty for the one it was opened with."
+          }
+        },
+        "required": [
+          "term",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "The name its tab has now."
+          }
+        },
+        "required": [
+          "term",
+          "title"
+        ]
+      }
     }
   ]
 }

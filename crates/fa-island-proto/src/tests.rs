@@ -566,7 +566,8 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
 /// that opens a file, a diff, writes the clipboard or does another page's action: a program's
 /// output cannot become one.
 /// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
-/// it picks or closes is a terminal's id, nothing else (closing may say the user is sure); its
+/// it picks or closes is a terminal's id, nothing else (closing may say the user is sure), and a
+/// name it gives one is at most the hub's 200 characters; its
 /// tabs come from the host, and so do why a terminal did not open and the question before a
 /// running one is closed.
 #[test]
@@ -585,6 +586,8 @@ fn the_terminal_island_sends_only_its_own_messages() {
         env("term.new", json!({})),
         env("term.close", json!({"term": "t2"})),
         env("term.close", json!({"term": "t2", "sure": true})),
+        env("term.rename", json!({"term": "t2", "title": "derleme"})),
+        env("term.rename", json!({"term": "t2", "title": ""})),
         env("ui.action", json!({"id": "drawer.toggle"})),
         env(
             "link.open",
@@ -639,6 +642,23 @@ fn the_terminal_island_sends_only_its_own_messages() {
         check_page("term", false, &env("term.pick", json!({}))),
         Verdict::Ok,
         "a pick names its terminal"
+    );
+    assert_ne!(
+        check_page(
+            "term",
+            false,
+            &env(
+                "term.rename",
+                json!({"term": "t2", "title": "x".repeat(201)})
+            )
+        ),
+        Verdict::Ok,
+        "a name no longer than the hub's"
+    );
+    assert_ne!(
+        check_page("term", false, &env("term.rename", json!({"term": "t2"}))),
+        Verdict::Ok,
+        "a rename says the name"
     );
     let state = |b: Value| Envelope::event("term.state", Some(b));
     let no_claude = json!({"state": "failed", "why": "sign_in_no_claude",

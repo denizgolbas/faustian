@@ -94,6 +94,20 @@ html, body {
 .dr-one .dr-tab {
   padding-right: 4px;
 }
+/* A tab being renamed. */
+.dr-name {
+  align-self: center;
+  width: 160px;
+  height: 22px;
+  margin: 0 4px 0 6px;
+  padding: 0 6px;
+  border: 1px solid #6ea8fe;
+  border-radius: 4px;
+  background: var(--bg-1);
+  color: var(--tx-1);
+  font: 500 12px var(--sans);
+  outline: none;
+}
 .dr-x {
   align-self: center;
   width: 18px;
