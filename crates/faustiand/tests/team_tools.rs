@@ -8,6 +8,7 @@ use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -85,31 +86,52 @@ fn items(p: &Value) -> &Vec<Value> {
 
 /// The chat's latest agent text starting with `start`, once the chat is idle.
 async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
+    answered_past(c, chat, start, &HashSet::new()).await
+}
+
+/// The ids of the chat's agent texts starting with `start` now.
+async fn texts_now(c: &HubClient, chat: &str, start: &str) -> HashSet<String> {
+    let p = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap();
+    items(&p)
+        .iter()
+        .filter(|i| i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(start))
+        .filter_map(|i| i["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// [`answered`], with a text not among `seen`: an answer of the same words given before (a
+/// message sent again) is not this one, though the chat is idle before the new turn starts.
+async fn answered_past(c: &HubClient, chat: &str, start: &str, seen: &HashSet<String>) -> String {
+    let new = |i: &Value| {
+        i["kind"] == "agent"
+            && i["text"].as_str().unwrap_or("").starts_with(start)
+            && !i["id"].as_str().is_some_and(|id| seen.contains(id))
+    };
     let p = page_until(c, chat, |p| {
-        p["meta"]["state"] == "idle"
-            && items(p).iter().any(|i| {
-                i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(start)
-            })
+        p["meta"]["state"] == "idle" && items(p).iter().any(new)
     })
     .await;
     items(&p)
         .iter()
         .rev()
-        .find_map(|i| {
-            i["text"]
-                .as_str()
-                .filter(|t| i["kind"] == "agent" && t.starts_with(start))
-                .map(str::to_string)
-        })
+        .find(|i| new(i))
+        .and_then(|i| i["text"].as_str())
         .unwrap()
+        .to_string()
 }
 
 /// Sends `text` and waits for the echo of it.
 async fn said(c: &HubClient, chat: &str, text: &str) -> String {
+    let start = format!("echo: {text}");
+    // What the same words got before is not this answer.
+    let seen = texts_now(c, chat, &start).await;
     c.call_raw("chat.send", json!({"chat": chat, "text": text}))
         .await
         .unwrap();
-    answered(c, chat, &format!("echo: {text}")).await
+    answered_past(c, chat, &start, &seen).await
 }
 
 async fn start(c: &HubClient, folder: &Path, prompt: &str, team: bool) -> String {
