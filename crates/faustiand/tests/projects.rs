@@ -3339,3 +3339,150 @@ async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
         }
     }
 }
+
+/// The chats open now, by key.
+#[cfg(unix)]
+async fn open_chats(c: &HubClient) -> Vec<String> {
+    let list = c.call_raw("chats.list", json!({})).await.unwrap();
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Waits (at most 15 s) until chat `key` is closed.
+#[cfg(unix)]
+async fn until_closed(c: &HubClient, key: &str) {
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while open_chats(c).await.iter().any(|k| k == key) {
+            check.tick().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{key} was not closed"));
+}
+
+/// Every burst of changes told, until a second passes with none: the hub has seen the files
+/// as they are now.
+#[cfg(unix)]
+async fn settled(events: &mut EventStream) {
+    while told(events, Duration::from_secs(1)).await.is_some() {}
+}
+
+/// A finished item's chat is closed on its own, as v2's window closes it
+/// (`projects.closeFinishedChats`, on by default): once its item went from working (running,
+/// reopened) to finished (done, toReview) and the agent's turn is over, its row in the item's
+/// runtime says when (`closed`), and the item's log says so (`chat closed`, `auto`). It stays
+/// open when the user wrote to it since Faustian's last message, and while the setting is off.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let mut o = ui(opts(&root, &base.join("home")));
+    o.starter.program = o.starter.program.map(|p| p.env("FAUSTIAN_TEST_OPS", "1"));
+    let c = HubClient::connect(o).await.unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let status =
+        |item: &str, to: &str| c.call_raw("item.setStatus", json!({"item": item, "status": to}));
+    let reopen = |item: &str, comment: &str| {
+        c.call_raw("item.reopen", json!({"item": item, "comment": comment}))
+    };
+
+    // Started, its agent answered, then done: closed.
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: You are working on item 3.2").await;
+    settled(&mut events).await;
+    status("m0n1p2", "done").await.unwrap();
+    until_closed(&c, &a).await;
+    let runtime: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    let row = runtime["items"]["m0n1p2"]["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chat"] == json!(a))
+        .unwrap()
+        .clone();
+    assert!(row["closed"].is_u64(), "{row}");
+    let log = std::fs::read_to_string(items.join("m0n1p2.log.jsonl")).unwrap();
+    let last: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    let mut last = last.as_object().unwrap().clone();
+    assert!(last.remove("at").is_some());
+    assert_eq!(
+        Value::Object(last),
+        json!({"by": "user", "kind": "chat closed", "role": "worker",
+            "nickname": started["nickname"], "auto": true})
+    );
+
+    // Sent back to work (its chat opened again with the review), then the user wrote to it:
+    // done, it stays open. A second item's chat, finished after it, is closed after it: the
+    // first was looked at and kept.
+    reopen("m0n1p2", "Show the error.").await.unwrap();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: Show the error.").await;
+    c.call_raw("chat.send", json!({"chat": a, "text": "And the hint."}))
+        .await
+        .unwrap();
+    answered(&snap, &mut chat_events, "echo: And the hint.").await;
+    settled(&mut events).await;
+    status("m0n1p2", "done").await.unwrap();
+    let started_b = c
+        .call_raw("item.start", json!({"item": "t6v7w8", "account": "claude"}))
+        .await
+        .unwrap();
+    let b = started_b["chat"].as_str().unwrap().to_string();
+    let (snap, mut chat_events) = c.subscribe_chat(&b).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: You are working on item").await;
+    settled(&mut events).await;
+    status("t6v7w8", "toReview").await.unwrap();
+    until_closed(&c, &b).await;
+    assert!(open_chats(&c).await.contains(&a), "the user wrote to it");
+
+    // Turned off: done, it stays open. Turned on again, the first item's chat, sent back and
+    // finished after it, is closed: the second was looked at and kept.
+    c.call_raw(
+        "test.limit",
+        json!({"key": "projects.closeFinishedChats", "value": 0}),
+    )
+    .await
+    .unwrap();
+    reopen("t6v7w8", "Look again.").await.unwrap();
+    let (snap, mut chat_events) = c.subscribe_chat(&b).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: Look again.").await;
+    settled(&mut events).await;
+    status("t6v7w8", "done").await.unwrap();
+    settled(&mut events).await;
+    c.call_raw(
+        "test.limit",
+        json!({"key": "projects.closeFinishedChats", "value": 1}),
+    )
+    .await
+    .unwrap();
+    reopen("m0n1p2", "Once more.").await.unwrap();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: Once more.").await;
+    settled(&mut events).await;
+    status("m0n1p2", "done").await.unwrap();
+    until_closed(&c, &a).await;
+    assert!(
+        open_chats(&c).await.contains(&b),
+        "closed while the setting was off"
+    );
+    stop(c, &root).await;
+}

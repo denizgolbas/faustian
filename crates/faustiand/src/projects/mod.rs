@@ -13,6 +13,7 @@
 //! not followed ([`plain`]), and only the Faustian app (the `ui` connection) may give `folders`
 //! to look in, so an agent cannot have the hub read a folder of its choosing.
 
+pub mod close;
 pub mod create;
 pub mod edit;
 pub mod frontmatter;
