@@ -1233,6 +1233,8 @@ fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
         d.event("ready", 0)?;
         let card = "#root .fa-ac .fa-ac-card[data-account=\"codex-work\"]";
         let sign = format!("{card} button.fa-ac-sign");
+        // The rail's use once the hub's accounts came (a click does not wait for its element).
+        d.there("shell", "#root .ajan .fa-rail-foot .fa-use")?;
         d.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
@@ -1346,6 +1348,8 @@ fn each_tools_card(english: bool) {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         let say = |tr: &'static str, en: &'static str| if english { en } else { tr };
+        // The rail's use once the hub's accounts came (a click does not wait for its element).
+        d.there("shell", "#root .ajan .fa-rail-foot .fa-use")?;
         d.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
@@ -1559,6 +1563,8 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
         shows(d, "İşlem bitti. Yeni terminal için Enter'a bas.")?;
 
         // The accounts view's card.
+        // The rail's use once the hub's accounts came (a click does not wait for its element).
+        d.there("shell", "#root .ajan .fa-rail-foot .fa-use")?;
         d.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
