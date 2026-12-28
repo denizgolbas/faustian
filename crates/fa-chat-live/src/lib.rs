@@ -156,7 +156,7 @@ pub async fn run_keeping(
                     outs = pane.on_hub(HubIn::Page(first));
                 }
                 Done::Opened(Err(msg)) => {
-                    outs = pane.on_hub(HubIn::Failed { op: "chat.subscribe".into(), tag: None, msg });
+                    outs = pane.on_hub(HubIn::Failed { op: "chat.subscribe".into(), tag: None, msg, code: None });
                 }
                 Done::Hub(h) => outs = pane.on_hub(h),
             },
@@ -224,6 +224,10 @@ fn back(op: &str, tag: Option<u32>, got: Result<Value, LinkError>) -> Option<Hub
         (Ok(_), _) => return None,
         (Err(e), tag) => {
             let msg = e.to_string();
+            let code = match &e {
+                LinkError::Hub { code: Some(c), .. } => Some(c.as_str().to_string()),
+                _ => None,
+            };
             match e {
                 // Why, by name: the pane says it in the page's language.
                 LinkError::Hub {
@@ -239,6 +243,7 @@ fn back(op: &str, tag: Option<u32>, got: Result<Value, LinkError>) -> Option<Hub
                     op: op.into(),
                     tag,
                     msg,
+                    code,
                 },
             }
         }

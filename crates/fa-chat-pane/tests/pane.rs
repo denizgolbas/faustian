@@ -1444,12 +1444,97 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
         op: "chat.handover".into(),
         tag: None,
         msg: "BAD_ARGS".into(),
+        code: Some("BAD_ARGS".into()),
     });
     assert!(
         matches!(&out[..], [Out::Page(e)] if e.t == HANDED_OVER
             && e.b == Some(json!({"from": CHAT, "error": "BAD_ARGS"}))),
         "{out:?}"
     );
+}
+
+/// A balance card's buttons (v2's `balanceFree`, `balanceOther`): the free model is the hub's
+/// `chat.balanceFree` for the card; the account picked from "Başka hesap seç" is
+/// `chat.handover`, only with one the page offers. A free model the hub did not put on is said
+/// beside the message box in the page's words, by the hub's code, never its raw message.
+#[test]
+fn a_balance_cards_buttons_reach_the_hub_and_its_refusals_are_said_in_words() {
+    let rows = vec![
+        json!({"id": "claude", "tool": "claude", "signedIn": true}),
+        json!({"id": "claude-2", "tool": "claude", "signedIn": true}),
+    ];
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    let mut page = page_of(1, vec![item(0, "user", "hi")], None);
+    page["meta"]["account"] = json!("claude");
+    pane.on_hub(HubIn::Page(page));
+    pane.on_hub(HubIn::Accounts(json!({ "accounts": rows })));
+
+    let out = pane.on_page(&Envelope::event(
+        "chat.balanceFree",
+        Some(json!({ "item": "b1" })),
+    ));
+    assert_eq!(calls(&out).len(), 1, "{out:?}");
+    assert_eq!(
+        (calls(&out)[0].op, &calls(&out)[0].args),
+        ("chat.balanceFree", &json!({"chat": CHAT, "item": "b1"}))
+    );
+    assert!(
+        pane.on_page(&Envelope::event("chat.balanceFree", Some(json!({}))))
+            .is_empty()
+    );
+    let out = pane.on_page(&Envelope::event(
+        "chat.balanceOther",
+        Some(json!({ "item": "b1", "account": "claude-2" })),
+    ));
+    assert_eq!(calls(&out).len(), 1, "{out:?}");
+    assert_eq!(
+        (calls(&out)[0].op, &calls(&out)[0].args),
+        (
+            "chat.handover",
+            &json!({"chat": CHAT, "account": "claude-2"})
+        )
+    );
+    for not_offered in ["claude", "nobody"] {
+        assert!(
+            pane.on_page(&Envelope::event(
+                "chat.balanceOther",
+                Some(json!({ "item": "b1", "account": not_offered })),
+            ))
+            .is_empty(),
+            "{not_offered}"
+        );
+    }
+
+    for (code, said) in [
+        (Some("NOT_FOUND"), "Bu bakiye kartı artık yok."),
+        (Some("CONFLICT"), "Bu kart zaten cevaplandı."),
+        (
+            Some("REFUSED"),
+            "Bu ajan ücretsiz model sunmuyor: sohbeti başka bir hesaba devredebilirsin.",
+        ),
+        (
+            Some("FAILED"),
+            "Ajan çalışmıyor, ücretsiz modele geçilemedi. Sohbet yeniden çalışınca tekrar dene.",
+        ),
+        (None, "Ücretsiz modele geçilemedi."),
+    ] {
+        let out = pane.on_hub(HubIn::Failed {
+            op: "chat.balanceFree".into(),
+            tag: None,
+            msg: "no balance card \"b1\"".into(),
+            code: code.map(str::to_string),
+        });
+        let sent = posts(&out);
+        assert_eq!(sent.len(), 1, "{code:?}: {out:?}");
+        assert_eq!(sent[0].t, "chat.draft", "{code:?}");
+        assert_eq!(
+            sent[0].b,
+            Some(json!({"text": "", "note": said})),
+            "{code:?}: nothing typed is touched"
+        );
+    }
 }
 
 #[test]
@@ -1907,6 +1992,7 @@ fn an_image_handed_over_goes_with_the_next_message() {
         op: "chat.send".into(),
         tag: c[0].tag,
         msg: "attachment_bad_data".into(),
+        code: None,
     });
     match &back[..] {
         [Out::Page(env)] => {

@@ -2283,6 +2283,205 @@ fn a_failed_chats_start_again_brings_its_agent_back() {
     r.end(steps, "quit");
 }
 
+/// A turn out of balance shows v2's card ("Bakiye yetmedi", faustiand's `balance` item, HUB-15),
+/// and its buttons reach the hub. With a free model the agent lists (the stand-in's in a folder
+/// named `with-free`): "Ücretsiz modelle devam et" puts it on (`chat.balanceFree`), the chat
+/// says so in Turkish and the message goes again, now answered; the card says it went on so, and
+/// asked again (a button gone, from the bridge) the page says in its words that it was answered
+/// already, not the hub's. With none: only "Başka hesap seç", whose account picked hands the
+/// chat over (`chat.handover`), which answers the card. A picture of the card with its free
+/// model goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn a_balance_cards_buttons_go_on_with_the_free_model_or_another_account() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    // The stand-in lists a free model only in a folder named so.
+    let folder = s.work().join("with-free");
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = folder.display().to_string();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let card = |r: &Run| -> Result<Value, String> {
+            let v = r.call(
+                "island.eval",
+                json!({"js": "const c = [...document.querySelectorAll('#log .perm.balance')].pop(); \
+                    if (!c) return null; \
+                    return JSON.stringify({ title: c.querySelector('.head b').textContent, \
+                      free: c.querySelector('.head .sum').textContent, \
+                      buttons: [...c.querySelectorAll('button')].map((b) => ({ act: b.dataset.act, \
+                        text: b.textContent, pri: b.classList.contains('pri'), item: b.dataset.item })), \
+                      said: [...c.querySelectorAll(':scope > .dec')].map((d) => d.textContent) });"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+
+        // No free model (a chat in the home folder): only another account, as the first way.
+        let plain = chat(&r, "merhaba")?;
+        send(&r, "no-balance")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm.balance button[data-act=\"balanceOther\"]", "timeout_ms": 20000}),
+        )?;
+        let c = card(&r)?;
+        assert_eq!(c["title"], "Bakiye yetmedi", "{c}");
+        assert_eq!(c["free"], "", "{c}");
+        let buttons = c["buttons"].as_array().cloned().unwrap_or_default();
+        assert_eq!(buttons.len(), 1, "only another account: {c}");
+        assert_eq!(
+            (&buttons[0]["text"], &buttons[0]["pri"]),
+            (&json!("Başka hesap seç"), &json!(true)),
+            "{c}"
+        );
+        let offered = r.call(
+            "island.eval",
+            json!({"js": "document.querySelector('#log .perm.balance button[data-act=\"balanceOther\"]').click(); \
+                return [...document.querySelectorAll('#menu [data-pick]')].map(i => i.textContent);"}),
+        )?;
+        assert_eq!(
+            offered,
+            json!(["●claude-2"]),
+            "the other account, not the chat's own"
+        );
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"selector": "#menu [data-pick=\"0\"]"}),
+        )?;
+        let handed = r.event("chat_handed_over", after)?;
+        assert_eq!(handed["from"], json!(plain), "{handed}");
+        let hub = s.client(&rt);
+        let state = rt
+            .block_on(hub.call_raw("chat.page", json!({"chat": plain, "tail": 200})))
+            .map_err(|e| format!("chat.page: {e}"))?["items"]
+            .as_array()
+            .and_then(|i| i.iter().rev().find(|i| i["kind"] == "balance").cloned())
+            .unwrap_or(Value::Null);
+        assert_eq!(
+            state["state"], "other",
+            "the handover answers the card: {state}"
+        );
+
+        // A free model: "Ücretsiz modelle devam et" first, another account beside it.
+        new_agent(&r)?;
+        let after = r.seq()?;
+        let pressed = shell(
+            "document.querySelector('.na-modal .na-proj > button').click(); \
+             const b = [...document.querySelectorAll('.na-modal button')]\
+               .find(b => b.textContent.includes('Klasör seç')); \
+             if (!b) return 'none'; b.click(); return 'pressed';",
+        )?;
+        assert_eq!(pressed, "pressed");
+        r.event("pick_folder", after)?;
+        r.call("folder.pick", json!({"path": folder}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .na-proj > button .nm",
+                "text": "with-free", "timeout_ms": 10000}),
+        )?;
+        let after = r.seq()?;
+        let started = shell(
+            "const ta = document.querySelector('.na-modal textarea.txt'); \
+             const go = [...document.querySelectorAll('.na-modal .foot button')]\
+               .find(b => b.textContent.trim().startsWith('Başlat')); \
+             if (!ta || !go) return 'none'; ta.value = 'merhaba'; \
+             ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); \
+             return 'started';",
+        )?;
+        assert_eq!(started, "started");
+        r.event("chat_started", after)?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        send(&r, "no-balance")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm.balance button[data-act=\"balanceFree\"]", "timeout_ms": 20000}),
+        )?;
+        let c = card(&r)?;
+        assert_eq!(c["free"], "Zen (free)", "{c}");
+        let texts: Vec<(&Value, &Value, &Value)> = c["buttons"]
+            .as_array()
+            .map(|b| {
+                b.iter()
+                    .map(|b| (&b["act"], &b["text"], &b["pri"]))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            texts,
+            [
+                (
+                    &json!("balanceFree"),
+                    &json!("Ücretsiz modelle devam et"),
+                    &json!(true)
+                ),
+                (
+                    &json!("balanceOther"),
+                    &json!("Başka hesap seç"),
+                    &json!(false)
+                ),
+            ],
+            "{c}"
+        );
+        let item = c["buttons"][0]["item"].as_str().unwrap_or("").to_string();
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("balance-card.png")}),
+            )?;
+        }
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm.balance button[data-act=\"balanceFree\"]"}),
+        )?;
+        drawn(
+            &r,
+            "Ücretsiz model Zen (free) seçildi; son mesaj yeniden gönderiliyor.",
+        )?;
+        drawn(&r, "echo: no-balance")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .perm.balance", "text": "Ücretsiz modelle devam edildi.", "timeout_ms": 20000}),
+        )?;
+        let c = card(&r)?;
+        assert_eq!(c["buttons"], json!([]), "answered: {c}");
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar [data-act=\"settings\"]", "text": "Zen (free)", "timeout_ms": 20000}),
+        )?;
+
+        // Asked again (its button is gone; the bridge asks as the page would): answered already,
+        // in the page's words.
+        r.call(
+            "island.eval",
+            json!({"js": format!("window.faustianBridge.send('chat.balanceFree', {{ item: {} }}); return 'sent';", json!(item))}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ".fa-attach-note", "text": "Bu kart zaten cevaplandı.", "timeout_ms": 20000}),
+        )?;
+        let note = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelector('.fa-attach-note').textContent + '|' + document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(
+            note, "Bu kart zaten cevaplandı.|",
+            "nothing typed is touched"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat at its usage limit goes on with another signed-in account (faustiand's
 /// `chat.handover`, #352) only when the user picks it: "Başka hesapla" on the limit line and the
 /// account pill offer the other accounts, not the chat's own; the one picked gets a new chat,

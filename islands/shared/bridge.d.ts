@@ -229,6 +229,10 @@ export interface ChatOn {
 export interface ChatHandover {
   account?: string;
 }
+export interface ChatBalanceOther {
+  item: string;
+  account: string;
+}
 export interface ChatItemRef {
   item: string;
 }
@@ -416,6 +420,8 @@ export interface PageToHost {
   "chat.mcpRefresh": Empty;
   "chat.restart": Empty;
   "chat.handover": ChatHandover;
+  "chat.balanceFree": ChatItemRef;
+  "chat.balanceOther": ChatBalanceOther;
   "chat.openHandedFrom": Empty;
   "chat.openFrom": ChatItemRef;
   "chat.showSubagent": ChatItemRef;
