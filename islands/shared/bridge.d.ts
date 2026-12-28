@@ -201,6 +201,10 @@ export interface ChatDraft {
   /** Host → page only: why the text came back (the hub refused the message), in the user's language; the page says it beside the message box and to a screen reader. Without it, the text alone comes back. */
   note?: string;
 }
+export interface ChatLimits {
+  /** chat.draftMax (plan/18): the most characters a message may have. Past it the page says so beside the box while it is typed; it cuts nothing and still sends. */
+  draftMax: number;
+}
 export interface ChatSkin {
   lines: unknown;
   phones: unknown;
@@ -487,6 +491,7 @@ export interface HostToPage {
   "chat.update": ChatUpdate;
   "chat.insert": ChatText;
   "chat.draft": ChatDraft;
+  "chat.limits": ChatLimits;
   "chat.skin": ChatSkin;
   "shell.state": ShellState;
   "shell.pageMsg": ShellPageMsg;

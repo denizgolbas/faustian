@@ -936,6 +936,65 @@ fn a_message_longer_than_chat_draft_max_comes_back_whole_and_the_box_names_the_l
     r.end(steps, "quit");
 }
 
+/// A message typed past the hub's `chat.draftMax` (set before the chat opens, as the user sets
+/// it) is said beside the box while it is, before anything is sent, and nothing is cut; back at
+/// the limit the words go.
+#[test]
+fn a_message_typed_past_chat_draft_max_is_said_beside_the_box_until_it_is_back_at_the_limit() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        let hub = s.client(&rt);
+        rt.block_on(hub.call_raw(
+            "limits.set",
+            json!({"key": "chat.draftMax", "value": 10_000}),
+        ))
+        .map_err(|e| format!("limits.set: {e}"))?;
+        open_chat(&r)?;
+        let note = "#composer .fa-attach .fa-attach-note[role=status]";
+        let type_in = |n: usize| {
+            r.call(
+                "island.eval",
+                json!({"js": format!("const i = document.getElementById('input'); \
+                    i.value = 'a'.repeat({n}); i.dispatchEvent(new Event('input')); return true;")}),
+            )
+        };
+        let now = || {
+            r.raw("island.eval", json!({"js": "return JSON.stringify({ v: document.getElementById('input').value.length, \
+                n: (document.querySelector('#composer .fa-attach-note') || {}).textContent || null });"}))
+        };
+        type_in(10_001)?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": note,
+                "text": "Mesaj 10001 karakter; en çok 10000 karakter olabilir (ayar: chat.draftMax).",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the box does not say the limit while typing: {e}; {:?}", now()))?;
+        let kept = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value.length;"}),
+        )?;
+        assert_eq!(kept, 10_001, "nothing cut");
+        type_in(10_000)?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#composer", "timeout_ms": 10000, "until":
+                "const n = document.querySelector('#composer .fa-attach-note'); \
+                 return n && n.isConnected && !n.closest('[hidden]') ? null : 'gone';"}),
+        )
+        .map_err(|e| format!("the words stay at the limit: {e}; {:?}", now()))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An image pasted into the message box (or dropped on the chat) is shown as a chip above it and
 /// goes with the next message: the agent gets it as an image (the stand-in says so after its
 /// echo), the sent message shows it as a chip under its text, and the box is empty again. Its ✕
@@ -7235,7 +7294,22 @@ fn a_plain_web_address_is_a_link_that_asks_before_it_opens_and_no_other_scheme_i
              [dosya](file:///tmp/notlar.txt) `https://example.com/satir-ici`\n\
              ```\nhttps://example.com/blok\n```",
         )?;
-        drawn(&r, "https://example.com/blok")?;
+        // The agent's echo whole: its last address drawn in its own answer, not only in the
+        // message sent (Windows read the answer while it was still coming, run 52256288664).
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 20000, "until":
+                "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
+                 return md && md.textContent.includes('https://example.com/blok') ? 'whole' : null;"}),
+        )
+        .map_err(|e| {
+            let now = r.raw(
+                "island.eval",
+                json!({"js": "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
+                    return md ? md.textContent.slice(-300) : null;"}),
+            );
+            format!("the agent's answer is not whole: {e}; it ends {now:?}")
+        })?;
         let seen = r.call(
             "island.eval",
             json!({"js": "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
@@ -10455,6 +10529,83 @@ fn the_window_opens_where_it_was_when_it_closed() {
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// The app's own files that cannot be read (`app/window.json`, `app/panes.json`,
+/// `app/last-chat.json`) are moved aside to `<name>.bak`, their bytes kept, and the app opens
+/// clean for each: the first run's place, no pane and no chat opened again. The next close
+/// writes good files anew, the `.bak` beside them as it was.
+#[test]
+fn files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean() {
+    use faustian_app::place::{BAR_H, FIRST_H, FIRST_W, Place};
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let app = s.home().join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let bad: [(&str, &[u8]); 3] = [
+        ("window.json", b"{\"x\": 90, \"y\""),
+        ("panes.json", b"{not json"),
+        ("last-chat.json", b"\x00\xffnot a chat"),
+    ];
+    for (name, bytes) in bad {
+        std::fs::write(app.join(name), bytes).unwrap();
+    }
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        // No pane and no chat came back, and the window is at the first run's place.
+        r.event("nothing_to_reopen", 0)?;
+        let at = r.call("window.place", json!({}))?;
+        let n = |k: &str| at["screen"][k].as_f64().map(|n| n as f32);
+        let (w, h) = n("w").zip(n("h")).ok_or(format!("no screen: {at}"))?;
+        let p: Place = serde_json::from_value(at.clone()).map_err(|e| format!("{e}: {at}"))?;
+        assert_eq!((p.w, p.h), (FIRST_W.min(w), FIRST_H.min(h - BAR_H)), "{at}");
+        for (name, bytes) in bad {
+            let bak = app.join(format!("{name}.bak"));
+            assert_eq!(
+                std::fs::read(&bak).ok().as_deref(),
+                Some(bytes),
+                "{name}'s bytes moved aside"
+            );
+        }
+        // A chat, kept as the last one and as the panes.
+        let after = r.seq()?;
+        let chat = open_chat(&r)?;
+        let mut at = after;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "panes_kept", "after": at}, "timeout_ms": 20000}),
+            )?;
+            if got["event"]["data"]["panes"] == json!([chat]) {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        Ok(chat)
+    })();
+    let chat = steps.clone().unwrap_or_default();
+    r.end(steps.map(|_| ()), "close");
+    let read = |name: &str| -> Value {
+        let bytes = std::fs::read(app.join(name)).unwrap_or_default();
+        serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            panic!(
+                "{name} written anew: {e}: {:?}",
+                String::from_utf8_lossy(&bytes)
+            )
+        })
+    };
+    let place: Place = serde_json::from_value(read("window.json")).unwrap();
+    assert!(place.w >= 640.0 && place.h >= 400.0, "{place:?}");
+    assert_eq!(read("panes.json")["panes"][0]["chat"], json!(chat));
+    assert_eq!(read("last-chat.json")["chat"], json!(chat));
+    for (name, bytes) in bad {
+        assert_eq!(
+            std::fs::read(app.join(format!("{name}.bak"))).unwrap(),
+            bytes,
+            "{name}.bak kept"
+        );
+    }
 }
 
 /// `cargo run` has no `.app` around the binary: the Dock and the menu bar still say

@@ -32,12 +32,13 @@ enum Call {
     Load(String),
 }
 
-/// The calls made before the web view exists, oldest first, and the last wish for its
-/// visibility.
+/// The calls made before the web view exists, oldest first, and the last wishes for its
+/// visibility and its zoom.
 #[derive(Default)]
 struct Waiting {
     calls: Vec<Call>,
     hidden: bool,
+    zoom: Option<f64>,
 }
 
 impl Waiting {
@@ -134,6 +135,9 @@ impl Island {
                     if waiting.hidden {
                         web.set_visible(false);
                     }
+                    if let Some(zoom) = waiting.zoom {
+                        web.set_zoom(zoom);
+                    }
                     waiting.hand_over(|call| match call {
                         Call::Post(script) => web.post(&script),
                         Call::Read(js, done) => web.read(&js, done),
@@ -210,6 +214,17 @@ impl Island {
         match &*self.state.borrow() {
             State::Live(web) => web.set_memory_low(low),
             State::Starting(_) | State::Failed => false,
+        }
+    }
+
+    /// Draws the page at `zoom` times its CSS size (1.0 is as written), as the engine's own
+    /// zoom: the page lays out in a viewport that much smaller. A wish made while the web
+    /// view starts is kept; the last one wins.
+    pub fn set_zoom(&self, zoom: f64) {
+        match &mut *self.state.borrow_mut() {
+            State::Starting(waiting) => waiting.zoom = Some(zoom),
+            State::Live(web) => web.set_zoom(zoom),
+            State::Failed => {}
         }
     }
 

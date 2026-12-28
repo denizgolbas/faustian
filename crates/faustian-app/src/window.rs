@@ -167,6 +167,27 @@ fn never_start_for_test(kind: &str) {
     }
 }
 
+/// How much larger than their CSS the pages are drawn (the text size: `ui.fontSize` over
+/// 13), as bits of an `f64`: 1.0 until it is set. App-wide, as the limit is.
+static ZOOM: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x3FF0_0000_0000_0000);
+
+/// The pages' zoom now ([`AppWindow::set_zoom`]).
+pub(crate) fn zoom() -> f64 {
+    f64::from_bits(ZOOM.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// `r`, in a page's CSS px, in the window's logical px ([`AppWindow::slot`]).
+fn zoomed(r: Slot) -> Slot {
+    let z = zoom();
+    Slot {
+        x: r.x * z,
+        y: r.y * z,
+        w: r.w * z,
+        h: r.h * z,
+    }
+}
+
 impl Page {
     fn open(
         kind: &'static str,
@@ -180,6 +201,12 @@ impl Page {
         never_start_for_test(kind);
         let island = Island::create(spec.with_file_drops(&drops), inbox.clone(), window, cx)?;
         island.view.set_background(island_bg(), cx);
+        // Each island is drawn at the pages' zoom from its start (the web view's own zoom: the
+        // page lays out in a viewport that much smaller, its vh and vw too).
+        let z = zoom();
+        if z != 1.0 {
+            island.set_zoom(z);
+        }
         let bridge = IslandBridge::new(kind, Platform::current(), drive::active())
             .ok_or_else(|| anyhow::anyhow!("the schema has no island kind {kind}"))?;
         Ok(Page {
@@ -388,8 +415,9 @@ pub struct AppWindow {
     /// From the shell pane: what to post to the shell island, what only the window can do.
     from_shell: tmpsc::UnboundedReceiver<ToWindow>,
     /// Where the shell page has room for the chat (its agents area's middle column), as it last
-    /// said: `None` before it said anything (the chat then takes the whole island area),
-    /// `Some(None)` when no chat goes there now.
+    /// said, in its CSS px: `None` before it said anything (the chat then takes the whole
+    /// island area), `Some(None)` when no chat goes there now. Read through
+    /// [`AppWindow::slot`], in the window's px.
     slot: Option<Option<Slot>>,
     /// The panes beside the shown chat when the window is split (⌘\, `pane.split`), in their
     /// order after it: each its own island and pane ([`AppWindow::places`]). The shown chat
@@ -412,9 +440,9 @@ pub struct AppWindow {
     /// The panes (in the layout's order), their layout and the focused one as last kept on disk
     /// ([`AppWindow::keep_panes`]).
     kept_told: (Vec<String>, panes::Layout, Option<String>),
-    /// Where the shell page laid the panes out (`PaneApp::Slots`), in their order: none for
-    /// one it does not show (the stack's strips, focus's others); none until it said, or with
-    /// one chat.
+    /// Where the shell page laid the panes out (`PaneApp::Slots`), in their order, in its CSS
+    /// px: none for one it does not show (the stack's strips, focus's others); none until it
+    /// said, or with one chat. Read through [`AppWindow::slots`], in the window's px.
     slots: Option<Vec<Option<Slot>>>,
     /// The island area's width as last drawn (logical px): split, the panes reach its right
     /// edge ([`AppWindow::halves`]).
@@ -1457,13 +1485,43 @@ impl AppWindow {
         }
     }
 
+    /// The shell page's place for the chat (the `slot` field) in the window's logical px: the
+    /// page's CSS px times the pages' zoom. The one place the page's px become the window's;
+    /// every place drawn comes from here or [`Self::slots`].
+    fn slot(&self) -> Option<Option<Slot>> {
+        self.slot.map(|s| s.map(zoomed))
+    }
+
+    /// The shell page's places for the panes, in the window's logical px ([`Self::slot`]).
+    fn slots(&self) -> Option<Vec<Option<Slot>>> {
+        let all = self.slots.as_ref()?;
+        Some(all.iter().map(|s| s.map(zoomed)).collect())
+    }
+
+    /// The pages drawn `zoom` times their CSS size (the text size, `ui.fontSize` over 13):
+    /// every island of the window now, each one made after this from its start, and the
+    /// shell's places for the chats scaled with them ([`Self::slot`]).
+    pub(crate) fn set_zoom(&mut self, zoom: f64, cx: &mut Context<Self>) {
+        ZOOM.store(zoom.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        let pages = self
+            .shell
+            .iter()
+            .chain(self.chat.as_ref().and_then(|c| c.page.as_ref()))
+            .chain(self.beside.iter().filter_map(Pane::page))
+            .chain(self.term.as_ref().map(|t| &t.page));
+        for page in pages {
+            page.island.set_zoom(zoom);
+        }
+        cx.notify();
+    }
+
     /// Where the chat island is drawn in the island area: `None` when no chat is drawn,
     /// `Some(None)` over the whole area (before the shell said where), else the shell's slot
     /// (logical px: x, y, w, h).
     #[cfg_attr(not(feature = "automation"), allow(dead_code))]
     pub(crate) fn chat_place(&self) -> Option<Option<[f64; 4]>> {
         self.chat.as_ref()?;
-        Some(match self.slot {
+        Some(match self.slot() {
             None => None,
             Some(None) => return None,
             Some(Some(r)) => Some(
@@ -1488,7 +1546,7 @@ impl AppWindow {
     /// the island area's edge ([`panes::places`]). None with one pane, or with no room for
     /// them; a pane asleep keeps its place.
     fn places(&self) -> Option<Vec<Option<[f64; 4]>>> {
-        let r = self.slot.flatten()?;
+        let r = self.slot().flatten()?;
         // A pane asleep has no page but keeps its place (its picture is drawn there).
         self.chat.as_ref()?;
         if self.beside.is_empty() {
@@ -1497,7 +1555,7 @@ impl AppWindow {
         let n = self.beside.len() + 1;
         // Each pane's place in the layout's order ([`Self::pane_chats`]), then picked out for
         // the shown chat and each beside it.
-        let laid: Vec<Option<[f64; 4]>> = match self.slots.as_ref().filter(|s| s.len() == n) {
+        let laid: Vec<Option<[f64; 4]>> = match self.slots().filter(|s| s.len() == n) {
             Some(slots) => slots
                 .iter()
                 .map(|s| s.map(|r| [r.x, r.y, r.w, r.h]))
@@ -2623,6 +2681,7 @@ impl Render for AppWindow {
                 window.viewport_size(),
                 self.slot,
                 &self.slots,
+                zoom(),
                 self.beside.len(),
                 self.layout,
                 self.term.as_ref().map(|t| t.open)
@@ -2838,7 +2897,7 @@ impl Render for AppWindow {
                 return Some(asleep(r, c, cx));
             };
             let view = page.island.view.clone();
-            match self.slot {
+            match self.slot() {
                 None => Some(div().absolute().size_full().child(view)),
                 Some(Some(r)) => match &places {
                     Some(p) => p.first().copied().flatten().map(|r| at(r, view)),

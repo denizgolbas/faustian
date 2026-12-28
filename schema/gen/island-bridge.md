@@ -70,6 +70,7 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `chat.update` | h2p |  | `ChatUpdate` |  | 4194304 |  | Up to 4 MiB; the host splits larger updates into chunks of 256 items. |
 | `chat.insert` | h2p |  | `ChatText` |  | 1048576 |  |  |
 | `chat.draft` | both |  | `ChatDraft` |  | 1048576 |  | The page also sends it (debounced 1 s and on blur), so a crash loses no typing. |
+| `chat.limits` | h2p |  | `ChatLimits` |  | 1048576 |  | The limits the page says before a message is sent (the hub reads them again at send and its refusal is the last word): when the page opens, and when one is known to have changed (a refusal that names it). |
 | `chat.skin` | h2p |  | `ChatSkin` |  | 1048576 |  |  |
 | `chat.send` | p2h |  | `ChatSend` |  | 1048576 |  |  |
 | `chat.cancel` | p2h |  | `Empty` |  | 1048576 |  |  |

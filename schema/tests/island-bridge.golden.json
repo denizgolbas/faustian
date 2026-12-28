@@ -292,6 +292,11 @@
         "prepend": false
       }
     },
+    "chat.limits": {
+      "b": {
+        "draftMax": 100000
+      }
+    },
     "chat.skin": {
       "b": {
         "lines": [],
