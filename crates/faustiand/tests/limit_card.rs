@@ -1,5 +1,5 @@
-//! An agent changes a limit (MCP `set_limit`, item 0zx3k0; plan/18 §2), here through the
-//! hub's test op as its tool will call it: a neutral limit, or any made tighter, at once; a
+//! An agent changes a limit (MCP `set_limit`, item 0zx3k0; plan/18 §2), here with the tool
+//! itself, as `faustiand mcp` with its chat's token: a neutral limit, or any made tighter, at once; a
 //! protective or security one made looser only after the owner allows it on a card in the agent's own chat, whose title is the
 //! warning line. Denied, or not answered in time, nothing is written. Only the app answers the
 //! card. Each change is a line of the limit history with who, from where and how it was
@@ -9,7 +9,9 @@ use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_proto::Role;
 use serde_json::{Value, json};
+use std::io::{BufRead, Write};
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 fn scratch() -> tempfile::TempDir {
@@ -41,30 +43,112 @@ fn ui(mut o: HubOpts) -> HubOpts {
     o
 }
 
-async fn start(c: &HubClient, folder: &Path) -> String {
+/// A team agent's chat and what its MCP server is given: the data root, its token and address.
+#[derive(Clone)]
+struct Agent {
+    chat: String,
+    root: Root,
+    token: String,
+    address: String,
+}
+
+async fn start(c: &HubClient, root: &Root, folder: &Path) -> Agent {
     std::fs::create_dir_all(folder).unwrap();
     let r = c
         .call_raw(
             "agent.start",
-            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "hello", "team": true}),
         )
         .await
         .unwrap();
-    r["chat"].as_str().unwrap().to_string()
+    let chat = r["chat"].as_str().unwrap().to_string();
+    // Its session is up (and its MCP server written) once its first turn is over.
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 1}))
+                .await
+                .unwrap();
+            if p["meta"]["state"] == "idle" {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the agent's first turn ends");
+    let given: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap()).unwrap();
+    let env_of = |name: &str| {
+        given[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    Agent {
+        chat,
+        root: root.clone(),
+        token: env_of("FAUSTIAN_TEAM_TOKEN"),
+        address: env_of("FAUSTIAN_TEAM_ADDRESS"),
+    }
 }
 
-/// The agent of `chat` calls `set_limit` with `args`: what it hears, once it does.
+/// The agent calls `set_limit` with `args` (`faustiand mcp` with its chat's token): what the
+/// tool gives it, once it does; an error as its text.
 fn agent_sets(
-    c: &HubClient,
-    chat: &str,
-    mut args: Value,
+    agent: &Agent,
+    args: Value,
 ) -> impl std::future::Future<Output = Result<Value, String>> + use<> {
-    args["chat"] = json!(chat);
-    let c = c.clone();
+    let agent = agent.clone();
     async move {
-        c.call_raw("test.agentLimit", args)
-            .await
-            .map_err(|e| e.to_string())
+        tokio::task::spawn_blocking(move || {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_faustiand"))
+                .args(["mcp", "--home"])
+                .arg(agent.root.path())
+                .env_remove("FAUSTIAN_MCP_TOKEN")
+                .env("HOME", agent.root.path().join("home"))
+                .env("FAUSTIAN_TEAM_TOKEN", &agent.token)
+                .env("FAUSTIAN_TEAM_ADDRESS", &agent.address)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut input = child.stdin.take().unwrap();
+            for l in [
+                json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+                    "protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": {"name": "agent", "version": "1"}}}),
+                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "set_limit", "arguments": args}}),
+            ] {
+                writeln!(input, "{l}").unwrap();
+            }
+            drop(input);
+            let out = std::io::BufReader::new(child.stdout.take().unwrap());
+            let answer = out
+                .lines()
+                .map_while(Result::ok)
+                .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
+                .find(|a| a["id"] == 1)
+                .expect("an answer to set_limit");
+            child.wait().unwrap();
+            let r = &answer["result"];
+            if r["isError"] == true {
+                Err(r["content"][0]["text"].as_str().unwrap().to_string())
+            } else {
+                Ok(r["structuredContent"].clone())
+            }
+        })
+        .await
+        .unwrap()
     }
 }
 
@@ -155,7 +239,8 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(ui(opts(&root, 60))).await.unwrap();
-    let chat = start(&c, &dir.path().join("w")).await;
+    let agent = start(&c, &root, &dir.path().join("w")).await;
+    let chat = agent.chat.clone();
     let nickname = c
         .call_raw("chat.page", json!({"chat": chat, "tail": 1}))
         .await
@@ -165,35 +250,30 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
         .to_string();
 
     // Neutral: at once, no card.
-    let r = agent_sets(&c, &chat, json!({"key": "ui.fontSize", "value": 15}))
+    let r = agent_sets(&agent, json!({"key": "ui.fontSize", "value": 15}))
         .await
         .unwrap();
     assert_eq!(r["limit"]["parts"][0]["value"], 15, "{r}");
     // Refused as the owner's change is: out of its range, or no such limit; nothing asked.
-    let err = agent_sets(&c, &chat, json!({"key": "ui.fontSize", "value": 99}))
+    let err = agent_sets(&agent, json!({"key": "ui.fontSize", "value": 99}))
         .await
         .unwrap_err();
     assert!(err.contains("outside 9–32 px"), "{err}");
-    let err = agent_sets(&c, &chat, json!({"key": "nope.nothing", "value": 1}))
+    let err = agent_sets(&agent, json!({"key": "nope.nothing", "value": 1}))
         .await
         .unwrap_err();
     assert!(err.contains("There is no limit"), "{err}");
 
     // Protective, made tighter (fewer waiting replies): at once, no card.
-    let r = agent_sets(
-        &c,
-        &chat,
-        json!({"key": "agents.waitingReplies", "value": 2}),
-    )
-    .await
-    .unwrap();
+    let r = agent_sets(&agent, json!({"key": "agents.waitingReplies", "value": 2}))
+        .await
+        .unwrap();
     assert_eq!(r["limit"]["parts"][0]["value"], 2, "{r}");
 
     // Protective, made looser: a card with its warning line; nothing changes until it is
     // answered.
     let asked = tokio::spawn(agent_sets(
-        &c,
-        &chat,
+        &agent,
         json!({"key": "agents.messagesPerHour", "value": 100}),
     ));
     let (k, state) = card(&c, &chat).await;
@@ -236,8 +316,7 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
 
     // Security, denied: refused, and nothing is written.
     let asked = tokio::spawn(agent_sets(
-        &c,
-        &chat,
+        &agent,
         json!({"key": "crash.send", "choice": "always"}),
     ));
     let (g, _) = card(&c, &chat).await;
@@ -303,10 +382,10 @@ async fn an_agents_change_no_one_answers_in_time_is_refused_and_writes_nothing()
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(ui(opts(&root, 1))).await.unwrap();
-    let chat = start(&c, &dir.path().join("w")).await;
+    let agent = start(&c, &root, &dir.path().join("w")).await;
+    let chat = agent.chat.clone();
     let asked = tokio::spawn(agent_sets(
-        &c,
-        &chat,
+        &agent,
         json!({"key": "jobs.dailyTokens", "value": 40_000_000}),
     ));
     card(&c, &chat).await;

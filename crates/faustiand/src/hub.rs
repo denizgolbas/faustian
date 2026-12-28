@@ -5303,16 +5303,6 @@ impl Handler for Hub {
             }
             "test.emit" if self.test_ops => self.test_emit(&args),
             "test.limit" if self.test_ops => self.test_limit(&args),
-            // An agent's `set_limit` as chat `chat`'s agent calls it (MCP's tool comes with g19yb1).
-            "test.agentLimit" if self.test_ops => {
-                let (me, conn, id) = (self.arc(), conn.clone(), call.id);
-                tokio::spawn(async move {
-                    let chat = args.get("chat").and_then(Value::as_str).unwrap_or("");
-                    let r = team_ops::ask::settle(me.team_set_limit(chat, &args)).await;
-                    conn.reply(id, r.map_err(|n| refused(ErrorCode::Refused, n)));
-                });
-                return;
-            }
             "test.renewals" if self.test_ops => {
                 let all = self.renewals.lock().unwrap();
                 let rows: Map<String, Value> =
