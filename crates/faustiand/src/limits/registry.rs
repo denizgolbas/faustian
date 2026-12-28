@@ -277,7 +277,7 @@ pub const ROWS: &[Row] = &[
     ),
     row("ui.maxPanes", N, &[num(Some(6), 1, Some(64), "panes")]),
     row("ui.windows", N, &[num(Some(8), 1, Some(32), "windows")]),
-    row("ui.fontSize", N, &[num(Some(13), 9, Some(32), "pt")]),
+    row("ui.fontSize", N, &[num(Some(13), 9, Some(32), "px")]),
     row("ui.popupCards", N, &[num(Some(24), 4, Some(100), "cards")]),
     row("chat.dropMax", N, &[num(Some(50), 1, Some(500), "MB")]),
     row(
@@ -678,7 +678,7 @@ mod tests {
             "KB",
             "MB",
             "GB",
-            "pt",
+            "px",
             "s",
             "min",
             "h",
