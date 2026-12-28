@@ -442,7 +442,8 @@ impl Server {
         let protocol = match negotiate(&hello) {
             Ok(p) if hello.role != Role::Window => p.min(opts.protocol),
             Ok(_) => {
-                let why = "This data is managed by Faustian 3";
+                // What its user should do, in plain words (nothing of the data: no path, no account).
+                let why = "This data is now managed by Faustian 3: close this window and open Faustian 3 instead.";
                 return bye_raw(&mut w, framing, ErrorCode::V3Owns, why).await;
             }
             Err(code) => {
