@@ -22,7 +22,44 @@
   // resized (`nudge_islands`), and the rail stayed as it was (seen locally too).
   const narrowRail = window.matchMedia ? window.matchMedia('(max-width: 959.98px)') : null;
   const narrow = () => window.innerWidth <= 959.98;
-  const narrowBody = () => { if (document.body) { document.body.classList.toggle('fa-narrowrail', narrow()); } };
+  /**
+   * The body's class for the rail set (`change`), and the agents' grid laid out anew, as macOS
+   * 15's WebKit needs where it changed: it restyles the grid's children but keeps the grid's own
+   * columns as they were (the rail stayed 56 px in a window widened past 960 px, and with its
+   * search in use; hidden, shown, minimized or behind another window, CI's macOS 15; macOS 26's
+   * WebKit is right). Taken out of the layout and put back in the same task, before any paint:
+   * the element with the keyboard in it has it back, and every list in it keeps its scroll, read
+   * before the class changes (macOS 15 lays the page out with the new class first, at its top).
+   * (`regridding`: the search's blur that may come meanwhile is not the user's.)
+   */
+  let regridding = false;
+  const regrid = (change) => {
+    const grids = [...document.querySelectorAll('#root .ajanlar.ajan')];
+    const a = document.activeElement;
+    const inside = a && grids.some((g) => g.contains(a)) ? a : null;
+    const scrolled = [];
+    for (const g of grids) { for (const e of g.querySelectorAll('*')) { if (e.scrollTop || e.scrollLeft) { scrolled.push([e, e.scrollTop, e.scrollLeft]); } } }
+    change();
+    if (!grids.length) { return; }
+    regridding = true;
+    try {
+      for (const g of grids) {
+        const was = g.style.display;
+        g.style.display = 'none';
+        void g.offsetWidth;
+        g.style.display = was;
+      }
+      void grids[0].offsetWidth;
+      for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; }
+      if (inside && inside.isConnected && document.activeElement !== inside) { inside.focus({ preventScroll: true }); }
+    } finally { regridding = false; }
+  };
+  /** The body's class for the rail set, and the grid laid out anew only where it changed. */
+  const bodyClass = (name, on) => {
+    if (!document.body || document.body.classList.contains(name) === on) { return; }
+    regrid(() => document.body.classList.toggle(name, on));
+  };
+  const narrowBody = () => bodyClass('fa-narrowrail', narrow());
   const narrowAgain = () => { if (document.body && document.body.classList.contains('fa-narrowrail') !== narrow()) { narrowBody(); redraw(); } };
   if (narrowRail) { narrowRail.addEventListener('change', narrowAgain); }
   window.addEventListener('resize', narrowAgain);
@@ -514,7 +551,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // the rail says so itself (`fa-wide`), and the body for the grid around it (`fa-railwide`).
     // The search in use is also the one with the keyboard (`document.activeElement`) and one just
     // pressed: a window without the system's focus (Windows) gives the page no focus event.
-    const wide = (on) => { col.classList.toggle('fa-wide', on); document.body.classList.toggle('fa-railwide', on); };
+    const wide = (on) => { col.classList.toggle('fa-wide', on); bodyClass('fa-railwide', on); };
     narrowBody();
     drawnRows = new Set([...document.querySelectorAll('#root .ajan .inbox > .list > .it')].map((x) => x.faRow));
     const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
@@ -530,7 +567,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     input.value = inboxQuery;
     input.addEventListener('focus', () => wide(true));
     input.addEventListener('pointerdown', () => wide(true));
-    input.addEventListener('blur', () => { if (!inboxQuery.trim() && !rowMenu) { wide(false); } });
+    input.addEventListener('blur', () => { if (!regridding && !inboxQuery.trim() && !rowMenu) { wide(false); } });
     input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
     search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
     top.append(search);
