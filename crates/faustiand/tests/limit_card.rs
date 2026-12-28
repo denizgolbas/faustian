@@ -218,6 +218,21 @@ async fn changed_lines(c: &HubClient, chat: &str) -> Vec<Value> {
         .collect()
 }
 
+/// The `limit_refused_for_agent` lines of `chat`: its text and args, oldest first.
+async fn refused_lines(c: &HubClient, chat: &str) -> Vec<(String, Value)> {
+    let p = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "notice" && i["code"] == "limit_refused_for_agent")
+        .map(|i| (i["text"].as_str().unwrap().to_string(), i["args"].clone()))
+        .collect()
+}
+
 /// The last `set_limit` card's item in `chat`, whatever its state.
 async fn last_card(c: &HubClient, chat: &str) -> Value {
     let p = c
@@ -410,8 +425,8 @@ async fn an_agents_change_no_one_answers_in_time_is_refused_and_writes_nothing()
 }
 
 /// Plan/18 §2 "ajan için kapatılamaz": an agent that would turn off git.pushNeedsApproval or
-/// docker.destroyNeedsApproval is refused at once, with the reason, and the owner is not asked;
-/// turning it on again (tighter) it may.
+/// docker.destroyNeedsApproval is refused at once, with the reason, and the owner is not asked
+/// but sees it, a line in the agent's chat; turning it on again (tighter) it may.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_cannot_turn_off_what_only_the_owner_does_and_may_turn_it_on() {
     let dir = scratch();
@@ -445,6 +460,25 @@ async fn an_agent_cannot_turn_off_what_only_the_owner_does_and_may_turn_it_on() 
     );
     assert_eq!(lines(&c).await, Vec::<Value>::new());
     assert_eq!(changed_lines(&c, &chat).await, Vec::<Value>::new());
+    // The user sees each refusal: a line in the agent's chat.
+    let refused = |key: &str| {
+        (
+            format!(
+                "This chat's agent wanted to change {key} from on to off: refused, an agent \
+                 cannot loosen it; only you do, in the settings or the CLI."
+            ),
+            json!({"key": key, "class": "security", "old": "on", "wanted": "off",
+                "oldParts": [{"unit": "on"}], "wantedParts": [{"unit": "off"}],
+                "reason": "agent_cannot_loosen"}),
+        )
+    };
+    assert_eq!(
+        refused_lines(&c, &chat).await,
+        [
+            refused("git.pushNeedsApproval"),
+            refused("docker.destroyNeedsApproval")
+        ]
+    );
 
     // The owner turns it off; the agent turns it on again, at once.
     c.call_raw(

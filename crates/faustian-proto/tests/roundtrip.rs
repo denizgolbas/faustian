@@ -1111,6 +1111,18 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             &serde_json::json!("px")
         )
     );
+    // An agent's change refused at once, a row only the user loosens: the line says why.
+    let refused: faustian_proto::generated::types::NoticeItem =
+        serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-r",
+            "text": "This chat's agent wanted to change git.pushNeedsApproval from on to off: refused.",
+            "code": "limit_refused_for_agent", "args": {"key": "git.pushNeedsApproval",
+            "class": "security", "old": "on", "wanted": "off", "oldParts": [{"unit": "on"}],
+            "wantedParts": [{"unit": "off"}], "reason": "agent_cannot_loosen"}}))
+        .unwrap();
+    assert_eq!(
+        refused.args.unwrap()["reason"],
+        serde_json::json!("agent_cannot_loosen")
+    );
     // A turn out of balance: the agent's words, the message again and the free model it lists.
     let balance: faustian_proto::generated::types::BalanceItem =
         serde_json::from_value(serde_json::json!({"kind": "balance", "id": "i-b",
