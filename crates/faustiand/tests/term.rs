@@ -428,6 +428,7 @@ async fn only_the_app_reaches_terminals() {
             ("term.list", json!({})),
             ("term.input", json!({"term": "t1", "data": "x"})),
             ("term.rerun", json!({"term": "t1"})),
+            ("term.rename", json!({"term": "t1", "title": "x"})),
         ] {
             match c.call_raw(op, args).await {
                 Err(LinkError::Hub { code, .. }) => {
@@ -594,6 +595,154 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     })
     .await
     .expect("the hub stops when idle once its terminal ended");
+}
+
+/// The rows of the next `term.list` event on `events` (events.subscribe): each terminal's id,
+/// title and whether its program ended.
+async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            match events.next().await.expect("the stream goes on") {
+                StreamItem::Event(ev) if ev.event == "term.list" => {
+                    return ev.data["terms"]
+                        .as_array()
+                        .expect("terms")
+                        .iter()
+                        .map(|r| {
+                            (
+                                r["term"].as_str().unwrap().to_string(),
+                                r["title"].as_str().unwrap().to_string(),
+                                r.get("exit").is_some(),
+                            )
+                        })
+                        .collect();
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("term.list in time")
+}
+
+/// `term.rename` gives a tab another name, without the spaces around it: `term.list` has it
+/// from then on (a window opened again shows it) and `term.rerun` keeps it; an empty name gives
+/// back the one it was opened with. A line break or another control character is refused, as an
+/// unknown terminal is. Every window of the app hears of each change (`term.list` on
+/// events.subscribe: opened, renamed, ended, started again, closed); a connection that is not
+/// the app's, subscribed to every event, hears of none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let _hub = HubGuard(root.clone());
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let window = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let outsider = HubClient::connect(opts(&root, Role::Client)).await.unwrap();
+    let mut only = Map::new();
+    only.insert("kinds".into(), json!(["term.list"]));
+    let (_, mut lists) = window.subscribe(Subscription::events(only)).await.unwrap();
+    let (_, mut all) = outsider
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+
+    let term = app.call_raw("term.open", open_args(&home)).await.unwrap()["term"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let row = |title: &str, ended: bool| vec![(term.clone(), title.to_string(), ended)];
+    assert_eq!(next_list(&mut lists).await, row("probe", false), "opened");
+
+    let renamed = app
+        .call_raw(
+            "term.rename",
+            json!({"term": term, "title": "  derleme 1  "}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed, json!({"term": term, "title": "derleme 1"}));
+    assert_eq!(
+        next_list(&mut lists).await,
+        row("derleme 1", false),
+        "renamed"
+    );
+    // A window opened again has it.
+    let again = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let list = again.call_raw("term.list", json!({})).await.unwrap();
+    assert_eq!(list["terms"][0]["title"], "derleme 1", "{list}");
+    again.close().await;
+
+    let code = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub { code, .. }) => code,
+        other => panic!("{other:?}"),
+    };
+    for bad in ["a\nb", "a\rb", "x\u{1b}[31m", "\u{7}", "a\u{85}b"] {
+        let r = app
+            .call_raw("term.rename", json!({"term": term, "title": bad}))
+            .await;
+        assert_eq!(code(r), Some(ErrorCode::BadArgs), "{bad:?}");
+    }
+    let long = "x".repeat(201);
+    let r = app
+        .call_raw("term.rename", json!({"term": term, "title": long}))
+        .await;
+    assert_eq!(code(r), Some(ErrorCode::BadArgs), "201 characters");
+    let r = app
+        .call_raw("term.rename", json!({"term": "t99", "title": "x"}))
+        .await;
+    assert_eq!(code(r), Some(ErrorCode::NotFound));
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
+    assert_eq!(list["terms"][0]["title"], "derleme 1", "refused: as it was");
+
+    // Its program ends, it runs again: the name stays.
+    app.call_raw("term.input", json!({"term": term, "data": "quit\r"}))
+        .await
+        .unwrap();
+    assert_eq!(next_list(&mut lists).await, row("derleme 1", true), "ended");
+    app.call_raw("term.rerun", json!({"term": term}))
+        .await
+        .unwrap();
+    assert_eq!(
+        next_list(&mut lists).await,
+        row("derleme 1", false),
+        "again"
+    );
+
+    // Empty: the name it was opened with.
+    let back = app
+        .call_raw("term.rename", json!({"term": term, "title": " "}))
+        .await
+        .unwrap();
+    assert_eq!(back["title"], "probe");
+    assert_eq!(
+        next_list(&mut lists).await,
+        row("probe", false),
+        "named back"
+    );
+    app.call_raw("term.close", json!({"term": term}))
+        .await
+        .unwrap();
+    assert_eq!(next_list(&mut lists).await, vec![], "closed");
+
+    // The outsider heard of none of it: every event went to every subscriber at once, the
+    // window has had its last, so the outsider's would have come by now.
+    let heard = tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            match all.next().await {
+                Some(StreamItem::Event(ev)) if ev.event.starts_with("term.") => return ev,
+                Some(_) => {}
+                None => std::future::pending::<()>().await,
+            }
+        }
+    })
+    .await;
+    assert!(heard.is_err(), "not the app's, yet told: {heard:?}");
+    outsider.close().await;
+    window.close().await;
+    stop(app, &root).await;
 }
 
 /// A terminal whose program ended starts it again (`term.rerun`): the same program in the

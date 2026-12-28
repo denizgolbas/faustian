@@ -129,6 +129,7 @@
     { "t": "term.close", "dir": "p2h", "body": "TermClose", "description": "The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first." },
     { "t": "term.ask", "dir": "h2p", "body": "TermAsk", "description": "A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it." },
     { "t": "term.new", "dir": "p2h", "body": "Empty", "description": "The user asked for a new terminal (\"+\", Ctrl+Shift+`): the drawer opens one and shows it." },
+    { "t": "term.rename", "dir": "p2h", "body": "TermRename", "description": "The user named a tab (its Rename: a double click, F2, or its menu): the hub's term.rename, and every window's tabs follow (term.list on events.subscribe). An empty title gives back the name it was opened with." },
     { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.type", "dir": "h2p", "req": true, "body": "TestType", "replyBody": "Any" },
@@ -636,6 +637,14 @@
       "properties": {
         "term": { "type": "string", "maxLength": 64 },
         "sure": { "type": "boolean", "description": "The user said yes to term.ask: closed even while a program runs." }
+      }
+    },
+    "TermRename": {
+      "type": "object",
+      "required": ["term", "title"],
+      "properties": {
+        "term": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 200, "description": "The new name; empty for the one it was opened with." }
       }
     },
     "TermAsk": {

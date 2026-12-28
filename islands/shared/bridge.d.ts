@@ -346,6 +346,11 @@ export interface TermClose {
   /** The user said yes to term.ask: closed even while a program runs. */
   sure?: boolean;
 }
+export interface TermRename {
+  term: string;
+  /** The new name; empty for the one it was opened with. */
+  title: string;
+}
 export interface TermAsk {
   term: string;
   /** The program in the terminal's foreground (the hub's term.list program). */
@@ -432,6 +437,7 @@ export interface PageToHost {
   "term.pick": TermPick;
   "term.close": TermClose;
   "term.new": Empty;
+  "term.rename": TermRename;
   "test.event": Any;
 }
 

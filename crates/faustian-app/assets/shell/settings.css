@@ -46,7 +46,7 @@ body .ajanlar.ajan.fa-sxpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-sx-pick select:disabled { opacity: .5; }
 .fa-sx-pick .quiet { display: block; margin-top: 4px; }
 .fa-sx-models .fa-sx-said, .fa-sx-models .fa-sx-err { margin-top: 6px; }
-.fa-sx-start { border-bottom: 0; }
+.fa-sx-create { border-bottom: 0; }
 .fa-sx-row { display: flex; align-items: center; gap: 12px; }
 .fa-sx-row .fa-sx-optt { flex: 1; }
 .fa-sx-now { font-size: 12px; color: var(--tx2); }

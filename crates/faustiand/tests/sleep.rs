@@ -149,6 +149,8 @@ async fn an_idle_chat_sleeps_and_its_next_message_wakes_it_with_its_session() {
     .await;
     until("its agent ends", async || !pid_alive(agent)).await;
     assert_eq!(row(&c, &chat).await["state"], "idle");
+    // Its page says so too (v2's "☾ Uyuyor" mark in the chat's header).
+    assert_eq!(page(&c, &chat).await["meta"]["sleeping"], true);
 
     // Its next message wakes it: a new agent takes its session up.
     c.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
@@ -160,6 +162,7 @@ async fn an_idle_chat_sleeps_and_its_next_message_wakes_it_with_its_session() {
         "session/load took the session up"
     );
     assert_eq!(row(&c, &chat).await["sleeping"], false);
+    assert!(page(&c, &chat).await["meta"].get("sleeping").is_none());
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 

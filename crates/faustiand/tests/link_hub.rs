@@ -829,24 +829,38 @@ async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
     .expect("the hub stops");
     // sleep-ok: negative check: the hub used to end 100 ms after its answer was queued; reading only later shows it waits for the answer to be written
     tokio::time::sleep(Duration::from_millis(500)).await;
+    // Read as fast as a client can: the bytes as they come, only the answer's line decoded (the
+    // hub waits for its answer a bounded time, which decoding the heap one message at a time in
+    // a debug build, on a loaded machine, could outlast).
     let mut answered = None;
+    let wanted = format!("\"id\":{}", HEAP + 1);
+    // Nothing came after the welcome before the calls were sent: the read starts afresh.
+    let mut rest: Vec<u8> = Vec::new();
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            while let Some(m) = dec.next_msg() {
-                if let Ok(Msg::Result(res)) = m
-                    && res.id == HEAP + 1
-                {
-                    answered = Some(res);
-                }
-            }
-            if answered.is_some() {
-                break;
-            }
             let n = r.read(&mut buf).await.unwrap_or(0);
             if n == 0 {
                 break;
             }
-            dec.push(&buf[..n]);
+            rest.extend_from_slice(&buf[..n]);
+            let mut from = 0;
+            while let Some(end) = rest[from..].iter().position(|&b| b == b'\n') {
+                let one = &rest[from..from + end + 1];
+                if one.windows(wanted.len()).any(|w| w == wanted.as_bytes()) {
+                    let mut d = NdjsonDecoder::new();
+                    d.push(one);
+                    if let Some(Ok(Msg::Result(res))) = d.next_msg()
+                        && res.id == HEAP + 1
+                    {
+                        answered = Some(res);
+                    }
+                }
+                from += end + 1;
+            }
+            rest.drain(..from);
+            if answered.is_some() {
+                break;
+            }
         }
     })
     .await

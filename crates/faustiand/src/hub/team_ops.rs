@@ -856,6 +856,21 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let me = caller(&self.chats.lock().unwrap(), token).ok_or_else(team_off)?;
+        // The token still opens its chat (the HTTP endpoint asks so at each request it answers
+        // itself, `mcp::still_open`); nothing else, nothing said.
+        if op == "team.check" {
+            return Ok(Answer::Now(json!({})));
+        }
+        // What a chat's token may do: v2's table ([`crate::mcp::agent_may`]), here as there.
+        if let Some(row) = crate::mcp::table_op(op)
+            && let Some(why) = crate::mcp::agent_refusal(row)
+        {
+            return Err(Notice::new(
+                "team_not_allowed",
+                json!({"op": row.name, "grant": row.grant}),
+                why,
+            ));
+        }
         // The arguments as the op's tool and the op table have them, as v2's hub checked them.
         if let Some(why) = crate::mcp::bad_args(op, args) {
             return Err(Notice::new("team_bad_args", json!({"op": op}), why));

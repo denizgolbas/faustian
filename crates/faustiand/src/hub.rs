@@ -1492,13 +1492,20 @@ impl Hub {
             conns: Mutex::new(HashMap::new()),
             events: Mutex::new(crate::events::Events::new(epoch)),
             terms: {
-                let me = me.clone();
+                let (me, me_too) = (me.clone(), me.clone());
                 crate::term::Terms::new(
                     faustian_agent::program_path(),
                     faustian_link::discover::home_from_env(),
                     Arc::new(move || {
                         if let Some(hub) = me.upgrade() {
                             hub.poke();
+                        }
+                    }),
+                    // The app's windows get the list (`term.list` on events.subscribe).
+                    Arc::new(move || {
+                        if let Some(hub) = me_too.upgrade() {
+                            let rows = hub.terms.rows();
+                            hub.events.lock().unwrap().terms(rows);
                         }
                     }),
                 )
@@ -3740,6 +3747,8 @@ impl Hub {
         cancel_perms(e);
         let agent = e.session.agent.take();
         let s = &mut e.session;
+        // Its token goes with its agent: the next session gets a new one.
+        s.team_token = None;
         s.closes += 1;
         s.busy = false;
         // What still waits is kept, held: it was the user's, and goes when they say.
@@ -3760,7 +3769,7 @@ impl Hub {
         e.chat.commands.clear();
         e.chat.can_steer = false;
         e.chat.set_state("idle");
-        e.chat.asleep = true;
+        e.chat.fall_asleep();
         e.chat.closed = true;
         e.chat.keep();
         let key = e.chat.key.clone();

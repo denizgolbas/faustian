@@ -21,7 +21,10 @@
 //!   `term.new` for a new terminal ("+", ⌃⇧`) and `term.close {term}` for a tab's ×, which
 //!   closes the terminal in the hub; while another program than the terminal's own runs in it
 //!   (term.list `busy`, or where the hub does not say), `term.ask` asks first. The tabs are
-//!   the hub's list, so a window opened again has them back.
+//!   the hub's list, so a window opened again has them back. A tab is renamed with
+//!   `term.rename {term, title}` (the hub's, an empty title its first name again); every
+//!   window's tabs follow the hub's `term.list` event ([`term_lists`]), a rename in another
+//!   window or a terminal it opened or closed.
 //! - Files dropped on the drawer ([`PageIn::Dropped`]; macOS and Linux, where the host gives
 //!   the window their paths): their paths are typed into the shown terminal, quoted as its
 //!   program reads them ([`typed_paths`]), as v2's terminal (VS Code's) does. Never Enter: the
@@ -490,6 +493,13 @@ fn subscription(term: &str) -> Subscription {
     }
 }
 
+/// `events.subscribe` for the hub's `term.list` only: its terminals, each time they change.
+fn term_lists() -> Subscription {
+    let mut args = Map::new();
+    args.insert("kinds".into(), json!(["term.list"]));
+    Subscription::events(args)
+}
+
 async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
     match events {
         Some(s) => s.next().await,
@@ -572,6 +582,8 @@ pub async fn run(
     // "Giriş yap" asked before the page was ready.
     let mut asked: Option<String> = None;
     let send = |envs: Vec<Envelope>| envs.into_iter().all(|e| post.send(e).is_ok());
+    // The tabs follow the hub's list, whichever window changed it.
+    let mut lists = app.hub().subscribe(term_lists()).await.ok().map(|(_, s)| s);
     loop {
         let mut show: Option<Show> = None;
         tokio::select! {
@@ -650,6 +662,18 @@ pub async fn run(
                             }
                         }
                         "term.new" => show = Some(Show::New),
+                        "term.rename" => {
+                            if let (Some(t), Some(title)) = (b["term"].as_str(), b["title"].as_str()) {
+                                let args = json!({ "term": t, "title": title });
+                                let _ = app.hub().call_raw("term.rename", args).await;
+                                // The names the hub has now, refused or not.
+                                if let Some(tabs) = tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+                                    && !send(vec![tabs])
+                                {
+                                    break;
+                                }
+                            }
+                        }
                         "term.close" => {
                             if let Some(t) = b["term"].as_str() {
                                 if b["sure"] != true {
@@ -685,6 +709,21 @@ pub async fn run(
                     }
                 }
                 None => break,
+            },
+            Some(item) = next(&mut lists) => match item {
+                StreamItem::Event(ev) if ev.event == "term.list" => {
+                    let list = json!({ "terms": ev.data.get("terms").cloned().unwrap_or_default() });
+                    if let Some((t, title)) = term.as_mut()
+                        && let Some(now) = title_of(&list, t)
+                    {
+                        *title = now;
+                    }
+                    if ready && !send(vec![tabs(&list, term.as_ref().map(|t| t.0.as_str()))]) {
+                        break;
+                    }
+                }
+                StreamItem::End(_) => lists = None,
+                _ => {}
             },
             Some(item) = next(&mut events) => {
                 let title = term.as_ref().map(|t| t.1.as_str()).unwrap_or_default();

@@ -3567,6 +3567,23 @@ pub struct TermRerunData {
     pub again: Option<bool>,
 }
 
+/// `term.rename` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermRenameArgs {
+    /// The terminal, as term.open gave it.
+    pub term: String,
+    /// The new name; empty for the one it was opened with.
+    pub title: String,
+}
+
+/// `term.rename` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermRenameData {
+    pub term: String,
+    /// The name its tab has now.
+    pub title: String,
+}
+
 /// How the CLI reaches an op (plan/12 §6 `cli` block).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cli {
@@ -3688,7 +3705,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change, and to the app's own connection (role ui) only, term.list {terms} (term.list's answer) when a terminal is opened, renamed, started again or closed, or its program ends. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
@@ -7503,6 +7520,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "cols", kind: "integer", required: false, cli: false, description: "" },
             ArgInfo { name: "rows", kind: "integer", required: false, cli: false, description: "" },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "term.rename",
+        area: "term",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"),
+        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe). A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+        args: &[
+            ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
+            ArgInfo { name: "title", kind: "string", required: true, cli: false, description: "The new name; empty for the one it was opened with." },
         ],
         has_data: true,
     },

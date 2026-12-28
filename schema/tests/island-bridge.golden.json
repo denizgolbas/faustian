@@ -545,6 +545,12 @@
         "sure": true
       }
     },
+    "term.rename": {
+      "b": {
+        "term": "t2",
+        "title": "derleme"
+      }
+    },
     "term.ask": {
       "b": {
         "term": "t2",

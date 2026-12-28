@@ -75,6 +75,11 @@
       "exit": 10
     },
     {
+      "code": "V3_OWNS",
+      "word": "v3-owns",
+      "exit": 10
+    },
+    {
       "code": "CONFLICT",
       "word": "conflict",
       "exit": 11
@@ -445,7 +450,7 @@
           "events"
         ]
       },
-      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+      "description": "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change, and to the app's own connection (role ui) only, term.list {terms} (term.list's answer) when a terminal is opened, renamed, started again or closed, or its program ends. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
       "args": {
         "type": "object",
         "properties": {
@@ -495,7 +500,8 @@
       "events": [
         "chat.list",
         "chat.gone",
-        "accounts.changed"
+        "accounts.changed",
+        "term.list"
       ]
     },
     {
@@ -8062,6 +8068,53 @@
         },
         "required": [
           "term"
+        ]
+      }
+    },
+    {
+      "area": "term",
+      "name": "term.rename",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"
+      },
+      "description": "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe). A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The terminal, as term.open gave it."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The new name; empty for the one it was opened with."
+          }
+        },
+        "required": [
+          "term",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "The name its tab has now."
+          }
+        },
+        "required": [
+          "term",
+          "title"
         ]
       }
     }

@@ -309,6 +309,8 @@ impl Hub {
         let idle_min = (now - e.chat.last_activity as i64) / 60_000;
         let agent = e.session.agent.take();
         let s = &mut e.session;
+        // Its token goes with its agent: the next session gets a new one.
+        s.team_token = None;
         s.busy = false;
         if let Some(sid) = s.session_id.take() {
             s.saved_session = Some(sid.0);
@@ -323,7 +325,7 @@ impl Hub {
         e.chat.commands.clear();
         e.chat.can_steer = false;
         e.chat.set_state("idle");
-        e.chat.asleep = true;
+        e.chat.fall_asleep();
         e.chat.keep();
         self.events.lock().unwrap().list(Self::summaries(&chats));
         drop(chats);

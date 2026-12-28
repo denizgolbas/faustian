@@ -1622,6 +1622,20 @@ impl ShellPane {
                 out.push(self.call("reach.set", json!({ "mayStart": on }), Waiting::ReachSet));
                 out
             }
+            Ask::ReachMayCreate(on) => {
+                if self.shell.settings.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.busy = Some(json!({ "mayCreateProjects": on }));
+                self.shell.settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "reach.set",
+                    json!({ "mayCreateProjects": on }),
+                    Waiting::ReachSet,
+                ));
+                out
+            }
             Ask::AccountModel(id, model) => {
                 if self.shell.settings.busy.is_some() {
                     return vec![];
@@ -2548,6 +2562,7 @@ impl ShellPane {
                             now["reach"] = v["reach"].clone();
                             now["always"] = v["always"].clone();
                             now["mayStart"] = v["mayStart"].clone();
+                            now["mayCreateProjects"] = v["mayCreateProjects"].clone();
                         }
                         self.state().into_iter().collect()
                     }

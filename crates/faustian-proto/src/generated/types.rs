@@ -267,6 +267,8 @@ pub enum ErrorCode {
     NoWindow,
     #[serde(rename = "PROTOCOL")]
     Protocol,
+    #[serde(rename = "V3_OWNS")]
+    V3Owns,
     #[serde(rename = "CONFLICT")]
     Conflict,
     #[serde(rename = "LIMIT")]
@@ -311,6 +313,7 @@ impl ErrorCode {
             ErrorCode::Offline => "OFFLINE",
             ErrorCode::NoWindow => "NO_WINDOW",
             ErrorCode::Protocol => "PROTOCOL",
+            ErrorCode::V3Owns => "V3_OWNS",
             ErrorCode::Conflict => "CONFLICT",
             ErrorCode::Limit => "LIMIT",
             ErrorCode::Auth => "AUTH",
@@ -1034,6 +1037,7 @@ pub struct ChatMeta {
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
+    /// Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
@@ -1304,6 +1308,13 @@ impl ReachChangedReach {
             ReachChangedReach::Unknown => "",
         }
     }
+}
+
+/// Event `term.list`.
+/// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermList {
+    pub terms: Vec<TermInfo>,
 }
 
 /// Event `term.output`.
@@ -2404,6 +2415,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("projects.changed", "ProjectsChanged"),
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
+    ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
     ("term.exit", "TermExit"),
