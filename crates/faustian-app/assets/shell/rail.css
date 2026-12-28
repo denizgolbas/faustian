@@ -9,7 +9,7 @@
    beside it, so nothing of the rail can be drawn over them. The page says so on the body
    (`fa-railwide`, ajanlar.js), not by `:has(.inbox.fa-wide)`: the CI's macOS WebKit did not
    match that again once the class went, and the rail stayed 240 px wide with no words.
-   Under 960 px is the body's `fa-narrowrail` too (ajanlar.js, from `matchMedia`), not a media
+   Under 960 px is the body's `fa-narrowrail` too (ajanlar.js, from `innerWidth` on `resize` and the query's `change`), not a media
    query here: in the CI's hidden macOS window (macOS 15), resized from 1024 to 900 px, the
    page's grid kept the 240 px of the 1120 px query while `matchMedia` and `innerWidth` had
    900 px, every query here matching and this rule the most specific; a new style sheet, a

@@ -16,10 +16,16 @@
   // The body says so (`fa-narrowrail`) for rail.css, which has no media query for it: in the
   // CI's hidden macOS window the page's grid kept a wider query's columns after a resize, while
   // `matchMedia` had the new width.
+  // Narrow is read from `innerWidth`, not from the query's `matches`: a page not on screen has
+  // its new width at once but the query's answer, and its `change`, only with a rendering
+  // update, which it does not get until something comes to it; the window tells it it was
+  // resized (`nudge_islands`), and the rail stayed as it was (seen locally too).
   const narrowRail = window.matchMedia ? window.matchMedia('(max-width: 959.98px)') : null;
-  const narrow = () => !!(narrowRail && narrowRail.matches);
+  const narrow = () => window.innerWidth <= 959.98;
   const narrowBody = () => { if (document.body) { document.body.classList.toggle('fa-narrowrail', narrow()); } };
-  if (narrowRail) { narrowRail.addEventListener('change', () => { narrowBody(); redraw(); }); }
+  const narrowAgain = () => { if (document.body && document.body.classList.contains('fa-narrowrail') !== narrow()) { narrowBody(); redraw(); } };
+  if (narrowRail) { narrowRail.addEventListener('change', narrowAgain); }
+  window.addEventListener('resize', narrowAgain);
   narrowBody();
   const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'continueTurn', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
