@@ -473,6 +473,7 @@
         "OFFLINE",
         "NO_WINDOW",
         "PROTOCOL",
+        "V3_OWNS",
         "CONFLICT",
         "LIMIT",
         "AUTH",
@@ -554,6 +555,11 @@
           "word": "protocol",
           "exit": 10,
           "meaning": "client and hub versions cannot talk"
+        },
+        "V3_OWNS": {
+          "word": "v3-owns",
+          "exit": 10,
+          "meaning": "a v2 window met the v3 hub: this data is managed by Faustian 3"
         },
         "CONFLICT": {
           "word": "conflict",

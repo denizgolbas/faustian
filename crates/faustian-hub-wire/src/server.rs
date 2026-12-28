@@ -10,8 +10,9 @@
 //!
 //! - A failed cookie, a first message other than `auth`, or a missing one closes with its own
 //!   `bye UNAUTHENTICATED` (CLI word `unauthenticated`, exit 5; decided for s0dggk).
-//! - A protocol below `MIN_PROTOCOL`, an unknown role, and v2's `window` role (v3's hub serves no
-//!   windows) get `bye PROTOCOL`.
+//! - A protocol below `MIN_PROTOCOL` and an unknown role get `bye PROTOCOL`.
+//! - v2's `window` role gets `bye V3_OWNS` (plan/05-deep §2.6): v3's hub serves no windows, and
+//!   a v2 window that meets it learns that this data is managed by Faustian 3.
 //! - A line or frame over 16 MiB, or more than the pre-auth cap before the handshake is over:
 //!   `bye TOO_LARGE`.
 //! - Over the byte cap for the grace (30 s), or over the hard limit: closed, `TOO_SLOW`. The bye
@@ -441,8 +442,8 @@ impl Server {
         let protocol = match negotiate(&hello) {
             Ok(p) if hello.role != Role::Window => p.min(opts.protocol),
             Ok(_) => {
-                let why = "protocol: v3's hub serves no windows (role window is v2's)";
-                return bye_raw(&mut w, framing, ErrorCode::Protocol, why).await;
+                let why = "This data is managed by Faustian 3";
+                return bye_raw(&mut w, framing, ErrorCode::V3Owns, why).await;
             }
             Err(code) => {
                 let why = format!(

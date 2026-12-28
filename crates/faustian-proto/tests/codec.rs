@@ -426,6 +426,9 @@ fn protocol_agreement() {
     assert_eq!(negotiate(&hello(Some(9))), Ok(PROTOCOL));
     assert_eq!(negotiate(&hello(Some(2))), Err(ErrorCode::Protocol));
     assert_eq!(ErrorCode::Protocol.exit(), 10);
+    // A v2 window meeting the v3 hub (HUB-15): its own code, with PROTOCOL's exit.
+    assert_eq!(ErrorCode::V3Owns.exit(), 10);
+    assert_eq!(ErrorCode::V3Owns.as_str(), "V3_OWNS");
     let welcome = |p| Welcome {
         protocol: p,
         features: vec![],
