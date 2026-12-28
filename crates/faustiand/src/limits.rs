@@ -691,7 +691,7 @@ pub const PART_UNITS: &[&str] = &[
     "kb",
     "mb",
     "gb",
-    "pt",
+    "px",
     "seconds",
     "minutes",
     "hours",
@@ -1268,6 +1268,11 @@ mod tests {
     fn a_value_is_shown_in_its_units_words_or_as_no_limit() {
         assert_eq!(shown(SLEEP_AFTER.key, &[]), "15 min", "the default");
         assert_eq!(shown(SLEEP_AFTER.key, &[30]), "30 min");
+        assert_eq!(
+            shown("ui.fontSize", &[15]),
+            "15 px",
+            "as the settings say it"
+        );
         assert_eq!(shown("crash.send", &[2]), "never");
         assert_eq!(shown(PARALLEL_PER_ACCOUNT.key, &[]), "no limit");
         assert_eq!(

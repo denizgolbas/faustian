@@ -173,7 +173,7 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
     let err = agent_sets(&c, &chat, json!({"key": "ui.fontSize", "value": 99}))
         .await
         .unwrap_err();
-    assert!(err.contains("outside 9–32 pt"), "{err}");
+    assert!(err.contains("outside 9–32 px"), "{err}");
     let err = agent_sets(&c, &chat, json!({"key": "nope.nothing", "value": 1}))
         .await
         .unwrap_err();
@@ -264,8 +264,8 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
     assert_eq!(
         changed_lines(&c, &chat).await,
         [
-            json!({"key": "ui.fontSize", "class": "neutral", "old": "13 pt", "new": "15 pt",
-                "oldParts": [{"n": 13, "unit": "pt"}], "newParts": [{"n": 15, "unit": "pt"}],
+            json!({"key": "ui.fontSize", "class": "neutral", "old": "13 px", "new": "15 px",
+                "oldParts": [{"n": 13, "unit": "px"}], "newParts": [{"n": 15, "unit": "px"}],
                 "approval": "none"}),
             json!({"key": "agents.waitingReplies", "class": "protective",
                 "old": "4 messages", "new": "2 messages",
