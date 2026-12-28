@@ -282,13 +282,6 @@ fn team_words(name: &str, words: &str) -> Value {
 /// sign-in command, `auth` or `setup` ([`crate::hub`]'s team tools), so its words do not name
 /// them.
 fn agents_words(op: &str) -> Option<&'static str> {
-    // v3 refuses past v2's limits for now, where v2 asked the user (moreItems, later).
-    if op == "items.create" {
-        return Some(
-            "Create work items, nested, under an item (a planner's are drafts). More than 50 in \
-             one call, or more than 200 made in a chat, is refused.",
-        );
-    }
     (op == "accounts.list").then_some(
         "The agent accounts set up in Faustian, with each one's group, plan and usage limits \
          (percent used, when the limit resets) where its tool reports them. Its label is its \

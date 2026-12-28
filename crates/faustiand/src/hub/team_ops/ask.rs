@@ -73,6 +73,8 @@ pub(in crate::hub) struct ReachNow {
     hours: HashMap<Pair, Instant>,
     denials: HashMap<Pair, Instant>,
     asks: HashMap<String, Ask>,
+    /// The open cards asking whether an agent may make more work items ([`super::more`]).
+    pub(in crate::hub) more: HashMap<String, super::more::Card>,
 }
 
 impl ReachNow {
@@ -82,6 +84,7 @@ impl ReachNow {
             hours: HashMap::new(),
             denials: HashMap::new(),
             asks: HashMap::new(),
+            more: HashMap::new(),
         }
     }
 
@@ -195,7 +198,7 @@ fn card(from: &str, name: &str, op: &str, args: &Map<String, Value>, to: &Chat) 
 }
 
 /// A card is gone from `chat`: its state is the agent's again.
-fn closed_card(e: &mut super::Entry) {
+pub(super) fn closed_card(e: &mut super::Entry) {
     e.chat.asking = e.chat.asking.saturating_sub(1);
     if e.chat.asking == 0 && e.chat.state == "permission" && e.session.perms.is_empty() {
         e.chat
@@ -463,6 +466,7 @@ impl Hub {
             // Its sender dropped: the waiting call ends now.
             drop(ask.tx);
         }
+        self.cancel_more_cards(chats, key);
     }
 
     /// Chat `key` is deleted: the pairs it is in, allowed for good, go with it (the file and
@@ -514,13 +518,18 @@ impl ReachNow {
     }
 }
 
-/// A chat back from disk: a card open when the hub ended is refused.
+/// A chat back from disk: a card open when the hub ended is refused (a reach card, or one
+/// asking for more work items, [`super::more`]).
 pub(in crate::hub) fn expire_on_load(chat: &mut Chat) {
     let open: Vec<usize> = chat
         .items
         .iter()
         .enumerate()
-        .filter(|(_, i)| i["kind"] == "permission" && i["code"] == CODE && i["state"] == "open")
+        .filter(|(_, i)| {
+            i["kind"] == "permission"
+                && (i["code"] == CODE || i["code"] == super::more::CODE)
+                && i["state"] == "open"
+        })
         .map(|(n, _)| n)
         .collect();
     for n in open {

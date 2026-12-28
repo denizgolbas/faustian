@@ -60,7 +60,8 @@
 //!
 //! - `team.wait` (`wait_reply`), `team.stopTurn` (`stop`), `team.flag` (`set_chat_flag`),
 //!   `team.accounts` (`list_accounts`), `team.option` (`set_chat_option`) and
-//!   `team.createProject` (`create_project`): see [`tools`].
+//!   `team.createProject` (`create_project`): see [`tools`]; `team.createItems`
+//!   (`create_items`) and `team.updateItems` (`update_items`): see [`more`].
 //!
 //! Every op is refused `team_off {}` once the caller's token opens nothing.
 //!
@@ -74,6 +75,7 @@
 
 pub(super) mod ask;
 mod link;
+pub(super) mod more;
 mod tools;
 pub(super) use tools::{option_asks, running};
 
