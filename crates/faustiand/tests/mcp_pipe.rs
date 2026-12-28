@@ -1,0 +1,254 @@
+//! #103 (HUB-07): `faustiand mcp` is a thin pipe to the hub's team socket, and it never hangs
+//! on a hub that does. A hub that takes the connection and says nothing is waited for at most
+//! [`faustiand::mcp::HELLO_WAIT`]; the call is then answered here, as the hub not running, and
+//! what the server answers itself (initialize, an agent's tools/list) does not wait at all. A
+//! call whose connection ends under it is answered so and never sent again.
+
+use faustian_hub_life::Root;
+use faustian_hub_wire::Listener;
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fp")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+/// A token made up for this test (no hub knows it).
+const TOKEN: &str = "made-up-team-token-for-this-test-only";
+
+/// `faustiand mcp` with `env` and `args`: initialize, then `lines` (method and params); the
+/// answers by id, each with when it came (since the start).
+fn run(args: &[&str], env: &[(&str, String)], lines: &[(&str, Value)]) -> Vec<(Value, Duration)> {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_faustiand"));
+    cmd.arg("mcp")
+        .args(args)
+        .env_remove("FAUSTIAN_TEAM_TOKEN")
+        .env_remove("FAUSTIAN_TEAM_ADDRESS")
+        .env_remove("FAUSTIAN_MCP_TOKEN")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let started = Instant::now();
+    let mut child = cmd.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut all = vec![
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "stand-in", "version": "1"}}}),
+    ];
+    for (n, (method, params)) in lines.iter().enumerate() {
+        all.push(json!({"jsonrpc": "2.0", "id": n + 1, "method": method, "params": params}));
+    }
+    for l in &all {
+        writeln!(input, "{l}").unwrap();
+    }
+    drop(input);
+    let out = std::io::BufReader::new(child.stdout.take().unwrap());
+    let answers = out
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|l| serde_json::from_str(&l).ok())
+        .map(|v| (v, started.elapsed()))
+        .collect();
+    child.wait().unwrap();
+    answers
+}
+
+fn text(answer: &Value) -> &str {
+    answer["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or("")
+}
+
+fn list_chats() -> (&'static str, Value) {
+    ("tools/call", json!({"name": "list_chats", "arguments": {}}))
+}
+
+/// A team socket that takes every connection and never says a word (a hung hub), kept open.
+async fn hung(address: &faustian_link::discover::Address) {
+    let mut listener = Listener::bind(address).unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok(io) = listener.accept().await {
+            held.push(io);
+        }
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hub_that_takes_the_connection_and_says_nothing_is_not_waited_for() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("remote")).unwrap();
+    let address = faustiand::team::address(root.path(), &root.address());
+    hung(&address).await;
+    let wait = faustiand::mcp::HELLO_WAIT;
+
+    // An agent: what it answers itself at once, each call within the wait, as the hub not
+    // running.
+    let agent = tokio::task::spawn_blocking({
+        let env = vec![
+            ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+            (
+                "FAUSTIAN_TEAM_ADDRESS",
+                faustiand::team::address_text(&address),
+            ),
+        ];
+        move || {
+            run(
+                &[],
+                &env,
+                &[("tools/list", json!({})), list_chats(), list_chats()],
+            )
+        }
+    });
+    // An outside client: its tools/list asks the hub for its grants, within the wait too.
+    let outside = tokio::task::spawn_blocking({
+        let home = root.path().to_string_lossy().into_owned();
+        move || {
+            run(
+                &["--home", &home],
+                &[("FAUSTIAN_MCP_TOKEN", TOKEN.to_string())],
+                &[("tools/list", json!({})), list_chats()],
+            )
+        }
+    });
+    let limit = Duration::from_secs(30);
+    let agent = tokio::time::timeout(limit, agent)
+        .await
+        .expect("the agent's server answers everything")
+        .unwrap();
+    let outside = tokio::time::timeout(limit, outside)
+        .await
+        .expect("the outside client's server answers everything")
+        .unwrap();
+
+    assert_eq!(agent.len(), 4, "{agent:?}");
+    let (init, at) = &agent[0];
+    assert!(init["result"]["protocolVersion"].is_string(), "{init}");
+    assert!(*at < wait, "initialize waited for the hub: {at:?}");
+    assert!(agent[1].0["result"]["tools"].is_array(), "{}", agent[1].0);
+    assert!(
+        agent[1].1 < wait,
+        "tools/list waited for the hub: {:?}",
+        agent[1].1
+    );
+    for (answer, at) in &agent[2..] {
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        assert!(
+            text(answer).starts_with("Faustian's hub is not reachable"),
+            "{answer}"
+        );
+        assert!(*at < wait * 3, "{at:?}");
+    }
+
+    assert_eq!(outside.len(), 3, "{outside:?}");
+    assert!(
+        outside[1].0["result"]["tools"].is_array(),
+        "{}",
+        outside[1].0
+    );
+    assert_eq!(
+        text(&outside[2].0),
+        faustiand::mcp::OUTSIDE_NOT_RUNNING,
+        "{}",
+        outside[2].0
+    );
+    for (answer, at) in &outside {
+        assert!(*at < wait * 3, "{answer}: {at:?}");
+    }
+}
+
+/// A team socket that takes the token, reads one call and hangs up before it answers; every
+/// later connection is taken too. What came on all of them.
+async fn drops_the_call(address: &faustian_link::discover::Address) -> Arc<Mutex<Vec<String>>> {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut listener = Listener::bind(address).unwrap();
+    let kept = seen.clone();
+    tokio::spawn(async move {
+        let mut first = true;
+        let mut held = Vec::new();
+        while let Ok(io) = listener.accept().await {
+            let (r, mut w) = tokio::io::split(io);
+            let mut r = tokio::io::BufReader::new(r);
+            let mut hello = String::new();
+            if r.read_line(&mut hello).await.unwrap_or(0) == 0 {
+                continue;
+            }
+            w.write_all(b"{\"ok\":true}\n").await.unwrap();
+            if first {
+                first = false;
+                let mut call = String::new();
+                r.read_line(&mut call).await.unwrap();
+                kept.lock().unwrap().push(call);
+                // Hung up under the call.
+                continue;
+            }
+            let kept = kept.clone();
+            held.push(tokio::spawn(async move {
+                let mut line = String::new();
+                while r.read_line(&mut line).await.unwrap_or(0) > 0 {
+                    kept.lock().unwrap().push(std::mem::take(&mut line));
+                }
+                drop(w);
+            }));
+        }
+    });
+    seen
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_whose_connection_ends_under_it_is_never_sent_again() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("remote")).unwrap();
+    let address = faustiand::team::address(root.path(), &root.address());
+    let seen = drops_the_call(&address).await;
+    let sent = (
+        "tools/call",
+        json!({"name": "send_message", "arguments": {"chat": "b", "text": "only once"}}),
+    );
+    let answers = tokio::task::spawn_blocking({
+        let env = vec![
+            ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+            (
+                "FAUSTIAN_TEAM_ADDRESS",
+                faustiand::team::address_text(&address),
+            ),
+        ];
+        move || run(&[], &env, &[sent])
+    });
+    let answers = tokio::time::timeout(Duration::from_secs(30), answers)
+        .await
+        .expect("answered")
+        .unwrap();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    let answer = &answers[1].0;
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
+    assert!(
+        text(answer).starts_with("Faustian's hub is not reachable"),
+        "{answer}"
+    );
+    let calls: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.contains("team.send"))
+        .cloned()
+        .collect();
+    assert_eq!(calls.len(), 1, "sent once: {calls:?}");
+}
