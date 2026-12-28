@@ -1640,6 +1640,79 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
     r.end(steps, "quit");
 }
 
+/// The page's own style changes (v2 sizes the message box as it is typed in, sets its accent on
+/// the root) are not drawn again: chat-compat.js takes out of the layout and puts back only an
+/// element whose style attribute the CSP left unused (macOS 15's WebKit; the bar's icons, a
+/// menu's marks), never the page, the box, the log or what streams into it. So the box keeps its
+/// focus and caret, and the log stays where it was scrolled to.
+#[test]
+fn a_style_the_page_sets_itself_keeps_the_boxs_focus_and_caret_and_the_logs_scroll() {
+    const STOP: &str = "#go[data-act=\"cancel\"]";
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // An element taken out of the layout and put back (its style said `display: none` just
+        // before) that is the page itself, holds the box or the log, or is in the log.
+        r.call(
+            "island.eval",
+            json!({"js": "window.__faOut = []; new MutationObserver((rs) => { for (const m of rs) \
+                if ((m.oldValue || '').includes('display: none')) { const t = m.target; \
+                  const log = document.getElementById('log'), box = document.getElementById('input'); \
+                  if (t === document.documentElement || t === document.body || t.contains(log) \
+                    || t.contains(box) || log.contains(t)) window.__faOut.push(t.tagName + '#' + t.id); } }) \
+              .observe(document.documentElement, { subtree: true, attributes: true, \
+                attributeOldValue: true, attributeFilter: ['style'] }); return true;"}),
+        )?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 40")?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
+        )?;
+        // Scrolled to the middle, then typed in: the box grows (v2's `grow`, its style's height).
+        r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'); \
+                l.scrollTop = Math.floor((l.scrollHeight - l.clientHeight) / 2); \
+                const i = document.getElementById('input'); i.focus(); \
+                i.value = 'one\\ntwo\\nthree'; i.setSelectionRange(4, 4); \
+                i.dispatchEvent(new Event('input')); \
+                window.__faTop = l.scrollTop; return l.scrollTop;"}),
+        )?;
+        // Read in a call of its own: chat-compat.js answers a style change a moment after it.
+        let v = r.call(
+            "island.eval",
+            json!({"js": "const l = document.getElementById('log'), i = document.getElementById('input'); \
+                return JSON.stringify({ out: window.__faOut, focus: document.activeElement === i, \
+                  caret: [i.selectionStart, i.selectionEnd], top: l.scrollTop, was: window.__faTop, \
+                  room: l.scrollHeight - l.clientHeight, height: i.style.height });"}),
+        )?;
+        let seen: Value =
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))?;
+        assert!(
+            seen["room"].as_f64().unwrap_or(0.0) > 100.0,
+            "a log to scroll: {seen}"
+        );
+        assert_ne!(seen["height"], "", "the box was sized: {seen}");
+        assert_eq!(
+            seen["out"],
+            json!([]),
+            "neither the page, the box nor the log taken out of the layout: {seen}"
+        );
+        assert_eq!(seen["focus"], true, "{seen}");
+        assert_eq!(seen["caret"], json!([4, 4]), "{seen}");
+        assert_eq!(
+            seen["top"], seen["was"],
+            "the log stays where it was: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A recorded subagent turn (the stand-in plays `tests/fixtures/streams/subagent-turn.json` of
 /// faustiand): its box says its whole title and its tags, its type and how many tools it used;
 /// while it runs its state, the bar's dot and count are green and the subagent list draws it
