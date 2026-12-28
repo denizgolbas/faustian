@@ -1591,3 +1591,55 @@ fn term_ops_are_the_apps_alone_and_typed() {
         "a name of at most 64"
     );
 }
+
+/// HUB-31: the MCP clients outside Faustian are the app's to connect, change and remove (grant
+/// `ui`, no agent, no MCP tool), and a new one's token is in `mcpClients.add`'s answer alone.
+#[test]
+fn mcp_clients_ops_are_the_apps_alone_and_typed() {
+    for name in [
+        "mcpClients.list",
+        "mcpClients.add",
+        "mcpClients.update",
+        "mcpClients.remove",
+    ] {
+        let o = op(name).unwrap_or_else(|| panic!("{name} in the table"));
+        assert_eq!((o.area, o.grant, o.since), ("hub", "ui", "v3"), "{name}");
+        assert!(
+            !o.agents && o.tool.is_none(),
+            "{name}: no agent, no MCP tool"
+        );
+    }
+    let add = serde_json::json!({"name": "Desk", "grants": {"read": true, "start": false}});
+    same::<McpClientsAddArgs>(&add, "mcpClients.add args");
+    assert_eq!(check_args("mcpClients.add", Some(&add)), "");
+    assert_ne!(
+        check_args(
+            "mcpClients.add",
+            Some(&serde_json::json!({"name": "Desk", "grants": {"admin": true}}))
+        ),
+        "",
+        "only v2's grants"
+    );
+    assert_ne!(
+        check_args(
+            "mcpClients.update",
+            Some(&serde_json::json!({"client": "c1"}))
+        ),
+        "",
+        "update needs grants"
+    );
+    let made = serde_json::json!({"id": "c1", "name": "Desk", "token": "fmcp_x"});
+    same::<McpClientsAddData>(&made, "mcpClients.add data");
+    assert_eq!(check_data("mcpClients.add", Some(&made)), "");
+    let list = serde_json::json!({"clients": [{"id": "c1", "name": "Desk",
+        "grants": {"read": true}, "created": 1, "lastSeen": 2, "online": 1}]});
+    same::<McpClientsListData>(&list, "mcpClients.list data");
+    assert_eq!(check_data("mcpClients.list", Some(&list)), "");
+    assert!(
+        op("mcpClients.list")
+            .unwrap()
+            .description
+            .contains("Never a token"),
+        "the list says it gives no token"
+    );
+}
