@@ -686,18 +686,23 @@
     keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
   });
-  // At most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // sys.stateSave is at most 64 KB as JSON: 15 000 characters stay under it whatever they are.
+  // A longer draft is not cut short there: the frozen page's state then carries none, and the
+  // whole draft comes back from the pane's disk copy (chat.draft, up to chat.draftMax's most),
+  // which the next page gets when its box is empty.
   const DRAFT_MAX = 15000;
+  const saved = (text) => (text.length <= DRAFT_MAX ? text : "");
   const box = () => document.getElementById("input");
   const draftNow = () => {
     const input = box();
-    return input ? String(input.value).slice(0, DRAFT_MAX) : "";
+    return input ? String(input.value) : "";
   };
   B.on("sys.visibility", (env) => {
     if (!env.b || env.b.state !== "freezing") return;
     kept = draftNow();
-    B.send("sys.stateSave", { data: { draft: kept } });
+    // The pane's copy first: the web view goes once the state came.
     toDisk(kept);
+    B.send("sys.stateSave", { data: { draft: saved(kept) } });
   });
   // The box goes to the host as chat.draft {text} too, which the pane keeps on disk
   // (fa_chat_pane::drafts), so a crash or a quit loses no typing: 1 s after the last change,
@@ -710,7 +715,8 @@
     diskTimer = 0;
     if (text === onDisk) return;
     onDisk = text;
-    B.send("chat.draft", { text });
+    // At most chat.draftMax's most (the bridge's chat.draft): no message may be longer.
+    B.send("chat.draft", { text: text.slice(0, 1000000) });
   }
   // The half-typed message is saved as it changes too (typed, sent, put back), not only on a
   // freeze: a page whose web content process ended is loaded again (fa-island-host), and its
@@ -722,8 +728,9 @@
     const now = draftNow();
     if (now === kept || (kept === null && !now)) return;
     kept = now;
-    B.send("sys.stateSave", { data: { draft: now } });
-    if (!now) toDisk("");
+    B.send("sys.stateSave", { data: { draft: saved(now) } });
+    // Empty, or too long for the state (only the pane's copy has it then): to the pane at once.
+    if (!now || !saved(now)) toDisk(now);
     else {
       clearTimeout(diskTimer);
       diskTimer = setTimeout(() => toDisk(draftNow()), DISK_MS);

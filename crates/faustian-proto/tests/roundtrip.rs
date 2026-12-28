@@ -1478,6 +1478,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                 && attachments.description.contains("attachment_not_converted"),
             "{name}"
         );
+        // The user's message no longer than chat.draftMax, refused in words naming it.
+        let d = &op(name).unwrap().description;
+        assert!(
+            d.contains("chat.draftMax") && d.contains("message_too_long"),
+            "{name}"
+        );
     }
 
     // A handover with a summary; a way it does not know is refused.

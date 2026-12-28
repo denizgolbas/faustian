@@ -1871,6 +1871,37 @@ impl Hub {
         })
     }
 
+    /// `chat.draftMax`: the most characters a message the user writes may have (a stored value
+    /// out of its range: the default, said).
+    fn draft_max(&self) -> usize {
+        crate::limits::draft_max(&*self.limits.lock().unwrap()).unwrap_or_else(|e| {
+            (self.say)("limits.unread", json!({"error": e.to_string()}));
+            crate::limits::DRAFT_MAX.default.unwrap_or(100_000) as usize
+        })
+    }
+
+    /// The user's own message (`chat.send`'s text, `agent.start`'s prompt) no longer than
+    /// `chat.draftMax`, read now: a longer one is refused, naming the limit (`message_too_long
+    /// {length, max, setting}`), never cut short.
+    fn fits_draft(&self, text: &str) -> Result<(), HubError> {
+        let max = self.draft_max();
+        let length = text.chars().count();
+        if length <= max {
+            return Ok(());
+        }
+        Err(refused(
+            ErrorCode::BadArgs,
+            Notice::new(
+                "message_too_long",
+                json!({"length": length, "max": max, "setting": crate::limits::DRAFT_MAX.key}),
+                format!(
+                    "The message has {length} characters; it may have at most {max} (setting: {}).",
+                    crate::limits::DRAFT_MAX.key
+                ),
+            ),
+        ))
+    }
+
     /// Whether another agent of `account` may start now: refused once as many of its agents are
     /// at work (starting, in a turn, or asking) as `accounts.parallelPerAccount` allows. While
     /// the limit is set, the gate it gives is held until the start's chat is in the list.
@@ -2300,6 +2331,9 @@ impl Hub {
             .collect();
         let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
         let team = args.get("team").and_then(Value::as_bool) == Some(true);
+        if let Some(prompt) = s("prompt") {
+            self.fits_draft(prompt)?;
+        }
         // Checked before anything is made; kept in the chat's folder once it is known.
         let attachments = crate::attach::check(args.get("attachments"), self.drop_max())
             .map_err(attach_refused)?;
@@ -4648,6 +4682,9 @@ impl Hub {
     }
 
     fn chat_send(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if let Some(text) = args.get("text").and_then(Value::as_str) {
+            self.fits_draft(text)?;
+        }
         self.chat_send_as(args, None)
     }
 

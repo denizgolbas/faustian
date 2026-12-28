@@ -187,9 +187,30 @@ fn what_the_page_sends_becomes_hub_calls() {
         vec![&Call {
             op: "chat.send",
             args: json!({ "chat": CHAT, "text": "hello", "queue": true }),
-            tag: None
+            tag: Some(1)
         }]
     );
+    // Refused by the hub (longer than chat.draftMax): the text back in the box, whole, and the
+    // words naming the limit.
+    let back = pane.on_hub(HubIn::Refused {
+        op: "chat.send".into(),
+        tag: Some(1),
+        msg: "The message has 6 characters; it may have at most 5 (setting: chat.draftMax).".into(),
+        detail: json!({"code": "message_too_long",
+            "args": {"length": 6, "max": 5, "setting": "chat.draftMax"}}),
+    });
+    match &back[..] {
+        [Out::Page(env)] => {
+            assert_eq!(env.t, "chat.draft");
+            let b = env.b.as_ref().unwrap();
+            assert_eq!((&b["text"], &b["prepend"]), (&json!("hello"), &json!(true)));
+            assert!(
+                b["note"].as_str().unwrap_or("").contains("chat.draftMax"),
+                "{b}"
+            );
+        }
+        _ => panic!("{back:?}"),
+    }
     // The page's own message (v2's send) joins a running turn the agent can take it into.
     let steer = Envelope::event(
         "chat.send",
@@ -2037,14 +2058,14 @@ fn an_image_handed_over_goes_with_the_next_message() {
         json!({"chat": CHAT, "text": "bak", "queue": true,
             "attachments": [{"name": "a.png", "mimeType": "image/png", "data": "AQIDBA=="}]})
     );
-    // Taken: the next message has none; without images, no tag either.
+    // Taken: the next message has none (its tag still brings it back if refused).
     let out = pane.on_page(&Envelope::event(
         "chat.send",
         Some(json!({"text": "yine", "attachments": [token], "mode": "queue"})),
     ));
     assert_eq!(
-        (&calls(&out)[0].args, calls(&out)[0].tag),
-        (&json!({"chat": CHAT, "text": "yine", "queue": true}), None)
+        (&calls(&out)[0].args, calls(&out)[0].tag.is_some()),
+        (&json!({"chat": CHAT, "text": "yine", "queue": true}), true)
     );
     // Refused by the hub: the text back in the box, with the hub's words for why (a refusal
     // with no code to say in the user's language).
