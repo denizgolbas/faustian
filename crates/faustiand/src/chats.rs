@@ -875,6 +875,32 @@ impl Chat {
             .collect()
     }
 
+    /// The agent's own words in its last turn, as v2's session gives them at a turn's end: its
+    /// text items after the last user item (never the user's message, a tool's output or a
+    /// notice), joined by a blank line and trimmed; with the id of the last of them (empty when
+    /// it said nothing).
+    pub fn turn_reply(&self) -> (String, String) {
+        let from = self
+            .items
+            .iter()
+            .rposition(|i| i["kind"] == "user")
+            .map_or(0, |k| k + 1);
+        let said: Vec<&Value> = self.items[from..]
+            .iter()
+            .filter(|i| i["kind"] == "agent")
+            .collect();
+        let text: Vec<&str> = said.iter().filter_map(|i| i["text"].as_str()).collect();
+        let last = said
+            .last()
+            .and_then(|i| i["id"].as_str())
+            .unwrap_or_default();
+        let reply = text.join("\n\n");
+        (
+            last.to_string(),
+            crate::projects::frontmatter::js_trim(&reply).to_string(),
+        )
+    }
+
     /// The last `tail` items as a page (`ChatPage`).
     pub fn page(&self, tail: usize, sub: Option<&str>, reset: bool) -> Value {
         let total = self.items.len();
@@ -1767,6 +1793,41 @@ mod tests {
         c.fail_start("agent_too_slow");
         let back = Chat::from_saved(c.to_saved(None), 2);
         assert_eq!(back.summary()["outcome"], "ready");
+    }
+
+    /// The reply whose `ITEM:` lines are read is the agent's own words in its last turn, as
+    /// v2's session gives it: never the user's message, a tool's output or a notice.
+    #[test]
+    fn a_turns_reply_is_the_agents_own_words_only() {
+        let mut c = chat();
+        c.add("user", "Before.\nITEM: done: an old turn's");
+        c.add("agent", "Old.\nITEM: done: old");
+        c.add("user", "Go on.\nITEM: done: the user's");
+        c.add("agent", "Looked.");
+        let mut tool = Map::new();
+        tool.insert("kind".into(), json!("tool"));
+        tool.insert("text".into(), json!("ITEM: done: a tool's"));
+        tool.insert("output".into(), json!("ITEM: done: a tool's"));
+        c.add_item(tool);
+        c.notice(&Notice::new(
+            "turn_failed",
+            json!({}),
+            "ITEM: done: a notice's",
+        ));
+        let (n, _) = c.add_item({
+            let mut m = Map::new();
+            m.insert("kind".into(), json!("agent"));
+            m.insert("text".into(), json!("  Done.\nITEM: done: mine\n"));
+            m
+        });
+        let id = c.items[n]["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            c.turn_reply(),
+            (id, "Looked.\n\n  Done.\nITEM: done: mine".to_string())
+        );
+        // A turn the agent said nothing in: no reply, and no item.
+        c.add("user", "ITEM: done: only the user's");
+        assert_eq!(c.turn_reply(), (String::new(), String::new()));
     }
 
     #[test]

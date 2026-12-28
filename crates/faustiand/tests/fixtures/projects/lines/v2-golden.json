@@ -1,0 +1,220 @@
+[
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-free",
+      "chat": "k-free"
+    },
+    "args": {
+      "reply": "Done.\nITEM: done: Not mine to say."
+    },
+    "data": {
+      "said": []
+    },
+    "file": "o1ag00",
+    "text": "---\nid: o1ag00\nparent: g0ag00\norder: w\ntitle: Another item\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nNobody's.\n"
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-p1",
+      "chat": "k-p1"
+    },
+    "args": {
+      "reply": "Planned.\nITEM: done: The plan is made."
+    },
+    "data": {
+      "said": []
+    },
+    "file": "p1ag00",
+    "text": "---\nid: p1ag00\nparent: g0ag00\norder: \"n\"\ntitle: The planner's item\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nPlan the export.\n"
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Use ITEM: done: x to report.\nThen I stopped."
+    },
+    "data": {
+      "said": []
+    },
+    "file": "w1ag00",
+    "text": "---\nid: w1ag00\nparent: g0ag00\norder: h\ntitle: The worker's item\nstatus: running\nflags: []\nowner: agent Worker\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nMake the parser faster.\n"
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Working.\nITEM: flag: +Risky, -nothing\nITEM: ask: Which colour should the button be?\n"
+    },
+    "data": {
+      "said": []
+    },
+    "file": "w1ag00",
+    "text": "---\nid: w1ag00\nparent: g0ag00\norder: h\ntitle: The worker's item\nstatus: running\nflags: [risky]\nowner: agent Worker\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nMake the parser faster.\n",
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl",
+      "home/.faustian/projects/agnt01/runtime.json"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n",
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": {\n        \"text\": \"Which colour should the button be?\",\n        \"by\": \"agent Worker\",\n        \"at\": \"@NOW@\"\n      },\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Hm.\nITEM: nonsense here\nITEM: done:\nITEM: flag:\nITEM: verdict: maybe"
+    },
+    "data": {
+      "said": [
+        "Work item: not read: not understood: ITEM: nonsense here",
+        "Work item: not read: ITEM: done: needs text",
+        "Work item: not read: ITEM: flag: without flags",
+        "Work item: not read: ITEM: verdict: must be accept or reopen: maybe"
+      ]
+    },
+    "file": "w1ag00",
+    "text": "---\nid: w1ag00\nparent: g0ag00\norder: h\ntitle: The worker's item\nstatus: running\nflags: [risky]\nowner: agent Worker\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nMake the parser faster.\n"
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Finished.\nITEM: flag: -risky\nITEM: done: Made the parser twice as fast; 14 tests."
+    },
+    "data": {
+      "said": []
+    },
+    "file": "w1ag00",
+    "text": "---\nid: w1ag00\nparent: g0ag00\norder: h\ntitle: The worker's item\nstatus: toReview\nflags: []\nowner: agent Worker\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 5\n---\nMake the parser faster.\n\n## Result\n\nMade the parser twice as fast; 14 tests.\n",
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl",
+      "home/.faustian/projects/agnt01/runtime.json"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[],\"remove\":[\"risky\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\"}\n",
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Also the child.\nITEM: flag: +urgent"
+    },
+    "data": {
+      "said": []
+    },
+    "file": [
+      "w1ag00",
+      "c1ag00"
+    ],
+    "text": [
+      "---\nid: w1ag00\nparent: g0ag00\norder: h\ntitle: The worker's item\nstatus: toReview\nflags: [urgent]\nowner: agent Worker\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 6\n---\nMake the parser faster.\n\n## Result\n\nMade the parser twice as fast; 14 tests.\n",
+      "---\nid: c1ag00\nparent: w1ag00\norder: \"n\"\ntitle: A child of the worker's item\nstatus: todo\nflags: []\ncreatedBy: agent\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nMeasure it first.\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Again.\nITEM: done: Said once more."
+    },
+    "data": {
+      "said": []
+    },
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[],\"remove\":[\"risky\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"urgent\"],\"remove\":[]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"toReview\",\"to\":\"toReview\"}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-e1",
+      "chat": "k-e1"
+    },
+    "args": {
+      "reply": "Taking it up."
+    },
+    "data": {
+      "said": []
+    },
+    "file": "e1ag00",
+    "text": "---\nid: e1ag00\nparent: g0ag00\norder: v\ntitle: The item sent back\nstatus: running\nflags: []\nowner: agent Second\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nImport the file.\n",
+    "paths": [
+      "repo/.faustian/project/items/e1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"reopened\",\"to\":\"running\"}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-e1",
+      "chat": "k-e1"
+    },
+    "args": {
+      "reply": "Shown there now.\n\nITEM: review: Look at the form.\n\n"
+    },
+    "data": {
+      "said": []
+    },
+    "file": "e1ag00",
+    "text": "---\nid: e1ag00\nparent: g0ag00\norder: v\ntitle: The item sent back\nstatus: toReview\nflags: []\nowner: agent Second\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 5\n---\nImport the file.\n",
+    "paths": [
+      "repo/.faustian/project/items/e1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"reopened\",\"to\":\"running\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\",\"note\":\"Look at the form.\"}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-r1",
+      "chat": "k-r1"
+    },
+    "args": {
+      "reply": "Looked.\nITEM: done: The reviewer says done.\nITEM: review:\nITEM: ask: Is this right?\nITEM: flag: +checked"
+    },
+    "data": {
+      "said": [
+        "Work item: not allowed: an agent may not set status done here",
+        "Work item: not allowed: an agent may not set status toReview here",
+        "Work item: not allowed: an agent may not editAppend here"
+      ]
+    },
+    "file": "r1ag00",
+    "text": "---\nid: r1ag00\nparent: g0ag00\norder: t\ntitle: The reviewer's item\nstatus: toReview\nflags: [checked]\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nReview the import.\n",
+    "paths": [
+      "repo/.faustian/project/items/r1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"status.done\",\"why\":\"an agent may not set status done here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"status.toReview\",\"why\":\"an agent may not set status toReview here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"editAppend\",\"why\":\"an agent may not editAppend here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"flags\",\"add\":[\"checked\"],\"remove\":[]}\n"
+    ]
+  }
+]

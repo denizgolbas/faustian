@@ -1,0 +1,13 @@
+[
+  {"op": "turn.end", "as": {"session": "s-free", "chat": "k-free"}, "args": {"reply": "Done.\nITEM: done: Not mine to say."}, "file": "o1ag00"},
+  {"op": "turn.end", "as": {"session": "s-p1", "chat": "k-p1"}, "args": {"reply": "Planned.\nITEM: done: The plan is made."}, "file": "p1ag00"},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Use ITEM: done: x to report.\nThen I stopped."}, "file": "w1ag00"},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Working.\nITEM: flag: +Risky, -nothing\nITEM: ask: Which colour should the button be?\n"}, "file": "w1ag00", "paths": ["repo/.faustian/project/items/w1ag00.log.jsonl", "home/.faustian/projects/agnt01/runtime.json"]},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Hm.\nITEM: nonsense here\nITEM: done:\nITEM: flag:\nITEM: verdict: maybe"}, "file": "w1ag00"},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Finished.\nITEM: flag: -risky\nITEM: done: Made the parser twice as fast; 14 tests."}, "file": "w1ag00", "paths": ["repo/.faustian/project/items/w1ag00.log.jsonl", "home/.faustian/projects/agnt01/runtime.json"]},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Also the child.\nITEM: flag: +urgent"}, "file": ["w1ag00", "c1ag00"]},
+  {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Again.\nITEM: done: Said once more."}, "paths": ["repo/.faustian/project/items/w1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "Taking it up."}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "Shown there now.\n\nITEM: review: Look at the form.\n\n"}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-r1", "chat": "k-r1"}, "args": {"reply": "Looked.\nITEM: done: The reviewer says done.\nITEM: review:\nITEM: ask: Is this right?\nITEM: flag: +checked"}, "file": "r1ag00", "paths": ["repo/.faustian/project/items/r1ag00.log.jsonl"]}
+]

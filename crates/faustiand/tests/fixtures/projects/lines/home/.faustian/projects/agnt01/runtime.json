@@ -1,0 +1,53 @@
+{
+  "folder": "@REPO@",
+  "items": {
+    "w1ag00": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "",
+      "base": "",
+      "chats": [
+        {"sessionId": "s-w1", "account": "example-account", "nickname": "Worker", "role": "worker", "started": "2026-12-27T10:00:00Z", "ended": null, "chat": "k-w1"}
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
+    },
+    "p1ag00": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "",
+      "base": "",
+      "chats": [
+        {"sessionId": "s-p1", "account": "example-account", "nickname": "Planner", "role": "planner", "started": "2026-12-27T10:00:00Z", "ended": null, "chat": "k-p1"}
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
+    },
+    "e1ag00": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "",
+      "base": "",
+      "chats": [
+        {"sessionId": "s-e1", "account": "example-account", "nickname": "Second", "role": "worker", "started": "2026-12-27T10:00:00Z", "ended": null, "chat": "k-e1"}
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
+    },
+    "r1ag00": {
+      "machine": "local",
+      "account": "example-account",
+      "worktree": "",
+      "base": "",
+      "chats": [
+        {"sessionId": "s-r1", "account": "example-account", "nickname": "Reviewer", "role": "reviewer", "started": "2026-12-27T10:00:00Z", "ended": null, "chat": "k-r1", "mayAccept": false}
+      ],
+      "question": null,
+      "queued": false,
+      "auto": false
+    }
+  }
+}

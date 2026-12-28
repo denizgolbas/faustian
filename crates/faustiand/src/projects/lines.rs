@@ -1,0 +1,597 @@
+//! The `ITEM:` lines an item's agent ends its reply with, as v2 reads them (`protocol.js`'s
+//! `itemLines`) and acts on them at the end of its turn (`window.js`'s `turnEnded`): each line
+//! one operation on the chat's own item, made as that agent, so [`model::may`] judges it by its
+//! role. Only the agent's own reply is read (the hub gives it), and only its closing lines.
+//!
+//! `done`, `review`, `ask` and `flag` act here; `finding` and `verdict` are read (a malformed
+//! one is said) and not acted on yet. A planner's lines are not read (v2 reads its
+//! `faustian-items` block only), nor those of a chat no item names.
+
+use super::frontmatter::{js_space, js_trim};
+use super::write::{self, bad};
+use super::{Projects, Seqs, agent, edit, start, truthy};
+use faustian_hub_wire::HubError;
+use serde_json::{Map, Value, json};
+use std::path::Path;
+
+/// One `ITEM:` line, as v2's `itemLines` reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Done(String),
+    Review(String),
+    Ask(String),
+    Flag {
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    Finding {
+        severity: String,
+        file: String,
+        /// JavaScript's `Number` of its digits.
+        line: Option<f64>,
+        text: String,
+    },
+    Verdict {
+        verdict: String,
+        comment: String,
+    },
+}
+
+/// What a reply's closing lines say: the operations, and the lines not read, in v2's words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lines {
+    pub actions: Vec<Action>,
+    pub problems: Vec<String>,
+}
+
+/// The first `n` UTF-16 units of `s`, as v2's `slice(0, n)` (a pair split there is left out).
+fn head(s: &str, n: usize) -> String {
+    edit::text(Some(&json!(s)), n)
+}
+
+/// What JavaScript's `.` does not match: `(.*)$` fails on any of them.
+fn has_line_end(s: &str) -> bool {
+    s.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+}
+
+/// `s` without the JavaScript white space it starts with.
+fn skip_space(s: &str) -> &str {
+    s.trim_start_matches(js_space)
+}
+
+/// `s` after `word` (ASCII letters in any case, as JavaScript's `/i` without `u` matches them).
+fn after_word<'a>(s: &'a str, word: &str) -> Option<&'a str> {
+    let head = s.get(..word.len())?;
+    head.eq_ignore_ascii_case(word).then(|| &s[word.len()..])
+}
+
+/// v2's `^(done|review|ask|flag|finding|verdict)\s*:\s*(.*)$` (`/i`): the kind, lower case, and
+/// what follows it.
+fn kind_of(line: &str) -> Option<(&'static str, &str)> {
+    ["done", "review", "ask", "flag", "finding", "verdict"]
+        .into_iter()
+        .find_map(|k| {
+            let rest = skip_space(after_word(line, k)?).strip_prefix(':')?;
+            let rest = skip_space(rest);
+            (!has_line_end(rest)).then_some((k, rest))
+        })
+}
+
+/// v2's `^(\w+)\s+(\S+?)(?::(\d+))?\s+(.+)$`: severity, file, line and text.
+fn finding(rest: &str) -> Option<(String, String, Option<f64>, String)> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let sev_end = rest.find(|c: char| !word(c))?;
+    if sev_end == 0 {
+        return None;
+    }
+    let after = &rest[sev_end..];
+    let tail = skip_space(after);
+    if tail.len() == after.len() {
+        return None;
+    }
+    // `.+$` after white space: at least one character, none a line end.
+    let text_of = |s: &str| -> Option<String> {
+        let t = skip_space(s);
+        (t.len() < s.len() && !t.is_empty() && !has_line_end(t)).then(|| t.to_string())
+    };
+    // The file is the shortest run of non-space characters the rest fits after.
+    let run = tail.find(js_space).unwrap_or(tail.len());
+    let severity = rest[..sev_end].to_ascii_lowercase();
+    for k in tail[..run].char_indices().map(|(i, c)| i + c.len_utf8()) {
+        let (file, next) = tail.split_at(k);
+        if let Some(digits) = next.strip_prefix(':') {
+            let n = digits
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(digits.len());
+            if n > 0
+                && let Some(t) = text_of(&digits[n..])
+            {
+                let line = digits[..n].parse::<f64>().ok();
+                return Some((severity, file.into(), line, t));
+            }
+        }
+        if let Some(t) = text_of(next) {
+            return Some((severity, file.into(), None, t));
+        }
+    }
+    None
+}
+
+/// v2's `^(accept|reopen)\s*(?::\s*(.*))?$` (`/i`): the verdict, lower case, and its comment.
+fn verdict(rest: &str) -> Option<(String, String)> {
+    let (word, after) = ["accept", "reopen"]
+        .into_iter()
+        .find_map(|w| after_word(rest, w).map(|a| (w, a)))?;
+    let after = skip_space(after);
+    if after.is_empty() {
+        return Some((word.into(), String::new()));
+    }
+    let comment = skip_space(after.strip_prefix(':')?);
+    (!has_line_end(comment)).then(|| (word.into(), js_trim(comment).to_string()))
+}
+
+/// v2's `itemLines`: the `ITEM:` lines at the end of `text` (only the closing ones count, so an
+/// agent quoting the protocol mid-reply does not trigger it); malformed ones are problems.
+pub fn item_lines(text: &str) -> Lines {
+    let mut out = Lines::default();
+    let lines: Vec<&str> = text.trim_end_matches(js_space).split('\n').collect();
+    let closing = |l: &str| js_trim(l).is_empty() || skip_space(l).starts_with("ITEM:");
+    let from = lines.iter().rposition(|l| !closing(l)).map_or(0, |i| i + 1);
+    for raw in &lines[from..] {
+        let trimmed = js_trim(raw);
+        if trimmed.is_empty() {
+            continue;
+        }
+        let line = trimmed.strip_prefix("ITEM:").map_or(trimmed, skip_space);
+        let Some((kind, rest)) = kind_of(line) else {
+            out.problems
+                .push(format!("not understood: ITEM: {}", head(line, 60)));
+            continue;
+        };
+        let rest = js_trim(rest);
+        match kind {
+            "flag" => {
+                let (mut add, mut remove) = (Vec::new(), Vec::new());
+                for word in rest
+                    .split(|c: char| js_space(c) || c == ',')
+                    .filter(|w| !w.is_empty())
+                {
+                    match word.strip_prefix('-') {
+                        Some(w) => remove.push(w.to_string()),
+                        None => add.push(word.strip_prefix('+').unwrap_or(word).to_string()),
+                    }
+                }
+                if add.is_empty() && remove.is_empty() {
+                    out.problems.push("ITEM: flag: without flags".into());
+                    continue;
+                }
+                add.retain(|w| !w.is_empty());
+                remove.retain(|w| !w.is_empty());
+                out.actions.push(Action::Flag { add, remove });
+            }
+            "finding" => match finding(rest) {
+                Some((severity, file, line, text)) => out.actions.push(Action::Finding {
+                    severity,
+                    file,
+                    line,
+                    text,
+                }),
+                None => out.problems.push(format!(
+                    "ITEM: finding: needs a severity, a file and text: {}",
+                    head(rest, 60)
+                )),
+            },
+            "verdict" => match verdict(rest) {
+                Some((verdict, comment)) => out.actions.push(Action::Verdict { verdict, comment }),
+                None => out.problems.push(format!(
+                    "ITEM: verdict: must be accept or reopen: {}",
+                    head(rest, 60)
+                )),
+            },
+            _ if rest.is_empty() && kind != "review" => {
+                out.problems.push(format!("ITEM: {kind}: needs text"));
+            }
+            "done" => out.actions.push(Action::Done(rest.into())),
+            "review" => out.actions.push(Action::Review(rest.into())),
+            _ => out.actions.push(Action::Ask(rest.into())),
+        }
+    }
+    out
+}
+
+/// What the chat is told of its lines (v2's notices): its code, arguments and words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said {
+    pub code: &'static str,
+    pub args: Value,
+    pub text: String,
+}
+
+/// v2's `wiProtocolProblem`.
+fn not_read(problem: &str) -> Said {
+    Said {
+        code: "item_line_not_read",
+        args: json!({"problem": problem}),
+        text: format!("Work item: not read: {problem}"),
+    }
+}
+
+/// v2's `wiProtocolRefused`.
+fn refused(error: &str) -> Said {
+    Said {
+        code: "item_line_refused",
+        args: json!({"error": error}),
+        text: format!("Work item: {error}"),
+    }
+}
+
+/// The agent's item, read now (each line sees what the one before it wrote, as v2's do).
+struct Fresh {
+    all: Projects,
+}
+
+impl Fresh {
+    fn read(home: Option<&Path>, folders: &[String]) -> Self {
+        Fresh {
+            all: Projects::discover(home, folders),
+        }
+    }
+
+    fn at(&self, w: &agent::Who) -> Result<(&super::Project, &super::model::Item), HubError> {
+        let p = self
+            .all
+            .list
+            .iter()
+            .find(|p| p.id == w.project)
+            .ok_or_else(|| bad("the project is gone"))?;
+        let it = p.item_of(Some(&w.item))?;
+        Ok((p, it))
+    }
+}
+
+/// v2's `allow`: what the agent may not do is refused, and its item's log says so.
+fn allow(
+    p: &super::Project,
+    w: &agent::Who,
+    action: &str,
+    it: &super::model::Item,
+) -> Result<(), HubError> {
+    let Some(e) = w.refusal(p, &p.items, action, Some(it)) else {
+        return Ok(());
+    };
+    let why = e
+        .message
+        .strip_prefix("not allowed: ")
+        .unwrap_or(&e.message);
+    let mut entry = Map::new();
+    entry.insert("by".into(), json!(w.by));
+    entry.insert("kind".into(), json!("refused"));
+    entry.insert("action".into(), json!(action));
+    entry.insert("why".into(), json!(why));
+    let _ = write::append_log(&p.dir, &it.id, entry);
+    Err(e)
+}
+
+/// The project's review setting (`project.json`'s `review`): an agent's done goes to review
+/// unless it is something other than `always` (v2: `(p.config.review || 'always') === 'always'`).
+fn reviewed(p: &super::Project) -> bool {
+    match p.config.get("review") {
+        Some(v) if truthy(v) => v.as_str() == Some("always"),
+        _ => true,
+    }
+}
+
+/// One line, done as the agent (v2's ops `item.setStatus`, `item.requestReview`, `item.ask`
+/// and `item.flags`, as their agent calls them).
+fn act(f: &Fresh, w: &agent::Who, a: &Action) -> Result<(), HubError> {
+    let (p, it) = f.at(w)?;
+    let none = Map::new();
+    match a {
+        Action::Done(summary) => {
+            allow(p, w, "status.done", it)?;
+            let summary = edit::text(Some(&json!(summary)), 10000);
+            let to = if reviewed(p) { "toReview" } else { "done" };
+            write::writable(p, &it.id)?;
+            write::set_status_by(&f.all, p, it, to, &none, Map::new(), &w.by, Some(&summary))?;
+        }
+        Action::Review(note) => {
+            allow(p, w, "status.toReview", it)?;
+            let mut extra = Map::new();
+            if !note.is_empty() {
+                extra.insert("note".into(), json!(edit::text(Some(&json!(note)), 4000)));
+            }
+            write::writable(p, &it.id)?;
+            write::set_status_by(&f.all, p, it, "toReview", &none, extra, &w.by, None)?;
+        }
+        Action::Ask(question) => {
+            allow(p, w, "editAppend", it)?;
+            let q = js_trim(&edit::text(Some(&json!(question)), 4000)).to_string();
+            if q.is_empty() {
+                return Err(bad("a question is needed"));
+            }
+            write::writable(p, &it.id)?;
+            let file = f.all.base.join(&p.id).join("runtime.json");
+            let (old, mut runtime) = start::read_runtime(&file, &p.folder);
+            start::item_entry(&mut runtime, &it.id).insert(
+                "question".into(),
+                json!({"text": q, "by": w.by, "at": jiff::Timestamp::now().as_millisecond()}),
+            );
+            start::save_runtime(&file, old.as_deref(), &runtime)?;
+            let mut entry = Map::new();
+            entry.insert("by".into(), json!(w.by));
+            entry.insert("kind".into(), json!("question"));
+            entry.insert("text".into(), json!(q));
+            write::append_log(&p.dir, &it.id, entry)?;
+        }
+        Action::Flag { add, remove } => {
+            allow(p, w, "flags", it)?;
+            let add: Vec<String> = add
+                .iter()
+                .map(|f| edit::flag_word(&json!(f)))
+                .filter(|f| !f.is_empty())
+                .collect();
+            let mut gone: Vec<String> = Vec::new();
+            for r in remove.iter().map(|f| edit::flag_word(&json!(f))) {
+                if !gone.contains(&r) {
+                    gone.push(r);
+                }
+            }
+            let now = edit::read_now(p, &it.id)?;
+            let mut flags: Vec<String> = Vec::new();
+            for f in now
+                .item
+                .flags
+                .iter()
+                .filter(|f| !gone.contains(f))
+                .chain(&add)
+            {
+                if !flags.contains(f) {
+                    flags.push(f.clone());
+                }
+            }
+            flags.truncate(20);
+            if flags != now.item.flags {
+                now.write(vec![("flags", json!(flags))], None)?;
+                let mut entry = Map::new();
+                entry.insert("by".into(), json!(w.by));
+                entry.insert("kind".into(), json!("flags"));
+                entry.insert("add".into(), json!(add));
+                entry.insert("remove".into(), json!(gone));
+                write::append_log(&p.dir, &it.id, entry)?;
+            }
+        }
+        // Read, not acted on yet (v2's `review.submit`).
+        Action::Finding { .. } | Action::Verdict { .. } => {}
+    }
+    Ok(())
+}
+
+/// The reply of chat `me`'s row last read (`linesRead`, the id of its last agent item then).
+const READ: &str = "linesRead";
+
+/// The row of chat `me` in item `item`'s runtime.
+fn row_of<'a>(
+    runtime: &'a mut Map<String, Value>,
+    item: &str,
+    me: &str,
+) -> Option<&'a mut Map<String, Value>> {
+    runtime
+        .get_mut("items")?
+        .get_mut(item)?
+        .get_mut("chats")?
+        .as_array_mut()?
+        .iter_mut()
+        .find(|c| c["chat"] == me)?
+        .as_object_mut()
+}
+
+/// What the end of a turn did: what the chat is told, and its item's status before its lines
+/// acted (none when no line acted).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Turn {
+    pub said: Vec<Said>,
+    pub was: Option<String>,
+}
+
+/// The turn of chat `me` ended with `reply`, its agent's own words in it (the hub's, never the
+/// user's message or a tool's output), whose last item is `turn`: its closing `ITEM:` lines act
+/// on its item, as v2's `turnEnded` makes them; what the chat is told of them, and its item's
+/// status before them. A reply is read
+/// once: its row says it was (`linesRead`), so the same reply read again (the hub started
+/// again, or its end seen twice) does nothing. `home` and `folders`: the hub's.
+pub fn turn_ended(
+    home: Option<&Path>,
+    folders: &[String],
+    me: &str,
+    turn: &str,
+    reply: &str,
+    seqs: &Seqs,
+) -> Turn {
+    let _one = write::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fresh::read(home, folders);
+    seqs.seen(&f.all);
+    let w = agent::who(&f.all, me);
+    if w.item.is_empty() || w.planner() {
+        return Turn::default();
+    }
+    let Ok((p, it)) = f.at(&w) else {
+        return Turn::default();
+    };
+    let file = f.all.base.join(&p.id).join("runtime.json");
+    let was = it.status.clone();
+    {
+        let (_, mut runtime) = start::read_runtime(&file, &p.folder);
+        let read = row_of(&mut runtime, &w.item, me).and_then(|r| r.get(READ).cloned());
+        if read.as_ref().and_then(Value::as_str) == Some(turn) {
+            return Turn::default();
+        }
+    }
+    let lines = item_lines(reply);
+    let mut said: Vec<Said> = lines.problems.iter().map(|p| not_read(p)).collect();
+    let mut acted = false;
+    for a in &lines.actions {
+        match act(&Fresh::read(home, folders), &w, a) {
+            Ok(()) => acted = true,
+            Err(e) => said.push(refused(&e.message)),
+        }
+    }
+    // A reopened item is running again once its agent has taken the comment up.
+    let finished = lines
+        .actions
+        .iter()
+        .any(|a| matches!(a, Action::Done(_) | Action::Review(_)));
+    if w.role == "worker" && was == "reopened" && !finished {
+        let f = Fresh::read(home, folders);
+        if let Ok((p, it)) = f.at(&w)
+            && allow(p, &w, "status.running", it).is_ok()
+        {
+            let to = "running";
+            acted |= write::set_status_by(&f.all, p, it, to, &Map::new(), Map::new(), &w.by, None)
+                .is_ok();
+        }
+    }
+    if !lines.actions.is_empty() || !lines.problems.is_empty() {
+        let (old, mut runtime) = start::read_runtime(&file, &p.folder);
+        if let Some(row) = row_of(&mut runtime, &w.item, me) {
+            row.insert(READ.into(), json!(turn));
+            let _ = start::save_runtime(&file, old.as_deref(), &runtime);
+        }
+    }
+    seqs.seen(&Projects::discover(home, folders));
+    Turn {
+        said,
+        was: acted.then_some(was),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flag(add: &[&str], remove: &[&str]) -> Action {
+        Action::Flag {
+            add: add.iter().map(|s| s.to_string()).collect(),
+            remove: remove.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// v2's workitems.test.js, its `itemLines` cases: the closing lines are read, in order.
+    #[test]
+    fn item_lines_are_read_at_the_end_of_a_reply_as_v2_reads_them() {
+        let lines = item_lines(
+            "I finished.\nITEM: flag: +risky -needs-design\nITEM: done: Added the page and 14 tests.\n",
+        );
+        assert_eq!(
+            lines.actions,
+            [
+                flag(&["risky"], &["needs-design"]),
+                Action::Done("Added the page and 14 tests.".into())
+            ]
+        );
+        assert!(lines.problems.is_empty());
+    }
+
+    /// v2's workitems.test.js: a line quoting the protocol mid-reply is not read.
+    #[test]
+    fn item_lines_in_the_middle_of_a_reply_are_not_read() {
+        let mid = item_lines("Use ITEM: done: x to report.\nThen I stopped.");
+        assert_eq!(mid, Lines::default());
+        let quoted = item_lines("ITEM: done: x\nThen I stopped.");
+        assert_eq!(quoted, Lines::default());
+    }
+
+    /// v2's workitems.test.js: findings and verdicts; malformed lines are problems.
+    #[test]
+    fn findings_and_verdicts_are_read_and_malformed_lines_are_problems() {
+        let rev = item_lines(
+            "Review.\nITEM: finding: high src/a.js:42 Shown as a toast.\nITEM: verdict: reopen: Show it under the field.\nITEM: nonsense\nITEM: done:",
+        );
+        assert_eq!(
+            rev.actions,
+            [
+                Action::Finding {
+                    severity: "high".into(),
+                    file: "src/a.js".into(),
+                    line: Some(42.0),
+                    text: "Shown as a toast.".into()
+                },
+                Action::Verdict {
+                    verdict: "reopen".into(),
+                    comment: "Show it under the field.".into()
+                }
+            ]
+        );
+        assert_eq!(
+            rev.problems,
+            ["not understood: ITEM: nonsense", "ITEM: done: needs text"]
+        );
+    }
+
+    /// What v2's `itemLines` gives for these, asked of v2's protocol.js.
+    #[test]
+    fn item_lines_read_each_kind_as_v2s_protocol_does() {
+        let one = |s: &str| item_lines(s);
+        assert_eq!(one("x\nitem: done: a").actions, []);
+        assert_eq!(
+            one("x\n  ITEM:DONE : a b ").actions,
+            [Action::Done("a b".into())]
+        );
+        assert_eq!(
+            one("x\r\nITEM: review:\r\n").actions,
+            [Action::Review(String::new())]
+        );
+        assert_eq!(
+            one("x\nITEM: ask: Which one?").actions,
+            [Action::Ask("Which one?".into())]
+        );
+        assert_eq!(one("x\nITEM: ask:").problems, ["ITEM: ask: needs text"]);
+        assert_eq!(
+            one("x\nITEM: flag: a,b -c +").actions,
+            [flag(&["a", "b"], &["c"])]
+        );
+        assert_eq!(one("x\nITEM: flag: -").actions, [flag(&[], &[])]);
+        assert_eq!(
+            one("x\nITEM: flag:").problems,
+            ["ITEM: flag: without flags"]
+        );
+        assert_eq!(
+            one("x\nITEM: finding: Low C:\\a.js:7 t").actions,
+            [Action::Finding {
+                severity: "low".into(),
+                file: "C:\\a.js".into(),
+                line: Some(7.0),
+                text: "t".into()
+            }]
+        );
+        assert_eq!(
+            one("x\nITEM: finding: medium a.js:x text").actions,
+            [Action::Finding {
+                severity: "medium".into(),
+                file: "a.js:x".into(),
+                line: None,
+                text: "text".into()
+            }]
+        );
+        assert_eq!(
+            one("x\nITEM: finding: high a.js").problems,
+            ["ITEM: finding: needs a severity, a file and text: high a.js"]
+        );
+        assert_eq!(
+            one("x\nITEM: verdict: ACCEPT").actions,
+            [Action::Verdict {
+                verdict: "accept".into(),
+                comment: String::new()
+            }]
+        );
+        assert_eq!(
+            one("x\nITEM: verdict: accept it").problems,
+            ["ITEM: verdict: must be accept or reopen: accept it"]
+        );
+        let long = format!("x\nITEM: {}", "é".repeat(70));
+        assert_eq!(
+            one(&long).problems,
+            [format!("not understood: ITEM: {}", "é".repeat(60))]
+        );
+        assert_eq!(one(""), Lines::default());
+    }
+}
