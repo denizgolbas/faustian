@@ -7765,7 +7765,7 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
         assert_eq!(seen["title"], "Ayarlar", "{seen}");
         assert_eq!(
             seen["nav"],
-            json!([["Ajanlar ve hesaplar", "page"]]),
+            json!([["Ajanlar ve hesaplar", "page"], ["MCP istemcileri", null]]),
             "{seen}"
         );
         assert_eq!(
@@ -16448,6 +16448,186 @@ fn an_answer_in_bekleyenler_closes_the_chats_card_and_one_on_the_card_takes_its_
             json!({"island": "shell", "selector": "#root .fa-wq .fa-wq-none", "text": "Her şey yolunda",
                 "timeout_ms": 20000}),
         )?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// `name` (`list_chats`, say) called through the command a client keeps (`R/bin/faustian-mcp`,
+/// which runs this app's `mcp`), with `token`: the call's MCP result. Its failure says no token.
+fn through_command(home: &std::path::Path, token: &str, name: &str) -> Result<Value, String> {
+    use std::io::Write as _;
+    let command = home.join("bin").join(if cfg!(windows) {
+        "faustian-mcp.cmd"
+    } else {
+        "faustian-mcp"
+    });
+    let mut child = Command::new(&command)
+        .env("FAUSTIAN_MCP_TOKEN", token)
+        .env_remove("FAUSTIAN_TEAM_TOKEN")
+        .env_remove("FAUSTIAN_TEAM_ADDRESS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", command.display()))?;
+    {
+        let mut input = child.stdin.take().ok_or("no stdin")?;
+        for line in [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18"}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": name, "arguments": {}}}),
+        ] {
+            writeln!(input, "{line}").map_err(|e| e.to_string())?;
+        }
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let last = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["id"] == 2)
+        .ok_or("no answer to the call")?;
+    Ok(last["result"].clone())
+}
+
+/// The settings' "MCP istemcileri" with the app as its own hub: "İstemci bağla" connects a client
+/// (`mcpClients.add`) and shows the settings to paste, its token in them this once, the command
+/// in them the one the hub wrote; through that command the token reads the chats. "Tamam" and
+/// the token is not on the page any more; "Kaldır", asked once more, and the token opens nothing.
+/// No "Kopyala" is clicked (it would write to the computer's clipboard). A picture goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_connect_an_mcp_client_whose_token_works_until_it_is_removed() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        open_chat(&r)?;
+        // A failure says where the page is, never what it shows (a token may be on it).
+        let wait = |selector: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? [...f.querySelectorAll('[class]')].map(e => e.className).slice(0, 60).join(' ') : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector}: {e}; the classes: {page}")
+            })
+        };
+        let click = |selector: &str| {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": selector}),
+            )
+        };
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait("#root .fa-sx [data-k=\"section:mcp\"]")?;
+        click("#root .fa-sx [data-k=\"section:mcp\"]")?;
+        wait("#root .fa-sx-mcp .fa-sx-none")?;
+        click("#root .fa-sx-mcp .fa-sx-connect")?;
+        wait("#fa-sx-client-name")?;
+        r.call(
+            "island.type",
+            json!({"island": "shell", "selector": "#fa-sx-client-name", "text": "Desk"}),
+        )?;
+        // v2's defaults are ticked: reading and messaging.
+        let ticked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('#root .fa-sx-form input[type=checkbox]')].filter(b => b.checked).map(b => b.dataset.grant);"}),
+        )?;
+        assert_eq!(ticked, json!(["read", "message"]), "{ticked}");
+        click("#root .fa-sx-form .fa-sx-go:not(:disabled)")?;
+        wait("#root .fa-sx-mcp .fa-sx-made .fa-sx-cmd")?;
+        let shown = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const m = document.querySelector('#root .fa-sx-made'); return {title: m.querySelector('h3').textContent, once: m.querySelector('.fa-sx-once').textContent, heads: [...m.querySelectorAll('.fa-sx-snip-h .ell')].map(e => e.textContent), copies: m.querySelectorAll('.fa-sx-snip-h button.copy').length, texts: [...m.querySelectorAll('.fa-sx-cmd')].map(e => e.textContent)};"}),
+        )?;
+        assert_eq!(shown["title"], "Desk bağlandı");
+        assert!(
+            shown["once"]
+                .as_str()
+                .is_some_and(|t| t.contains("bir daha gösterilmeyecek")),
+            "said once: {}",
+            shown["once"]
+        );
+        assert_eq!(shown["copies"], 4, "each with Kopyala");
+        assert_eq!(
+            shown["heads"][0],
+            "Claude Desktop: claude_desktop_config.json"
+        );
+        let desktop: Value = serde_json::from_str(shown["texts"][0].as_str().unwrap_or(""))
+            .map_err(|e| format!("the Claude Desktop settings are not JSON: {e}"))?;
+        let server = &desktop["mcpServers"]["faustian"];
+        let command = s.home().join("bin").join(if cfg!(windows) {
+            "faustian-mcp.cmd"
+        } else {
+            "faustian-mcp"
+        });
+        if cfg!(windows) {
+            assert_eq!(server["command"], "cmd");
+            assert_eq!(server["args"], json!(["/c", command.to_string_lossy()]));
+        } else {
+            assert_eq!(server["command"], json!(command.to_string_lossy()));
+        }
+        let token = server["env"]["FAUSTIAN_MCP_TOKEN"]
+            .as_str()
+            .filter(|t| t.starts_with("fmcp_"))
+            .ok_or("no token in the Claude Desktop settings")?
+            .to_string();
+        let texts = shown["texts"].to_string();
+        assert!(
+            texts.contains(&format!(
+                "claude mcp add faustian -e FAUSTIAN_MCP_TOKEN={token} -- "
+            )),
+            "the Claude Code line has the token"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-mcp-connected.png")}),
+            )?;
+        }
+        let read = through_command(&s.home(), &token, "list_chats")?;
+        assert!(
+            read["isError"] != true && read["structuredContent"]["chats"].is_array(),
+            "the token reads the chats through the command"
+        );
+
+        // "Tamam": the token is not on the page any more.
+        click("#root .fa-sx-made .fa-sx-ok")?;
+        wait("#root .fa-sx-mcp:not(:has(.fa-sx-made)) .fa-sx-client[data-client]")?;
+        let left = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.body.innerText.includes('fmcp_') || document.body.innerHTML.includes('fmcp_');"}),
+        )?;
+        assert_eq!(left, false, "the token is not shown again");
+
+        // "Kaldır", asked once more: gone, and the token opens nothing.
+        let id = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .fa-sx-client').dataset.client;"}),
+        )?;
+        let id = id.as_str().ok_or("no client row")?.to_string();
+        click(&format!("#root .fa-sx-client [data-k=\"remove:{id}\"]"))?;
+        wait(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
+        click(&format!("#root .fa-sx-client [data-k=\"remove-yes:{id}\"]"))?;
+        wait("#root .fa-sx-mcp .fa-sx-none")?;
+        let note = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return document.querySelector('#root .fa-sx-mcp .fa-sx-said').textContent;"}),
+        )?;
+        assert_eq!(note, "Desk kaldırıldı.");
+        let gone = through_command(&s.home(), &token, "list_chats")?;
+        assert_eq!(
+            gone["isError"], true,
+            "a removed client's token opens nothing"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
