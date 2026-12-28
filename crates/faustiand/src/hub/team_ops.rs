@@ -1044,6 +1044,7 @@ impl Hub {
             "team.flag" => return self.team_flag(&me, args),
             "team.option" => return self.team_option(&me, args),
             "team.start" => return self.client_start(c, args),
+            "team.permission" => return self.client_permission(c, args),
             "team.accounts" => return Ok(self.team_accounts()),
             "team.projects" => return Ok(self.team_projects(&me)),
             _ => {}
@@ -1289,6 +1290,64 @@ impl Hub {
             ));
         });
         self.deliver(me, &key, text, hops, wait_of(args))
+    }
+
+    /// `team.permission` from the outside client `c` (its permissions grant checked): an agent's
+    /// open permission question answered "allow once" or "reject once", as v2 let a client (an
+    /// "always" would change what the agent may do from now on: the user's choice only). A card
+    /// that asks the user whether an agent may reach a chat is the user's to answer, in the app:
+    /// not one a client answers. The card says who decided it ("Name (MCP)").
+    fn client_permission(
+        &self,
+        c: &crate::mcp::clients::Client,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+        let (item, option) = (s("item"), s("option"));
+        let mut chats = self.chats.lock().unwrap();
+        let key = find(&chats, s("chat"))?.chat.key.clone();
+        let e = chats.get_mut(&key).expect("found above");
+        let Some(&(_, n)) = e.session.perms.get(item) else {
+            return Err(Notice::new(
+                "team_no_question",
+                json!({"chat": key, "item": item}),
+                format!(
+                    "There is no open permission question {item:?} in {} (read_chat gives them).",
+                    e.chat.nickname
+                ),
+            ));
+        };
+        let Some(kind) = e.chat.items[n]["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|o| o["id"] == option)
+            .and_then(|o| o["kind"].as_str())
+            .map(str::to_string)
+        else {
+            return Err(Notice::new(
+                "team_no_option",
+                json!({"item": item, "option": option}),
+                format!("The question {item:?} has no option {option:?}."),
+            ));
+        };
+        if !matches!(kind.as_str(), "allow_once" | "reject_once") {
+            return Err(Notice::new(
+                "team_option_once",
+                json!({"option": option, "kind": kind}),
+                "Only \"allow once\" and \"reject\" can be chosen through MCP; \"always\" is the user's choice in Faustian.",
+            ));
+        }
+        let by = format!("{} (MCP)", c.name);
+        super::decide_permission(e, item, option, &kind, &by);
+        drop(chats);
+        (self.say)(
+            "team.permission",
+            json!({"client": c.id, "chat": key, "kind": kind}),
+        );
+        Ok(Answer::Now(
+            json!({"chat": key, "decision": kind, "decidedBy": by}),
+        ))
     }
 
     /// `team.start` from the outside client `c` (its start grant checked): a new chat with the
