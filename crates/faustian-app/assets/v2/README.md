@@ -244,7 +244,8 @@ again. v2 itself (`main`) is not touched.
   avatar), and the rail gets `fa-wide` (the body `fa-railwide`) while its search has focus (or
   was pressed: a window without the system's focus gives no focus event) or a query, or a row's
   menu is open, so the rail is wide again then; under 960 px the body has `fa-narrowrail` (from
-  `matchMedia`), which rail.css's rules hang on. v2's rail went to a row above the chat under
+  `innerWidth`, on `resize` and on the query's `change`: a page not on screen has the query's
+  answer only with a rendering update), which rail.css's rules hang on. v2's rail went to a row above the chat under
   900 px.
 - `areas/ajanlar.js`, `columns`: the rail drawn anew (any chat's state changes its key) keeps its
   list where it was scrolled to; v2's new list started at its top, so with many agents the list
