@@ -1069,6 +1069,14 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        // Files dropped on the drawer: their paths typed into the shown terminal, quoted.
+        for paths in t.page.dropped() {
+            report(
+                "files_dropped",
+                json!({"island": term::KIND, "count": paths.len()}),
+            );
+            let _ = t.to_pane.send(term::PageIn::Dropped(paths));
+        }
         for inbound in t.page.take() {
             match inbound {
                 Inbound::Ready(_) => {

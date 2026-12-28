@@ -2103,3 +2103,91 @@ fn the_selection_is_copied_and_a_paste_is_typed_into_the_program() {
         Ok(())
     });
 }
+
+/// Files dropped on the drawer are typed into the terminal by their paths, quoted as its shell
+/// reads them (as v2's terminal does: a name with a space or a `'` in single quotes), and not
+/// run: the user presses Enter. A name with a line break is not typed at all (it would press
+/// Enter). On Windows the host gives no paths, the page reads a drop itself.
+#[test]
+fn a_dropped_files_path_is_typed_quoted_and_not_run() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = s.dir.path().join("bırak");
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = dir.join("duz.txt");
+    let odd = dir.join("bir dosya's.txt");
+    for f in [&plain, &odd] {
+        std::fs::write(f, "x").unwrap();
+    }
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+
+        // A line break in the name: nothing is typed.
+        let after = d.last_seq()?;
+        let taken = d.call(
+            "island.drop",
+            json!({"island": "term", "x": 60, "y": 80,
+                "paths": [format!("{}/satir\nsonu", dir.display())]}),
+        )?;
+        assert_eq!(taken["taken"], !cfg!(windows), "{taken}");
+        if cfg!(windows) {
+            return Ok(());
+        }
+        d.event("files_dropped", after)?;
+
+        // Two files on a half typed line: their paths go on it, quoted, and nothing runs.
+        in_term(
+            d,
+            &format!(
+                "{TYPE_JS} text({}); return true;",
+                json!("printf '<%s>\\n' ")
+            ),
+        )?;
+        let after = d.last_seq()?;
+        d.call(
+            "island.drop",
+            json!({"island": "term", "x": 60, "y": 80,
+                "paths": [plain.display().to_string(), odd.display().to_string()]}),
+        )?;
+        let dropped = d.call(
+            "wait_for",
+            json!({"cond": {"event": "files_dropped", "after": after}, "timeout_ms": WAIT_MS}),
+        )?;
+        assert_eq!(dropped["event"]["data"]["island"], "term", "{dropped}");
+        assert_eq!(dropped["event"]["data"]["count"], 2, "{dropped}");
+        let typed = shows(d, "s.txt'")?;
+        assert!(typed.contains("dosya'\\''s.txt'"), "quoted for sh: {typed}");
+        assert!(
+            !typed.lines().any(|l| l.starts_with('<')),
+            "nothing ran before Enter: {typed}"
+        );
+        // Enter: the shell reads each path as one word, as it is.
+        in_term(d, &format!("{TYPE_JS} enter(); return true;"))?;
+        line(
+            d,
+            &format!("^<{}>$", regex_escape(&plain.display().to_string())),
+        )?;
+        line(
+            d,
+            &format!("^<{}>$", regex_escape(&odd.display().to_string())),
+        )?;
+        Ok(())
+    });
+}
+
+/// `s` matched as it is in a regular expression.
+fn regex_escape(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| {
+            let special = "\\^$.|?*+()[]{}/".contains(c);
+            special.then_some('\\').into_iter().chain([c])
+        })
+        .collect()
+}
