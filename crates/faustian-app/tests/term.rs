@@ -85,9 +85,22 @@ const TYPE_JS: &str = "const ta = document.querySelector('.xterm-helper-textarea
        ta.dispatchEvent(new CompositionEvent('compositionend', { data: result })); };";
 
 /// The environment of a terminal whose program reads no start file of the machine's.
+///
+/// The hub gives a terminal the program folders it searches as its `PATH`, and a test makes
+/// those one empty folder of its own (no agent of the machine's is found). On macOS the login
+/// shell's `/etc/profile` adds the system's folders (`path_helper`); Linux's does not, so there
+/// the test's own home has a `.profile` that adds them, as a login shell reads it.
 fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
     let zdot = s.dir.path().join("zdot");
     std::fs::create_dir_all(&zdot).unwrap();
+    if cfg!(target_os = "linux") {
+        std::fs::create_dir_all(s.user()).unwrap();
+        std::fs::write(
+            s.user().join(".profile"),
+            "PATH=\"$PATH:/usr/local/bin:/usr/bin:/bin\"; export PATH\n",
+        )
+        .unwrap();
+    }
     vec![
         ("SHELL", "/bin/sh".into()),
         ("ZDOTDIR", zdot.display().to_string()),
@@ -291,17 +304,26 @@ fn look_in(
     } else {
         None
     };
-    let frame = pic(None, format!("{stem}-frame.png"))?;
+    // The window's own frame: GPUI draws it offscreen on macOS only (`render_to_image`);
+    // elsewhere the picture is the pages without the top bar.
+    let frame = if cfg!(target_os = "macos") {
+        Some(pic(None, format!("{stem}-frame.png"))?)
+    } else {
+        None
+    };
     if std::env::var_os("FAUSTIAN_LOOK_DIR").is_none() {
         return Ok(());
     }
     let w = shell.width();
-    let bar = frame
-        .height()
-        .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()));
+    let bar = frame.as_ref().map_or(0, |f| {
+        f.height()
+            .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()))
+    });
     let height = bar + shell.height() + term.as_ref().map_or(0, |t| t.height());
     let mut out = RgbaImage::from_pixel(w, height, Rgba([0, 0, 0, 255]));
-    imageops::overlay(&mut out, &frame, 0, 0);
+    if let Some(frame) = &frame {
+        imageops::overlay(&mut out, frame, 0, 0);
+    }
     imageops::overlay(&mut out, &shell, 0, i64::from(bar));
     if let Some(t) = &term {
         imageops::overlay(&mut out, t, 0, i64::from(bar + shell.height()));
