@@ -546,7 +546,7 @@ async fn grants(hub: &mut Option<Conn>, token: &str, address: &str) -> Vec<Strin
 }
 
 /// The tools an outside client with `grants` lists: those of its grants among the ones open to
-/// outside clients in this version ([`clients::CLIENT_OPS`]).
+/// outside clients ([`clients::CLIENT_OPS`]).
 fn client_tools(grants: &[String]) -> Value {
     let open = |tool: &Value| {
         let op = tool["name"].as_str().and_then(op_of);

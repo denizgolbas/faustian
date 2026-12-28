@@ -28,9 +28,20 @@ pub const GRANTS: [(&str, bool); 7] = [
     ("jobsAdmin", false),
 ];
 
-/// The team ops an outside client reaches in this version; the others refuse it with
-/// `team_client_not_yet` until they come (HUB-31's next steps: messages, starts, the rest).
-pub const CLIENT_OPS: [&str; 2] = ["team.list", "team.read"];
+/// The team ops an outside client reaches, each as its grant allows (v2's table);
+/// `project.create`'s grant is an agent's alone.
+pub const CLIENT_OPS: [&str; 10] = [
+    "team.list",
+    "team.read",
+    "team.accounts",
+    "team.projects",
+    "team.send",
+    "team.wait",
+    "team.stopTurn",
+    "team.flag",
+    "team.option",
+    "team.start",
+];
 
 /// How often a client's `lastSeen` is written while it keeps calling (v2: once a minute).
 const SEEN_EVERY_MS: u64 = 60_000;
@@ -126,6 +137,16 @@ impl Clients {
     /// Changes at each removal ([`Clients::remove`]).
     pub fn removals(&self) -> tokio::sync::watch::Receiver<u64> {
         self.removed.subscribe()
+    }
+
+    /// The name of client `id`, while it is one.
+    pub fn name_of(&self, id: &str) -> Option<String> {
+        self.records
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == id)
+            .and_then(|r| r["name"].as_str().map(str::to_string))
     }
 
     /// Whether `token` is still a client's (one connection asks after a removal).
