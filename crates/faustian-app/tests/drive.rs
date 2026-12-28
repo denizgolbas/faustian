@@ -18019,10 +18019,10 @@ fn a_resize_tells_the_chat_its_new_place_once_and_the_right_one() {
 }
 
 /// A page that is not laid out for its viewport after a resize (the check behind the test above,
-/// made to fail by a sheet that keeps its element half as high): the place is told all the same,
-/// as the page has it (a page on screen after half a second of frames; a hidden one, as the
-/// driver's, at once: its timers may wait until something comes to it), and the page counts it
-/// late (`data-late`, and a line on its console), not silently.
+/// made to fail by a sheet that keeps its element half as high): after half a second the place is
+/// told all the same, as the page has it, once (whatever else comes to the page meanwhile: the
+/// driver lays its hidden window's pages out again, a resize), and the page counts it late
+/// (`data-late`, and a line on its console), not silently.
 #[test]
 fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
     let s = Scratch::new();
@@ -18048,33 +18048,41 @@ fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
         let t = r.seq()?;
         let resized = std::time::Instant::now();
         r.call("window.resize", json!({"w": 1280.0, "h": 640.0}))?;
-        let got = r.call(
+        // Every place told until none comes for a second.
+        let mut told = Vec::new();
+        let mut at = t;
+        let mut wait = 5000;
+        while let Ok(got) = r.call(
             "wait_for",
-            json!({"cond": {"event": "chat_slot", "after": t}, "timeout_ms": 5000}),
-        )?;
-        let ms = resized.elapsed().as_secs_f64() * 1000.0;
-        let told = got["event"]["data"]["slot"].clone();
+            json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": wait}),
+        ) {
+            told.push((
+                resized.elapsed().as_secs_f64() * 1000.0,
+                got["event"]["data"]["slot"].clone(),
+            ));
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            wait = 1000;
+        }
         let right = r.call(
             "island.eval",
             json!({"island": "shell", "js": "const s = document.querySelector('#root .ajan.fa-panes .fa-focus > .slot') || document.querySelector('#root .ajan .slot'); const b = s.getBoundingClientRect(); return {x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height)};"}),
         )?;
         let now = late()?;
         eprintln!(
-            "told {told} at {ms:.0} ms after the resize; the page at {right}; late {before} → {now}"
+            "told {told:?} (ms after the resize, place); the page at {right}; late {before} → {now}"
         );
+        let [(ms, place)] = told.as_slice() else {
+            return Err(format!("not one place told: {told:?}, the page at {right}"));
+        };
         assert!(
             ["x", "y", "w", "h"]
                 .iter()
-                .all(|k| told[k].as_f64().is_some() && told[k].as_f64() == right[k].as_f64()),
-            "told {told}, the page has the chat at {right}"
+                .all(|k| place[k].as_f64().is_some() && place[k].as_f64() == right[k].as_f64()),
+            "told {place}, the page has the chat at {right}"
         );
-        let seen = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "return document.visibilityState;"}),
-        )?;
         assert!(
-            seen != json!("visible") || ms >= 400.0,
-            "told {ms:.0} ms after the resize on a page on screen, before half a second"
+            *ms >= 400.0,
+            "told {ms:.0} ms after the resize, before half a second"
         );
         assert!(now > before, "not counted late: {before} → {now}");
         r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
