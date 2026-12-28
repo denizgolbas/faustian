@@ -428,6 +428,8 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The port of the HTTP MCP endpoint the hub keeps ([`crate::mcp::keep`]), while it has one.
     mcp_port: std::sync::OnceLock<watch::Receiver<Option<u16>>>,
+    /// The MCP clients outside Faustian and their grants (`remote/clients.json`).
+    clients: crate::mcp::clients::Clients,
     /// The team messages waiting for their answers (locked after `chats`, never before).
     team: Mutex<team_ops::State>,
     /// The user's reach setting and what the user said on cards ([`crate::reach_file`],
@@ -1511,6 +1513,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             mcp_port: std::sync::OnceLock::new(),
+            clients: crate::mcp::clients::Clients::load(root),
             team: Mutex::new(team_ops::State::default()),
             reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
             conns: Mutex::new(HashMap::new()),

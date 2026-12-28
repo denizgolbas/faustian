@@ -266,51 +266,13 @@ fn starter(e: &Entry) -> Option<&str> {
     e.chat.started_by.as_ref().and_then(|b| b["chat"].as_str())
 }
 
-/// The places an agent's start is held back from: Faustian's own data (the data root,
-/// `~/.faustian*`: the accounts' sign-ins are there; but for the worktrees the hub made for
-/// chats, `worktrees/<one>` in the data root), never; and the broad places (the computer's
-/// root, the user's home itself), only as the agent's own folder, not what is inside them.
-pub(super) struct Never {
-    home: Option<PathBuf>,
-    data: PathBuf,
-}
-
-impl Never {
-    /// With the real paths of `home` and the data root `data`.
-    pub(super) fn new(home: Option<&Path>, data: &Path) -> Self {
-        Never {
-            home: home.and_then(|h| std::fs::canonicalize(h).ok()),
-            data: std::fs::canonicalize(data).unwrap_or_else(|_| data.to_path_buf()),
-        }
-    }
-
-    /// Whether the real path `real` is Faustian's own data.
-    fn data(&self, real: &Path) -> bool {
-        let worktrees = self.data.join("worktrees");
-        if real.starts_with(&worktrees) && real != worktrees {
-            return false;
-        }
-        if real.starts_with(&self.data) {
-            return true;
-        }
-        self.home
-            .as_ref()
-            .and_then(|h| real.strip_prefix(h).ok())
-            .and_then(|rest| rest.components().next())
-            .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with(".faustian"))
-    }
-
-    /// Whether the real path `real` is the computer's root or the home itself.
-    fn broad(&self, real: &Path) -> bool {
-        real.parent().is_none() || self.home.as_deref() == Some(real)
-    }
-}
+pub(super) use crate::agent_folder::{Never, Outside};
 
 /// The folder a started chat works in: `asked` (a full path, or one inside `base`; `base`
 /// itself when empty), as its real path: `base` itself, one inside it (when `base` is not the
 /// root or the home), or one of the `known` folders (those the hub's chats work in: the
 /// projects the user works in) itself; never Faustian's own data, nor the root or the home
-/// unless that is `base` ([`Never`]).
+/// unless that is `base` ([`Never`]): [`crate::agent_folder::check`]'s rule.
 fn inside(base: &str, asked: &str, known: &[String], never: &Never) -> Result<String, Notice> {
     let base = Path::new(base);
     let want = if asked.is_empty() {
@@ -337,28 +299,19 @@ fn inside(base: &str, asked: &str, known: &[String], never: &Never) -> Result<St
     let Ok(real) = std::fs::canonicalize(&want) else {
         return Err(outside(elsewhere));
     };
-    if never.data(&real) {
-        return Err(outside(
-            "is Faustian's own data (the accounts' sign-ins are there): an agent starts no agents there.",
-        ));
-    }
-    let real_base = std::fs::canonicalize(base).ok();
-    if real_base.as_deref() == Some(real.as_path()) {
-        return Ok(plain(real));
-    }
-    if never.broad(&real) {
-        return Err(outside(
-            "is the computer's root or the home folder: an agent starts agents there only when it works there itself.",
-        ));
-    }
-    let in_base = real_base.is_some_and(|b| !never.broad(&b) && real.starts_with(b));
-    let known = || {
-        known
-            .iter()
-            .any(|k| std::fs::canonicalize(k).is_ok_and(|k| k == real))
-    };
-    if !in_base && !known() {
-        return Err(outside(elsewhere));
+    match crate::agent_folder::check(base, &real, known, never) {
+        Ok(()) => {}
+        Err(Outside::Data) => {
+            return Err(outside(
+                "is Faustian's own data (the accounts' sign-ins are there): an agent starts no agents there.",
+            ));
+        }
+        Err(Outside::Broad) => {
+            return Err(outside(
+                "is the computer's root or the home folder: an agent starts agents there only when it works there itself.",
+            ));
+        }
+        Err(Outside::Elsewhere) => return Err(outside(elsewhere)),
     }
     Ok(plain(real))
 }
@@ -815,7 +768,7 @@ impl Hub {
             .ok()
             .and_then(|v| v["token"].as_str().map(str::to_string))
             .unwrap_or_default();
-        if caller(&self.chats.lock().unwrap(), &token).is_none() {
+        if self.who(&token).is_none() {
             let _ = write_line(&mut w, &json!({"error": error_of(&team_off())})).await;
             return;
         }
@@ -855,7 +808,10 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
-        let me = caller(&self.chats.lock().unwrap(), token).ok_or_else(team_off)?;
+        let me = match self.who(token).ok_or_else(team_off)? {
+            Caller::Chat(key) => key,
+            Caller::Client(c) => return self.client_call(&c, op, args),
+        };
         // The token still opens its chat (the HTTP endpoint asks so at each request it answers
         // itself, `mcp::still_open`); nothing else, nothing said.
         if op == "team.check" {
@@ -906,6 +862,91 @@ impl Hub {
                 self.ask_user(token, &me, op, args, &to)
             }
             r => r,
+        }
+    }
+}
+
+/// Who calls with a token: a chat's agent (the chat's key) or an MCP client outside Faustian
+/// ([`crate::mcp::clients`]). A chat's token wins, as in v2.
+enum Caller {
+    Chat(String),
+    Client(crate::mcp::clients::Client),
+}
+
+impl Hub {
+    fn who(&self, token: &str) -> Option<Caller> {
+        if let Some(key) = caller(&self.chats.lock().unwrap(), token) {
+            return Some(Caller::Chat(key));
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        self.clients.who(token, now).map(Caller::Client)
+    }
+
+    /// A team op called by an outside client `c`: its grants as v2's hub checked them, and no
+    /// reach rule (v2 had none for clients); only [`crate::mcp::clients::CLIENT_OPS`] for now.
+    fn client_call(
+        &self,
+        c: &crate::mcp::clients::Client,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        match op {
+            "team.check" => return Ok(Answer::Now(json!({}))),
+            // What its `faustiand mcp` lists: the tools of its grants.
+            "team.whoami" => {
+                return Ok(Answer::Now(json!({"role": "client", "grants": c.grants})));
+            }
+            _ => {}
+        }
+        let Some(row) = crate::mcp::table_op(op) else {
+            return Err(Notice::new(
+                "team_unknown_op",
+                json!({"op": op}),
+                format!("The team has no op {op:?}."),
+            ));
+        };
+        if let Some(why) = c.refusal(row.name, row.grant) {
+            return Err(Notice::new(
+                "team_not_allowed",
+                json!({"op": row.name, "grant": row.grant}),
+                why,
+            ));
+        }
+        if !crate::mcp::clients::CLIENT_OPS.contains(&op) {
+            return Err(Notice::new(
+                "team_client_not_yet",
+                json!({"op": row.name}),
+                format!(
+                    "{}: not open to MCP clients outside Faustian in this version yet; agents in \
+                     Faustian's chats have it.",
+                    row.name
+                ),
+            ));
+        }
+        if let Some(why) = crate::mcp::bad_args(op, args) {
+            return Err(Notice::new("team_bad_args", json!({"op": op}), why));
+        }
+        let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        (self.say)("team.call", json!({"op": op, "client": c.id, "to": to}));
+        let seen = self.seen();
+        let chats = self.chats.lock().unwrap();
+        match op {
+            "team.list" => {
+                // No chat of its own: no `you`, and every chat is one it may read (v2).
+                let mut all = list(&chats, "", &seen, args);
+                for row in all["chats"].as_array_mut().into_iter().flatten() {
+                    if let Some(o) = row.as_object_mut() {
+                        o.remove("you");
+                    }
+                }
+                Ok(Answer::Now(all))
+            }
+            _ => {
+                let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+                find(&chats, name).map(|e| Answer::Now(page(e, args)))
+            }
         }
     }
 }

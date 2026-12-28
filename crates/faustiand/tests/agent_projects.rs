@@ -1,7 +1,8 @@
 //! An agent makes a work-item project (`create_project`, v2's `createForAgent`): only while the
 //! user lets agents make projects (`mayCreateProjects`, off until the app turns it on; the CLI
 //! never does), and only in its own folder, one inside it, or the folder of a chat it may reach
-//! (`crate::reach`; not that of one it may not); never the home itself, Faustian's own data, or a folder that is not there. What it makes
+//! (`crate::reach`; not that of one it may not), as `start_agent`'s rule has it; never the home
+//! itself, Faustian's own data, or a folder that is not there. What it makes
 //! names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent and its
 //! chat in the goal's log.
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -277,6 +278,27 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     )
     .await;
     assert!(refused(&echo, "project_create_data"), "{echo}");
+    // start_agent's rule, the same one: the home's `.faustian*` folders are Faustian's too, even
+    // where a chat of its team works; a worktree the hub made for a chat is a work folder.
+    let dot = home.join(".faustian-preview/notes");
+    start(&app, &dot, "hello dot").await;
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": dot.to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_data"), "{echo}");
+    assert!(!dot.join(".faustian").exists());
+    let tree = base.join("data/worktrees/w-1");
+    let (t, _) = start(&app, &tree, "hello tree").await;
+    let echo = create(
+        &app,
+        &t,
+        json!({"folder": tree.to_string_lossy(), "title": "In its worktree"}),
+    )
+    .await;
+    assert_eq!(made(&echo)["title"], "In its worktree", "{echo}");
     let echo = create(
         &app,
         &a,
