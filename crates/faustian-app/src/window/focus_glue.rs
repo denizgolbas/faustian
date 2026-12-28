@@ -247,20 +247,19 @@ impl AppWindow {
         }
     }
 
-    /// Every island the window has now, by the name a driver call gives it ([`Self::island_named`]:
-    /// "shell", "chat", "term", "side:1", …).
+    /// Every island the window has now: the shell's, the shown chat's, the terminal's and each
+    /// pane's beside it.
     #[cfg(all(feature = "automation", target_os = "macos"))]
-    pub(crate) fn islands_for_driver(&self) -> Vec<(String, &Island)> {
-        let mut all: Vec<(String, &Island)> = [focus::SHELL, focus::CHAT, focus::TERM]
+    pub(crate) fn islands_for_driver(&self) -> Vec<&Island> {
+        [focus::SHELL, focus::CHAT, focus::TERM]
             .into_iter()
-            .filter_map(|n| Some((n.to_string(), self.focus_island(n)?)))
-            .collect();
-        for (i, pane) in self.beside.iter().enumerate() {
-            if let Some(page) = pane.page() {
-                all.push((format!("side:{}", i + 1), &page.island));
-            }
-        }
-        all
+            .filter_map(|n| self.focus_island(n))
+            .chain(
+                self.beside
+                    .iter()
+                    .filter_map(|p| p.page().map(|p| &p.island)),
+            )
+            .collect()
     }
 
     /// The island a driver call names with `"island": "shell" | "chat" | "side" | "term"` (the chat

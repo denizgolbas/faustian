@@ -103,6 +103,12 @@ impl Island {
         (frame.size.width, frame.size.height)
     }
 
+    /// Which web view this is, while it lives (the test driver keeps each one's [`Self::size`]
+    /// by it: a name such as "chat" moves to another island when another chat is shown).
+    pub fn view_id(&self) -> usize {
+        Retained::as_ptr(&self._wk) as usize
+    }
+
     /// Creates the web view and loads `spec.start`. Call inside a window update on the main
     /// thread. The web view is never focused here: wry would activate the app.
     pub fn create(

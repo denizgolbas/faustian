@@ -101,29 +101,37 @@ mod on {
 
     /// What a page runs when the hidden window resized its web view (macOS: [`resized`]): the
     /// steps of a page's resize that macOS 15's WebKit runs only in a frame, which a window
-    /// that is never shown does not get. Its elements' style is made again (the body is not
-    /// drawn for a moment: a style change alone is not taken there, nor a new `100vh`), with
-    /// the focus and every scrolled box where they were, then `resize` comes as it would.
+    /// that is never shown does not get. Its elements are laid out again from their style (a
+    /// sheet of the driver's takes the body out of the layout for a moment and gives it back:
+    /// a style change alone is not taken there, nor a new `100vh`; a sheet is no change to the
+    /// page's elements, which a page's own observer would see), with the focus, the caret and
+    /// every scrolled box where they were, then `resize` comes as it would.
     #[cfg(target_os = "macos")]
     const RESIZED_JS: &str = "(() => { const b = document.body; if (!b) return; \
         const focused = document.activeElement; \
+        let caret = null; try { if (focused && typeof focused.selectionStart === 'number') \
+          caret = [focused.selectionStart, focused.selectionEnd, focused.selectionDirection]; } catch (e) {} \
         const scrolled = [...document.querySelectorAll('*')].filter((e) => e.scrollTop || e.scrollLeft) \
           .map((e) => [e, e.scrollTop, e.scrollLeft]); \
         const at = [window.scrollX, window.scrollY]; \
-        const was = b.style.display; b.style.display = 'none'; void b.offsetWidth; b.style.display = was; \
-        void b.offsetWidth; \
+        const off = new CSSStyleSheet(); off.replaceSync('body { display: none !important; }'); \
+        const sheets = [...document.adoptedStyleSheets]; \
+        document.adoptedStyleSheets = [...sheets, off]; void b.offsetWidth; \
+        document.adoptedStyleSheets = sheets; void b.offsetWidth; \
         for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; } \
         window.scrollTo(at[0], at[1]); \
-        if (focused && focused !== document.activeElement && focused.focus) focused.focus({ preventScroll: true }); \
+        if (focused && focused !== document.activeElement && focused.focus) { \
+          focused.focus({ preventScroll: true }); \
+          if (caret) try { focused.setSelectionRange(caret[0], caret[1], caret[2]); } catch (e) {} } \
         window.dispatchEvent(new Event('resize')); })();";
 
-    /// After a hand-drawn frame: each island whose web view the frame gave another size than
-    /// the last runs [`RESIZED_JS`] (one seen the first time only has its size kept).
+    /// After a hand-drawn frame: each web view the frame gave another size than the last runs
+    /// [`RESIZED_JS`] (one seen the first time only has its size kept).
     #[cfg(target_os = "macos")]
     fn resized(w: &AppWindow) {
-        for (name, island) in w.islands_for_driver() {
+        for island in w.islands_for_driver() {
             let size = island.size();
-            let before = with(|d| d.sizes.insert(name, size)).flatten();
+            let before = with(|d| d.sizes.insert(island.view_id(), size)).flatten();
             if before.is_some_and(|b| b != size) {
                 island.post(RESIZED_JS);
             }
@@ -166,9 +174,9 @@ mod on {
         answers: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
-        /// Each island's size after the last hand-drawn frame ([`resized`]).
+        /// Each web view's size after the last hand-drawn frame, by its id ([`resized`]).
         #[cfg(target_os = "macos")]
-        sizes: HashMap<String, (f64, f64)>,
+        sizes: HashMap<usize, (f64, f64)>,
     }
 
     thread_local! {
