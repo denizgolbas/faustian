@@ -16939,9 +16939,9 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
 /// and the question with its lines. Y answers it "Evet": the row goes, the hub's `item.answer`
 /// gives the answer to the item's chat under the item's title ("▣ …"), and its agent answers.
 /// A second question is answered in its box: "Gönder" stays off while the answer is empty or
-/// over 4000 (its white space around it not counted, as it is sent trimmed), and ⌘↵ sends it.
-/// The item's log has the two answers, no more. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
-/// set (`pending-question.png`).
+/// over 4000 (its white space around it not counted, as it is sent trimmed), and ⌘↵ sends it; a
+/// third, 4000 with white space around it, ⌘↵ sends too. The item's log has the three answers, no
+/// more. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set (`pending-question.png`).
 #[test]
 fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() {
     let s = Scratch::new();
@@ -17147,6 +17147,34 @@ fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() 
         assert_eq!(answers(), 2, "the two answers, no more");
         let text = drawn(&r, "echo: Evet, testiyle.")?;
         assert!(!text.contains("xxxx"), "the long one was not sent");
+
+        // A third: 4000 with white space around it, ⌘↵ sends it (the pane sends it trimmed).
+        ask("Uzun yazsın mı?");
+        r.call("key", json!({"keys": open}))?;
+        wait(ROW, "▣ Read only: list, overview, item")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#fa-wq-q_fixt01_h7j8k9"}),
+        )?;
+        wait(&format!("{CARD} .fa-wq-q"), "Uzun yazsın mı?")?;
+        assert_eq!(
+            send_off("'  ' + 'y'.repeat(4000) + '  \\n'")?,
+            json!([false, ""]),
+            "4000 and white space"
+        );
+        let after = r.seq()?;
+        shell(&format!(
+            "document.querySelector('{CARD} textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }})); return true;"
+        ))?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["error"]),
+            (&json!("item.answer"), &Value::Null),
+            "{call}"
+        );
+        gone()?;
+        assert_eq!(answers(), 3, "the three answers, no more");
         Ok(())
     })();
     r.end(steps, "quit");
