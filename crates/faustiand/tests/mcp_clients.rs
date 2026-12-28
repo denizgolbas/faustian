@@ -99,9 +99,18 @@ fn clients_file(root: &Root, records: &Value) -> std::path::PathBuf {
 /// `calls` (`tools/list`, or a tool and its arguments); the answers to them, in order.
 fn outside(root: &Root, env: &[(&str, &str)], calls: &[(&str, Value)]) -> Vec<Value> {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_faustiand"));
-    cmd.args(["mcp", "--home"])
-        .arg(root.path())
-        .env_remove("FAUSTIAN_TEAM_TOKEN")
+    cmd.args(["mcp", "--home"]).arg(root.path());
+    outside_by(cmd, root, env, calls)
+}
+
+/// [`outside`] with the command `cmd` (the one the hub writes for clients, say).
+fn outside_by(
+    mut cmd: Command,
+    root: &Root,
+    env: &[(&str, &str)],
+    calls: &[(&str, Value)],
+) -> Vec<Value> {
+    cmd.env_remove("FAUSTIAN_TEAM_TOKEN")
         .env_remove("FAUSTIAN_TEAM_ADDRESS")
         .env_remove("FAUSTIAN_MCP_TOKEN")
         .env("HOME", root.path().join("home"))
@@ -967,4 +976,124 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
     );
     drop(c);
     app.call_raw("hub.stop", json!({})).await.unwrap();
+}
+
+/// The command an outside client keeps (`R/bin/faustian-mcp`, `.cmd` on Windows), as the hub
+/// writes it at each start: owner-only, with no token or account data in it, only this build's
+/// path and its `mcp --home R` call, written again when it says something else. Through it a
+/// client with its token reads, messages and starts, before and after the hub starts again; without a token it is told how to connect,
+/// and the HTTP endpoint answers 401.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_outside_client_messages_and_starts_through_the_command_the_hub_writes() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let both = json!({"read": true, "message": true, "autoChats": false, "start": true,
+        "permissions": false, "jobs": false, "jobsAdmin": false});
+    clients_file(
+        &root,
+        &json!([{"id": "d1", "name": "Desk", "hash": hash(DESK), "created": 1, "grants": both}]),
+    );
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let command = root.path().join("bin").join(if cfg!(windows) {
+        "faustian-mcp.cmd"
+    } else {
+        "faustian-mcp"
+    });
+    let run = |calls: Vec<(&'static str, Value)>, token: Option<&'static str>| {
+        let root = root.clone();
+        let command = command.clone();
+        tokio::task::spawn_blocking(move || {
+            let env: Vec<(&str, &str)> = token
+                .map(|t| vec![("FAUSTIAN_MCP_TOKEN", t)])
+                .unwrap_or_default();
+            outside_by(Command::new(&command), &root, &env, &calls)
+        })
+    };
+    for round in ["first", "again"] {
+        let c = HubClient::connect(opts(&root)).await.unwrap();
+        let text_of = std::fs::read_to_string(&command)
+            .unwrap_or_else(|e| panic!("{round}: the hub wrote no command: {e}"));
+        assert!(
+            text_of.contains(env!("CARGO_BIN_EXE_faustiand"))
+                && text_of.contains(&root.path().to_string_lossy().to_string()),
+            "{round}: {text_of}"
+        );
+        for secret in [DESK, &hash(DESK), "FAUSTIAN_MCP_TOKEN="] {
+            assert!(
+                !text_of.contains(secret),
+                "{round}: a secret in the command"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&command), 0o700, "{round}");
+            assert_eq!(mode(command.parent().unwrap()), 0o700, "{round}");
+        }
+        let r = run(
+            vec![
+                ("list_chats", json!({})),
+                (
+                    "start_agent",
+                    json!({"account": "claude", "folder": folder.to_string_lossy(),
+                        "prompt": format!("start {round}"), "wait": true}),
+                ),
+            ],
+            Some(DESK),
+        )
+        .await
+        .unwrap();
+        assert_ne!(r[0]["isError"], true, "{round}: {}", text(&r[0]));
+        let started = &r[1]["structuredContent"];
+        assert_eq!(started["status"], "answered", "{round}: {}", text(&r[1]));
+        let chat = started["chat"].as_str().unwrap().to_string();
+        let r = run(
+            vec![(
+                "send_message",
+                json!({"chat": chat, "text": format!("message {round}"), "wait": true}),
+            )],
+            Some(DESK),
+        )
+        .await
+        .unwrap();
+        let answered = &r[0]["structuredContent"];
+        assert_eq!(answered["status"], "answered", "{round}: {}", text(&r[0]));
+        assert!(
+            answered["answer"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("echo: message {round}")),
+            "{round}: {answered}"
+        );
+        // Without a token: told how to connect; the endpoint, 401.
+        let r = run(vec![("list_chats", json!({}))], None).await.unwrap();
+        assert_eq!(
+            text(&r[0]),
+            faustiand::mcp::OUTSIDE_NOT_CONNECTED,
+            "{round}"
+        );
+        let port = endpoint(&c).await;
+        let status = tokio::task::spawn_blocking(move || http_status(port, ""))
+            .await
+            .unwrap();
+        assert_eq!(status, 401, "{round}");
+        let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+            .unwrap()
+            .expect("hub.json")
+            .pid;
+        c.call_raw("hub.stop", json!({})).await.unwrap();
+        c.close().await;
+        let mut check = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while pid_alive(pid) {
+                check.tick().await;
+            }
+        })
+        .await
+        .expect("the hub ends within 10 s");
+        // An old build's command (or one changed by hand): the next start writes it again.
+        std::fs::write(&command, "stale").unwrap();
+    }
 }
