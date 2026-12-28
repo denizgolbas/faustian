@@ -3535,7 +3535,8 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
 /// A message half typed, the box still focused, and another chat shown by its key (⌘1…⌘9, the
 /// key table's `agent.goto`) before the page's second has passed: shown again, the chat has it
 /// in its box (the page keeps its draft 1 s after the last key, at once when the box empties or
-/// loses focus; a key the window takes leaves the focus where it was).
+/// loses focus; a key the window takes leaves the focus where it was). Emptied the same way, it
+/// comes back empty: the draft before is not given back.
 #[test]
 fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_comes_back() {
     let s = Scratch::new();
@@ -3558,6 +3559,9 @@ fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_c
             .unwrap_or("")
             .to_string();
         assert_ne!(b, a);
+        send(&r, "merhaba")?;
+        drawn(&r, "echo: merhaba")?;
+        turn_over(&r)?;
         // The rows as drawn: which one is each chat (the shown one is B).
         let rows = list_until(
             &r,
@@ -3591,6 +3595,33 @@ fn a_draft_typed_just_before_another_chat_is_shown_by_its_key_is_there_when_it_c
             )
             .map_err(|e| format!("the draft is gone: {e}"))?;
         assert_eq!(kept["text"], draft, "{kept}");
+
+        // Emptied, the focus still in the box, and away at once: back, the box is empty.
+        let emptied = r.call(
+            "island.eval",
+            json!({"js": "const i = document.getElementById('input'); i.focus(); i.value = ''; \
+                i.dispatchEvent(new Event('input', { bubbles: true })); \
+                return document.activeElement === i && i.value === '';"}),
+        )?;
+        assert_eq!(emptied, true, "the box is empty and has the focus");
+        let after = r.seq()?;
+        goto(at_a)?;
+        r.event("chat_ready", after)?;
+        // The pane's copy is gone (an emptied box goes there at once).
+        assert!(
+            draft_gone_within(&s.home(), draft, Duration::from_secs(10)),
+            "the draft is still kept on disk"
+        );
+        let after = r.seq()?;
+        goto(at_b)?;
+        let back = r.event("chat_ready", after)?;
+        assert_eq!(back["chat"], json!(b), "{back}");
+        drawn(&r, "echo: merhaba")?;
+        let boxed = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(boxed, "", "the draft before came back");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -7921,11 +7952,22 @@ fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     r.end(steps, "quit");
 }
 
+/// Whether no draft file under `home` holds `text` within `limit` ([`draft_kept_within`]'s).
+fn draft_gone_within(home: &std::path::Path, text: &str, limit: Duration) -> bool {
+    draft_on_disk_within(home, text, limit, false)
+}
+
 /// Whether a draft file under `home` (`app/drafts/*.txt`, `fa_chat_pane::drafts`) holds `text`
 /// within `limit`.
 fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> bool {
+    draft_on_disk_within(home, text, limit, true)
+}
+
+/// Waits until a draft file holds `text` (`kept`), or none does, at most `limit`; whether it
+/// came to that.
+fn draft_on_disk_within(home: &std::path::Path, text: &str, limit: Duration, kept: bool) -> bool {
     let dir = home.join("app").join("drafts");
-    let kept = || {
+    let there = || {
         std::fs::read_dir(&dir).ok().is_some_and(|files| {
             files.flatten().any(|f| {
                 f.path().extension().is_some_and(|e| e == "txt")
@@ -7940,7 +7982,7 @@ fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> boo
     rt.block_on(async {
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         tokio::time::timeout(limit, async {
-            while !kept() {
+            while there() != kept {
                 tick.tick().await;
             }
         })
