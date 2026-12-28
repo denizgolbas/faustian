@@ -115,7 +115,9 @@
 //! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
 //! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
 //! with a summary of two lines); one containing "compact-fail" sends one that fails ("cmp-2",
-//! in progress, then failed with an error).
+//! in progress, then failed with an error). One containing "compact-slow" is a slow answer (as
+//! "slow") during a compaction ("cmp-3"), in progress until the turn ends: then cancelled when
+//! the turn was, else completed.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -755,7 +757,20 @@ fn main() {
                     continue;
                 }
                 if cue.contains("slow") {
+                    let compacting = cue.contains("compact-slow");
+                    let compaction = |status: &str| {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                            "update": {"sessionUpdate": "compaction_update", "compactionId": "cmp-3", "status": status}}}),
+                        );
+                    };
+                    if compacting {
+                        compaction("in_progress");
+                    }
                     let stop = slow(&sid, &lines, &mut held);
+                    if compacting {
+                        compaction(if stop == "cancelled" { "cancelled" } else { "completed" });
+                    }
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
                 }

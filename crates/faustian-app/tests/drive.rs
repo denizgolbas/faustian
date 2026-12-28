@@ -6864,7 +6864,8 @@ fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
 /// reconnects the agent's MCP servers (faustiand's `chat.mcpRefresh`: Claude Code's
 /// `/mcp reconnect all`). While a turn runs it waits in the queue, with no ↑ (a message of
 /// Faustian's own goes as its own turn); after the turn it goes, its line labelled
-/// "MCP Yenileme", and the agent answers it.
+/// "MCP Yenileme", and the agent answers it. The agent compacting the conversation meanwhile
+/// shows as v2 draws it ("Sohbet sıkıştırılıyor…"), and its end as one line.
 #[test]
 fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
     let s = Scratch::new();
@@ -6889,8 +6890,16 @@ fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
             "it says what it does: {shown}"
         );
 
-        send(&r, "slow")?;
+        // The agent busy compacting the conversation (its turn runs meanwhile): the chat says so.
+        send(&r, "compact-slow")?;
         drawn(&r, "slow line 1")?;
+        let compacting = r
+            .call(
+                "island.wait_for",
+                json!({"selector": "#log > .working.compaction", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("no compaction shown: {e}"))?;
+        assert_eq!(compacting["text"], "✱Sohbet sıkıştırılıyor…", "{compacting}");
         r.call("island.click", json!({"selector": button}))?;
         let waits = r
             .call(
@@ -6921,6 +6930,13 @@ fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
                 if (!b) return 'ended'; b.click(); return 'stopped';"}),
         )?;
         drawn(&r, "echo: /mcp reconnect all")?;
+        // The compaction stopped with the turn: one line says so, none left running.
+        let ended = r.call(
+            "island.eval",
+            json!({"js": "return [document.querySelectorAll('#log > .working.compaction').length, \
+                [...document.querySelectorAll('#log > .notice.compaction')].map((n) => n.textContent)];"}),
+        )?;
+        assert_eq!(ended, json!([0, ["Sıkıştırma yarıda kaldı"]]), "{ended}");
         let line = r
             .call(
                 "island.wait_for",
