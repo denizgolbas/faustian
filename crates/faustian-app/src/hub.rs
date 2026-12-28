@@ -20,6 +20,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::sync::mpsc as tmpsc;
+use tokio::sync::watch;
 
 /// The argument that makes this executable the hub.
 pub const HUBD_ARG: &str = "--hubd";
@@ -59,6 +60,10 @@ pub enum FromHub {
     },
     /// [`ToHub::Reopen`]: the hub no longer has the last chat (or none was kept).
     NothingToReopen,
+    /// [`ToHub::Reopen`] found no panes to lay out, said before the last chat (or
+    /// [`FromHub::NothingToReopen`]): why, as [`kept::Unread::word`] or `gone` (none of their
+    /// chats is in the hub) or `no_list` (`chats.list` did not answer). No path, no chat.
+    NoPanes { why: &'static str },
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
     Closed,
     /// [`ToHub::Shown`]: the chat's project and branch (none when the hub does not list it).
@@ -267,8 +272,37 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     views.clone(),
                     |_| {},
                 ));
-                // Each request on its own task: a slow call never holds up the next one.
+                // The last chat is kept by one task, the latest asked ([`keep_last`]): the
+                // window's (`ToHub::KeepLast`) and a started chat's, in the order asked.
+                let (last_keep, last_keeping) = watch::channel(None);
+                tokio::spawn(keep_last(root.clone(), last_keeping));
+                // The panes are kept by one task, one ask at a time ([`keep_panes`]).
+                let (keep, keeping) = watch::channel(None);
+                let lister = app.clone();
+                tokio::spawn(keep_panes(
+                    root.clone(),
+                    keeping,
+                    move || {
+                        let app = lister.clone();
+                        async move { app.hub().call_raw("chats.list", json!({})).await.ok() }
+                    },
+                    tx.clone(),
+                ));
+                // Each other request on its own task: a slow call never holds up the next one.
                 while let Some(what) = asks.recv().await {
+                    if let ToHub::KeepPanes {
+                        chats,
+                        layout,
+                        focused,
+                    } = what
+                    {
+                        keep.send_replace(Some((chats, layout, focused)));
+                        continue;
+                    }
+                    if let ToHub::KeepLast(kept) = what {
+                        last_keep.send_replace(Some(kept));
+                        continue;
+                    }
                     if let ToHub::Close | ToHub::CloseStopping = what {
                         let if_idle = matches!(what, ToHub::Close);
                         // First the app's own connection (it may start a hub: asking on it,
@@ -283,8 +317,10 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                         return;
                     }
                     let (app, tx, root) = (app.clone(), tx.clone(), root.clone());
-                    let views = views.clone();
-                    tokio::spawn(async move { carry_out(&app, &root, &views, what, &tx).await });
+                    let (views, keep_last) = (views.clone(), last_keep.clone());
+                    tokio::spawn(async move {
+                        carry_out(&app, &root, &views, what, &tx, &keep_last).await;
+                    });
                 }
             });
         })
@@ -293,6 +329,55 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
         rx,
         tx: ask,
         starter,
+    }
+}
+
+/// What [`ToHub::KeepPanes`] asks to keep: the chats in the layout's order, the layout and the
+/// focused one.
+type Panes = (Vec<String>, crate::panes::Layout, Option<String>);
+
+/// Keeps the panes asked ([`ToHub::KeepPanes`]), each chat with its account and folder from
+/// `list` (`chats.list`), one ask at a time and, when one is done, the latest asked (those asked
+/// while it was kept are passed over). Each ask on its own task, one whose `chats.list` came back
+/// late was written over a later one: the older panes were on disk. [`FromHub::Kept`] says each
+/// one on disk.
+async fn keep_panes<L, F>(
+    root: PathBuf,
+    mut asked: watch::Receiver<Option<Panes>>,
+    list: L,
+    tx: WindowTx,
+) where
+    L: Fn() -> F,
+    F: std::future::Future<Output = Option<serde_json::Value>>,
+{
+    while asked.changed().await.is_ok() {
+        let Some((chats, layout, focused)) = asked.borrow_and_update().clone() else {
+            continue;
+        };
+        let Some(list) = list().await else {
+            continue;
+        };
+        let panes = kept::of(&chats, layout, focused.as_deref(), &list);
+        match kept::save(&root, &panes) {
+            Ok(()) => {
+                let chats = panes.panes.into_iter().map(|p| p.chat).collect();
+                let _ = tx.send(FromHub::Kept { chats, layout });
+            }
+            Err(e) => crate::errln!("faustian-app: the panes were not kept: {e}"),
+        }
+    }
+}
+
+/// Keeps the last chat asked ([`crate::last`]), one at a time, the latest asked when one is done:
+/// each on its own task, the files were written in no set order, and an older one could stay.
+async fn keep_last(root: PathBuf, mut asked: watch::Receiver<Option<last::Last>>) {
+    while asked.changed().await.is_ok() {
+        let Some(kept) = asked.borrow_and_update().clone() else {
+            continue;
+        };
+        if let Err(e) = last::save(&root, &kept) {
+            crate::errln!("faustian-app: the last chat was not kept: {e}");
+        }
     }
 }
 
@@ -393,6 +478,7 @@ async fn carry_out(
     views: &fa_chat_live::Views,
     what: ToHub,
     tx: &WindowTx,
+    keep_last: &watch::Sender<Option<last::Last>>,
 ) {
     match what {
         ToHub::StartChat {
@@ -419,9 +505,7 @@ async fn carry_out(
                         account,
                         folder: folder.display().to_string(),
                     };
-                    if let Err(e) = last::save(root, &kept) {
-                        crate::errln!("faustian-app: the last chat was not kept: {e}");
-                    }
+                    keep_last.send_replace(Some(kept));
                     FromHub::Chat { chat: c.chat }
                 }
                 Err(e) => FromHub::StartFailed { why: e.to_string() },
@@ -432,11 +516,6 @@ async fn carry_out(
             let logo_base = crate::shell::LOGO_BASE.to_string();
             fa_shell_live::run(app.clone(), folder, logo_base, input, waking(out)).await;
         }
-        ToHub::KeepLast(kept) => {
-            if let Err(e) = last::save(root, &kept) {
-                crate::errln!("faustian-app: the last chat was not kept: {e}");
-            }
-        }
         ToHub::Live { chat, page, post } => {
             // Its draft on disk, under the data root (`fa_chat_pane::drafts`).
             let drafts = Some(fa_chat_live::Drafts::under(root));
@@ -446,43 +525,37 @@ async fn carry_out(
         ToHub::Term { folder, page, post } => {
             crate::term::run(app.clone(), Some(folder), page, waking(post)).await;
         }
-        ToHub::KeepPanes {
-            chats,
-            layout,
-            focused,
-        } => {
-            if let Ok(list) = app.hub().call_raw("chats.list", json!({})).await {
-                let panes = kept::of(&chats, layout, focused.as_deref(), &list);
-                match kept::save(root, &panes) {
-                    Ok(()) => {
-                        let chats = panes.panes.into_iter().map(|p| p.chat).collect();
-                        let _ = tx.send(FromHub::Kept { chats, layout });
-                    }
-                    Err(e) => crate::errln!("faustian-app: the panes were not kept: {e}"),
-                }
-            }
-        }
         ToHub::Reopen => {
-            let panes = kept::load(root);
+            let panes = kept::loaded(root);
             let last = last::load(root);
-            let list = if panes.is_some() || last.is_some() {
+            let list = if panes.is_ok() || last.is_some() {
                 app.hub().call_raw("chats.list", json!({})).await.ok()
             } else {
                 None
             };
-            let msg = match (list, panes, last) {
-                (Some(list), Some(panes), _) if !panes.found(&list).0.is_empty() => {
-                    let (chats, layout, focused) = panes.found(&list);
-                    FromHub::Panes {
-                        chats,
-                        layout,
-                        focused,
+            let found = match (&panes, &list) {
+                (Ok(panes), Some(list)) => Some(panes.found(list)).filter(|f| !f.0.is_empty()),
+                _ => None,
+            };
+            let msg = if let Some((chats, layout, focused)) = found {
+                FromHub::Panes {
+                    chats,
+                    layout,
+                    focused,
+                }
+            } else {
+                let why = match (panes, &list) {
+                    (Err(unread), _) => unread.word(),
+                    (Ok(_), None) => "no_list",
+                    (Ok(_), Some(_)) => "gone",
+                };
+                let _ = tx.send(FromHub::NoPanes { why });
+                match (list, last) {
+                    (Some(list), Some(last)) if last.find(&list) => {
+                        FromHub::Chat { chat: last.chat }
                     }
+                    _ => FromHub::NothingToReopen,
                 }
-                (Some(list), _, Some(last)) if last.find(&list) => {
-                    FromHub::Chat { chat: last.chat }
-                }
-                _ => FromHub::NothingToReopen,
             };
             let _ = tx.send(msg);
         }
@@ -503,7 +576,7 @@ async fn carry_out(
             let _ = tx.send(FromHub::Shown { chat, shown });
         }
         // The ask loop handles them.
-        ToHub::Close | ToHub::CloseStopping => {}
+        ToHub::Close | ToHub::CloseStopping | ToHub::KeepPanes { .. } | ToHub::KeepLast(_) => {}
     }
 }
 
@@ -673,6 +746,76 @@ pub fn lost_note_in(turkish: bool, msg: Option<&FromHub>) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn the_panes_are_kept_one_ask_at_a_time_and_the_latest_asked_stays_on_disk() {
+        use crate::panes::Layout;
+        let dir = tempfile::tempdir().unwrap();
+        let (keep, keeping) = watch::channel(None);
+        let (tx, rx) = mpsc::channel();
+        // The first ask's chats.list comes back late: on a task of its own each, the later ask
+        // was on disk first and the first one then over it.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let list = {
+            let calls = calls.clone();
+            move || {
+                let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+                async move {
+                    if first {
+                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    }
+                    let row = |k: &str| json!({"key": k, "account": "claude", "folder": "/a"});
+                    Some(json!([row("hub:1"), row("hub:2"), row("hub:3")]))
+                }
+            }
+        };
+        let keeper = tokio::spawn(keep_panes(
+            dir.path().to_path_buf(),
+            keeping,
+            list,
+            WindowTx(tx),
+        ));
+        let ask = |chats: &[&str], layout| {
+            Some((
+                chats.iter().map(|c| (*c).to_string()).collect::<Vec<_>>(),
+                layout,
+                None,
+            ))
+        };
+        keep.send_replace(ask(&["hub:1"], Layout::Grid));
+        while calls.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        keep.send_replace(ask(&["hub:1", "hub:2"], Layout::Grid));
+        keep.send_replace(ask(&["hub:1", "hub:2", "hub:3"], Layout::Stack));
+        drop(keep);
+        keeper.await.unwrap();
+        let on_disk = kept::load(dir.path()).expect("kept");
+        assert_eq!(on_disk.layout, "stack");
+        assert_eq!(on_disk.panes.len(), 3);
+        // Each one on disk said, in the order asked; the one passed over not.
+        let said: Vec<(Vec<String>, Layout)> = rx
+            .try_iter()
+            .filter_map(|m| match m {
+                FromHub::Kept { chats, layout } => Some((chats, layout)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (vec!["hub:1".to_string()], Layout::Grid),
+                (
+                    vec!["hub:1".to_string(), "hub:2".into(), "hub:3".into()],
+                    Layout::Stack
+                ),
+            ]
+        );
+        // Two asks there.
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
 
     fn account(id: &str, label: Option<&str>) -> Account {
         Account {

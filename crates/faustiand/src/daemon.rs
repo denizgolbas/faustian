@@ -159,9 +159,13 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         });
         // A project's files changed (v2, an editor, git): seen as it happens
         // ([`crate::projects::watch`]); a burst goes to events subscribers once it is over.
+        // `FAUSTIAN_TEST_NO_PROJECT_WATCH=1` (a test's own hub only): not watched, so that a
+        // test of a file changed under a page that has not read it again is not decided by
+        // how soon the watch tells it ([`crate::projects::watch::QUIET`]).
+        let watched = !std::env::var("FAUSTIAN_TEST_NO_PROJECT_WATCH").is_ok_and(|v| v == "1");
         let (projects_tx, mut projects_seen) = tokio::sync::mpsc::unbounded_channel();
-        match crate::projects::watch::watch(projects_tx) {
-            Ok(w) => {
+        match watched.then(|| crate::projects::watch::watch(projects_tx)) {
+            Some(Ok(w)) => {
                 let me = ops.clone();
                 tokio::task::block_in_place(|| me.set_projects_watch(w));
                 tokio::spawn(async move {
@@ -171,7 +175,8 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
                     }
                 });
             }
-            Err(e) => (say)("projects.unwatched", json!({"error": e})),
+            Some(Err(e)) => (say)("projects.unwatched", json!({"error": e})),
+            None => {}
         }
         let loaded = ops.load();
         if loaded > 0 {

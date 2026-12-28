@@ -2306,6 +2306,42 @@ async fn a_change_to_a_projects_files_is_told_once_with_its_items() {
     );
 }
 
+/// A test's own hub started with `FAUSTIAN_TEST_NO_PROJECT_WATCH=1` does not watch: an item
+/// written by hand in a project the app gave is not told (as it is in
+/// `a_change_to_a_projects_files_is_told_once_with_its_items`), so a test of a page that has
+/// not read the file again is not decided by how soon the watch tells it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hub_told_not_to_watch_projects_tells_no_change() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let items = base.join("repo/.faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let mut o = opts(&root, &base.join("home"));
+    if let Some(p) = o.starter.program.take() {
+        o.starter.program = Some(p.env("FAUSTIAN_TEST_NO_PROJECT_WATCH", "1"));
+    }
+    let c = HubClient::connect(ui(o)).await.unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    let repo = base.join("repo").to_string_lossy().into_owned();
+    c.call_raw("project.list", json!({"folders": [repo]}))
+        .await
+        .unwrap();
+    {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(items.join("a1b2c3.md"))
+            .unwrap();
+        f.write_all(b"\n").unwrap();
+    }
+    let by_hand = told(&mut events, Duration::from_secs(1)).await;
+    stop(c, &root).await;
+    assert_eq!(by_hand, None, "the hub watched though told not to");
+}
+
 /// The front matter lines of `text` whose key is not one of `keys`, and the rest of the file:
 /// what a status change must leave as it was.
 fn untouched(text: &str, keys: &[&str]) -> Vec<String> {

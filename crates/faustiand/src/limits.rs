@@ -619,6 +619,50 @@ impl LimitSource for MemLimits {
     }
 }
 
+/// `key`'s value as [`MemLimits::kept`] keeps it (empty: its default), in words: a number with
+/// its unit, a choice's word, "no limit", the parts by name, a list's values with its unit
+/// ("80, 95 percent"). Numbers and the registry's own words only.
+pub fn shown(key: &str, kept: &[i64]) -> String {
+    let Some(r) = registry::row_of(key) else {
+        return String::new();
+    };
+    let one = |p: &registry::Part, v: Option<i64>| match v {
+        None => "no limit".to_string(),
+        Some(v) if !p.choices.is_empty() => usize::try_from(v)
+            .ok()
+            .and_then(|i| p.choices.get(i))
+            .map_or_else(|| v.to_string(), |w| w.to_string()),
+        Some(v) => format!("{v} {}", p.unit),
+    };
+    if r.list_most > 0 {
+        let list = if kept.is_empty() {
+            r.list_default
+        } else {
+            kept
+        };
+        let nums: Vec<String> = list.iter().map(i64::to_string).collect();
+        return format!("{} {}", nums.join(", "), r.parts[0].unit);
+    }
+    let parts: Vec<String> = r
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = if kept.is_empty() {
+                p.default
+            } else {
+                kept.get(i).copied()
+            };
+            if p.name.is_empty() {
+                one(p, v)
+            } else {
+                format!("{} {}", p.name, one(p, v))
+            }
+        })
+        .collect();
+    parts.join(", ")
+}
+
 /// The registry's rows as `limits.list` says them, each with its value in `src`: all of them,
 /// or `key`'s alone (`None` when there is no such row). A row's `set` is whether a value other
 /// than the default was set; a part's `value` is what applies now (its default when not set);
@@ -1096,5 +1140,19 @@ mod tests {
         let (none, why) = load(dir.path());
         assert_eq!(none, MemLimits::default());
         assert!(why.unwrap().contains("from"));
+    }
+
+    #[test]
+    fn a_value_is_shown_in_its_units_words_or_as_no_limit() {
+        assert_eq!(shown(SLEEP_AFTER.key, &[]), "15 min", "the default");
+        assert_eq!(shown(SLEEP_AFTER.key, &[30]), "30 min");
+        assert_eq!(shown("crash.send", &[2]), "never");
+        assert_eq!(shown(PARALLEL_PER_ACCOUNT.key, &[]), "no limit");
+        assert_eq!(
+            shown("phone.outbox", &[1024, 14]),
+            "size 1024 KB, age 14 days"
+        );
+        assert_eq!(shown(QUOTA_WARN.key, &[]), "80, 95 percent");
+        assert_eq!(shown(QUOTA_WARN.key, &[70]), "70 percent");
     }
 }

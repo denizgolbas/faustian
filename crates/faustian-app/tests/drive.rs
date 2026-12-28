@@ -35,8 +35,23 @@ const CALL: Duration = Duration::from_secs(30);
 struct Run {
     app: Child,
     c: Client,
-    /// The app's event lines (stdout), for the failure messages.
-    lines: JoinHandle<Vec<String>>,
+    /// The app's event lines (stdout), for the failure messages; taken by [`Run::end`] and
+    /// [`Run::exited`].
+    lines: Option<JoinHandle<Vec<String>>>,
+}
+
+/// A run dropped with its app still running: a step failed before [`Run::end`] (an `assert!` or
+/// another panic in the steps). The app is ended and waited for here, as `end` does when a step
+/// went wrong, not left to see the runner gone and quit by itself after the test: nextest counted
+/// that app's open output as a leak ("LK"). A run that `end` or `exited` ended (its app waited
+/// for), or whose app the test ended itself, is left as it is.
+impl Drop for Run {
+    fn drop(&mut self) {
+        if matches!(self.app.try_wait(), Ok(None)) {
+            let _ = self.app.kill();
+            let _ = self.app.wait();
+        }
+    }
 }
 
 impl Run {
@@ -127,7 +142,11 @@ impl Run {
         match listener.accept(drv, Duration::from_secs(30)) {
             Ok((c, hello, _)) => {
                 assert_eq!(hello.pid, app.id());
-                Run { app, c, lines }
+                Run {
+                    app,
+                    c,
+                    lines: Some(lines),
+                }
             }
             Err(e) => {
                 let _ = app.kill();
@@ -202,7 +221,11 @@ impl Run {
             let _ = self.app.kill();
         }
         let status = self.app.wait().unwrap();
-        let lines = self.lines.join().unwrap();
+        let lines = self
+            .lines
+            .take()
+            .map(|l| l.join().unwrap())
+            .unwrap_or_default();
         steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
         assert!(status.success(), "exit {status:?}; app said {lines:#?}");
         lines
@@ -222,7 +245,11 @@ impl Run {
             let _ = self.app.kill();
         }
         let status = self.app.wait().unwrap();
-        let lines = self.lines.join().unwrap();
+        let lines = self
+            .lines
+            .take()
+            .map(|l| l.join().unwrap())
+            .unwrap_or_default();
         steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
         assert!(status.success(), "exit {status:?}; app said {lines:#?}");
     }
@@ -330,6 +357,32 @@ fn open_chat(r: &Run) -> Result<String, String> {
     Ok(started["chat"].as_str().unwrap_or_default().to_string())
 }
 
+/// Waits until everything the chat page sent so far is with the host: the driver's calls go
+/// through the web view's script channel and the page's own messages (its `sys.stateSave`, its
+/// `chat.draft`) through its message channel, and the two are not in order (on Windows a reload
+/// or a freeze right after `island.type` came before the typing's saves). The page answers on
+/// its message channel after a change it makes itself (`island.wait_for` answers so when it is
+/// not met at once), after all it sent before.
+fn saved_with_host(r: &Run) -> Result<(), String> {
+    let until = "const d = document.documentElement; \
+        if (window.faSyncWant === undefined) { window.faSyncWant = String(Math.random()); \
+          const want = window.faSyncWant; setTimeout(() => d.setAttribute('data-fa-sync', want), 0); \
+          return null; } \
+        if (d.getAttribute('data-fa-sync') !== window.faSyncWant) return null; \
+        delete window.faSyncWant; return 'sent';";
+    let got = r.call(
+        "island.wait_for",
+        json!({"until": until, "timeout_ms": 20000}),
+    )?;
+    // Not met at once: the answer came through the page's message channel.
+    if got["evals"].as_u64() < Some(2) {
+        return Err(format!(
+            "the wait was met at once, not on the channel: {got}"
+        ));
+    }
+    Ok(())
+}
+
 /// Types `text` into the chat page's composer and presses send.
 fn send(r: &Run, text: &str) -> Result<(), String> {
     let typed = r.call("island.type", json!({"selector": "#input", "text": text}))?;
@@ -386,6 +439,19 @@ fn drawn(r: &Run, text: &str) -> Result<String, String> {
             format!("#log {text:?}: {e}; {now}")
         })?;
     Ok(drawn["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// Waits until the chat page's turn is over: its button is "send" again, not "Durdur". An
+/// answer drawn is not yet its turn's end (the hub's end comes a moment after the last words,
+/// on Windows late enough to be seen): what changes at the end (the box's words, the bar, the
+/// account's "Boşta", a quit that stops an idle hub) is read after this.
+fn turn_over(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.wait_for",
+        json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+    )
+    .map(drop)
+    .map_err(|e| format!("the turn did not end: {e}"))
 }
 
 /// A chat with the defaults, `text` sent from the chat page, and the agent's streamed echo
@@ -618,6 +684,9 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // The turn's end, after its answer is drawn: while it runs the box says v2's busy words
+        // ("… sıraya girer"), read too early on Windows (drive.rs:691:9, run 52306526369).
+        turn_over(&r)?;
         let seen = r.call(
             "island.eval",
             json!({"js": "const css = getComputedStyle(document.documentElement); \
@@ -1465,6 +1534,9 @@ fn the_work_mode_is_picked_on_the_chat_page_and_reaches_the_agent() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // Its turn over: the bar is drawn again at the end, and a click before it can land on
+        // the button it replaces.
+        turn_over(&r)?;
         r.call(
             "island.wait_for",
             json!({"selector": "html:not(.fa-no-mode) #bar [data-act=\"mode\"]", "timeout_ms": 20000}),
@@ -1800,10 +1872,7 @@ fn a_style_the_page_sets_itself_keeps_the_boxs_focus_and_caret_and_the_logs_scro
         send(&r, "slow")?;
         drawn(&r, "slow line 40")?;
         r.call("island.click", json!({"selector": STOP}))?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         // Scrolled to the middle, then typed in: the box grows (v2's `grow`, its style's height).
         r.call(
             "island.eval",
@@ -3356,10 +3425,7 @@ fn a_chat_shown_again_is_drawn_where_it_was_left() {
             json!({"selector": STOP, "timeout_ms": 10000}),
         )?;
         r.call("island.click", json!({"selector": STOP}))?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         let a_name = list_until(&r, "showed the chat", "rows.length === 1")?[0]
             .0
             .clone();
@@ -3604,11 +3670,7 @@ fn a_chat_handed_over_stays_when_the_new_ones_first_turn_is_stopped() {
             json!({"selector": STOP, "timeout_ms": 10000}),
         )?;
         r.call("island.click", json!({"selector": STOP}))?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )
-        .map(|_| ())
+        turn_over(r)
     };
     let steps = (|| {
         let old = open_chat(&r)?;
@@ -4485,10 +4547,7 @@ fn the_chat_page_shows_the_context_the_queue_and_how_the_turn_ended() {
             json!({"selector": "#go[data-act=\"cancel\"]"}),
         )?;
         drawn(&r, "echo: sonraki")?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         r.call(
             "island.wait_for",
             json!({"selector": "#queue:empty", "timeout_ms": 10000}),
@@ -4636,7 +4695,9 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
             .to_string();
         r.event("chat_ready", after)?;
         drawn(&r, "echo: merhaba")?;
-
+        // "merhaba"'s turn over: "slow" starts a turn of its own, not one typed into the turn
+        // that is ending (the folder's agent takes those in).
+        turn_over(&r)?;
         send(&r, "slow")?;
         drawn(&r, "slow line 1")?;
         wait(&chat, "araya gir")?;
@@ -4661,10 +4722,7 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
             "island.click",
             json!({"selector": "#go[data-act=\"cancel\"]"}),
         )?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
-        )?;
+        turn_over(&r)?;
         send(&r, "slow again")?;
         drawn(&r, "slow line 1")?;
         r.call(
@@ -5213,6 +5271,9 @@ fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
         assert_eq!(shown, "shown");
         r.event("chat_ready", after)?;
         drawn(&r, "echo: merhaba")?;
+        // "merhaba"'s turn over: "slow" starts a turn of its own, not one typed into the turn
+        // that is ending (the folder's agent takes those in).
+        turn_over(&r)?;
         send(&r, "slow")?;
         drawn(&r, "slow line 1")?;
 
@@ -5898,10 +5959,7 @@ fn a_new_agent_starts_on_the_account_picked_and_its_answer_streams_in() {
         // says its name), one under the test's own root.
         drawn(&r, &format!("[account={pick}]"))
             .map_err(|e| format!("the agent does not run on {pick}: {e}"))?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         // Streamed: a few lines drawn first, more later, while the turn runs on.
         send(&r, "slow please")?;
         drawn(&r, "slow line 3")?;
@@ -5910,10 +5968,7 @@ fn a_new_agent_starts_on_the_account_picked_and_its_answer_streams_in() {
         assert!(lines()? > first, "the answer does not grow");
         const STOP: &str = "#go[data-act=\"cancel\"]";
         r.call("island.click", json!({"selector": STOP}))?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         let listed = rt
             .block_on(hub.call_raw("chats.list", json!({})))
             .map_err(|e| e.to_string())?;
@@ -6442,11 +6497,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         r.event("chat_ready", back)?;
         // Its turn is over (the helper's answer drawn is not yet its end): a chat at work would
         // be asked about first ("Durdur ve kapat"), not closed.
-        r.call(
-            "island.wait_for",
-            json!({"island": "chat", "selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
-        )
-        .map_err(|e| format!("the starter's turn does not end: {e}"))?;
+        turn_over(&r)?;
 
         // The starter closed: the helper is in the agents' own group; its starter is closed.
         let closed = shell(&format!(
@@ -7146,11 +7197,20 @@ fn the_copy_buttons_copy_the_answer_and_the_code() {
         open_chat(&r)?;
         send(&r, "kod\n```\nlet x = 1;\n```")?;
         drawn(&r, "echo: kod")?;
+        // The answer whole, its turn over: its "Kopyala" copies the text as it is at the click
+        // (as v2's does, while it still comes too), and the code block and its button are
+        // there as soon as its fence opens (Windows clicked mid-answer, drive.rs:7176:9 in run
+        // 52298473284).
+        turn_over(&r)?;
         r.call(
             "island.wait_for",
-            json!({"selector": "#log .md pre button.copy", "timeout_ms": 20000}),
+            json!({"selector": "#log", "timeout_ms": 20000, "until":
+                "const pres = document.querySelectorAll('#log .md pre'); const pre = pres[pres.length - 1]; \
+                 const code = pre && pre.querySelector('code'); \
+                 return pre && pre.querySelector('button.copy') && code && code.textContent.trim() === 'let x = 1;' \
+                   ? 'whole' : null;"}),
         )
-        .map_err(|e| format!("the code's copy button: {e}"))?;
+        .map_err(|e| format!("the answer and its code's copy button: {e}"))?;
         // What the web view would copy: the selected text when "copy" runs.
         r.call(
             "island.eval",
@@ -7666,6 +7726,9 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         let typed = format!("{draft} ve başka bir yarım mesaj");
         let got = r.call("island.type", json!({"selector": "#input", "text": typed}))?;
         assert_eq!(got["value"], typed.as_str());
+        // What it saved as it was typed is with the host before it is too busy (Windows froze it
+        // first, drive.rs:7674:9 in run 52295460953).
+        saved_with_host(&r)?;
         r.call(
             "island.eval",
             json!({"js": "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} }, 0); \
@@ -7742,6 +7805,13 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
 /// A chat page loaded again in the same web view, as one is when its web content process
 /// ended (fa-island-host loads its start page again), has the half-written message back: the
 /// page saves it as it changes, not only when it freezes. A message sent is not put back.
+///
+/// The driver types and reloads through the web view's script channel; the page saves
+/// through its message channel, and the two are not in order (Windows reloaded before the
+/// saves came, drive.rs:7762:9 in run 52268615706). Before each reload the test waits for an
+/// answer that comes on the message channel after them: all the page saved is then with the
+/// host. (A test cannot hold the page's messages back to make the race happen: the web view's
+/// `window.ipc` cannot be changed.)
 #[test]
 fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     let s = Scratch::new();
@@ -7750,6 +7820,7 @@ fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     // Loads the page again and waits until the new one said ready and has drawn the chat; its
     // box's text. (A request to the old page while it goes gets no answer.)
     let again = |seen: &str| -> Result<String, String> {
+        saved_with_host(&r)?;
         let after = r.seq()?;
         r.call(
             "island.eval",
@@ -8010,10 +8081,7 @@ fn a_reach_question_is_drawn_with_its_own_head_and_answers() {
         )?;
         send(&r, "merhaba")?;
         drawn(&r, "echo: merhaba")?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
-        )?;
+        turn_over(&r)?;
         let card = |state: &str, decision: &str| {
             json!({"id": "reach-1", "n": 99, "rev": 0, "kind": "permission", "code": "reach_ask",
                 "ask": "Sohbet 1 bu sohbete mesaj göndermek istiyor.", "title": "",
@@ -9013,6 +9081,18 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
         // and the hub's notice has `…\team\birinci`.
         let first_dir = s.dir.path().join("team").join("birinci");
         let second_dir = s.dir.path().join("team").join("ikinci");
+        // What the page did between the notices being drawn and read (told when they were not
+        // clear at once): its size and state changes, and where the chat's place was at each.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "window.__madeSeen = []; \
+                const at = (e) => { const s = document.querySelector('#root .ajan .slot'); \
+                  const r = s && s.getBoundingClientRect(); \
+                  if (__madeSeen.length < 40) __madeSeen.push([e, Math.round(performance.now()), innerWidth, \
+                    r ? [Math.round(r.left), Math.round(r.right)] : null]); }; \
+                addEventListener('resize', () => at('resize')); \
+                addEventListener('faustian-state', () => at('state')); return true;"}),
+        )?;
         let first = create(&first_dir, "Birinci iş")?;
         let second = create(&second_dir, "İkinci iş")?;
         assert!(!first.is_empty() && !second.is_empty() && first != second);
@@ -9060,19 +9140,42 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
         // Out of the chat's place (the chat lies over the page there): right of it where there
         // is room for it (240 px and a margin), else left of it, over the rail (a window as
         // small as a macos-15 runner's screen gives, 1024 wide).
-        let clear = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
-                const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
-                const right = innerWidth - s.right - 24 >= 240; \
-                return [right ? n.left >= s.right : n.right <= s.left, n.left >= 0 && n.right <= innerWidth, \
-                  n.width >= (right ? 240 : 200)];"}),
-        )?;
-        assert_eq!(
-            clear,
-            json!([true, true, true]),
-            "the notices over the chat"
-        );
+        const CLEAR: &str = "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
+            const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
+            const right = innerWidth - s.right - 24 >= 240; \
+            return [right ? n.left >= s.right : n.right <= s.left, n.left >= 0 && n.right <= innerWidth, \
+              n.width >= (right ? 240 : 200)];";
+        // Waited for: the notices fit themselves when the page's state or size changes (made.js
+        // `fit`), and on a slow page the chat's place may be laid out just after they were drawn
+        // (a macos-15 arm64 runner: read at once, they were still where the chat now is).
+        let clear = || -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body > .fa-made",
+                    "until": format!("return JSON.stringify((() => {{ {CLEAR} }})()) === '[true,true,true]' || null;"),
+                    "timeout_ms": 20000}),
+            )
+            .map(drop)
+            .map_err(|e| {
+                let seen = r.call("island.eval", json!({"island": "shell", "js": CLEAR}));
+                format!("the notices over the chat: {seen:?}: {e}")
+            })
+        };
+        const PLACES: &str = "const b = document.querySelector('body > .fa-made'); \
+            const s = document.querySelector('#root .ajan .slot'); \
+            const f = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }; \
+            return {t: Math.round(performance.now()), width: innerWidth, chat: f(s), notices: f(b), \
+              style: [b.style.left, b.style.right, b.style.width], seen: window.__madeSeen};";
+        let at_once = r.call("island.eval", json!({"island": "shell", "js": CLEAR}))?;
+        if at_once != json!([true, true, true]) {
+            let first = r.call("island.eval", json!({"island": "shell", "js": PLACES}));
+            let waited = clear();
+            let then = r.call("island.eval", json!({"island": "shell", "js": PLACES}));
+            eprintln!(
+                "the notices were not clear of the chat at once: {at_once} {first:?}; then {then:?}"
+            );
+            waited?;
+        }
         if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -10055,7 +10158,8 @@ fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
-    let key = chat(&r, "merhaba");
+    // Idle: its turn over (a quit while the agent is at work leaves the hub up).
+    let key = chat(&r, "merhaba").and_then(|k| turn_over(&r).map(|()| k));
     // Both read while they run, before the quit: it ends the hub at once (its `hub.json` goes
     // with it) and the agent with it.
     let (agent, hub) = (s.stub_pid(), s.hub_pid());
@@ -10087,7 +10191,7 @@ fn after_the_window_is_closed_the_next_start_brings_the_last_chat_back() {
 
     // First run: a chat, an answer, then the window's close button.
     let first = Run::start(&s, &drv);
-    let chat_key = chat(&first, "merhaba");
+    let chat_key = chat(&first, "merhaba").and_then(|k| turn_over(&first).map(|()| k));
     let key = chat_key.clone().unwrap_or_default();
     // Read while they run: the close ends the hub at once, its `hub.json` with it.
     let (agent, hub) = (s.stub_pid(), s.hub_pid());
@@ -10218,6 +10322,121 @@ fn a_permission_question_is_answered_on_the_page_and_the_agent_goes_on() {
     r.end(steps, "quit");
 }
 
+/// A permission question waiting, ↵ answers it ("allow once") only from the message box or the
+/// page itself (v2's shell-ajanlar: "Enter on a button of the chat is the button's"): ↵ on a
+/// button of the chat (its mode button, the card's own "Reddet") is that button's and answers
+/// nothing, and a letter of the card's keys (Y) pressed in the message box is a letter of the
+/// message. Esc from the page then rejects it: had any of the keys before allowed it, the agent
+/// would have said "(allowed)" and the Esc found nothing to answer.
+#[test]
+fn enter_on_a_button_of_the_chat_is_that_buttons_and_never_allows_the_question() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "permission please")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "button[data-act=\"decide\"].pri", "timeout_ms": 20000}),
+        )?;
+        let key = |selector: &str, key: &str, cmd: bool| -> Result<Value, String> {
+            r.call(
+                "island.eval",
+                json!({"js": format!("const t = document.querySelector({sel}); if (!t) return 'none'; \
+                    t.focus(); t.dispatchEvent(new KeyboardEvent('keydown', \
+                      {{ key: {key}, metaKey: {cmd}, ctrlKey: {cmd}, bubbles: true, cancelable: true }})); \
+                    return 'pressed';", sel = json!(selector), key = json!(key))}),
+            )
+        };
+        for (at, k, cmd) in [
+            ("#bar [data-act=\"mode\"]", "Enter", false),
+            ("#bar [data-act=\"mode\"]", "Enter", true),
+            (
+                "#log .perm button[data-act=\"decide\"]:not(.pri)",
+                "Enter",
+                false,
+            ),
+            ("#input", "y", false),
+        ] {
+            assert_eq!(key(at, k, cmd)?, "pressed", "{at}");
+        }
+        let card = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log .perm button[data-act=\"decide\"]:not([disabled])').length;"}),
+        )?;
+        assert_eq!(
+            card, 2,
+            "the card is still open: nothing was answered on the page"
+        );
+        // Esc from the page itself (the message box empty): "reject once".
+        key("body", "Escape", false)?;
+        let seen = drawn(&r, "echo: permission please (")?;
+        assert!(
+            seen.contains("echo: permission please (rejected)") && !seen.contains("(allowed)"),
+            "{seen:?}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Esc leaves the history for the chats, but not from a box being written in (its search box:
+/// v2's shell-ajanlar, "Esc leaves the review and the history, not from a box being written
+/// in"; the review's note box is `the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent`).
+/// The page's asks go to the shell pane in order, so a period picked after the Esc in the box is
+/// drawn on the history only if that Esc took the page nowhere.
+#[test]
+fn esc_leaves_the_history_but_not_from_its_search_box() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        go_to(&r, "history")?;
+        let srch = "#root .hs .srch input";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": srch, "timeout_ms": 20000}),
+        )?;
+        let esc = |selector: &str| {
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": format!("const t = document.querySelector({}); t.focus(); \
+                    t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape', bubbles: true, cancelable: true }})); \
+                    return true;", json!(selector))}),
+            )
+        };
+        esc(srch)?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .hs .seg > a:last-child"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root > .hs .seg > a.on", "text": "30 gün",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("Esc in the search box left the history: {e}"))?;
+        // Esc on the page: back to the chats.
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "if (document.activeElement) document.activeElement.blur(); return true;"}),
+        )?;
+        esc("body")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell",
+                "selector": "#root > .ajan .fa-place[data-route=\"chat\"][aria-current=\"page\"]",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("Esc on the history did not leave it: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Faustian's automatic approval on the chat page ("Kip" menu, "İzinleri otomatik onayla"):
 /// turning it on asks first in a dialog ("Vazgeç" leaves it off); on, the mode button says
 /// "Otomatik onay", a line in the chat says it, and a permission question is answered by itself,
@@ -10265,6 +10484,9 @@ fn the_auto_approval_is_turned_on_after_asking_and_each_answer_stays_in_the_chat
     };
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // Its turn over: the bar is drawn again at the end, and a click before it can land on
+        // the button it replaces.
+        turn_over(&r)?;
         r.call(
             "island.wait_for",
             json!({"selector": format!("html:not(.fa-no-mode) {MODE}"), "timeout_ms": 20000}),
@@ -10421,10 +10643,7 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
             "island.eval",
             json!({"island": "shell", "js": "document.querySelector('#root .ajan .chead .fa-stop').click(); return true;"}),
         )?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .chead",
@@ -10516,10 +10735,7 @@ fn the_stop_button_ends_a_long_answer_and_the_next_message_is_answered() {
         )?;
         r.call("island.click", json!({"selector": STOP}))?;
         // The turn is over: the button is send again and the composer takes text.
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )?;
+        turn_over(&r)?;
         let open = r.call(
             "island.eval",
             json!({"js": "return !document.getElementById('input').disabled;"}),
@@ -10570,11 +10786,7 @@ fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() 
             ),
             "{notice}"
         );
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 10000}),
-        )
-        .map_err(|e| format!("the button is not send again: {e}"))?;
+        turn_over(&r)?;
         // The command that ran in it is failed (a card drawn as one that went wrong).
         r.call(
             "island.wait_for",
@@ -10803,17 +11015,45 @@ fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
     let r = Run::start_unread(&s, &drv);
     r.event("ready", 0).unwrap();
     r.c.close();
-    let Run { mut app, .. } = r;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let pid = app.id();
-    std::thread::spawn(move || {
-        let _ = tx.send(app.wait());
-    });
-    let status = rx
-        .recv_timeout(Duration::from_secs(30))
-        .unwrap_or_else(|_| panic!("the app (pid {pid}) did not end once the runner went away"))
-        .unwrap();
+    let mut r = r;
+    let pid = r.app.id();
+    let until = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = r.app.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < until,
+            "the app (pid {pid}) did not end once the runner went away"
+        );
+        std::thread::sleep(Duration::from_millis(50)); // sleep-ok: a child's exit has no wait with a time limit in std; it is looked at every 50 ms
+    };
     assert!(status.success(), "exit {status:?}");
+}
+
+/// A step that fails before [`Run::end`] (a panic, as an `assert!` in the steps): the run is
+/// dropped as the test unwinds, and its app is ended and waited for then (`Run`'s `Drop`), not
+/// left running to see the runner gone and quit by itself after the test has ended (nextest
+/// counted that app's open output as a leak, "LK", on fifty's failures). Right after the drop
+/// the app's process is gone.
+#[test]
+fn a_run_dropped_by_a_failed_step_leaves_no_app_behind() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let pid = std::cell::Cell::new(0);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let r = Run::start(&s, &drv);
+        r.event("ready", 0).unwrap();
+        pid.set(r.app.id());
+        panic!("a step failed (on purpose)");
+    }));
+    assert!(failed.is_err(), "the steps did not fail");
+    let pid = pid.get();
+    assert_ne!(pid, 0, "the app did not start");
+    assert!(
+        !faustian_hub_life::liveness::pid_alive(pid),
+        "the app (pid {pid}) is still there after its run was dropped"
+    );
 }
 
 /// The window opens where it was when it last closed (`<root>/app/window.json`): the first run
@@ -10919,6 +11159,9 @@ fn files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean(
         r.event("ready", 0)?;
         // No pane and no chat came back, and the window is at the first run's place.
         r.event("nothing_to_reopen", 0)?;
+        // Why no pane, the word only.
+        let why = r.event("panes_not_reopened", 0)?;
+        assert_eq!(why, json!({"ms": why["ms"], "why": "broken"}), "{why}");
         let at = r.call("window.place", json!({}))?;
         let n = |k: &str| at["screen"][k].as_f64().map(|n| n as f32);
         let (w, h) = n("w").zip(n("h")).ok_or(format!("no screen: {at}"))?;
@@ -11308,7 +11551,9 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             json!({"js": "window.faGot = []; window.addEventListener('message', (e) => { \
                 if (e.data && e.data.type === 'update') window.faGot.push(performance.now()); }); return true;"}),
         )?;
-        send(&r, "slow")?;
+        // Five seconds of answer (the stand-in's plain "slow" runs 30 s, as long as one driver
+        // call may wait: on Windows its end came after it, run 52300296578), ended by itself.
+        send(&r, "slow 5s")?;
         drawn(&r, "slow line 3")?;
         // The bar as drawn now, marked; still the same elements some pieces later.
         r.call(
@@ -11325,11 +11570,7 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             "the bar was drawn again for a piece of the answer"
         );
         // The turn's end: the last line is there.
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 60000}),
-        )
-        .map_err(|e| format!("the turn did not end: {e}"))?;
+        turn_over(&r)?;
         let got = r.call(
             "island.eval",
             json!({"js": "const t = window.faGot; const gaps = t.slice(1).map((x, i) => x - t[i]); \
@@ -11377,10 +11618,7 @@ fn a_growing_answer_draws_again_only_its_blocks_that_changed() {
         )?;
         send(&r, "merhaba")?;
         drawn(&r, "echo: merhaba")?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
-        )?;
+        turn_over(&r)?;
         let seen = r.call(
             "island.eval",
             json!({"js": "const u = window.faLast, a = window.faAnswer; \
@@ -11527,10 +11765,7 @@ fn updates_that_come_together_still_draw_the_turn_at_work_before_its_end() {
         )?;
         send(&r, "ikinci")?;
         drawn(&r, "echo: ikinci")?;
-        r.call(
-            "island.wait_for",
-            json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
-        )?;
+        turn_over(&r)?;
         let seen = r.call("island.eval", json!({"js": "return window.faAtWork;"}))?;
         assert_eq!(seen, true, "the turn was never drawn at work");
         Ok(())
@@ -13001,6 +13236,8 @@ fn a_pane_whose_chat_was_deleted_while_the_app_was_closed_does_not_come_back_emp
     let r = Run::start(&s, &drv);
     let steps = (|| {
         r.event("nothing_to_reopen", 0)?;
+        // The panes were kept, their chats are gone.
+        assert_eq!(r.event("panes_not_reopened", 0)?["why"], "gone");
         let since = r.call("events", json!({"after": 0}))?;
         assert!(
             !since.to_string().contains("chat_started"),
@@ -13294,17 +13531,11 @@ fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
         let page_ids = |list: &[(String, String)]| -> Vec<String> {
             list.iter().map(|(id, _)| id.clone()).collect()
         };
-        let turn_over = || {
-            r.call(
-                "island.wait_for",
-                json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
-            )
-        };
         // A log of several kinds: messages, a thought, two tool cards, the answers.
         let chat_key = chat(&r, "önce")?;
         send(&r, "think run-tools sonra")?;
         drawn(&r, "echo: think run-tools sonra")?;
-        turn_over()?;
+        turn_over(&r)?;
         let before = items()?;
         once(&before);
         assert!(before.len() >= 6, "{before:?}");
@@ -13373,7 +13604,7 @@ fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
         send(&r, "options? uyan")?;
         drawn(&r, "echo: options? uyan [mode=plan model=opus]")
             .map_err(|e| format!("woken without its settings: {e}"))?;
-        turn_over()?;
+        turn_over(&r)?;
         let woke = items()?;
         once(&woke);
         assert_eq!(&woke[..before.len()], &before[..], "{woke:?}");
@@ -13499,19 +13730,13 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
         let ids = |list: &[(String, String)]| -> Vec<String> {
             list.iter().map(|(id, _)| id.clone()).collect()
         };
-        let turn_over = || {
-            r.call(
-                "island.wait_for",
-                json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
-            )
-        };
         r.event("hub_ready", 0)?;
         // Awake while the log is made (the default 15 minutes are 1.5 s here).
         limit(0)?;
         let key = chat(&r, "önce")?;
         send(&r, "think run-tools sonra")?;
         drawn(&r, "echo: think run-tools sonra")?;
-        turn_over()?;
+        turn_over(&r)?;
         set_options(&s, &rt, &key, &[("mode", "plan"), ("model", "opus")])?;
         let before = items()?;
         assert!(before.len() >= 6, "{before:?}");
@@ -13580,7 +13805,7 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
         send(&r, "options? uyan")?;
         drawn(&r, "echo: options? uyan [mode=plan model=opus]")
             .map_err(|e| format!("woken without its settings: {e}"))?;
-        turn_over()?;
+        turn_over(&r)?;
         let woke = items()?;
         let mut seen: Vec<&String> = woke.iter().map(|(id, _)| id).collect();
         seen.sort();
@@ -13718,6 +13943,8 @@ fn the_dialogs_account_card_shows_the_use_its_agents_last_said() {
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         chat(&r, "rate-warning")?;
+        // Its turn over: the card says "Boşta" only when none of the account's chats is at work.
+        turn_over(&r)?;
         new_agent(&r)?;
         shell("document.querySelector('.na-modal .fld-account button.sel').click(); return 'ok';")?;
         // (The accounts are read again as the dialog opens.)
@@ -16453,7 +16680,10 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
         .unwrap_or_else(|| s.dir.path().join("look"));
     std::fs::create_dir_all(&look).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start(&s, &drv);
+    // The page hears of the file changed by hand only when its write is refused: the hub's
+    // watch would else tell it first when the click comes late (a loaded runner), and the
+    // page would write at the new revision.
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_NO_PROJECT_WATCH", "1")]);
     let steps = (|| {
         open_chat(&r)?;
         // The window as it opens for a user: a small one puts the buttons under the page.
@@ -17757,10 +17987,10 @@ fn a_resize_tells_the_chat_its_new_place_once_and_the_right_one() {
 }
 
 /// A page that is not laid out for its viewport after a resize (the check behind the test above,
-/// made to fail by a sheet that keeps its element half as high): the place is told all the same,
-/// as the page has it (a page on screen after half a second of frames; a hidden one, as the
-/// driver's, at once: its timers may wait until something comes to it), and the page counts it
-/// late (`data-late`, and a line on its console), not silently.
+/// made to fail by a sheet that keeps its element half as high): after half a second the place is
+/// told all the same, as the page has it, once (whatever else comes to the page meanwhile: the
+/// driver lays its hidden window's pages out again, a resize), and the page counts it late
+/// (`data-late`, and a line on its console), not silently.
 #[test]
 fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
     let s = Scratch::new();
@@ -17786,33 +18016,41 @@ fn a_place_not_laid_out_in_half_a_second_is_told_as_it_is_and_counted_late() {
         let t = r.seq()?;
         let resized = std::time::Instant::now();
         r.call("window.resize", json!({"w": 1280.0, "h": 640.0}))?;
-        let got = r.call(
+        // Every place told until none comes for a second.
+        let mut told = Vec::new();
+        let mut at = t;
+        let mut wait = 5000;
+        while let Ok(got) = r.call(
             "wait_for",
-            json!({"cond": {"event": "chat_slot", "after": t}, "timeout_ms": 5000}),
-        )?;
-        let ms = resized.elapsed().as_secs_f64() * 1000.0;
-        let told = got["event"]["data"]["slot"].clone();
+            json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": wait}),
+        ) {
+            told.push((
+                resized.elapsed().as_secs_f64() * 1000.0,
+                got["event"]["data"]["slot"].clone(),
+            ));
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+            wait = 1000;
+        }
         let right = r.call(
             "island.eval",
             json!({"island": "shell", "js": "const s = document.querySelector('#root .ajan.fa-panes .fa-focus > .slot') || document.querySelector('#root .ajan .slot'); const b = s.getBoundingClientRect(); return {x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height)};"}),
         )?;
         let now = late()?;
         eprintln!(
-            "told {told} at {ms:.0} ms after the resize; the page at {right}; late {before} → {now}"
+            "told {told:?} (ms after the resize, place); the page at {right}; late {before} → {now}"
         );
+        let [(ms, place)] = told.as_slice() else {
+            return Err(format!("not one place told: {told:?}, the page at {right}"));
+        };
         assert!(
             ["x", "y", "w", "h"]
                 .iter()
-                .all(|k| told[k].as_f64().is_some() && told[k].as_f64() == right[k].as_f64()),
-            "told {told}, the page has the chat at {right}"
+                .all(|k| place[k].as_f64().is_some() && place[k].as_f64() == right[k].as_f64()),
+            "told {place}, the page has the chat at {right}"
         );
-        let seen = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "return document.visibilityState;"}),
-        )?;
         assert!(
-            seen != json!("visible") || ms >= 400.0,
-            "told {ms:.0} ms after the resize on a page on screen, before half a second"
+            *ms >= 400.0,
+            "told {ms:.0} ms after the resize, before half a second"
         );
         assert!(now > before, "not counted late: {before} → {now}");
         r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
@@ -18364,10 +18602,25 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  window.__kept.focus({{ preventScroll: true }}); \
                  const lt = document.querySelector('#root .ajan .inbox .list'); \
                  window.__keptY = window.__kept.getBoundingClientRect().top - lt.getBoundingClientRect().top; \
+                 window.__keptTop = lt.scrollTop; window.__keptAt = null; \
                  return true;",
                 chat = json!(chat),
                 name = json!(name)
             ))?;
+            // The list settled before the state is sent: the kept row and the list's scroll where
+            // they are for 200 ms, and read then (Windows' CI once read them while the list was
+            // still 74 px longer, its scroll beyond the end it was then clipped to).
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "timeout_ms": 10000, "until":
+                    "const l = document.querySelector('#root .ajan .inbox .list'), k = window.__kept; \
+                     if (!l || !k) return null; \
+                     const y = k.getBoundingClientRect().top - l.getBoundingClientRect().top, top = l.scrollTop, now = performance.now(); \
+                     const at = window.__keptAt; \
+                     if (!at || at[0] !== y || at[1] !== top) { window.__keptAt = [y, top, now]; return null; } \
+                     if (now - at[2] < 200) return null; \
+                     window.__keptY = y; window.__keptTop = top; return true;"}),
+            )?;
             rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
                 .map_err(|e| format!("chat.send: {e}"))?;
             r.call(
@@ -18378,7 +18631,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             let st = shell(
                 "const l = document.querySelector('#root .ajan .inbox .list'); \
                  return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
-                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, \
+                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, topWas: window.__keptTop, \
                    keptY: l && window.__kept ? window.__kept.getBoundingClientRect().top - l.getBoundingClientRect().top : null };",
             )?;
             eprintln!("state {k}: {st}");

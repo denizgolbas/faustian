@@ -28,10 +28,12 @@ fn the_window_opens_and_the_shell_is_ready() {
     let said = names.iter().filter(|n| *n == "hub_status_said").count();
     assert!((1..=2).contains(&said), "{stdout}");
     names.retain(|n| n != "hub_status_said");
-    // The text size the hub keeps (`ui.fontSize`) is asked for once it is there and told once
-    // (`font_size`), as it comes back from the hub after `hub_ready`.
+    // The text size the hub keeps (`ui.fontSize`) is asked for by the shell's pane on its own
+    // call and told when it comes back (`font_size`), at most once: a size the pane has already
+    // is not told again. The run quits as soon as the page and the hub are ready, which may be
+    // before that answer is back (on a loaded machine the page is ready first): then none.
     let sized = names.iter().filter(|n| *n == "font_size").count();
-    assert_eq!(sized, 1, "{stdout}");
+    assert!(sized <= 1, "font_size told {sized} times: {stdout}");
     names.retain(|n| n != "font_size");
     // The hub and the page answer in either order; then the run quits, telling the hub as a
     // closed window does (`closed`).

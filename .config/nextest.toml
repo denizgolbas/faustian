@@ -14,3 +14,10 @@ default-filter = "not binary_id(t02-headless::render_image)"
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# fifty_agents… checks that a step of the rail's scroll and a row's change each fit in a frame
+# (16.7 ms). Among the other tests (all of the workspace at once) the app's window does not get
+# the time and the check fails on every try; run alone it passes. It runs alone, the check kept.
+[[profile.ci.overrides]]
+filter = "binary_id(faustian-app::drive) & test(=fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once)"
+threads-required = "num-test-threads"

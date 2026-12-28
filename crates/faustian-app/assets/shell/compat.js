@@ -102,12 +102,13 @@
   };
   // A place is read once the page is laid out for its viewport as it is now. macOS 15's WebKit
   // and Windows' WebView2 lay a resized page out with the old viewport height (vh) until their
-  // next frame, and macOS 15 a page never shown until it is laid out again: a place read then is
-  // where the chat was, not where it goes. `fresh` says so by an element as high and wide as the viewport (100vh × 100vw)
-  // against innerHeight × innerWidth. Not yet: looked at again on the next frame, and after half
-  // a second told as it is. A hidden page has no frames, and its timers may wait until something
-  // comes to it: there it is told as it is at once. Either way said on the page's console and
-  // counted in the element's `data-late`.
+  // next frame, and macOS 15 a page never shown until it is laid out again (the driver does so
+  // for its hidden window): a place read then is where the chat was, not where it goes. `fresh`
+  // says so by an element as high and wide as the viewport (100vh × 100vw) against innerHeight ×
+  // innerWidth. Not yet: looked at again on the next frame (a hidden page has none: on a timer),
+  // and at once when anything else comes to the page (`tell` again: a hidden page's timers may
+  // wait until then); after half a second at that viewport size told as it is, said on the page's
+  // console and counted in the element's `data-late`.
   const view = document.createElement("div");
   view.className = "fa-viewport";
   view.setAttribute("aria-hidden", "true");
@@ -119,30 +120,36 @@
     return Math.abs(r.height - innerHeight) <= 1 && Math.abs(r.width - innerWidth) <= 1;
   };
   const STALE_MS = 500;
-  let queued = false;
+  // `soon`: a look is set for the next task; `since`: when the place began to wait at the
+  // viewport size `at` (0: it does not); `turn`: the look that counts (an older one, waiting for
+  // a frame, ends there).
+  let soon = false;
   let since = 0;
+  let at = "";
+  let turn = 0;
   let late = 0;
-  const look = () => {
+  const look = (t) => {
+    if (t !== turn) return;
     if (!live) {
-      queued = false;
+      since = 0;
       return;
     }
     if (!fresh()) {
-      if (document.visibilityState === "visible" && performance.now() - since < STALE_MS) {
+      if (performance.now() - since < STALE_MS) {
         let again = false;
         const next = () => {
           if (again) return;
           again = true;
-          look();
+          look(t);
         };
-        requestAnimationFrame(next);
+        if (document.visibilityState === "visible") requestAnimationFrame(next);
         setTimeout(next, 50);
         return;
       }
       view.dataset.late = String(++late);
       console.warn(`layout: not laid out for the viewport (${document.visibilityState}); the place told as it is`);
     }
-    queued = false;
+    since = 0;
     const slot = slotNow();
     const slots = slotsNow();
     const key = JSON.stringify([slot, slots]);
@@ -151,13 +158,22 @@
     B.send("shell.pageMsg", { page: "layout", msg: { slot, slots } });
   };
   const tell = () => {
-    if (queued) return;
-    queued = true;
-    since = performance.now();
+    if (soon) return;
+    soon = true;
+    const size = `${innerWidth}x${innerHeight}`;
+    if (!since || size !== at) {
+      since = performance.now();
+      at = size;
+    }
+    const t = ++turn;
     // After the page drew (v2 draws on the state, then lays out); timers run on a hidden page too.
-    setTimeout(look, 0);
+    setTimeout(() => {
+      soon = false;
+      look(t);
+    }, 0);
   };
   window.addEventListener("resize", tell);
+  document.addEventListener("visibilitychange", tell);
   new MutationObserver(tell).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
   // A changed file's row in the right panel shows the card of the file's last change in the chat
