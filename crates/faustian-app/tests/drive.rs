@@ -9781,11 +9781,12 @@ fn a_reach_card_left_unanswered_is_drawn_closed_with_no_buttons() {
     r.end(steps, "quit");
 }
 
-/// Where the reach card in front is in its log: its top from the log's top, and the log's scroll.
+/// Where the reach card in front is in its log: its top from the log's top, the log's scroll and
+/// the log's height (a page laid out at another size has another one).
 const CARD_PLACE_JS: &str = "const l = document.getElementById('log'); \
     const c = l.querySelector('.perm'); \
     return JSON.stringify([Math.round(c.getBoundingClientRect().top - l.getBoundingClientRect().top), \
-      Math.round(l.scrollTop)]);";
+      Math.round(l.scrollTop), l.clientHeight]);";
 
 /// The asking chat's name in a reach card's head ("Sohbet 2 bu sohbete mesaj göndermek istiyor.").
 fn card_head_name(card: &Value) -> String {
@@ -9849,6 +9850,15 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .unwrap_or_default();
         let card = reach_card(&r)?;
         let place = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
+        let log_height = |p: &Value| {
+            p.as_str()
+                .and_then(|p| serde_json::from_str::<Vec<i64>>(p).ok())
+                .and_then(|p| p.get(2).copied())
+        };
+        assert!(
+            log_height(&place).is_some_and(|h| h > 0),
+            "B's log has no height: {place}"
+        );
         let after = r.seq()?;
         r.call("island.click", json!({"selector": OPEN}))?;
         let shown = r.event("chat_ready", after)?;
@@ -9871,7 +9881,9 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
                 .any(|i| i["code"] == "reach_ask" && i["state"] == "open"),
             "{p}"
         );
-        // Back in B, the card waits where it was, its answers there.
+        // Back in B, the card waits where it was, its answers there. B comes back in a new web
+        // view: in a window that is never shown (macOS 15), its page is laid out again for the
+        // window's size at its first frame (drive.rs `resized`), or its log keeps no height.
         let after = r.seq()?;
         r.call(
             "island.eval",
