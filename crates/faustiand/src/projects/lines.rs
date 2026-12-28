@@ -225,6 +225,40 @@ fn refused(error: &str) -> Said {
     }
 }
 
+/// v2's `wiVerdictApplied`, with `wiStatus`'s English word for the status.
+fn review_applied(status: &str) -> Said {
+    let word = match status {
+        "accepted" => "Accepted",
+        "reopened" => "Reopened",
+        other => other,
+    };
+    Said {
+        code: "item_review_applied",
+        args: json!({"status": status}),
+        text: format!("Review applied: {word}."),
+    }
+}
+
+/// v2's `wiVerdictRecommended`.
+fn review_recommended(verdict: &str) -> Said {
+    Said {
+        code: "item_review_recommended",
+        args: json!({"verdict": verdict}),
+        text: format!(
+            "Review recorded; the verdict \"{verdict}\" is a recommendation for the user."
+        ),
+    }
+}
+
+/// v2's `wiFindingsLogged`.
+fn findings_logged(count: usize) -> Said {
+    Said {
+        code: "item_findings_logged",
+        args: json!({"count": count}),
+        text: format!("{count} findings recorded."),
+    }
+}
+
 /// The agent's item, read now (each line sees what the one before it wrote, as v2's do).
 struct Fresh {
     all: Projects,
@@ -360,10 +394,138 @@ fn act(f: &Fresh, w: &agent::Who, a: &Action) -> Result<(), HubError> {
                 write::append_log(&p.dir, &it.id, entry)?;
             }
         }
-        // Read, not acted on yet (v2's `review.submit`).
+        // Submitted together once the other lines acted ([`submit`]).
         Action::Finding { .. } | Action::Verdict { .. } => {}
     }
     Ok(())
+}
+
+/// What a reviewer's `finding` and `verdict` lines submitted ([`submit`]): what the chat is
+/// told, whether the verdict was applied, and the comment for the item's agent when it was
+/// reopened.
+struct Submitted {
+    said: Said,
+    applied: bool,
+    deliver: Option<String>,
+}
+
+/// A finding as v2's `submitReview` keeps it: its severity one of high, medium and low (else
+/// medium), its file at most 500, its line a whole number or none, its text at most 2000.
+fn kept_finding(severity: &str, file: &str, line: Option<f64>, text: &str) -> Value {
+    let severity = if matches!(severity, "high" | "medium" | "low") {
+        severity
+    } else {
+        "medium"
+    };
+    let line = line
+        .filter(|l| l.is_finite() && l.fract() == 0.0)
+        .map_or(Value::Null, |l| {
+            if l.abs() < 9_007_199_254_740_992.0 {
+                json!(l as i64)
+            } else {
+                json!(l)
+            }
+        });
+    json!({"severity": severity, "file": edit::text(Some(&json!(file)), 500), "line": line,
+        "text": edit::text(Some(&json!(text)), 2000)})
+}
+
+/// The reply's findings and last verdict, as v2's `turnEnded` gives them to `review.submit` and
+/// as `submitReview` takes them, the agent the caller: its item's log says the review (`kind:
+/// review`, `applied`); a verdict its role lets it make is applied (accepted, or reopened with
+/// its comment, else the findings, for the item's agent), any other is a recommendation for
+/// the user. A reopening with neither is refused once logged, as v2 does.
+fn submit(f: &Fresh, w: &agent::Who, actions: &[Action]) -> Result<Submitted, HubError> {
+    let (p, it) = f.at(w)?;
+    allow(p, w, "review", it)?;
+    let mut found = 0;
+    let mut findings: Vec<Value> = Vec::new();
+    let mut last: Option<(&str, &str)> = None;
+    for a in actions {
+        match a {
+            Action::Finding {
+                severity,
+                file,
+                line,
+                text,
+            } => {
+                found += 1;
+                if found <= 100 {
+                    findings.push(kept_finding(severity, file, *line, text));
+                }
+            }
+            Action::Verdict { verdict, comment } => last = Some((verdict, comment)),
+            _ => {}
+        }
+    }
+    findings.retain(|f| f["text"].as_str().is_some_and(|t| !t.is_empty()));
+    let verdict = last
+        .map(|(v, _)| v)
+        .filter(|v| matches!(*v, "accept" | "reopen"))
+        .unwrap_or("");
+    let comment = last.map_or("", |(_, c)| c);
+    let comment = js_trim(&edit::text(Some(&json!(comment)), 8000)).to_string();
+    let status = if verdict == "accept" {
+        "accepted"
+    } else {
+        "reopened"
+    };
+    let action = format!("status.{status}");
+    let applied = !verdict.is_empty() && w.refusal(p, &p.items, &action, Some(it)).is_none();
+    let mut entry = Map::new();
+    entry.insert("by".into(), json!(w.by));
+    entry.insert("kind".into(), json!("review"));
+    entry.insert("findings".into(), json!(findings));
+    if !verdict.is_empty() {
+        entry.insert("verdict".into(), json!(verdict));
+    }
+    if !comment.is_empty() {
+        entry.insert("comment".into(), json!(comment));
+    }
+    entry.insert("applied".into(), json!(applied));
+    write::append_log(&p.dir, &it.id, entry)?;
+    if !applied {
+        let said = if verdict.is_empty() {
+            findings_logged(found)
+        } else {
+            review_recommended(verdict)
+        };
+        return Ok(Submitted {
+            said,
+            applied,
+            deliver: None,
+        });
+    }
+    if status == "reopened" && comment.is_empty() && findings.is_empty() {
+        return Err(bad("reopening needs a comment for the agent"));
+    }
+    let text = if comment.is_empty() {
+        let line = |f: &Value| {
+            let at = f["line"]
+                .as_i64()
+                .map_or_else(String::new, |l| format!(":{l}"));
+            format!(
+                "- {} {}{at} {}",
+                f["severity"].as_str().unwrap_or(""),
+                f["file"].as_str().unwrap_or(""),
+                f["text"].as_str().unwrap_or("")
+            )
+        };
+        findings.iter().map(line).collect::<Vec<_>>().join("\n")
+    } else {
+        comment
+    };
+    let mut extra = Map::new();
+    if !text.is_empty() {
+        extra.insert("comment".into(), json!(text));
+    }
+    extra.insert("reviewer".into(), json!(true));
+    write::set_status_by(&f.all, p, it, status, &Map::new(), extra, &w.by, None)?;
+    Ok(Submitted {
+        said: review_applied(status),
+        applied,
+        deliver: (status == "reopened").then_some(text),
+    })
 }
 
 /// The reply of chat `me`'s row last read (`linesRead`, the id of its last agent item then).
@@ -391,6 +553,9 @@ fn row_of<'a>(
 pub struct Turn {
     pub said: Vec<Said>,
     pub was: Option<String>,
+    /// A reviewer's verdict reopened the item: `(project, item, comment)`, for the item's last
+    /// worker chat (v2's `reviewMessage`, `Review → <nickname>`).
+    pub deliver: Option<(String, String, String)>,
 }
 
 /// The turn of chat `me` ended with `reply`, its agent's own words in it (the hub's, never the
@@ -430,8 +595,29 @@ pub fn turn_ended(
     let mut said: Vec<Said> = lines.problems.iter().map(|p| not_read(p)).collect();
     let mut acted = false;
     for a in &lines.actions {
+        if matches!(a, Action::Finding { .. } | Action::Verdict { .. }) {
+            continue;
+        }
         match act(&Fresh::read(home, folders), &w, a) {
             Ok(()) => acted = true,
+            Err(e) => said.push(refused(&e.message)),
+        }
+    }
+    // Its findings and verdict, together (v2's `review.submit`).
+    let mut deliver = None;
+    let reviewing = lines
+        .actions
+        .iter()
+        .any(|a| matches!(a, Action::Finding { .. } | Action::Verdict { .. }));
+    if reviewing {
+        match submit(&Fresh::read(home, folders), &w, &lines.actions) {
+            Ok(s) => {
+                acted |= s.applied;
+                said.push(s.said);
+                deliver = s
+                    .deliver
+                    .map(|text| (w.project.clone(), w.item.clone(), text));
+            }
             Err(e) => said.push(refused(&e.message)),
         }
     }
@@ -461,6 +647,7 @@ pub fn turn_ended(
     Turn {
         said,
         was: acted.then_some(was),
+        deliver,
     }
 }
 

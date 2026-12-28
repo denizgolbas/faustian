@@ -64,7 +64,7 @@
     ],
     "saved": [
       "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n",
-      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": {\n        \"text\": \"Which colour should the button be?\",\n        \"by\": \"agent Worker\",\n        \"at\": \"@NOW@\"\n      },\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": {\n        \"text\": \"Which colour should the button be?\",\n        \"by\": \"agent Worker\",\n        \"at\": \"@NOW@\"\n      },\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"v1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-v2\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Builder\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T09:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-v2\"\n        },\n        {\n          \"sessionId\": \"s-v1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Judge\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-v1\",\n          \"mayAccept\": true\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
     ]
   },
   {
@@ -107,7 +107,7 @@
     ],
     "saved": [
       "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[],\"remove\":[\"risky\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\"}\n",
-      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"v1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-v2\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Builder\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T09:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-v2\"\n        },\n        {\n          \"sessionId\": \"s-v1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Judge\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-v1\",\n          \"mayAccept\": true\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
     ]
   },
   {
@@ -233,7 +233,7 @@
       "home/.faustian/projects/agnt01/runtime.json"
     ],
     "saved": [
-      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": {\n        \"text\": \"Which file should it read?\",\n        \"by\": \"agent Second\",\n        \"at\": \"@NOW@\"\n      },\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": {\n        \"text\": \"Which file should it read?\",\n        \"by\": \"agent Second\",\n        \"at\": \"@NOW@\"\n      },\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"v1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-v2\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Builder\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T09:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-v2\"\n        },\n        {\n          \"sessionId\": \"s-v1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Judge\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-v1\",\n          \"mayAccept\": true\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
     ]
   },
   {
@@ -262,6 +262,142 @@
     ],
     "saved": [
       "{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"reopened\",\"to\":\"running\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\",\"note\":\"Look at the form.\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"question\",\"text\":\"Which file should it read?\"}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"answer\"}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-r1",
+      "chat": "k-r1"
+    },
+    "args": {
+      "reply": "Looked again.\nITEM: finding: high src/import.rs:12 Drops the last row.\nITEM: verdict: accept: Fine otherwise."
+    },
+    "data": {
+      "said": [
+        "Review recorded; the verdict \"accept\" is a recommendation for the user."
+      ]
+    },
+    "file": "r1ag00",
+    "text": "---\nid: r1ag00\nparent: g0ag00\norder: t\ntitle: The reviewer's item\nstatus: toReview\nflags: [checked]\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nReview the import.\n",
+    "paths": [
+      "repo/.faustian/project/items/r1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"status.done\",\"why\":\"an agent may not set status done here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"status.toReview\",\"why\":\"an agent may not set status toReview here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"editAppend\",\"why\":\"an agent may not editAppend here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"flags\",\"add\":[\"checked\"],\"remove\":[]}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"review\",\"findings\":[{\"severity\":\"high\",\"file\":\"src/import.rs\",\"line\":12,\"text\":\"Drops the last row.\"}],\"verdict\":\"accept\",\"comment\":\"Fine otherwise.\",\"applied\":false}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-w1",
+      "chat": "k-w1"
+    },
+    "args": {
+      "reply": "Mine.\nITEM: finding: low a.js:1 Not mine to judge."
+    },
+    "data": {
+      "said": [
+        "Work item: not allowed: an agent may not review here"
+      ]
+    },
+    "paths": [
+      "repo/.faustian/project/items/w1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"risky\"],\"remove\":[\"nothing\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"question\",\"text\":\"Which colour should the button be?\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[],\"remove\":[\"risky\"]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"flags\",\"add\":[\"urgent\"],\"remove\":[]}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"status\",\"from\":\"toReview\",\"to\":\"toReview\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Worker\",\"kind\":\"refused\",\"action\":\"review\",\"why\":\"an agent may not review here\"}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-v1",
+      "chat": "k-v1"
+    },
+    "args": {
+      "reply": "Two notes.\nITEM: finding: medium src/a.rs:3 Unclear name.\nITEM: finding: odd b.rs Odd severity, no line."
+    },
+    "data": {
+      "said": [
+        "2 findings recorded."
+      ]
+    },
+    "file": "v1ag00",
+    "text": "---\nid: v1ag00\nparent: g0ag00\norder: u\ntitle: The judged item\nstatus: toReview\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nImport the rows.\n",
+    "paths": [
+      "repo/.faustian/project/items/v1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"medium\",\"file\":\"src/a.rs\",\"line\":3,\"text\":\"Unclear name.\"},{\"severity\":\"medium\",\"file\":\"b.rs\",\"line\":null,\"text\":\"Odd severity, no line.\"}],\"applied\":false}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-v1",
+      "chat": "k-v1"
+    },
+    "args": {
+      "reply": "No.\nITEM: verdict: reopen"
+    },
+    "data": {
+      "said": [
+        "Work item: reopening needs a comment for the agent"
+      ]
+    },
+    "file": "v1ag00",
+    "text": "---\nid: v1ag00\nparent: g0ag00\norder: u\ntitle: The judged item\nstatus: toReview\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nImport the rows.\n",
+    "paths": [
+      "repo/.faustian/project/items/v1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"medium\",\"file\":\"src/a.rs\",\"line\":3,\"text\":\"Unclear name.\"},{\"severity\":\"medium\",\"file\":\"b.rs\",\"line\":null,\"text\":\"Odd severity, no line.\"}],\"applied\":false}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[],\"verdict\":\"reopen\",\"applied\":true}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-v1",
+      "chat": "k-v1"
+    },
+    "args": {
+      "reply": "Back to you.\nITEM: finding: high src/a.rs:7 Off by one.\nITEM: verdict: reopen"
+    },
+    "data": {
+      "said": [
+        "Review applied: Reopened."
+      ]
+    },
+    "file": "v1ag00",
+    "text": "---\nid: v1ag00\nparent: g0ag00\norder: u\ntitle: The judged item\nstatus: reopened\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nImport the rows.\n",
+    "paths": [
+      "repo/.faustian/project/items/v1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"medium\",\"file\":\"src/a.rs\",\"line\":3,\"text\":\"Unclear name.\"},{\"severity\":\"medium\",\"file\":\"b.rs\",\"line\":null,\"text\":\"Odd severity, no line.\"}],\"applied\":false}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[],\"verdict\":\"reopen\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"high\",\"file\":\"src/a.rs\",\"line\":7,\"text\":\"Off by one.\"}],\"verdict\":\"reopen\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"status\",\"from\":\"toReview\",\"to\":\"reopened\",\"comment\":\"- high src/a.rs:7 Off by one.\",\"reviewer\":true}\n"
+    ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-v1",
+      "chat": "k-v1"
+    },
+    "args": {
+      "reply": "Good now.\nITEM: verdict: reopen: Not yet.\nITEM: verdict: accept: Well done."
+    },
+    "data": {
+      "said": [
+        "Review applied: Accepted."
+      ]
+    },
+    "file": "v1ag00",
+    "text": "---\nid: v1ag00\nparent: g0ag00\norder: u\ntitle: The judged item\nstatus: accepted\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nImport the rows.\n",
+    "paths": [
+      "repo/.faustian/project/items/v1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"medium\",\"file\":\"src/a.rs\",\"line\":3,\"text\":\"Unclear name.\"},{\"severity\":\"medium\",\"file\":\"b.rs\",\"line\":null,\"text\":\"Odd severity, no line.\"}],\"applied\":false}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[],\"verdict\":\"reopen\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[{\"severity\":\"high\",\"file\":\"src/a.rs\",\"line\":7,\"text\":\"Off by one.\"}],\"verdict\":\"reopen\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"status\",\"from\":\"toReview\",\"to\":\"reopened\",\"comment\":\"- high src/a.rs:7 Off by one.\",\"reviewer\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"review\",\"findings\":[],\"verdict\":\"accept\",\"comment\":\"Well done.\",\"applied\":true}\n{\"at\":\"@NOW@\",\"by\":\"agent Judge\",\"kind\":\"status\",\"from\":\"reopened\",\"to\":\"accepted\",\"comment\":\"Well done.\",\"reviewer\":true}\n"
     ]
   }
 ]

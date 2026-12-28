@@ -1,6 +1,7 @@
 //! The end of an item chat's turn, as v2's window takes it (`turnEnded`): its agent's closing
 //! `ITEM:` lines act on its item ([`crate::projects::lines`]), and the chat is told what was
-//! not read or was refused. An item its lines took from working to done or to review closes
+//! not read or was refused; a reviewer's verdict that reopened it sends its comment to the
+//! item's agent. An item its lines took from working to done or to review closes
 //! its chat ([`super::finished`]).
 
 use super::{Hub, places};
@@ -39,6 +40,10 @@ impl Hub {
                     e.chat.notice(&Notice::new(s.code, s.args, s.text));
                 }
             });
+        }
+        // A reviewer's verdict reopened the item: its comment goes to the item's agent.
+        if let Some((project, item, comment)) = &turn.deliver {
+            self.tell_reviewed(project, item, comment, &folders);
         }
         if let Some(was) = turn.was {
             self.went_by_lines(key, &was);
