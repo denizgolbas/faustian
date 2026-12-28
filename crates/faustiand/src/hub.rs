@@ -211,6 +211,9 @@ struct Waiting {
     from: Option<team_ops::From>,
     /// Its place in a chain of agents' messages (the user's: 0).
     hops: u32,
+    /// Faustian's own message to the chat (an item's prompt, a review sent back): its user item
+    /// says so with v2's label, and the user did not write it ([`crate::handover`]).
+    label: Option<String>,
 }
 
 impl Waiting {
@@ -222,6 +225,7 @@ impl Waiting {
             attachments: Vec::new(),
             from: None,
             hops: 0,
+            label: None,
         }
     }
 
@@ -244,6 +248,24 @@ impl Waiting {
         self.attachments = attachments;
         self
     }
+
+    fn labelled(mut self, label: Option<&str>) -> Self {
+        self.label = label.map(str::to_string);
+        self
+    }
+}
+
+/// A user item that says Faustian sent it (`label`, v2's `session.send(text, {label})`).
+fn add_labelled(chat: &mut Chat, text: &str, label: &str, attachments: &[Value]) {
+    let mut item = Map::new();
+    item.insert("kind".into(), json!("user"));
+    item.insert("text".into(), json!(text));
+    item.insert("label".into(), json!(label));
+    if !attachments.is_empty() {
+        item.insert("attachments".into(), json!(attachments));
+    }
+    chat.add_item(item);
+    chat.keep();
 }
 
 /// What the old chat's agent is asked when a chat is handed over with a summary.
@@ -1239,9 +1261,12 @@ fn show_waiting(e: &mut Entry, w: &Waiting) {
             e.chat.add_item(item);
             e.chat.keep();
         }
-        None => {
-            e.chat.add_with("user", &w.text, &w.attachments);
-        }
+        None => match &w.label {
+            Some(label) => add_labelled(&mut e.chat, &w.text, label, &w.attachments),
+            None => {
+                e.chat.add_with("user", &w.text, &w.attachments);
+            }
+        },
     }
 }
 
@@ -2125,14 +2150,16 @@ impl Hub {
             }
         };
         let started = start::started(&plan, made.as_ref());
-        let (chat, nickname, _) = match self.new_chat(
+        let (chat, nickname, _) = match self.new_chat_with(
             &started.account,
             &started.cwd.to_string_lossy(),
             false,
             None,
             Some(&started.prompt),
+            Some(&started.label),
             Default::default(),
             Vec::new(),
+            None,
             |_| {},
         ) {
             Ok(c) => c,
@@ -2186,14 +2213,16 @@ impl Hub {
         });
         let account_ok = |account: &str| self.item_account_ok(account);
         let asked = tokio::task::block_in_place(|| roles::check(&all, op, args, account_ok))?;
-        let (chat, nickname, _) = self.new_chat(
+        let (chat, nickname, _) = self.new_chat_with(
             &asked.account,
             &asked.cwd.to_string_lossy(),
             false,
             None,
             Some(&asked.prompt),
+            Some(&asked.label),
             Default::default(),
             Vec::new(),
+            None,
             |_| {},
         )?;
         if let Err(e) = tokio::task::block_in_place(|| roles::write(&asked, &chat, &nickname)) {
@@ -2304,6 +2333,7 @@ impl Hub {
             false,
             nickname,
             None,
+            None,
             Default::default(),
             Vec::new(),
             Some(last.session_id.clone()),
@@ -2356,10 +2386,17 @@ impl Hub {
             Err(e) if code_of(&e).as_deref() == Some("item_no_chat") => Ok(Value::Null),
             Err(e) => Err(e),
             Ok(last) => self.item_chat(&last).and_then(|(chat, _, resumed)| {
-                self.chat_send(
+                // v2's label: `Review → <the chat's nickname>`.
+                let nickname = if last.nickname.is_empty() {
+                    "agent"
+                } else {
+                    &last.nickname
+                };
+                self.chat_send_as(
                     json!({"chat": chat, "text": comment})
                         .as_object()
                         .expect("an object"),
+                    Some(&format!("Review → {nickname}")),
                 )?;
                 Ok(json!({"chat": chat, "resumed": resumed}))
             }),
@@ -2488,6 +2525,7 @@ impl Hub {
             worktree,
             nickname,
             prompt,
+            None,
             attachments,
             start_with,
             None,
@@ -2496,7 +2534,8 @@ impl Hub {
     }
 
     /// [`Hub::new_chat`], its agent taking up the session `resume` (ACP `session/load`) when
-    /// one is given, as a chat loaded from disk does.
+    /// one is given, as a chat loaded from disk does; `prompt` Faustian's own when `label` says
+    /// so (an item's, as v2's window labels it).
     #[allow(clippy::too_many_arguments)]
     fn new_chat_with(
         self: &Arc<Self>,
@@ -2505,6 +2544,7 @@ impl Hub {
         worktree: bool,
         nickname: Option<&str>,
         prompt: Option<&str>,
+        label: Option<&str>,
         attachments: crate::attach::Asked,
         start_with: Vec<(&'static str, String)>,
         resume: Option<String>,
@@ -2591,8 +2631,13 @@ impl Hub {
         let mut queue = VecDeque::new();
         // The first message is the chat's first user item (its title), as one sent later is.
         if let Some(p) = prompt.filter(|p| !p.is_empty()) {
-            chat.add_with("user", p, &attachments);
-            queue.push_back(Waiting::new(p, true).with(attachments));
+            match label {
+                Some(l) => add_labelled(&mut chat, p, l, &attachments),
+                None => {
+                    chat.add_with("user", p, &attachments);
+                }
+            }
+            queue.push_back(Waiting::new(p, true).with(attachments).labelled(label));
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         chat.queued_attachments = queue.iter().map(|w| w.attachments.clone()).collect();
@@ -4128,6 +4173,16 @@ impl Hub {
     }
 
     fn chat_send(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        self.chat_send_as(args, None)
+    }
+
+    /// `chat.send`, the message Faustian's own when `label` says so (v2's
+    /// `session.send(text, {label})`): a review sent back to an item's agent.
+    fn chat_send_as(
+        self: &Arc<Self>,
+        args: &Map<String, Value>,
+        label: Option<&str>,
+    ) -> Result<Value, HubError> {
         let name = args
             .get("chat")
             .and_then(Value::as_str)
@@ -4166,7 +4221,7 @@ impl Hub {
                 // none.
                 e.session
                     .queue
-                    .push_back(Waiting::new(text, false).with(attachments));
+                    .push_back(Waiting::new(text, false).with(attachments).labelled(label));
             }
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).

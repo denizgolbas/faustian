@@ -2550,7 +2550,8 @@ async fn a_move_with_no_room_numbers_the_siblings_again() {
 /// `item.setStatus` to reopened send it to the item's last worker chat as the user's message, a
 /// closed chat opened again for it, and the answer says where. Another status sends nothing; an
 /// item with no worker chat has no one to tell (`sent: null`); a comment that cannot be sent
-/// (no account to take the session up with) says why, the status written all the same.
+/// (no account to take the session up with) says why, the status written all the same. The
+/// item's prompt and each comment say Faustian sent them, with v2's labels.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reopened_items_comment_goes_to_its_agent() {
@@ -2624,6 +2625,34 @@ async fn a_reopened_items_comment_goes_to_its_agent() {
         )
         .await
         .unwrap();
+    // Faustian's messages say so, with v2's labels: the item's prompt `▣ <number> <title>`, a
+    // review sent back `Review → <the chat's nickname>`. The user wrote none of them.
+    let (snap, _events) = c.subscribe_chat(&chat).await.unwrap();
+    let said: Vec<(String, Value)> = snap["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user")
+        .map(|i| (i["text"].as_str().unwrap().to_string(), i["label"].clone()))
+        .collect();
+    let review = json!(format!(
+        "Review → {}",
+        started["nickname"].as_str().unwrap()
+    ));
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].0.starts_with("You are working on item 3.2"));
+    assert_eq!(said[0].1, started["label"], "{said:?}");
+    assert!(started["label"].as_str().unwrap().starts_with("▣ 3.2 "));
+    assert_eq!(
+        said[1..],
+        [
+            (
+                "Show the error under the field.".to_string(),
+                review.clone()
+            ),
+            ("Again, please.".to_string(), review)
+        ]
+    );
     stop(c, &root).await;
 
     assert_eq!(
@@ -3223,6 +3252,25 @@ async fn a_planner_and_a_reviewer_are_kept_as_v2s_window_binds_them() {
         .call_raw("plan.start", json!({"item": "pb0001", "account": "claude"}))
         .await
         .unwrap();
+    // Each prompt says Faustian sent it, with v2's label.
+    for answer in [&review, &plan] {
+        let (snap, _events) = c
+            .subscribe_chat(answer["chat"].as_str().unwrap())
+            .await
+            .unwrap();
+        let first = snap["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["kind"] == "user")
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            (&first["text"], &first["label"]),
+            (&answer["prompt"], &answer["label"])
+        );
+    }
+    assert_eq!(review["label"], "▣ Review 3 Phase C, done");
     stop(c, &root).await;
     let runtime: Value = serde_json::from_slice(
         &std::fs::read(base.join("home/.faustian/projects/plid01/runtime.json")).unwrap(),
