@@ -8762,10 +8762,66 @@ fn the_settings_switch_lets_agents_create_projects() {
     r.end(steps, "quit");
 }
 
+/// The settings' "Ajanlar proje açabilsin" turned on (only the app may), then the chats shown.
+fn agents_may_make_projects(r: &Run) -> Result<(), String> {
+    let switch = "#root .fa-sx .fa-sx-create button[role=switch]";
+    r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": format!("{switch}[aria-checked=false]:not(:disabled)"),
+            "timeout_ms": 20000}),
+    )?;
+    r.call(
+        "island.click",
+        json!({"island": "shell", "selector": switch}),
+    )?;
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": format!("{switch}[aria-checked=true]:not(:disabled)"),
+            "timeout_ms": 20000}),
+    )?;
+    go_to(r, "chat").map(drop)
+}
+
+/// The stub agent `a` makes a project (its `create_project`, in its own words) in `folder`,
+/// made first; the project's id.
+fn agent_makes_project(
+    rt: &tokio::runtime::Runtime,
+    hub: &faustian_hub_client::HubClient,
+    a: &str,
+    folder: &std::path::Path,
+    title: &str,
+    personal: bool,
+) -> Result<String, String> {
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let ask = format!(
+        "team-call create_project {}",
+        json!({"folder": folder.display().to_string(), "title": title, "personal": personal})
+    );
+    rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+        .map_err(|e| format!("chat.send: {e}"))?;
+    let answer = hub_turn_answer(rt, hub, a, &ask)?;
+    assert!(
+        answer.contains("[team create_project: ") && !answer.contains("refused"),
+        "{answer}"
+    );
+    let key = "[team create_project: ";
+    let at = answer.find(key).unwrap() + key.len();
+    let made: Value = serde_json::Deserializer::from_str(&answer[at..])
+        .into_iter::<Value>()
+        .next()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let id = made["id"].as_str().unwrap_or_default().to_string();
+    assert!(!id.is_empty(), "{answer}");
+    Ok(id)
+}
+
 /// A project an agent made, told as v2 tells it (`projects.created`, with the settings'
 /// "Ajanlar proje açabilsin" on): "{agent}, {folder} klasöründe {title} projesini oluşturdu."
-/// at the page's foot, on any page, with "Aç" and "Kapat". "Kapat" takes one away and nothing
-/// else; "Aç" shows the projects view on the other, picked. (None for a project
+/// at the page's foot, on any page, with "Aç", "Sil" and "Kapat". "Kapat" takes one away and
+/// nothing else; "Aç" shows the projects view on the other, picked ("Sil":
+/// `a_made_projects_delete_asks_first_and_deletes_only_its_own_files`). (None for a project
 /// the user makes: the hub sends no event then, `faustiand/tests/agent_projects.rs`.) A picture
 /// goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-made-notice.png`).
 #[test]
@@ -8784,24 +8840,7 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
             .to_string();
         open_chat(&r)?;
         let hub = s.client(&rt);
-        // The settings' "Ajanlar proje açabilsin" on (only the app may), then the chats.
-        let switch = "#root .fa-sx .fa-sx-create button[role=switch]";
-        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": format!("{switch}[aria-checked=false]:not(:disabled)"),
-                "timeout_ms": 20000}),
-        )?;
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": switch}),
-        )?;
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": format!("{switch}[aria-checked=true]:not(:disabled)"),
-                "timeout_ms": 20000}),
-        )?;
-        go_to(&r, "chat")?;
+        agents_may_make_projects(&r)?;
         let a = team_agent(&s, &rt, &hub, &account)?;
         let listed = rt
             .block_on(hub.call_raw("chats.list", json!({})))
@@ -8813,27 +8852,8 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
             .unwrap_or_default()
             .to_string();
         assert!(!nickname.is_empty(), "{listed}");
-        let create = |folder: &std::path::Path, title: &str| -> Result<String, String> {
-            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-            let ask = format!(
-                "team-call create_project {}",
-                json!({"folder": folder.display().to_string(), "title": title})
-            );
-            rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
-                .map_err(|e| format!("chat.send: {e}"))?;
-            let answer = hub_turn_answer(&rt, &hub, &a, &ask)?;
-            assert!(
-                answer.contains("[team create_project: ") && !answer.contains("refused"),
-                "{answer}"
-            );
-            let key = "[team create_project: ";
-            let at = answer.find(key).unwrap() + key.len();
-            let made: Value = serde_json::Deserializer::from_str(&answer[at..])
-                .into_iter::<Value>()
-                .next()
-                .and_then(Result::ok)
-                .unwrap_or_default();
-            Ok(made["id"].as_str().unwrap_or_default().to_string())
+        let create = |folder: &std::path::Path, title: &str| {
+            agent_makes_project(&rt, &hub, &a, folder, title, false)
         };
         // Each part joined on its own: "team/birinci" is said as `…\team/birinci` on Windows,
         // and the hub's notice has `…\team\birinci`.
@@ -8881,7 +8901,7 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
             assert_eq!(row[0], json!(id), "{said}");
             let text = row[1].as_str().unwrap_or_default();
             assert!(words(d, title).iter().any(|w| w == text), "{text}");
-            assert_eq!(row[2], json!(["Aç", "Kapat"]), "{said}");
+            assert_eq!(row[2], json!(["Aç", "Sil", "Kapat"]), "{said}");
         }
         // Out of the chat's place (the chat lies over the page there): right of it.
         let clear = r.call(
@@ -8949,6 +8969,214 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
                 "until": "return document.querySelector('body > .fa-made') ? null : true;"}),
         )
         .map_err(|e| format!("the opened notice stays: {e}"))?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A made project's "Sil", as v2's: asked first ("{title} projesi silinsin mi?", what goes from
+/// where and what stays; the safe answer has the focus, and the chat, which would lie over the
+/// question, is away while it is asked). "Vazgeç": nothing goes. "Projeyi Sil": the hub deletes
+/// only the project's own files, its notice goes. In a folder: its `.faustian/project` (the
+/// `.faustian` around it stays while something else is in it, goes when not) and its runtime
+/// folder in the home; the folder and its other files stay. A personal one: its folder in the
+/// home; the folder it is for gets none and stays. A picture of the question goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`projects-made-delete-ask.png`).
+#[test]
+fn a_made_projects_delete_asks_first_and_deletes_only_its_own_files() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        agents_may_make_projects(&r)?;
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let team = s.dir.path().join("team");
+        let (kept, alone, mine) = (
+            team.join("birinci"),
+            team.join("ikinci"),
+            team.join("kendi"),
+        );
+        for d in [&kept, &alone, &mine] {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            std::fs::write(d.join("notes.txt"), "kept").map_err(|e| e.to_string())?;
+        }
+        // Something else of Faustian's beside the project: its `.faustian` stays.
+        std::fs::create_dir_all(kept.join(".faustian/attachments")).map_err(|e| e.to_string())?;
+        std::fs::write(kept.join(".faustian/attachments/a.txt"), "kept")
+            .map_err(|e| e.to_string())?;
+        let first = agent_makes_project(&rt, &hub, &a, &kept, "Birinci iş", false)?;
+        let second = agent_makes_project(&rt, &hub, &a, &alone, "İkinci iş", false)?;
+        let third = agent_makes_project(&rt, &hub, &a, &mine, "Kendi işim", true)?;
+        let runtime = |id: &str| s.user().join(".faustian/projects").join(id);
+        for d in [&kept, &alone] {
+            assert!(
+                d.join(".faustian/project/project.json").is_file(),
+                "{}",
+                d.display()
+            );
+        }
+        assert!(
+            !mine.join(".faustian").exists(),
+            "a personal project's are in the home"
+        );
+        for id in [&first, &second, &third] {
+            assert!(runtime(id).is_dir(), "{id}");
+        }
+
+        let notice = |id: &str| format!("body > .fa-made .fa-made-it[data-project=\"{id}\"]");
+        // Each told, with where its files are known (for the question).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("const m = window.faustianShell.made(); \
+                    return [{}].every(id => m.some(x => x.project === id && x.dir)) || null;",
+                    [&first, &second, &third].map(|i| json!(i).to_string()).join(","))}),
+        )
+        .map_err(|e| format!("not told with where its files are: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": notice(&third), "timeout_ms": 20000}),
+        )?;
+        let dirs = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return Object.fromEntries(window.faustianShell.made().map(m => [m.project, m.dir]));"}),
+        )?;
+        let canon = |p: std::path::PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
+        let dir_of = |id: &str| {
+            canon(std::path::PathBuf::from(
+                dirs[id].as_str().unwrap_or_default(),
+            ))
+        };
+        assert_eq!(
+            dir_of(&first),
+            canon(kept.join(".faustian/project")),
+            "{dirs}"
+        );
+        assert_eq!(dir_of(&third), canon(runtime(&third)), "{dirs}");
+
+        // "Sil": asked first; the chat away while it is.
+        let ask = "body > .st-scrim .st-dialog[role=alertdialog]";
+        let press_delete = |id: &str| -> Result<u64, String> {
+            let at = r.seq()?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{} .fa-made-delete", notice(id))}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ask, "timeout_ms": 20000}),
+            )?;
+            Ok(at)
+        };
+        let at = press_delete(&first)?;
+        let said = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const d = document.querySelector('{ask}'); \
+                return [d.querySelector('.st-d-title').textContent, d.querySelector('.st-d-text').textContent, \
+                [...d.querySelectorAll('.st-d-acts button')].map(b => b.textContent), \
+                document.activeElement && document.activeElement.textContent];")}),
+        )?;
+        let text = said[1].as_str().unwrap_or_default();
+        assert_eq!(said[0], "Birinci iş projesi silinsin mi?", "{said}");
+        assert!(
+            text.starts_with("İşleri ve kayıtları ")
+                && text.ends_with(
+                    " içinden silinir. Klasörün kendisi ve içindeki diğer dosyalar kalır."
+                )
+                && text.contains(".faustian"),
+            "{said}"
+        );
+        assert_eq!(said[2], json!(["Vazgeç", "Projeyi Sil"]), "{said}");
+        assert_eq!(said[3], "Vazgeç", "the safe answer has the focus: {said}");
+        let hidden = r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": at}, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(
+            hidden["event"]["data"]["slot"],
+            Value::Null,
+            "the chat over the question: {hidden}"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-made-delete-ask.png")}),
+            )?;
+        }
+
+        // "Vazgeç": nothing goes; the notice and the chat are back.
+        let back = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{ask} .st-d-acts button:first-child")}),
+        )?;
+        slot_back(&r, back)?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": notice(&first), "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .st-scrim') ? null : true;"}),
+        )?;
+        assert!(kept.join(".faustian/project/project.json").is_file());
+        assert!(runtime(&first).is_dir());
+
+        // "Projeyi Sil", each: its notice goes once the hub deleted it.
+        let delete = |id: &str| -> Result<(), String> {
+            press_delete(id)?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("{ask} .st-d-acts button.danger")}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                    "until": format!("return document.querySelector({}) ? null : true;", json!(notice(id)))}),
+            )
+            .map_err(|e| format!("{id}'s notice stays: {e}"))?;
+            Ok(())
+        };
+        delete(&first)?;
+        assert!(!kept.join(".faustian/project").exists());
+        assert!(
+            kept.join(".faustian/attachments/a.txt").is_file(),
+            "the rest of .faustian stays"
+        );
+        assert!(!runtime(&first).exists());
+        delete(&second)?;
+        assert!(
+            !alone.join(".faustian").exists(),
+            "a .faustian it alone was in goes"
+        );
+        assert!(!runtime(&second).exists());
+        delete(&third)?;
+        assert!(!runtime(&third).exists());
+        assert!(!mine.join(".faustian").exists());
+        // The folders and their own files stay, every one.
+        for d in [&kept, &alone, &mine] {
+            assert_eq!(
+                std::fs::read_to_string(d.join("notes.txt")).map_err(|e| e.to_string())?,
+                "kept",
+                "{}",
+                d.display()
+            );
+        }
+        let left = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return [!!document.querySelector('body > .fa-made'), !!document.querySelector('body > .st-scrim')];"}),
+        )?;
+        assert_eq!(left, json!([false, false]));
         rt.block_on(hub.close());
         Ok(())
     })();
