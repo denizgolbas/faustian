@@ -1,0 +1,39 @@
+{
+  "about": "A turn of Claude Code's ACP adapter that runs a subagent, as the adapter streams it (session/update params, in order). $main is the chat's session, $sub the subagent's own. The subagent's session also says its own settings (only Haiku, no plan mode), its commands, its words and its usage: none of them is the chat's. start: the subagent is handed its task and works; end: it reports back and is done. The text is made up; no real chat's content.",
+  "start": [
+    {"sessionId": "$main", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "I will have a subagent map the callers first.\n"}}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "tool_call", "toolCallId": "toolu_rec_task", "title": "Task", "kind": "think", "status": "pending",
+      "rawInput": {"description": "Map every caller of the hub's start path across all of the crates", "subagent_type": "general-purpose"},
+      "_meta": {"claudeCode": {"toolName": "Task"}}}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_rec_task", "status": "in_progress"}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "subagent_update", "sessionId": "$sub",
+      "title": "Map every caller of the hub's start path across all of the crates", "description": "general-purpose",
+      "state": {"state": "running"}}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "session_message", "senderSessionId": "$main", "recipientSessionId": "$sub", "messageId": "toolu_rec_task",
+      "content": [{"type": "text", "text": "Find every place that starts the hub, and say which crate each is in."}]}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "config_option_update", "configOptions": [
+      {"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "default", "options": [
+        {"value": "default", "name": "Default"}, {"value": "acceptEdits", "name": "Accept Edits"}]},
+      {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "haiku", "options": [
+        {"value": "haiku", "name": "Haiku"}]}]}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "available_commands_update", "availableCommands": [
+      {"name": "subagent-only", "description": "A command of the subagent's own session"}]}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Looking for the hub's start."}}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "tool_call", "toolCallId": "toolu_rec_grep", "title": "grep \"fn start\"", "kind": "search", "status": "pending",
+      "rawInput": {"pattern": "fn start"},
+      "_meta": {"claudeCode": {"toolName": "Grep", "parentToolUseId": "toolu_rec_task"}}}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_rec_grep", "status": "completed"}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "tool_call", "toolCallId": "toolu_rec_read", "title": "Read crates/hub/src/main.rs", "kind": "read", "status": "pending",
+      "rawInput": {"file_path": "crates/hub/src/main.rs"},
+      "_meta": {"claudeCode": {"toolName": "Read", "parentToolUseId": "toolu_rec_task"}}}},
+    {"sessionId": "$sub", "update": {"sessionUpdate": "usage_update", "used": 9000, "size": 200000}}
+  ],
+  "end": [
+    {"sessionId": "$sub", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_rec_read", "status": "completed"}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "session_message", "senderSessionId": "$sub", "recipientSessionId": "$main",
+      "content": [{"type": "text", "text": "Two callers: the app's hub start and the CLI's."}]}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "subagent_update", "sessionId": "$sub", "state": {"state": "completed", "stopReason": "end_turn"}}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_rec_task", "status": "completed"}},
+    {"sessionId": "$main", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The map is ready.\n"}}}
+  ]
+}

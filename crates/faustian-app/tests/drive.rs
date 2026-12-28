@@ -1586,6 +1586,172 @@ fn a_subagent_is_one_box_that_opens_in_the_chat() {
     r.end(steps, "quit");
 }
 
+/// A recorded subagent turn (the stand-in plays `tests/fixtures/streams/subagent-turn.json` of
+/// faustiand): its box says its whole title and its tags, its type and how many tools it used;
+/// while it runs its state, the bar's dot and count are green and the subagent list draws it
+/// green, once done grey. The subagent's own modes, model and commands (it sends only some) leave
+/// the chat's mode, settings and command menus as they were. A picture of the running box goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn a_recorded_subagent_is_one_whole_box_green_while_it_runs_and_leaves_the_chats_menus() {
+    const TITLE: &str = "Map every caller of the hub's start path across all of the crates";
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        // The stand-in sends the chat's commands when asked.
+        send(&r, "commands?")?;
+        drawn(&r, "echo: commands?")?;
+        // The items of a menu of the bar, opened by its button and closed again. They are read in
+        // a call of their own: the page sets a mark's colour once the menu is drawn (chat-compat.js
+        // gives the style attributes again, the CSP letting none through).
+        let menu = |act: &str| -> Result<Value, String> {
+            let js = format!(
+                "const b = document.querySelector('#bar [data-act=\"{act}\"]'); \
+                 if (b) {{ b.click(); }} return b ? 'open' : 'none';"
+            );
+            let open = r.call("island.eval", json!({ "js": js }))?;
+            if open != "open" {
+                return Err(format!("no {act} button: {open}"));
+            }
+            let v = r.call(
+                "island.eval",
+                json!({"js": "const m = document.getElementById('menu'); \
+                    const out = JSON.stringify([...m.querySelectorAll('h6, .it')].map((e) => ({ \
+                      text: e.textContent.trim(), \
+                      color: e.querySelector('.chk') ? getComputedStyle(e.querySelector('.chk')).color : null }))); \
+                    m.hidden = true; return out;"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let modes = menu("mode")?;
+        let settings = menu("settings")?;
+        let commands = menu("commands")?;
+        assert!(commands.to_string().contains("/review"), "{commands}");
+        assert!(modes.to_string().contains("Önce plan"), "{modes}");
+        assert!(
+            settings.as_array().is_some_and(|s| !s.is_empty()),
+            "{settings}"
+        );
+
+        send(&r, "play-subagent-start")?;
+        drawn(&r, "echo: play-subagent-start")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.run > .sub-head", "timeout_ms": 20000}),
+        )?;
+        // The colours the page names, as the page draws them.
+        let look = || -> Result<Value, String> {
+            let v = r.call(
+                "island.eval",
+                json!({"js": "const paint = (c) => { const t = document.createElement('i'); t.style.color = c; \
+                    document.body.append(t); const v = getComputedStyle(t).color; t.remove(); return v; }; \
+                  const boxes = [...document.querySelectorAll('#log > .step')].filter((n) => n.querySelector(':scope > .sub-head')); \
+                  const pill = document.querySelector('#bar [data-act=\"subs\"]'); \
+                  const dot = pill && pill.querySelector('.dot'); const count = pill && pill.querySelector('.dim'); \
+                  return JSON.stringify({ ok: paint('var(--ok)'), muted: paint('var(--muted)'), \
+                    boxes: boxes.map((n) => { const h = n.querySelector('.sub-head'), sum = h.querySelector('.sum'); \
+                      return { cls: n.className, sum: sum.textContent, clipped: sum.scrollWidth > sum.clientWidth, \
+                        state: { text: getComputedStyle(h, '::after').content, color: getComputedStyle(h, '::after').color }, \
+                        tags: [...h.querySelectorAll('.tag')].map((t) => t.textContent) }; }), \
+                    pill: pill ? pill.textContent : null, \
+                    dot: dot ? { live: dot.classList.contains('live'), bg: getComputedStyle(dot).backgroundColor } : null, \
+                    count: count ? { text: count.textContent, color: getComputedStyle(count).color } : null, \
+                    tops: [...document.querySelectorAll('#log > .step > .head:not(.sub-head)')].map((h) => h.textContent), \
+                    text: document.getElementById('log').textContent });"}),
+            )?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let page = look()?;
+        let boxes = page["boxes"].as_array().cloned().unwrap_or_default();
+        assert_eq!(boxes.len(), 1, "{page}");
+        assert_eq!(boxes[0]["sum"], TITLE, "{page}");
+        assert_eq!(boxes[0]["clipped"], false, "the whole title: {page}");
+        assert_eq!(
+            boxes[0]["tags"],
+            json!(["general-purpose", "2 araç"]),
+            "{page}"
+        );
+        assert_eq!(boxes[0]["state"]["text"], "\"ÇALIŞIYOR\"", "{page}");
+        // The subagent's own words and tool calls are in its box, not the chat's.
+        let text = page["text"].as_str().unwrap_or("");
+        assert!(!text.contains("Looking for the hub's start."), "{page}");
+        assert!(!page["tops"].to_string().contains("grep"), "{page}");
+        // Green while it works: its state, the dot and how many still run.
+        let ok = page["ok"].clone();
+        assert_eq!(boxes[0]["state"]["color"], ok, "{page}");
+        assert_eq!(page["dot"]["live"], true, "{page}");
+        assert_eq!(page["dot"]["bg"], ok, "{page}");
+        assert_eq!(page["count"]["text"], "1 çalışıyor", "{page}");
+        assert_eq!(page["count"]["color"], ok, "{page}");
+        let subs = menu("subs")?;
+        assert_eq!(subs[0]["text"], "Çalışıyor", "{subs}");
+        assert!(
+            subs[1]["text"].as_str().unwrap_or("").contains(TITLE),
+            "{subs}"
+        );
+        assert_eq!(subs[1]["color"], ok, "{subs}");
+        assert_eq!(
+            menu("mode")?,
+            modes,
+            "the subagent's modes are not the chat's"
+        );
+        assert_eq!(
+            menu("settings")?,
+            settings,
+            "the subagent's model is not the chat's"
+        );
+        assert_eq!(
+            menu("commands")?,
+            commands,
+            "the subagent's commands are not the chat's"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("subagent-running.png")}),
+            )?;
+        }
+
+        send(&r, "play-subagent-end")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .step.ok > .sub-head", "timeout_ms": 20000}),
+        )?;
+        drawn(&r, "echo: play-subagent-end")?;
+        let page = look()?;
+        assert_eq!(page["boxes"].as_array().map(Vec::len), Some(1), "{page}");
+        assert_eq!(page["boxes"][0]["sum"], TITLE, "{page}");
+        assert_eq!(page["dot"], Value::Null, "no dot once none runs: {page}");
+        assert_eq!(page["count"]["text"], "bitti", "{page}");
+        let state = &page["boxes"][0]["state"];
+        assert_eq!(state["text"], "\"BİTTİ\"", "{page}");
+        assert_eq!(state["color"], page["muted"], "grey once done: {page}");
+        let subs = menu("subs")?;
+        assert_eq!(subs[0]["text"], "Bitti", "{subs}");
+        assert_eq!(subs[1]["color"], page["muted"], "grey once done: {subs}");
+        assert_eq!(
+            menu("mode")?,
+            modes,
+            "the subagent's modes are not the chat's"
+        );
+        assert_eq!(
+            menu("settings")?,
+            settings,
+            "the subagent's model is not the chat's"
+        );
+        assert_eq!(
+            menu("commands")?,
+            commands,
+            "the subagent's commands are not the chat's"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// What Claude's adapter sends besides answers (faustiand's stand-in, #314): its reasoning in two
 /// chunks is one thought box; a command that fails is a failed card with the compiler's error;
 /// a long output is cut where the hub cuts it and says how much more there was; a turn that
