@@ -9,5 +9,7 @@
   {"op": "turn.end", "as": {"session": "s-w1", "chat": "k-w1"}, "args": {"reply": "Again.\nITEM: done: Said once more."}, "paths": ["repo/.faustian/project/items/w1ag00.log.jsonl"]},
   {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "Taking it up."}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]},
   {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "Shown there now.\n\nITEM: review: Look at the form.\n\n"}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]},
-  {"op": "turn.end", "as": {"session": "s-r1", "chat": "k-r1"}, "args": {"reply": "Looked.\nITEM: done: The reviewer says done.\nITEM: review:\nITEM: ask: Is this right?\nITEM: flag: +checked"}, "file": "r1ag00", "paths": ["repo/.faustian/project/items/r1ag00.log.jsonl"]}
+  {"op": "turn.end", "as": {"session": "s-r1", "chat": "k-r1"}, "args": {"reply": "Looked.\nITEM: done: The reviewer says done.\nITEM: review:\nITEM: ask: Is this right?\nITEM: flag: +checked"}, "file": "r1ag00", "paths": ["repo/.faustian/project/items/r1ag00.log.jsonl"]},
+  {"op": "turn.end", "as": {"session": "s-e1", "chat": "k-e1"}, "args": {"reply": "One thing first.\nITEM: ask: Which file should it read?"}, "paths": ["home/.faustian/projects/agnt01/runtime.json"]},
+  {"op": "item.answer", "args": {"item": "e1ag00", "answer": "The CSV."}, "file": "e1ag00", "paths": ["repo/.faustian/project/items/e1ag00.log.jsonl"]}
 ]

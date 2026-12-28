@@ -126,6 +126,8 @@ pub fn session_known(b: &Bound, chat: &str, session_id: &str) -> Result<(), HubE
 pub struct Last {
     pub project: String,
     pub item: String,
+    /// The item's title (v2's label of the answer it is sent: `▣ <title>`).
+    pub title: String,
     pub account: String,
     pub session_id: String,
     pub nickname: String,
@@ -225,6 +227,7 @@ pub fn last_worker(all: &Projects, args: &Map<String, Value>) -> Result<Last, Hu
     Ok(Last {
         project: p.id.clone(),
         item: it.id.clone(),
+        title: it.title.clone(),
         account,
         session_id: said(Some(c), "sessionId"),
         nickname: said(Some(c), "nickname"),

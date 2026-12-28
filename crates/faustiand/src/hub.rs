@@ -2576,9 +2576,9 @@ impl Hub {
         self: &Arc<Self>,
         op: &str,
         args: &Map<String, Value>,
-        mut answer: Value,
+        answer: Value,
     ) -> Value {
-        use crate::projects::{edit, frontmatter, start};
+        use crate::projects::{edit, frontmatter};
         let reopened =
             op == "item.reopen" || args.get("status").and_then(Value::as_str) == Some("reopened");
         if !reopened {
@@ -2590,6 +2590,49 @@ impl Hub {
         } else {
             edit::text(args.get("comment"), 10000)
         };
+        self.tell_worker(
+            args,
+            &comment,
+            |last| {
+                // v2's label: `Review → <the chat's nickname>`.
+                let nickname = if last.nickname.is_empty() {
+                    "agent"
+                } else {
+                    &last.nickname
+                };
+                format!("Review → {nickname}")
+            },
+            answer,
+        )
+    }
+
+    /// v2's `item.answer` delivered: the answer goes to the item's last worker chat, as
+    /// [`Hub::tell_reopened`] sends a comment, labelled `▣ <the item's title>`; none when the
+    /// answer is empty (v2 delivers none).
+    fn tell_answered(self: &Arc<Self>, args: &Map<String, Value>, answer: Value) -> Value {
+        let text = crate::projects::edit::text(args.get("answer"), 10000);
+        if text.is_empty() {
+            let mut answer = answer;
+            if let Some(o) = answer.as_object_mut() {
+                o.insert("sent".into(), Value::Null);
+            }
+            return answer;
+        }
+        self.tell_worker(args, &text, |last| format!("▣ {}", last.title), answer)
+    }
+
+    /// `text` sent to the last worker chat of the item `args` names, as the user's message
+    /// labelled as `label` says: the chat taken up as [`Hub::item_chat`] takes it. `answer`
+    /// says where (`sent: {chat, resumed}`), or `sent: null` when the item has no worker chat,
+    /// or why it could not be sent (`notSent: {message, detail}`).
+    fn tell_worker(
+        self: &Arc<Self>,
+        args: &Map<String, Value>,
+        text: &str,
+        label: impl Fn(&crate::projects::start::Last) -> String,
+        mut answer: Value,
+    ) -> Value {
+        use crate::projects::start;
         let home = places::home();
         let all = tokio::task::block_in_place(|| {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
@@ -2606,17 +2649,11 @@ impl Hub {
             Err(e) if code_of(&e).as_deref() == Some("item_no_chat") => Ok(Value::Null),
             Err(e) => Err(e),
             Ok(last) => self.item_chat(&last).and_then(|(chat, _, resumed)| {
-                // v2's label: `Review → <the chat's nickname>`.
-                let nickname = if last.nickname.is_empty() {
-                    "agent"
-                } else {
-                    &last.nickname
-                };
                 self.chat_send_as(
-                    json!({"chat": chat, "text": comment})
+                    json!({"chat": chat, "text": text})
                         .as_object()
                         .expect("an object"),
-                    Some(&format!("Review → {nickname}")),
+                    Some(&label(&last)),
                 )?;
                 Ok(json!({"chat": chat, "resumed": resumed}))
             }),
@@ -5087,6 +5124,10 @@ impl Handler for Hub {
             "item.accept" => self
                 .projects_op(conn, "item.accept", &args)
                 .map(|answer| me.tell_accepted(&args, answer)),
+            // The answer to an item's question goes to its agent.
+            "item.answer" => self
+                .projects_op(conn, "item.answer", &args)
+                .map(|answer| me.tell_answered(&args, answer)),
             op if crate::projects::OPS.contains(&op) => self.projects_op(conn, op, &args),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),

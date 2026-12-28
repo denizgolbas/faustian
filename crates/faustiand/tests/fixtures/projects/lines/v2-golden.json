@@ -216,5 +216,52 @@
     "saved": [
       "{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"status.done\",\"why\":\"an agent may not set status done here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"status.toReview\",\"why\":\"an agent may not set status toReview here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"refused\",\"action\":\"editAppend\",\"why\":\"an agent may not editAppend here\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Reviewer\",\"kind\":\"flags\",\"add\":[\"checked\"],\"remove\":[]}\n"
     ]
+  },
+  {
+    "op": "turn.end",
+    "as": {
+      "session": "s-e1",
+      "chat": "k-e1"
+    },
+    "args": {
+      "reply": "One thing first.\nITEM: ask: Which file should it read?"
+    },
+    "data": {
+      "said": []
+    },
+    "paths": [
+      "home/.faustian/projects/agnt01/runtime.json"
+    ],
+    "saved": [
+      "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"w1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-w1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Worker\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-w1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"p1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-p1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Planner\",\n          \"role\": \"planner\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-p1\"\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"e1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-e1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Second\",\n          \"role\": \"worker\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-e1\"\n        }\n      ],\n      \"question\": {\n        \"text\": \"Which file should it read?\",\n        \"by\": \"agent Second\",\n        \"at\": \"@NOW@\"\n      },\n      \"queued\": false,\n      \"auto\": false\n    },\n    \"r1ag00\": {\n      \"machine\": \"local\",\n      \"account\": \"example-account\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [\n        {\n          \"sessionId\": \"s-r1\",\n          \"account\": \"example-account\",\n          \"nickname\": \"Reviewer\",\n          \"role\": \"reviewer\",\n          \"started\": \"2026-12-27T10:00:00Z\",\n          \"ended\": null,\n          \"chat\": \"k-r1\",\n          \"mayAccept\": false\n        }\n      ],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}"
+    ]
+  },
+  {
+    "op": "item.answer",
+    "args": {
+      "item": "e1ag00",
+      "answer": "The CSV."
+    },
+    "data": {
+      "deliver": {
+        "project": "agnt01",
+        "item": "e1ag00",
+        "account": "example-account",
+        "sessionId": "s-e1",
+        "nickname": "Second",
+        "cwd": "@ROOT@/repo",
+        "text": "The CSV.",
+        "label": "▣ The item sent back",
+        "kind": "message"
+      }
+    },
+    "file": "e1ag00",
+    "text": "---\nid: e1ag00\nparent: g0ag00\norder: v\ntitle: The item sent back\nstatus: toReview\nflags: []\nowner: agent Second\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 5\n---\nImport the file.\n",
+    "paths": [
+      "repo/.faustian/project/items/e1ag00.log.jsonl"
+    ],
+    "saved": [
+      "{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"reopened\",\"to\":\"running\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"status\",\"from\":\"running\",\"to\":\"toReview\",\"note\":\"Look at the form.\"}\n{\"at\":\"@NOW@\",\"by\":\"agent Second\",\"kind\":\"question\",\"text\":\"Which file should it read?\"}\n{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"answer\"}\n"
+    ]
   }
 ]

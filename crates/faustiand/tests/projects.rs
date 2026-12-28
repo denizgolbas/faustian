@@ -456,6 +456,20 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                         }
                     }
                 }
+                // v3 sends the answer itself: where it went comes with v2's answer, which says
+                // what to send (`deliver`) instead.
+                if op == "item.answer" {
+                    let o = v.as_object_mut().unwrap();
+                    if o.remove("sent").is_none() && o.remove("notSent").is_none() {
+                        wrong.push(format!("{said}: neither sent nor notSent"));
+                    }
+                    o.remove("notSent");
+                }
+                let mut want = want.clone();
+                if op == "item.answer" {
+                    want.as_object_mut().unwrap().remove("deliver");
+                }
+                let want = &want;
                 // v3 opens the chat itself: the chat to open, and how it was taken up.
                 if op == "item.continue" {
                     let o = v.as_object_mut().unwrap();
@@ -3185,7 +3199,7 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
 /// running again once its agent answered. The same notices, files, logs and runtime as v2's.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_agent_acts_with_its_replys_item_lines_as_v2_reads_them() {
-    answers_as_v2(&fixture().join("lines"), 11).await;
+    answers_as_v2(&fixture().join("lines"), 13).await;
 }
 
 /// A hub whose cards wait `seconds` for the user's answer.
@@ -4591,6 +4605,106 @@ async fn an_items_agent_that_says_done_closes_its_chat_as_the_switch_says() {
         open_chats(&c).await.contains(&b),
         "closed while the setting was off"
     );
+    stop(c, &root).await;
+}
+
+/// The user answers the question an item's agent asked (`ITEM: ask:`), as v2's `item.answer`
+/// takes it: the item's question is gone from its runtime and its log says it was answered;
+/// the answer goes to the item's last worker chat once, as Faustian's message labelled
+/// `▣ <the item's title>`, and the answer says where (`sent`). An empty answer, or an item with
+/// no worker chat, sends nothing (`sent: null`); the question is answered all the same.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let question = |id: &str| -> Value {
+        let r: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+        r["items"][id]["question"].clone()
+    };
+    let last_log = |id: &str| -> Value {
+        let log = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
+        let mut last: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+        last.as_object_mut().unwrap().remove("at");
+        last
+    };
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &chat, "You are working on item 3.2").await;
+    agent_says(&c, &chat, "First this.\nITEM: ask: Which colour?").await;
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while question("m0n1p2")["text"] != "Which colour?" {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the agent's question is the item's");
+
+    let answered = c
+        .call_raw("item.answer", json!({"item": "m0n1p2", "answer": "Blue."}))
+        .await
+        .unwrap();
+    assert_eq!(
+        answered,
+        json!({"sent": {"chat": chat, "resumed": "open"}}),
+        "{answered}"
+    );
+    assert_eq!(agent_answers(&c, &chat, "Blue.").await, "echo: Blue.");
+    assert_eq!(question("m0n1p2"), Value::Null);
+    assert_eq!(last_log("m0n1p2"), json!({"by": "user", "kind": "answer"}));
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let sent: Vec<&Value> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user" && i["text"] == "Blue.")
+        .collect();
+    assert_eq!(sent.len(), 1, "sent once: {page}");
+    assert_eq!(sent[0]["label"], "▣ Write the status");
+
+    // An empty answer: nothing is sent; the question is answered all the same.
+    let empty = c
+        .call_raw("item.answer", json!({"item": "m0n1p2", "answer": ""}))
+        .await
+        .unwrap();
+    assert_eq!(empty, json!({"sent": null}));
+    assert_eq!(last_log("m0n1p2"), json!({"by": "user", "kind": "answer"}));
+    // An item no chat worked on: no one to tell.
+    let no_chat = c
+        .call_raw("item.answer", json!({"item": "a1b2c3", "answer": "Yes."}))
+        .await
+        .unwrap();
+    assert_eq!(no_chat, json!({"sent": null}));
+    assert_eq!(question("a1b2c3"), Value::Null);
+    assert_eq!(last_log("a1b2c3"), json!({"by": "user", "kind": "answer"}));
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let users = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user")
+        .count();
+    assert_eq!(users, 3, "only the answer was sent: {page}");
     stop(c, &root).await;
 }
 

@@ -38,7 +38,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 20] = [
+pub const OPS: [&str; 21] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -47,6 +47,7 @@ pub const OPS: [&str; 20] = [
     "item.accept",
     "item.reopen",
     "item.drop",
+    "item.answer",
     "item.edit",
     "item.move",
     "items.update",
