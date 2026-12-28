@@ -16453,7 +16453,10 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
         .unwrap_or_else(|| s.dir.path().join("look"));
     std::fs::create_dir_all(&look).unwrap();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
-    let r = Run::start(&s, &drv);
+    // The page hears of the file changed by hand only when its write is refused: the hub's
+    // watch would else tell it first when the click comes late (a loaded runner), and the
+    // page would write at the new revision.
+    let r = Run::start_with(&s, &drv, &[("FAUSTIAN_TEST_NO_PROJECT_WATCH", "1")]);
     let steps = (|| {
         open_chat(&r)?;
         // The window as it opens for a user: a small one puts the buttons under the page.
