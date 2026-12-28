@@ -359,6 +359,17 @@
         "account": "a2"
       }
     },
+    "chat.balanceFree": {
+      "b": {
+        "item": "b1"
+      }
+    },
+    "chat.balanceOther": {
+      "b": {
+        "item": "b1",
+        "account": "a2"
+      }
+    },
     "chat.showSubagent": {
       "b": {
         "item": "i4"
@@ -511,7 +522,9 @@
       "b": {}
     },
     "term.rerun": {
-      "b": {}
+      "b": {
+        "term": "t4"
+      }
     },
     "term.give": {
       "b": {}
@@ -538,6 +551,31 @@
     },
     "term.new": {
       "b": {}
+    },
+    "term.layout": {
+      "b": {
+        "terms": ["t1", "t4"]
+      }
+    },
+    "term.split": {
+      "b": {}
+    },
+    "term.other": {
+      "b": {}
+    },
+    "term.beside": {
+      "b": {
+        "cols": 60,
+        "rows": 30
+      }
+    },
+    "term.max": {
+      "b": {}
+    },
+    "term.sized": {
+      "b": {
+        "max": true
+      }
     },
     "term.close": {
       "b": {

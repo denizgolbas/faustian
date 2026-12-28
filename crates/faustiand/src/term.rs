@@ -69,6 +69,9 @@ struct Entry {
     purpose: String,
     /// The account a sign-in terminal signs in ([`Terms::open_sign_in`]).
     account: Option<String>,
+    /// The terminals sharing a tab side by side have the same group (`term.open` `beside`):
+    /// the first one's id; one opened on its own has its own. In memory, as long as the hub.
+    group: String,
     /// What it was opened with, for `term.rerun`: in memory only (a sign-in's environment has
     /// the account's folder), never in a list, an answer or the log.
     opening: Opening,
@@ -86,6 +89,8 @@ struct Opening {
     title: String,
     purpose: String,
     account: Option<String>,
+    /// The group it joins (`term.open` `beside`); its own when none.
+    group: Option<String>,
 }
 
 struct Watch {
@@ -258,6 +263,19 @@ impl Terms {
         }
         let purpose = str_arg(args, "purpose")?.unwrap_or_else(|| "user".into());
         let title = str_arg(args, "title")?.unwrap_or_else(|| default_title(program.as_deref()));
+        // Beside another: its group, looked for before anything starts.
+        let group = match str_arg(args, "beside")? {
+            Some(b) => Some(
+                self.lock()
+                    .terms
+                    .get(&b)
+                    .map(|e| e.group.clone())
+                    .ok_or_else(|| {
+                        HubError::new(ErrorCode::NotFound, format!("no terminal {b}"))
+                    })?,
+            ),
+            None => None,
+        };
         self.start(Opening {
             program,
             args: list,
@@ -267,6 +285,7 @@ impl Terms {
             title,
             purpose,
             account: None,
+            group,
         })
     }
 
@@ -299,6 +318,7 @@ impl Terms {
             title,
             purpose: "signin".into(),
             account: Some(account.into()),
+            group: None,
         })
     }
 
@@ -355,6 +375,7 @@ impl Terms {
                 command: command_name(o.program.as_deref(), &o.env),
                 purpose: o.purpose.clone(),
                 account: o.account.clone(),
+                group: o.group.clone().unwrap_or_else(|| term.clone()),
                 opening: o,
             },
         );
@@ -430,7 +451,9 @@ impl Terms {
         json!({ "terms": self.rows() })
     }
 
-    /// `term.rename`: the tab's name, trimmed; empty, the one it was opened with.
+    /// `term.rename`: the tab's name, trimmed; empty, the one it was opened with. Only a
+    /// name that really changes tells the windows (`changed`); the same name again, or an
+    /// empty one on a tab that has its starting name, sends no `term.list`.
     fn rename(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let term = str_arg(args, "term")?.ok_or_else(|| bad("term is required"))?;
         let title = str_arg(args, "title")?.ok_or_else(|| bad("title is required"))?;
@@ -443,20 +466,24 @@ impl Terms {
         if title.chars().count() > 200 {
             return Err(bad("term.rename: title is too long"));
         }
-        let now = {
+        let (now, moved) = {
             let mut inner = self.lock();
             let e = inner
                 .terms
                 .get_mut(&term)
                 .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no terminal {term}")))?;
-            e.title = if title.is_empty() {
+            let next = if title.is_empty() {
                 e.opening.title.clone()
             } else {
                 title.to_string()
             };
-            e.title.clone()
+            let moved = next != e.title;
+            e.title = next;
+            (e.title.clone(), moved)
         };
-        (self.changed)();
+        if moved {
+            (self.changed)();
+        }
         Ok(json!({ "term": term, "title": now }))
     }
 
@@ -474,6 +501,7 @@ impl Terms {
                     "title": e.title,
                     "command": e.command,
                     "purpose": e.purpose,
+                    "group": e.group,
                     "cols": size.cols,
                     "rows": size.rows,
                     "offset": t.offset(),

@@ -1,9 +1,9 @@
 //! Idle chats go to sleep (v2's `sleep` test, against faustiand): after the limit registry's
 //! `chats.sleepAfterMinutes` (15 by default; 0: never) a chat with nothing going on has its
 //! agent stopped, shows `sleeping`, and its next message wakes it with its session taken up
-//! (`session/load`). A chat at work, asking, with a process of its agent's still running, or
-//! with a timer inside its agent does not sleep, nor one the rule cannot check; the limit changes
-//! at once. Woken, a chat's record, settings and automatic approval are as they were. Only the stand-in
+//! (`session/load`). A chat at work, asking, with a process of its agent's still running, with a
+//! timer inside its agent, or whose agent keeps a core busy does not sleep, nor one the rule
+//! cannot check; the limit changes at once. Its CPU is watched over a window before it sleeps. Woken, a chat's record, settings and automatic approval are as they were. Only the stand-in
 //! agent, in scratch folders; a minute is made short (`FAUSTIAN_SLEEP_MINUTE_MS`).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -214,7 +214,12 @@ async fn a_chat_wakes_as_it_slept_its_record_settings_and_automatic_approval_the
     ];
     assert_eq!(settings(&before), chosen, "{}", before["meta"]);
 
-    assert_eq!(round(&c).await[&chat], "slept");
+    // The first round opens its CPU window; the next (a minute of 1 ms later) puts it to sleep.
+    assert_eq!(round(&c).await[&chat], "measuring");
+    until("a moment passes", async || {
+        round(&c).await[&chat] == "slept"
+    })
+    .await;
     let asleep = row(&c, &chat).await;
     assert_eq!(
         (&asleep["sleeping"], &asleep["autoApprove"]),
@@ -257,7 +262,11 @@ async fn a_chat_wakes_as_it_slept_its_record_settings_and_automatic_approval_the
     )
     .await
     .unwrap();
-    assert_eq!(round(&c).await[&chat], "slept");
+    assert_eq!(round(&c).await[&chat], "measuring");
+    until("a moment passes", async || {
+        round(&c).await[&chat] == "slept"
+    })
+    .await;
     c.call_raw("chat.send", json!({"chat": chat, "text": "options? again"}))
         .await
         .unwrap();
@@ -428,7 +437,13 @@ async fn a_chat_with_work_left_does_not_sleep_and_0_keeps_every_chat_awake() {
     );
     assert_eq!(seen[&timer], "scheduled", "{seen}");
     assert_eq!(seen[&asking], "state", "{seen}");
-    assert_eq!(seen[&quiet], "slept", "{seen}");
+    // Its CPU window opens; the next round lets it sleep.
+    assert_eq!(seen[&quiet], "measuring", "{seen}");
+    assert_eq!(row(&c, &quiet).await["sleeping"], false);
+    until("the quiet one sleeps", async || {
+        round(&c).await[&quiet] == "slept"
+    })
+    .await;
     assert_eq!(row(&c, &quiet).await["sleeping"], true);
     for chat in [&busy, &timer, &asking] {
         assert_eq!(row(&c, chat).await["sleeping"], false, "{chat}");
@@ -450,4 +465,114 @@ async fn a_chat_with_work_left_does_not_sleep_and_0_keeps_every_chat_awake() {
     })
     .await;
     let _ = c.call_raw("hub.stop", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_whose_agent_keeps_a_core_busy_stays_awake_until_it_is_quiet() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // A minute is 1 ms, the limit one of them; every round here is the test's own.
+    let c = HubClient::connect(opts(&root, 1, Some(3_600_000)))
+        .await
+        .unwrap();
+    sleep_after(&c, 1).await;
+    let work = dir.path().join("hot");
+    let chat = start(&c, &work, "burn-cpu").await;
+
+    // Idle, nothing said, no process under it: only its CPU keeps it awake, saying how much.
+    assert_eq!(round(&c).await[&chat], "measuring");
+    let hot = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let seen = round(&c).await[&chat].clone();
+            if seen["why"] == "cpu" {
+                return seen;
+            }
+            assert_eq!(seen, "measuring", "only its CPU keeps it awake");
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("its CPU is seen");
+    let percent: u64 = hot["percent"].as_str().unwrap().parse().unwrap();
+    assert!(percent > 2, "{hot}");
+    assert_eq!(row(&c, &chat).await["sleeping"], false);
+
+    // Quiet again: its next window lets it sleep.
+    std::fs::write(work.join("cool"), "").unwrap();
+    until("it sleeps once quiet", async || {
+        round(&c).await[&chat] == "slept"
+    })
+    .await;
+    assert_eq!(row(&c, &chat).await["sleeping"], true);
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_sleeping_chats_agent_left_behind_is_ended_and_nothing_else() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // A minute is 1 ms; every round here is the test's own.
+    let c = HubClient::connect(opts(&root, 1, Some(3_600_000)))
+        .await
+        .unwrap();
+    sleep_after(&c, 1).await;
+    // The agent starts a server in a process group of its own: stopping the agent leaves it
+    // running.
+    let work = dir.path().join("left");
+    let chat = start(&c, &work, "leave-server").await;
+    // It is the account's own MCP server, as Claude Code would start it (the stand-in,
+    // lingering); the rule reads the account's list each round.
+    let stub = env!("CARGO_BIN_EXE_faustian-acp-stub");
+    let account = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".claude.json"),
+        json!({"mcpServers": {"linger": {"command": stub, "args": ["--linger"]}}}).to_string(),
+    )
+    .unwrap();
+    let server = pid_in(&work, "server.pid");
+    // The same program, the same arguments, the same folder, but not the agent's: never touched.
+    let mut unrelated = std::process::Command::new(stub)
+        .arg("--linger")
+        .current_dir(&work)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+
+    // The server is one the agent was given, so the chat sleeps.
+    assert_eq!(round(&c).await[&chat], "measuring");
+    until("it sleeps", async || round(&c).await[&chat] == "slept").await;
+    // What it left is ended, well before it would end by itself (20 s).
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(server) {
+            check.tick().await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the server it left behind still runs");
+    assert!(
+        unrelated.try_wait().unwrap().is_none(),
+        "a process outside the agent's tree runs on"
+    );
+    let other = unrelated.id();
+    let _ = unrelated.kill();
+    let _ = unrelated.wait();
+    stop_hub(c, &root).await;
+
+    // Said by its id and why; never its command line, nor anything of the other process.
+    let log = std::fs::read_to_string(root.log_file()).unwrap();
+    let said: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("sleep.leftover"))
+        .collect();
+    assert!(
+        said.iter().any(|l| l.contains(&format!("\"pid\":{server}"))
+            && l.contains("left behind by a sleeping chat's agent")),
+        "{said:?}"
+    );
+    for l in &said {
+        assert!(!l.contains("--linger") && !l.contains(stub), "{l}");
+        assert!(!l.contains(&format!("\"pid\":{other}")), "{l}");
+    }
 }

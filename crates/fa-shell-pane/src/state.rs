@@ -531,6 +531,19 @@ pub struct SettingsView {
     /// model written), or `{error}` when it was refused, until another is made or the settings
     /// open again.
     pub note: Option<Value>,
+    /// "MCP istemcileri": `mcpClients.list`'s answer once it came (`{clients}`), never a token.
+    pub clients: Option<Value>,
+    /// The hub's words when it could not give them.
+    pub clients_error: Option<String>,
+    /// The client change on its way: `{add: name}`, `{grants: id}` or `{remove: id}`; the
+    /// section waits for it.
+    pub clients_busy: Option<Value>,
+    /// What the last client change said: `{removed: name}`, `{saved: id}`, or `{error}` (with
+    /// `add` when connecting failed).
+    pub clients_note: Option<Value>,
+    /// The client just connected, as `mcpClients.add` answered (`{id, name, token, command,
+    /// args}`): its token shown this once, until the user closes it or the settings are left.
+    pub connected: Option<Value>,
 }
 
 impl SettingsView {
@@ -555,6 +568,11 @@ impl SettingsView {
             "busy": self.busy,
             "note": self.note,
             "accounts": accounts,
+            "clients": self.clients,
+            "clientsError": self.clients_error,
+            "clientsBusy": self.clients_busy,
+            "clientsNote": self.clients_note,
+            "connected": self.connected,
         })
     }
 }
@@ -1961,6 +1979,16 @@ pub enum Ask {
     /// The settings' "Hesap başına varsayılan model": the model an account's new chats start on
     /// (`accountModel {id, model}`; `""`: the tool's own), its card's `defaultModel`.
     AccountModel(String, String),
+    /// "MCP istemcileri"'s "İstemci bağla" (`clientAdd {name, grants}`): `mcpClients.add`; the
+    /// name trimmed, not empty, 60 characters at most (the hub keeps no more); the grants v2's
+    /// alone, each true or false.
+    ClientAdd(String, Value),
+    /// A client's grants changed (`clientGrants {client, grants}`): `mcpClients.update`.
+    ClientGrants(String, Value),
+    /// A client's "Kaldır", confirmed (`clientRemove {client}`): `mcpClients.remove`.
+    ClientRemove(String),
+    /// The just connected client's "Tamam" (`clientShown`): its token is not shown again.
+    ClientShown,
     /// The projects view's detail: the item's status to `to` (`itemStatus {item, to, comment,
     /// rev}`): "İncelemeye gönder" (toReview), "Kabul et" (accepted), "Yeniden aç" (reopened,
     /// with what must change), "Bırak" (dropped), "Geri al" (todo). `rev`: the revision the
@@ -2105,6 +2133,26 @@ pub fn dialog_team(m: &Value) -> bool {
         && m["area"] == AREA
         && m["msg"]["op"] == "newStart"
         && m["msg"]["team"] == true
+}
+
+/// The MCP clients' grants (v2's) the settings show, in v2's order.
+pub const CLIENT_GRANTS: [&str; 7] = [
+    "read",
+    "message",
+    "autoChats",
+    "start",
+    "permissions",
+    "jobs",
+    "jobsAdmin",
+];
+
+/// The grants a page sent: an object of v2's alone, each true or false; anything else, none.
+fn grants_of(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let fine = o
+        .iter()
+        .all(|(k, v)| CLIENT_GRANTS.contains(&k.as_str()) && v.is_boolean());
+    fine.then(|| v.clone())
 }
 
 /// Reads a v2 message from the page (the `msg` of `shell.pageMsg {page: "v2"}`).
@@ -2269,6 +2317,19 @@ pub fn ask(m: &Value) -> Ask {
                     }
                     _ => Ask::Nothing,
                 },
+                Some("clientAdd") => match (text(&a["name"]), grants_of(&a["grants"])) {
+                    (Some(name), Some(g)) if name.chars().count() <= 60 => Ask::ClientAdd(name, g),
+                    _ => Ask::Nothing,
+                },
+                Some("clientGrants") => match (text(&a["client"]), grants_of(&a["grants"])) {
+                    (Some(id), Some(g)) => Ask::ClientGrants(id, g),
+                    _ => Ask::Nothing,
+                },
+                Some("clientRemove") => match text(&a["client"]) {
+                    Some(id) => Ask::ClientRemove(id),
+                    None => Ask::Nothing,
+                },
+                Some("clientShown") => Ask::ClientShown,
                 Some("itemStatus") => {
                     let to = a["to"].as_str().filter(|t| {
                         ["toReview", "accepted", "reopened", "dropped", "todo"].contains(t)

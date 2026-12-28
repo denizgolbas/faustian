@@ -1,8 +1,8 @@
 //! `faustian-app`: the Faustian window (Ü0). `--hidden` never shows it; `--smoke` is hidden
 //! and quits when the shell page is ready (exit 0) or at the exit timer (exit 1). One JSON
 //! event per line on stdout. `--hub-check` connects to the hub (starting it) without a window;
-//! `--hubd` is the hub itself (faustiand), as the app starts it; `mcp` is a team chat's MCP
-//! server (faustiand's), as the hub gives it to that chat's agent.
+//! `--hubd` is the hub itself (faustiand), as the app starts it; `mcp` is Faustian's MCP server
+//! (faustiand's), as the hub gives it to a team chat's agent and as an outside MCP client runs it.
 
 // Linux and Windows: the run loop and the island host.
 #[cfg(any(target_os = "linux", windows))]
@@ -41,21 +41,25 @@ fn run_hub() -> i32 {
     faustiand::daemon::run(&root, &faustiand::daemon::Opts::default())
 }
 
-/// `faustian-app mcp`: a team chat's MCP server (`faustiand::mcp`), on stdin and stdout. The hub
+/// `faustian-app mcp`: Faustian's MCP server (`faustiand::mcp`), on stdin and stdout. The hub
 /// runs from this executable (`--hubd`), so the team servers it gives a chat's agent are this
-/// executable with `mcp` (`current_exe`, as faustiand gives itself). Nothing else of the app
-/// runs: no window, no Dock icon, nothing written on stdout but the protocol. Run without the
-/// team token the hub gives the agent, it says so on stderr and exits 2.
+/// executable with `mcp` (`current_exe`, as faustiand gives itself), and so is the command an
+/// MCP client outside Faustian runs (`R/bin/faustian-mcp`: `mcp --home R`, its token in
+/// `FAUSTIAN_MCP_TOKEN`). Nothing else of the app runs: no window, no Dock icon, nothing written
+/// on stdout but the protocol.
 fn run_mcp() -> i32 {
-    let token = std::env::var_os(faustiand::team::TOKEN_ENV).unwrap_or_default();
-    if token.is_empty() {
-        faustian_app::errln!(
-            "faustian-app mcp: no team token ({}): only a team chat's agent runs this",
-            faustiand::team::TOKEN_ENV
-        );
-        return 2;
-    }
-    faustiand::mcp::run()
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let home = match args.iter().position(|a| a == "--home") {
+        Some(i) => match args.get(i + 1) {
+            Some(h) => Some(h.as_str()),
+            None => {
+                faustian_app::errln!("faustian-app mcp: --home needs a folder");
+                return 2;
+            }
+        },
+        None => None,
+    };
+    faustiand::mcp::run(home)
 }
 
 /// `--hub-check`: the hub connection without a window.

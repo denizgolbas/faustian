@@ -2,7 +2,7 @@
 //! `FAUSTIAN_TEST_ACP`; never used otherwise). It answers `initialize` and `session/new`, and a
 //! `session/prompt` with "echo: <text>" sent in three `agent_message_chunk` updates. A prompt
 //! containing "permission" first asks for a permission (options `allow` = allow once, `reject` =
-//! reject once), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
+//! reject once; "permission-forever": also `always` = allow always), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
 //! "(cancelled)"); one containing "exit" ends the process (of the first message of a handover
 //! its old chat could not write, only the first paragraph is read for these cues, not the old
 //! chat's words after it); one containing "refuse" ends its turn
@@ -20,6 +20,9 @@
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
+//! One containing "no-balance" fails its turn with a provider's "402 Insufficient Balance",
+//! unless the model is "zen-free": a free model that a folder whose name contains "with-free"
+//! adds to the models.
 //! One containing "hang-turn" starts a command (`toolu_hang`, in progress), says "hanging" and
 //! never ends its turn, a `session/cancel` too (v2's stub `HANG`): the next prompt is answered
 //! as ever.
@@ -79,11 +82,21 @@
 //! One containing "spawn-child" leaves a process of its own running under it (itself, with
 //! `--linger`: it waits 20 s and ends; its pid in `child.pid`, in a scratch folder only), as a
 //! background shell does. One containing "schedule-wakeup" calls ScheduleWakeup (delaySeconds
-//! 600, completed), a timer inside the agent.
+//! 600, completed), a timer inside the agent. One containing "burn-cpu" keeps a core of its own
+//! process busy (no process under it, nothing said) until a file `cool` is in its folder, for at
+//! most 30 s. One containing "leave-server" starts itself with `--linger` as an MCP server
+//! would be, but in a process group of its own (on Unix), so stopping the stub's group leaves it
+//! running (its pid in `server.pid`, in a scratch folder only).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
-//! `available_commands_update`: review and compact, with login and logout among them.
+//! `available_commands_update`: review and compact, with login and logout among them. One
+//! containing "mcp?" sends one with Claude Code's `mcp` (the composer's ↻ is drawn for it).
+//!
+//! A recorded turn: a prompt containing "play-subagent-start" plays the first part of
+//! `tests/fixtures/streams/subagent-turn.json` (Claude Code's adapter running a subagent, whose
+//! own session also says its settings, commands, words and usage), and leaves the subagent
+//! running; one containing "play-subagent-end" plays the rest.
 //!
 //! Subagents: a prompt containing "run-subagent" runs one, as Claude's adapter reports it when
 //! asked to: the Task tool call (`toolu_task`), the subagent starting (`subagent_update`, session
@@ -114,7 +127,9 @@
 //! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
 //! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
 //! with a summary of two lines); one containing "compact-fail" sends one that fails ("cmp-2",
-//! in progress, then failed with an error).
+//! in progress, then failed with an error). One containing "compact-slow" is a slow answer (as
+//! "slow") during a compaction ("cmp-3"), in progress until the turn ends: then cancelled when
+//! the turn was, else completed.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -126,6 +141,24 @@ fn send(v: &Value) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+/// A turn of Claude Code's adapter that runs a subagent, as it streams it
+/// (`tests/fixtures/streams/subagent-turn.json`).
+const SUBAGENT_TURN: &str = include_str!("../../tests/fixtures/streams/subagent-turn.json");
+
+/// A recorded stream's `part` (its `session/update` params in order), its sessions named:
+/// `$main` the chat's, `$sub` the subagent's.
+fn recorded(stream: &str, part: &str, main: &str, sub: &str) -> Vec<Value> {
+    let all: Value = serde_json::from_str(stream).expect("a recorded stream is JSON");
+    let text = all[part]
+        .to_string()
+        .replace("$main", main)
+        .replace("$sub", sub);
+    match serde_json::from_str(&text) {
+        Ok(Value::Array(list)) => list,
+        _ => Vec::new(),
+    }
 }
 
 /// The stub's settings as ACP `configOptions` (in a folder whose name contains "with-effort",
@@ -145,6 +178,13 @@ fn config_options(mode: &str, model: &str, effort: &str) -> Value {
             {"value": "haiku", "name": "Haiku"}]}
     ]);
     let here = std::env::current_dir().unwrap_or_default();
+    // A folder whose name contains "with-free": a free model too (OpenCode Zen's way of
+    // naming one), for a zero balance.
+    if here.to_string_lossy().contains("with-free")
+        && let Some(models) = all[1]["options"].as_array_mut()
+    {
+        models.push(json!({"value": "zen-free", "name": "Zen (free)"}));
+    }
     if here.to_string_lossy().contains("with-effort")
         && let Some(list) = all.as_array_mut()
     {
@@ -300,8 +340,13 @@ fn main() {
                 let p = &m["params"];
                 let value = p["value"].as_str().unwrap_or("").to_string();
                 let modes = ["default", "acceptEdits", "plan", "bypassPermissions"];
+                let free = here.to_string_lossy().contains("with-free");
                 let models = ["default", "opus", "haiku"];
                 let ok = match p["configId"].as_str() {
+                    Some("model") if free && value == "zen-free" => {
+                        model = value;
+                        true
+                    }
                     Some("mode") if !stuck && modes.contains(&value.as_str()) => {
                         mode = value;
                         true
@@ -352,6 +397,13 @@ fn main() {
                 if cue.contains("auth-required") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),
+                    );
+                    continue;
+                }
+                // Out of balance, as a provider says it, until the free model is on.
+                if cue.contains("no-balance") && model != "zen-free" {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "402 Insufficient Balance: top up your account"}}),
                     );
                     continue;
                 }
@@ -531,6 +583,14 @@ fn main() {
                             {"name": "Logout", "description": "Sign out"}]}}}),
                     );
                 }
+                if cue.contains("mcp?") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "available_commands_update", "availableCommands": [
+                            {"name": "mcp", "description": "Manage MCP servers"},
+                            {"name": "compact"}]}}}),
+                    );
+                }
                 if cue.contains("run-subagent") {
                     let leave = cue.contains("leave-running");
                     let child = if leave { "sub-2" } else { "sub-1" };
@@ -596,6 +656,21 @@ fn main() {
                         );
                     }
                 }
+                // A recorded turn ([`SUBAGENT_TURN`]): its first part ("play-subagent-start") or
+                // its second ("play-subagent-end").
+                for (part, cue_word) in [
+                    ("start", "play-subagent-start"),
+                    ("end", "play-subagent-end"),
+                ] {
+                    if cue.contains(cue_word) {
+                        let me = sid.as_str().unwrap_or_default();
+                        for params in recorded(SUBAGENT_TURN, part, me, "sub-rec") {
+                            send(
+                                &json!({"jsonrpc": "2.0", "method": "session/update", "params": params}),
+                            );
+                        }
+                    }
+                }
                 if cue.contains("make-plan") {
                     let plan = |first: &str| {
                         json!({"sessionUpdate": "plan", "entries": [
@@ -647,6 +722,37 @@ fn main() {
                     );
                     // Reaped once it ends, so it does not stay under the stub as a zombie.
                     std::thread::spawn(move || child.wait());
+                }
+                if cue.contains("leave-server")
+                    && let Ok(me) = std::env::current_exe()
+                {
+                    let mut cmd = std::process::Command::new(me);
+                    cmd.arg("--linger")
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null());
+                    #[cfg(unix)]
+                    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+                    if let Ok(mut child) = cmd.spawn() {
+                        write_in_scratch(
+                            &here.to_string_lossy(),
+                            "server.pid",
+                            &child.id().to_string(),
+                        );
+                        std::thread::spawn(move || child.wait());
+                    }
+                }
+                if cue.contains("burn-cpu") {
+                    let cool = here.join("cool");
+                    std::thread::spawn(move || {
+                        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                        let mut n = 0u64;
+                        while std::time::Instant::now() < until && !cool.exists() {
+                            for i in 0..200_000u64 {
+                                n = std::hint::black_box(n.wrapping_mul(31).wrapping_add(i));
+                            }
+                        }
+                    });
                 }
                 if cue.contains("schedule-wakeup") {
                     up(
@@ -710,12 +816,20 @@ fn main() {
                 }
                 if cue.contains("permission") {
                     next += 1;
+                    let mut options = vec![
+                        json!({"optionId": "allow", "name": "Allow", "kind": "allow_once"}),
+                        json!({"optionId": "reject", "name": "Reject", "kind": "reject_once"}),
+                    ];
+                    // "permission-forever": an "always allow" option too.
+                    if cue.contains("permission-forever") {
+                        options.push(
+                            json!({"optionId": "always", "name": "Always allow", "kind": "allow_always"}),
+                        );
+                    }
                     send(
                         &json!({"jsonrpc": "2.0", "id": next, "method": "session/request_permission",
                         "params": {"sessionId": sid, "toolCall": {"title": "touch a file", "kind": "edit",
-                            "rawInput": {"description": "make it", "file_path": "/tmp/stub-file"}}, "options": [
-                            {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                            {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}}),
+                            "rawInput": {"description": "make it", "file_path": "/tmp/stub-file"}}, "options": options}}),
                     );
                     // The answer to this request (a session/cancel may come first: ignored).
                     while let Ok(l) = lines.recv() {
@@ -746,7 +860,24 @@ fn main() {
                     continue;
                 }
                 if cue.contains("slow") {
+                    let compacting = cue.contains("compact-slow");
+                    let compaction = |status: &str| {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                            "update": {"sessionUpdate": "compaction_update", "compactionId": "cmp-3", "status": status}}}),
+                        );
+                    };
+                    if compacting {
+                        compaction("in_progress");
+                    }
                     let stop = slow(&sid, &lines, &mut held);
+                    if compacting {
+                        compaction(if stop == "cancelled" {
+                            "cancelled"
+                        } else {
+                            "completed"
+                        });
+                    }
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
                 }

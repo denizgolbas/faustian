@@ -58,8 +58,10 @@
     el.setAttribute("role", role);
     el.setAttribute("aria-live", live);
     el.setAttribute("aria-atomic", "true");
-    // Through the CSSOM: the island CSP has no 'unsafe-inline' for style attributes.
-    Object.assign(el.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
+    // Through the CSSOM: the island CSP has no 'unsafe-inline' for style attributes. At the
+    // page's top left: with no place of its own it stays where it would be after the page, a
+    // pixel under a page as tall as the window, which could then be scrolled by that pixel.
+    Object.assign(el.style, { position: "absolute", top: "0", left: "0", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
     document.body.appendChild(el);
     return el;
   }

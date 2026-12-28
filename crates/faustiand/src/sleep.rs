@@ -15,8 +15,17 @@
 //!   A background shell, a dev server, a test run, or anything an MCP server started keeps it
 //!   awake.
 //!
-//! Not yet here (v2 has them): the CPU backstop (`chats.sleepCpuLimit`), ending what the agent
-//! leaves behind once it is stopped, and the rules for a chat followed live or running a job.
+//! - its CPU ([`cpu_reason`]): over a window of 50 s (of a minute) opened just before the chat
+//!   has been idle long enough, the agent's processes together use at most
+//!   `chats.sleepCpuLimit` percent of one core ([`crate::limits::SLEEP_CPU`], 2 by default).
+//!   Work that keeps a process busy without any of the above to show for it keeps it awake.
+//!
+//! Once it sleeps, what its agent leaves behind (a process of its tree that left the agent's
+//! process group, as an MCP server may) is ended: only the processes the check saw in the
+//! agent's tree, each still the same process ([`same_process`]: its id, program and start
+//! time), asked first and forced only if it does not end (`Hub::end_left`, in `hub/sleeper.rs`).
+//!
+//! Not yet here (v2 has them): the rules for a chat followed live or running a job.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -312,6 +321,8 @@ pub struct Proc {
     pub command: String,
     /// When it started (s), when known.
     pub started: Option<u64>,
+    /// The CPU time it used so far (ms of one core), when known.
+    pub cpu_ms: Option<u64>,
 }
 
 /// An MCP server as the agent starts it.
@@ -490,6 +501,68 @@ pub fn shown_name(p: &Proc) -> String {
     }
 }
 
+/// Whether two listings show the same process: the same id, program and start time (within a
+/// second, as a listing may round it). A process whose start time is not known is never taken
+/// for the same: its id may have been given to another since.
+pub fn same_process(a: &Proc, b: &Proc) -> bool {
+    a.pid == b.pid
+        && a.comm == b.comm
+        && matches!((a.started, b.started), (Some(x), Some(y)) if x.abs_diff(y) <= 1)
+}
+
+/// How long the agent's CPU use is watched before it may sleep: 50 s of a minute (v2's
+/// `CPU_WINDOW_MS`), `minute_ms` being a minute.
+pub fn cpu_window_ms(minute_ms: i64) -> i64 {
+    minute_ms * 5 / 6
+}
+
+/// Where a chat's CPU window began: its agent's process, its tree's CPU time then, and when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sample {
+    pub pid: u32,
+    pub cpu_ms: u64,
+    pub at: i64,
+}
+
+/// The CPU rule of a chat whose agent `pid` has used `cpu_ms` so far (its whole tree), `was` the
+/// window it has open: why it stays awake, and the window to keep. A new agent, or the first
+/// look, opens a window (`measuring`); one not yet `window_ms` long goes on (`measuring`);
+/// over `limit` percent of one core across it is `cpu` (with the percent, rounded) and a new
+/// window opens; at most `limit` lets it sleep (no window kept). A CPU time that cannot be read
+/// keeps it awake (`noCheck`).
+pub fn cpu_reason(
+    was: Option<Sample>,
+    pid: u32,
+    cpu_ms: Option<u64>,
+    now: i64,
+    window_ms: i64,
+    limit: u64,
+) -> (Option<Why>, Option<Sample>) {
+    let Some(cpu_ms) = cpu_ms else {
+        return (why("noCheck"), None);
+    };
+    let fresh = Sample {
+        pid,
+        cpu_ms,
+        at: now,
+    };
+    let Some(was) = was.filter(|w| w.pid == pid && w.cpu_ms <= cpu_ms) else {
+        return (why("measuring"), Some(fresh));
+    };
+    let span = now - was.at;
+    if span <= 0 || span < window_ms {
+        return (why("measuring"), Some(was));
+    }
+    let percent = (cpu_ms - was.cpu_ms) as f64 * 100.0 / span as f64;
+    if percent > limit as f64 {
+        return (
+            why_of("cpu", (percent.round() as u64).to_string()),
+            Some(fresh),
+        );
+    }
+    (None, None)
+}
+
 /// What runs under a chat's agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tree {
@@ -500,6 +573,8 @@ pub struct Tree {
     /// The name of the MCP server that started the stranger, when one did.
     pub by: String,
     pub pids: Vec<u32>,
+    /// The CPU time of all of them so far (ms of one core); `None` when one's is not known.
+    pub cpu_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -536,6 +611,7 @@ pub fn tree_check(
     let agent_name = agent.map(base).filter(|a| !a.is_empty());
     let mut tree = Tree {
         found: true,
+        cpu_ms: Some(0),
         ..Tree::default()
     };
     let mut stack: Vec<(&Proc, Role, Option<&Server>)> = vec![(top, Role::Agent, None)];
@@ -545,6 +621,7 @@ pub fn tree_check(
             continue;
         }
         tree.pids.push(p.pid);
+        tree.cpu_ms = tree.cpu_ms.zip(p.cpu_ms).map(|(all, one)| all + one);
         let mut kids = children.get(&p.pid).cloned().unwrap_or_default();
         kids.sort_by_key(|c| c.pid);
         for c in kids {
@@ -869,6 +946,7 @@ mod tests {
             comm: comm.into(),
             command: command.into(),
             started: None,
+            cpu_ms: None,
         }
     }
 
@@ -1038,5 +1116,111 @@ mod tests {
             .map(|s| s.name)
             .collect();
         assert_eq!(elsewhere, ["gh"], "another folder: its own switches");
+    }
+
+    #[test]
+    fn an_agent_sleeps_only_after_a_window_of_at_most_its_share_of_a_core() {
+        let key = |r: &(Option<Why>, Option<Sample>)| r.0.as_ref().map(|w| w.key);
+        // The first look opens the window.
+        let first = cpu_reason(None, 7, Some(1_000), 0, 50_000, 2);
+        assert_eq!(key(&first), Some("measuring"));
+        let open = first.1.unwrap();
+        assert_eq!(
+            open,
+            Sample {
+                pid: 7,
+                cpu_ms: 1_000,
+                at: 0
+            }
+        );
+        // Not long enough yet: the same window goes on.
+        let early = cpu_reason(Some(open), 7, Some(1_900), 40_000, 50_000, 2);
+        assert_eq!((key(&early), early.1), (Some("measuring"), Some(open)));
+        // 1 s of CPU over 50 s is 2%: not more than the limit, so it may sleep.
+        assert_eq!(
+            cpu_reason(Some(open), 7, Some(2_000), 50_000, 50_000, 2),
+            (None, None)
+        );
+        // 3 s over 60 s is 5%: awake, saying how much, and a new window from now.
+        let busy = cpu_reason(Some(open), 7, Some(4_000), 60_000, 50_000, 2);
+        assert_eq!(busy.0, why_of("cpu", "5"));
+        assert_eq!(
+            busy.1,
+            Some(Sample {
+                pid: 7,
+                cpu_ms: 4_000,
+                at: 60_000
+            })
+        );
+        // A new agent (another pid), or a CPU time that went back (another process): a new window.
+        for (pid, cpu) in [(8, 5_000), (7, 10)] {
+            let again = cpu_reason(Some(open), pid, Some(cpu), 60_000, 50_000, 2);
+            assert_eq!(key(&again), Some("measuring"));
+            assert_eq!(
+                again.1,
+                Some(Sample {
+                    pid,
+                    cpu_ms: cpu,
+                    at: 60_000
+                })
+            );
+        }
+        // Unknown: awake, no window.
+        assert_eq!(
+            cpu_reason(Some(open), 7, None, 60_000, 50_000, 2),
+            (why("noCheck"), None)
+        );
+        // A window of no length (a test's minute of 1 ms) is still a window once time passed.
+        let zero = cpu_reason(None, 7, Some(0), 5, 0, 2).1;
+        assert_eq!(
+            key(&cpu_reason(zero, 7, Some(0), 5, 0, 2)),
+            Some("measuring")
+        );
+        assert_eq!(cpu_reason(zero, 7, Some(0), 6, 0, 2), (None, None));
+        assert_eq!(cpu_window_ms(60_000), 50_000, "v2's 50 s");
+    }
+
+    #[test]
+    fn a_trees_cpu_time_is_all_of_its_processes_or_unknown() {
+        let mut agent = p(10, 1, "/bin/claude-agent-acp", "claude-agent-acp");
+        agent.cpu_ms = Some(300);
+        let mut claude = p(11, 10, "/bin/claude", "claude");
+        claude.cpu_ms = Some(700);
+        let tree = tree_check(
+            10,
+            &[agent.clone(), claude.clone()],
+            Some("claude"),
+            &[],
+            false,
+        );
+        assert_eq!((tree.stranger.is_none(), tree.cpu_ms), (true, Some(1_000)));
+        claude.cpu_ms = None;
+        let tree = tree_check(10, &[agent, claude], Some("claude"), &[], false);
+        assert_eq!(tree.cpu_ms, None);
+    }
+
+    #[test]
+    fn a_process_is_the_same_only_by_its_id_program_and_start_time() {
+        let mut was = p(40, 1, "/bin/server", "server --stdio");
+        was.started = Some(1_000);
+        let mut now = was.clone();
+        now.ppid = 1;
+        now.cpu_ms = Some(5);
+        assert!(same_process(&was, &now), "the same, whatever else changed");
+        now.started = Some(1_001);
+        assert!(same_process(&was, &now), "a second's rounding");
+        now.started = Some(1_002);
+        assert!(!same_process(&was, &now), "its id given to another since");
+        now.started = Some(1_000);
+        now.comm = "/bin/other".into();
+        assert!(!same_process(&was, &now), "another program");
+        let unknown = Proc {
+            started: None,
+            ..was.clone()
+        };
+        assert!(!same_process(&was, &unknown) && !same_process(&unknown, &unknown));
+        let mut other = was.clone();
+        other.pid = 41;
+        assert!(!same_process(&was, &other));
     }
 }

@@ -182,6 +182,42 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
     same::<HubMetricsData>(&sample, "hub.metrics");
 }
 
+/// `limits.list` (0zx3k0): a read op of the app and the CLI, not agents' (theirs is MCP
+/// `get_limits`); a row of one part, one of two named
+/// parts, a choice, a list, and one with no limit (no default, no value) read into the type and
+/// pass the check; an unknown field in a part is refused.
+#[test]
+fn limits_list_says_each_limit_with_its_parts() {
+    let m = op("limits.list").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("read", "v3", false));
+    let sample = serde_json::json!({"limits": [
+        {"key": "agents.autoRelay", "class": "protective", "set": false,
+            "parts": [{"unit": "messages", "default": 8, "min": 1, "max": 50, "value": 8}]},
+        {"key": "phone.outbox", "class": "neutral", "set": false, "parts": [
+            {"name": "size", "unit": "KB", "default": 512, "min": 64, "max": 16384, "value": 512},
+            {"name": "age", "unit": "days", "default": 7, "min": 1, "max": 30, "value": 7}]},
+        {"key": "crash.send", "class": "security", "set": true, "parts": [{"unit": "choice",
+            "default": 0, "min": 0, "max": 2, "choices": ["ask", "always", "never"], "value": 2}]},
+        {"key": "accounts.quotaWarn", "class": "protective", "set": false,
+            "parts": [{"unit": "percent", "min": 50, "max": 99}],
+            "list": {"most": 4, "default": [80, 95], "value": [80, 95]}},
+        {"key": "accounts.parallelPerAccount", "class": "protective", "set": false,
+            "parts": [{"unit": "agents", "min": 1, "max": 32}]}
+    ]});
+    same::<LimitsListData>(&sample, "limits.list");
+    assert_eq!(check_data("limits.list", Some(&sample)), "");
+    let mut odd = sample.clone();
+    odd["limits"][0]["parts"][0]["extra"] = serde_json::json!(1);
+    assert_ne!(check_data("limits.list", Some(&odd)), "");
+    assert_eq!(
+        check_args(
+            "limits.list",
+            Some(&serde_json::json!({"key": "ui.fontSize"}))
+        ),
+        ""
+    );
+}
+
 /// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
 /// type and passes the check (the answer kept in faustiand's golden file, made by v2), a
 /// snapshot after writes with the seq that counts them; and the event that says when to read it
@@ -282,6 +318,30 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
             .unwrap()
             .description
             .contains("projects.changed")
+    );
+    // An agent made a project: the app hears of it (v2's projectByAgent), its maker named.
+    let created = serde_json::json!({"project": "fixt01", "title": "Shop",
+        "folder": "/w/shop", "personal": false, "by": {"chat": "hub:1", "nickname": "Chat 1"}});
+    same::<faustian_proto::generated::types::ProjectsCreated>(&created, "projects.created");
+    assert!(
+        faustian_proto::generated::types::EVENTS.contains(&("projects.created", "ProjectsCreated"))
+    );
+    assert!(
+        op("events.subscribe")
+            .unwrap()
+            .description
+            .contains("projects.created")
+    );
+    // A project deleted (v2's remove): the app's alone, its id and folder back.
+    let m = op("project.delete").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("projects", "v3", false));
+    let gone = serde_json::json!({"id": "fixt01", "folder": "/w/shop"});
+    same::<faustian_proto::generated::ops::ProjectDeleteData>(&gone, "project.delete");
+    assert_eq!(check_data("project.delete", Some(&gone)), "");
+    assert_ne!(
+        check_args("project.delete", Some(&serde_json::json!({}))),
+        "",
+        "project.delete needs project"
     );
 }
 
@@ -448,6 +508,16 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!(
         (asleep.state.as_str(), asleep.sleeping),
         ("idle", Some(true))
+    );
+    // What puts it to sleep is said where the row is described: both limits of the rule.
+    let chats: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schema/hub/ops/chats.json")).unwrap();
+    let why = chats["$defs"]["ChatSummary"]["properties"]["sleeping"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(
+        why.contains("chats.sleepAfterMinutes") && why.contains("chats.sleepCpuLimit"),
+        "{why}"
     );
     // A chat stopped by the usage limit says when it opens again.
     let row = serde_json::json!({"key": "hub:1", "nickname": "Notes", "state": "idle",
@@ -719,6 +789,26 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "chat.restart needs chat"
     );
+    // The composer's ↻: the agent's command, sent or waiting for the running turn.
+    let refreshed = serde_json::json!({"chat": "hub:1", "status": "sent", "queued": true,
+        "text": "/mcp reconnect all"});
+    same::<faustian_proto::generated::ops::ChatMcpRefreshData>(&refreshed, "chat.mcpRefresh");
+    assert_eq!(check_data("chat.mcpRefresh", Some(&refreshed)), "");
+    assert_eq!(
+        check_args(
+            "chat.mcpRefresh",
+            Some(&serde_json::json!({"chat": "hub:1"}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "chat.mcpRefresh",
+            Some(&serde_json::json!({"chat": "hub:1", "text": "/mcp"}))
+        ),
+        "",
+        "the hub picks the command"
+    );
     // A waiting message taken back.
     let unqueued = serde_json::json!({"chat": "hub:1", "text": "second", "queued": ["third"]});
     same::<faustian_proto::generated::ops::ChatUnqueueData>(&unqueued, "chat.unqueue");
@@ -799,6 +889,17 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         (&args["label"], &args["last"]),
         (&serde_json::json!("Work"), &serde_json::json!(true))
     );
+    // A turn out of balance: the agent's words, the message again and the free model it lists.
+    let balance: faustian_proto::generated::types::BalanceItem =
+        serde_json::from_value(serde_json::json!({"kind": "balance", "id": "i-b",
+            "state": "ask", "reason": "402 Insufficient Balance", "retry": "go on",
+            "free": {"id": "model", "value": "zen-free", "name": "Zen (free)"}}))
+        .unwrap();
+    assert_eq!(
+        balance.state,
+        Some(faustian_proto::generated::types::BalanceItemState::Ask)
+    );
+    assert_eq!(balance.free.map(|f| f.value), Some("zen-free".into()));
     // What the computer lacks for the agent, one step at a time: its command, or none.
     let lacks: faustian_proto::generated::types::NoticeItem =
         serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-3",
@@ -1089,7 +1190,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                     .contains("Each may be at most the limit chat.dropMax (50 MB)")),
         "the limit of a pasted file is said"
     );
-    // Sent without queue, a message joins a running turn the agent can take it into.
+    // Sent without queue, a message joins a running turn the agent can take it into; queue says
+    // so in v2's words (schema/tools/ops-parity.test.js holds them to v2's).
     let joins = serde_json::json!({"chat": "hub:1", "text": "also this", "queue": false});
     same::<ChatSendArgs>(&joins, "chat.send that joins the turn");
     assert!(
@@ -1098,9 +1200,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             .args
             .iter()
             .any(|a| a.name == "queue"
-                && a.description.contains("joins a running turn")
-                && a.description.contains("canSteer")),
-        "what queue changes is said"
+                && a.description == "Wait for the running turn to end instead of joining it."),
+        "queue in v2's words"
     );
     let eleven: Vec<serde_json::Value> = (0..11)
         .map(|_| serde_json::json!({"path": "/w/a.txt"}))
@@ -1483,6 +1584,18 @@ fn term_ops_are_the_apps_alone_and_typed() {
         "env": {"A": "1"}, "purpose": "signin"});
     same::<faustian_proto::generated::ops::TermOpenArgs>(&open, "term.open args");
     assert_eq!(check_args("term.open", Some(&open)), "");
+    // Beside another terminal, in its tab (the drawer's split): its id, as long as an id.
+    let beside = serde_json::json!({"cols": 40, "rows": 24, "beside": "t1"});
+    same::<faustian_proto::generated::ops::TermOpenArgs>(&beside, "term.open beside");
+    assert_eq!(check_args("term.open", Some(&beside)), "");
+    assert_ne!(
+        check_args(
+            "term.open",
+            Some(&serde_json::json!({"cols": 40, "rows": 24, "beside": "t".repeat(65)}))
+        ),
+        "",
+        "an id is at most 64"
+    );
     assert_ne!(
         check_args(
             "term.open",
@@ -1544,17 +1657,24 @@ fn term_ops_are_the_apps_alone_and_typed() {
     let named = serde_json::json!({"term": "t1", "title": "zsh"});
     same::<faustian_proto::generated::ops::TermRenameData>(&named, "term.rename data");
     assert_eq!(check_data("term.rename", Some(&named)), "");
-    // The app's windows hear of each change of the list (term.list on events.subscribe).
+    // The app's windows hear of each change of the list (term.list on events.subscribe), and a
+    // rename tells them only when the name changes, as the op says.
+    let said = op("term.rename").unwrap().description;
+    assert!(
+        said.contains("when the name changes, not for the same name again"),
+        "{said}"
+    );
     let changed = serde_json::json!({"terms": [{"term": "t1", "title": "derleme",
         "purpose": "user", "cols": 80, "rows": 24, "offset": 0}]});
     same::<faustian_proto::generated::types::TermList>(&changed, "term.list event");
-    // A row says whether another program is in its foreground, and its name; and what the
-    // terminal runs, by its file name (a renamed tab's too).
+    // A row says whether another program is in its foreground, and its name; what the
+    // terminal runs, by its file name (a renamed tab's too); and its group, the same for two
+    // side by side in one tab.
     let list = serde_json::json!({"terms": [
         {"term": "t1", "title": "derleme", "command": "zsh", "purpose": "user", "pid": 7,
-            "cols": 80, "rows": 24, "offset": 9, "busy": true, "program": "vim"},
-        {"term": "t2", "title": "zsh", "purpose": "user", "cols": 80, "rows": 24, "offset": 0,
-            "busy": false}]});
+            "group": "t1", "cols": 80, "rows": 24, "offset": 9, "busy": true, "program": "vim"},
+        {"term": "t2", "title": "zsh", "purpose": "user", "group": "t1", "cols": 80, "rows": 24,
+            "offset": 0, "busy": false}]});
     same::<faustian_proto::generated::ops::TermListData>(&list, "term.list");
     assert_eq!(check_data("term.list", Some(&list)), "");
     let long = serde_json::json!({"terms": [{"term": "t1", "title": "", "purpose": "user",
@@ -1563,5 +1683,61 @@ fn term_ops_are_the_apps_alone_and_typed() {
         check_data("term.list", Some(&long)),
         "",
         "a name of at most 64"
+    );
+}
+
+/// HUB-31: the MCP clients outside Faustian are the app's to connect, change and remove (grant
+/// `ui`, no agent, no MCP tool), and a new one's token is in `mcpClients.add`'s answer alone.
+#[test]
+fn mcp_clients_ops_are_the_apps_alone_and_typed() {
+    for name in [
+        "mcpClients.list",
+        "mcpClients.add",
+        "mcpClients.update",
+        "mcpClients.remove",
+    ] {
+        let o = op(name).unwrap_or_else(|| panic!("{name} in the table"));
+        assert_eq!((o.area, o.grant, o.since), ("hub", "ui", "v3"), "{name}");
+        assert!(
+            !o.agents && o.tool.is_none(),
+            "{name}: no agent, no MCP tool"
+        );
+    }
+    let add = serde_json::json!({"name": "Desk", "grants": {"read": true, "start": false}});
+    same::<McpClientsAddArgs>(&add, "mcpClients.add args");
+    assert_eq!(check_args("mcpClients.add", Some(&add)), "");
+    assert_ne!(
+        check_args(
+            "mcpClients.add",
+            Some(&serde_json::json!({"name": "Desk", "grants": {"admin": true}}))
+        ),
+        "",
+        "only v2's grants"
+    );
+    assert_ne!(
+        check_args(
+            "mcpClients.update",
+            Some(&serde_json::json!({"client": "c1"}))
+        ),
+        "",
+        "update needs grants"
+    );
+    let made = serde_json::json!({"id": "c1", "name": "Desk", "token": "fmcp_x",
+        "command": "cmd", "args": ["/c", "R/bin/faustian-mcp.cmd"]});
+    same::<McpClientsAddData>(&made, "mcpClients.add data");
+    assert_eq!(check_data("mcpClients.add", Some(&made)), "");
+    // What the client runs is part of the answer: the settings to paste are made of it.
+    let bare = serde_json::json!({"id": "c1", "name": "Desk", "token": "fmcp_x"});
+    assert_ne!(check_data("mcpClients.add", Some(&bare)), "");
+    let list = serde_json::json!({"clients": [{"id": "c1", "name": "Desk",
+        "grants": {"read": true}, "created": 1, "lastSeen": 2, "online": 1}]});
+    same::<McpClientsListData>(&list, "mcpClients.list data");
+    assert_eq!(check_data("mcpClients.list", Some(&list)), "");
+    assert!(
+        op("mcpClients.list")
+            .unwrap()
+            .description
+            .contains("Never a token"),
+        "the list says it gives no token"
     );
 }

@@ -43,6 +43,11 @@
           "maxLength": 255,
           "description": "The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it."
         },
+        "group": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The terminals that share a tab side by side have the same group (term.open beside): the id of the first of them; a terminal opened on its own is its own group. It stays when another of the group is closed, and lasts as long as the hub."
+        },
         "cols": {
           "type": "integer",
           "minimum": 1
@@ -202,6 +207,11 @@
             "x-open-enum": true,
             "maxLength": 20,
             "description": "user (default) or signin (an account's sign-in card)."
+          },
+          "beside": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal."
           }
         },
         "required": [
@@ -541,7 +551,7 @@
       "cli": {
         "none": "the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"
       },
-      "description": "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe). A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+      "description": "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
       "args": {
         "type": "object",
         "properties": {

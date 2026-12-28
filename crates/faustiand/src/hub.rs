@@ -196,6 +196,10 @@ struct Session {
     self_turn_started_at: Option<i64>,
     /// The MCP servers its session was given (ACP `mcpServers`): they may run under its agent.
     mcp_given: Vec<Value>,
+    /// Messages being steered into the running turn ([`Hub::steer_in`]), by their tag, with
+    /// their place in the queue: the agent's answer ([`AgentEvent::Steered`]) shows one or puts
+    /// it back.
+    steering: HashMap<u64, (Waiting, usize)>,
 }
 
 /// A message waiting for the agent: a user item only once it goes (taken back, it leaves none),
@@ -240,9 +244,10 @@ impl Waiting {
     }
 
     /// Whether `chat.steer` takes it into a running turn: text only, and the user's (one with
-    /// attachments, or another agent's, goes as its own turn).
+    /// attachments, another agent's, or Faustian's own with a label, goes as its own turn, as in
+    /// v2).
     fn steerable(&self) -> bool {
-        self.attachments.is_empty() && self.from.is_none()
+        self.attachments.is_empty() && self.from.is_none() && self.label.is_none()
     }
 
     fn with(mut self, attachments: Vec<Value>) -> Self {
@@ -396,6 +401,7 @@ impl Session {
             self_turn_at: None,
             self_turn_started_at: None,
             mcp_given: Vec::new(),
+            steering: HashMap::new(),
         }
     }
 }
@@ -413,6 +419,8 @@ pub struct Hub {
     chats: Mutex<BTreeMap<String, Entry>>,
     next_chat: AtomicU64,
     next_sub: AtomicU64,
+    /// The tag of the next message steered into a turn ([`Hub::steer_in`]).
+    next_steer: AtomicU64,
     stop: watch::Sender<bool>,
     me: Weak<Hub>,
     /// `FAUSTIAN_TEST_OPS=1`: the test ops are answered.
@@ -427,6 +435,8 @@ pub struct Hub {
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
     /// The port of the HTTP MCP endpoint the hub keeps ([`crate::mcp::keep`]), while it has one.
     mcp_port: std::sync::OnceLock<watch::Receiver<Option<u16>>>,
+    /// The MCP clients outside Faustian and their grants (`remote/clients.json`).
+    clients: crate::mcp::clients::Clients,
     /// The team messages waiting for their answers (locked after `chats`, never before).
     team: Mutex<team_ops::State>,
     /// The user's reach setting and what the user said on cards ([`crate::reach_file`],
@@ -450,6 +460,8 @@ pub struct Hub {
     wakes: AtomicU64,
     /// The round that puts idle chats to sleep runs ([`sleeper`]): only while an agent is awake.
     sleeper_on: AtomicBool,
+    /// Each chat's open CPU window, by key ([`crate::sleep::cpu_reason`]).
+    sleep_samples: Mutex<HashMap<String, crate::sleep::Sample>>,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
     /// The chats working on an item (`item.start`, `item.continue`), by key: where their
@@ -666,13 +678,33 @@ pub const TEST_SIGN_IN_ENV: &str = "FAUSTIAN_TEST_SIGN_IN";
 /// in it, once, as it is kept (a chat named before keeps its name).
 pub const LANG_ENV: &str = "FAUSTIAN_LANG";
 
+/// Whether `lang` ([`LANG_ENV`], as the app gives it or as a locale names it) is Turkish.
+fn turkish(lang: Option<&str>) -> bool {
+    lang.is_some_and(|l| l.trim().to_ascii_lowercase().starts_with("tr"))
+}
+
 /// A new chat's name before its number in `lang` ([`LANG_ENV`]): `Sohbet` in Turkish, else
 /// `Chat`.
 fn chat_word(lang: Option<&str>) -> &'static str {
-    if lang.is_some_and(|l| l.trim().to_ascii_lowercase().starts_with("tr")) {
-        "Sohbet"
+    if turkish(lang) { "Sohbet" } else { "Chat" }
+}
+
+/// The command that makes an agent of `tool` reconnect its MCP servers, as v2 sends it: Codex's
+/// `/mcp reconnect`, Claude Code's `/mcp reconnect all`; another tool has none.
+fn mcp_refresh_text(tool: &str) -> Option<&'static str> {
+    match tool {
+        "claude" => Some("/mcp reconnect all"),
+        "codex" => Some("/mcp reconnect"),
+        _ => None,
+    }
+}
+
+/// The MCP refresh message's label in `lang` ([`LANG_ENV`]), v2's `mcpRefreshLabel`.
+fn mcp_refresh_label(lang: Option<&str>) -> &'static str {
+    if turkish(lang) {
+        "MCP Yenileme"
     } else {
-        "Chat"
+        "MCP Refresh"
     }
 }
 
@@ -1234,6 +1266,13 @@ fn set_waiting(e: &mut Entry) {
         .set_queued(waiting, held, attachments, steerable, from);
 }
 
+/// A message the agent did not take into its turn waits at `index` again.
+fn put_back(e: &mut Entry, waiting: Waiting, index: usize) {
+    let at = index.min(e.session.queue.len());
+    e.session.queue.insert(at, waiting);
+    set_waiting(e);
+}
+
 /// Whether a message waits that goes by itself (not a held one).
 fn has_waiting(s: &Session) -> bool {
     s.queue.iter().any(|w| !w.held)
@@ -1482,6 +1521,7 @@ impl Hub {
             chats: Mutex::new(BTreeMap::new()),
             next_chat: AtomicU64::new(0),
             next_sub: AtomicU64::new(0),
+            next_steer: AtomicU64::new(0),
             stop,
             me: me.clone(),
             test_ops,
@@ -1490,6 +1530,7 @@ impl Hub {
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
             mcp_port: std::sync::OnceLock::new(),
+            clients: crate::mcp::clients::Clients::load(root),
             team: Mutex::new(team_ops::State::default()),
             reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
             conns: Mutex::new(HashMap::new()),
@@ -1518,6 +1559,7 @@ impl Hub {
             changed: tokio::sync::Notify::new(),
             wakes: AtomicU64::new(0),
             sleeper_on: AtomicBool::new(false),
+            sleep_samples: Mutex::new(HashMap::new()),
             signed_in: Mutex::new(signed_in(root)),
             item_chats: Mutex::new(HashMap::new()),
             finished: Mutex::new(finished::Finished::default()),
@@ -1629,6 +1671,18 @@ impl Hub {
     }
 
     /// `test.limit`: sets (or, without `value`, resets) a row of the limit registry's stand-in.
+    /// `limits.list {key?}`: the limit registry's rows with their values ([`crate::limits::list`]).
+    fn limits_list(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let key = args.get("key").and_then(Value::as_str);
+        let rows = crate::limits::list(&*self.limits.lock().unwrap(), key).ok_or_else(|| {
+            HubError::new(
+                ErrorCode::NotFound,
+                format!("no limit {:?}", key.unwrap_or_default()),
+            )
+        })?;
+        Ok(json!({"limits": rows}))
+    }
+
     fn test_limit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let key = args
             .get("key")
@@ -2498,6 +2552,13 @@ impl Hub {
                         .then(|| crate::projects::folders_of(args)),
                 );
             }
+            // A project deleted: its files' watch sees no project to name, so the hub says it,
+            // with no items (read it all: it is gone).
+            if let (true, Ok(gone)) = (op == "project.delete", &r)
+                && let Some(id) = gone["id"].as_str()
+            {
+                self.events.lock().unwrap().projects(id, Vec::new());
+            }
             r
         })
     }
@@ -2783,6 +2844,8 @@ impl Hub {
         let asked = matches!(first, First::Asked);
         self.with_chat(&old_key, |e| {
             e.chat.close_open();
+            // A balance card asking the way on: answered, another account (v2's balanceOther).
+            e.chat.balance_handed_over();
             e.chat.notice(&Notice::new(
                 "handed_to",
                 json!({"account": account, "name": nickname}),
@@ -3455,6 +3518,117 @@ impl Hub {
         });
     }
 
+    /// `chat.balanceFree {chat, item}`: "Continue on a free model" on a balance card (v2's
+    /// `continueFree`). The card's free model is set on the agent; when it takes it, the card
+    /// says `free`, a notice says which model, and the message the turn failed on goes again.
+    /// When it does not, the card asks again and a notice says so.
+    fn balance_free(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let go = (|| {
+            let name = args
+                .get("chat")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.balanceFree needs chat"))?;
+            let item = args
+                .get("item")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.balanceFree needs item"))?;
+            let mut chats = self.chats.lock().unwrap();
+            let e = Self::chat_of(&mut chats, name)?;
+            let n = e
+                .chat
+                .items
+                .iter()
+                .position(|i| i["id"] == item && i["kind"] == "balance")
+                .ok_or_else(|| {
+                    HubError::new(ErrorCode::NotFound, format!("no balance card {item:?}"))
+                })?;
+            let card = &e.chat.items[n];
+            if card["state"] != "ask" {
+                return Err(HubError::new(
+                    ErrorCode::Conflict,
+                    format!("the balance card is answered already ({})", card["state"]),
+                ));
+            }
+            let free = card["free"].clone();
+            let (Some(option), Some(value)) = (free["id"].as_str(), free["value"].as_str()) else {
+                return Err(HubError::new(
+                    ErrorCode::Refused,
+                    "the agent offers no free model here",
+                ));
+            };
+            let (Some(agent), Some(sid)) = (e.session.agent.clone(), e.session.session_id.clone())
+            else {
+                return Err(HubError::new(
+                    ErrorCode::Failed,
+                    "the chat's agent is not running",
+                ));
+            };
+            e.chat.update_item(n, |i| {
+                i.insert("state".into(), json!("switching"));
+            });
+            Ok((
+                e.chat.key.clone(),
+                n,
+                agent,
+                sid,
+                option.to_string(),
+                value.to_string(),
+                free["name"].as_str().unwrap_or(value).to_string(),
+                e.chat.items[n]["retry"].as_str().unwrap_or("").to_string(),
+            ))
+        })();
+        let (key, n, agent, sid, option, value, label, retry) = match go {
+            Ok(go) => go,
+            Err(e) => return conn.reply(id, Err(e)),
+        };
+        let me = self.arc();
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let set = tokio::time::timeout(
+                start_limit(),
+                agent.set_config_option(&sid, &option, &value),
+            )
+            .await;
+            let rows = match set {
+                Ok(Ok(now)) => Some(options::parse(&now)),
+                _ => None,
+            };
+            let taken = rows.as_ref().is_some_and(|rows| {
+                rows.iter()
+                    .any(|o| o["id"] == option.as_str() && o["current"] == value.as_str())
+            });
+            let current = me.is_current(&key, &agent);
+            me.with_chat(&key, |e| {
+                if let Some(rows) = rows.filter(|_| current) {
+                    e.chat.set_options(rows);
+                }
+                e.chat.update_item(n, |i| {
+                    i.insert("state".into(), json!(if taken { "free" } else { "ask" }));
+                });
+                e.chat.notice(&if taken {
+                    Notice::new(
+                        "balance_free_on",
+                        json!({"model": value, "name": label}),
+                        format!("The free model {label} is on."),
+                    )
+                } else {
+                    Notice::new(
+                        "balance_free_refused",
+                        json!({"model": value}),
+                        "The agent did not take the free model; pick another account.",
+                    )
+                });
+            });
+            if taken && !retry.is_empty() {
+                let mut again = Map::new();
+                again.insert("chat".into(), json!(key));
+                again.insert("text".into(), json!(retry));
+                let _ = me.chat_send(&again);
+            }
+            conn.reply(id, Ok(json!({"chat": key, "free": taken})));
+        });
+    }
+
     /// Whether `agent` is still the chat's (not closed since).
     fn is_current(&self, key: &str, agent: &Arc<Agent>) -> bool {
         self.with_chat(key, |e| {
@@ -3646,8 +3820,11 @@ impl Hub {
     }
 
     /// A waiting message into the running turn (`_session/steering`): taken, its user item
-    /// follows what the agent said so far; not (the agent would not, or the turn ended
-    /// meanwhile), it waits at `index` again as before, and goes when the turn is over.
+    /// follows what the agent said so far and comes before what it says after taking it (the
+    /// agent's answer is an event in its order, [`AgentEvent::Steered`]); not (the agent would
+    /// not, or the turn ended meanwhile), it waits at `index` again as before, and goes when the
+    /// turn is over. An answer that never comes (the agent took too long, or ended) leaves the
+    /// message waiting too: it is never lost.
     async fn steer_in(
         self: &Arc<Self>,
         key: &str,
@@ -3656,21 +3833,32 @@ impl Hub {
         index: usize,
         waiting: Waiting,
     ) -> bool {
-        let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &waiting.text)).await;
+        let tag = self.next_steer.fetch_add(1, Ordering::Relaxed);
+        let text = waiting.text.clone();
+        let asked = self
+            .with_chat(key, |e| {
+                e.session.steering.insert(tag, (waiting, index));
+            })
+            .is_some();
+        if !asked {
+            return false;
+        }
+        let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &text, tag)).await;
         let taken = matches!(steered, Ok(Ok(true)));
-        if taken {
-            self.with_chat(key, |e| {
-                e.chat.close_open();
-                show_waiting(e, &waiting);
-            });
-        } else if self.is_current(key, agent) {
-            self.with_chat(key, |e| {
-                let at = index.min(e.session.queue.len());
-                e.session.queue.insert(at, waiting);
-                set_waiting(e);
-            });
-            // The turn may have ended while the agent was asked.
-            self.next_turn(key);
+        // Still there: no answer came as an event.
+        let left = self
+            .with_chat(key, |e| e.session.steering.remove(&tag))
+            .flatten();
+        if let Some((waiting, index)) = left {
+            if taken {
+                self.with_chat(key, |e| {
+                    e.chat.close_open();
+                    show_waiting(e, &waiting);
+                });
+            } else {
+                self.with_chat(key, |e| put_back(e, waiting, index));
+                self.next_turn(key);
+            }
         }
         taken
     }
@@ -3840,6 +4028,8 @@ impl Hub {
         // Something new said of the account's rate limit: accounts.changed, once the chat is let
         // go (its row reads every chat).
         let rate_new = std::cell::Cell::new(false);
+        // A message the agent did not take into its turn waits again: the turn may be over.
+        let put_back_one = std::cell::Cell::new(false);
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -3881,6 +4071,20 @@ impl Hub {
                             });
                             if let Some(m) = update["messageId"].as_str() {
                                 e.session.task_ids.insert(m.to_string(), to.to_string());
+                            }
+                        }
+                        false
+                    }
+                    // A message steered into the turn: taken, its user item now, before what the
+                    // agent says after it; not, it waits again.
+                    AgentEvent::Steered { tag, injected, .. } => {
+                        if let Some((waiting, index)) = e.session.steering.remove(&tag) {
+                            if injected {
+                                e.chat.close_open();
+                                show_waiting(e, &waiting);
+                            } else {
+                                put_back(e, waiting, index);
+                                put_back_one.set(true);
                             }
                         }
                         false
@@ -4034,6 +4238,12 @@ impl Hub {
                             // in again, not the agent's bare "Authentication required".
                             e.chat
                                 .notice(&sign_in_again(&self.root, &e.chat.account, &error));
+                        } else if limit::is_balance_error(&error) {
+                            // Out of balance or credit: a card with the way on (v2's), the free
+                            // model the agent itself lists, if any, not yet in use.
+                            let free = options::free_model(&e.chat.options)
+                                .filter(|f| f["current"] != true);
+                            e.chat.balance_card(&error, free);
                         } else {
                             let n = Notice::new(
                                 "turn_failed",
@@ -4075,6 +4285,11 @@ impl Hub {
                             json!({"code": code, "error": tail}),
                             text,
                         ));
+                        // An agent that quit for want of balance: the same card, with another
+                        // account only (an agent that has exited takes no model).
+                        if limit::is_balance_error(tail) {
+                            e.chat.balance_card(tail, None);
+                        }
                         e.chat.set_options(Vec::new());
                         e.chat.set_commands(Vec::new());
                         e.chat.set_can_steer(false);
@@ -4202,11 +4417,49 @@ impl Hub {
         if turn_over {
             self.next_turn(key);
             self.finished_turn(key);
+        } else if put_back_one.get() {
+            self.next_turn(key);
         }
     }
 
     fn chat_send(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
         self.chat_send_as(args, None)
+    }
+
+    /// `chat.mcpRefresh`: the composer's ↻, as v2's `mcpRefresh` sends it. The agent reconnects
+    /// its MCP servers by its own command (a server that gained tools shows them from the next
+    /// message on), a message of Faustian's own: it says so ("MCP Yenileme") and waits for a
+    /// running turn, never joining it.
+    fn mcp_refresh(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.mcpRefresh needs chat"))?;
+        let account = Self::chat_of(&mut self.chats.lock().unwrap(), name)?
+            .chat
+            .account
+            .clone();
+        let tool = agent::list_accounts(&self.root)
+            .iter()
+            .find(|r| r["id"] == account.as_str())
+            .and_then(|r| r["tool"].as_str().map(str::to_string))
+            .unwrap_or_else(|| agent::CLAUDE.id.to_string());
+        let text = mcp_refresh_text(&tool).ok_or_else(|| {
+            HubError::new(
+                ErrorCode::Refused,
+                format!("the chat's agent ({tool}) has no command to reconnect its MCP servers"),
+            )
+        })?;
+        let label = mcp_refresh_label(std::env::var(LANG_ENV).ok().as_deref());
+        let sent = self.chat_send_as(
+            json!({"chat": name, "text": text, "queue": true})
+                .as_object()
+                .expect("an object"),
+            Some(label),
+        )?;
+        let mut sent = sent;
+        sent["text"] = json!(text);
+        Ok(sent)
     }
 
     /// `chat.send`, the message Faustian's own when `label` says so (v2's
@@ -4588,6 +4841,7 @@ impl Handler for Hub {
         }
         let r = match call.op.as_str() {
             "whoami" => Ok(whoami(conn)),
+            "limits.list" => self.limits_list(&args),
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
                 "version": env!("CARGO_PKG_VERSION"),
@@ -4660,8 +4914,10 @@ impl Handler for Hub {
             "chat.restart" => me.restart_chat(&args),
             "chat.handover" => me.handover_chat(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
+            "chat.balanceFree" => return me.balance_free(conn, call.id, &args),
             "chat.setOption" => return me.chat_set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
+            "chat.mcpRefresh" => me.mcp_refresh(&args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
@@ -4719,6 +4975,7 @@ impl Handler for Hub {
             "reach.unlink" => self.unlink_reach(conn, &args),
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
+            op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
@@ -4797,6 +5054,76 @@ impl Hub {
     }
 
     /// The reach setting's ops change it only for the app's own connection (role `ui`).
+    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian, the app's own
+    /// connection only ([`crate::mcp::clients`]). The log has a client's id, name and grants,
+    /// never its token.
+    fn mcp_clients(
+        &self,
+        conn: &Conn,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "mcp_clients_ui_only",
+                    json!({}),
+                    "Only the user connects, changes and removes MCP clients, in Faustian's settings.",
+                ),
+            ));
+        }
+        let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+        let c = &self.clients;
+        let done = match op {
+            "mcpClients.list" => Ok(c.list()),
+            "mcpClients.add" => c
+                .add(
+                    text("name"),
+                    args.get("grants").and_then(Value::as_object),
+                    crate::mcp::clients::now_ms(),
+                )
+                .inspect(|r| {
+                    (self.say)(
+                        "mcp.client.added",
+                        json!({"client": r["id"], "name": r["name"]}),
+                    );
+                })
+                .map(|mut r| {
+                    // What the client runs, for the settings the user pastes (v2 showed them).
+                    let (command, args) = crate::mcp::launcher::run_of(&self.root);
+                    r["command"] = json!(command);
+                    r["args"] = json!(args);
+                    r
+                }),
+            "mcpClients.update" => {
+                let empty = Map::new();
+                c.update(
+                    text("client"),
+                    args.get("grants")
+                        .and_then(Value::as_object)
+                        .unwrap_or(&empty),
+                )
+                .inspect(|r| {
+                    (self.say)(
+                        "mcp.client.changed",
+                        json!({"client": r["id"], "grants": r["grants"]}),
+                    );
+                })
+            }
+            "mcpClients.remove" => c.remove(text("client")).inspect(|_| {
+                (self.say)("mcp.client.removed", json!({"client": text("client")}));
+            }),
+            other => {
+                return Err(HubError::new(
+                    ErrorCode::UnknownOp,
+                    format!("unknown operation: {other}"),
+                ));
+            }
+        };
+        done.map_err(bad)
+    }
+
     fn reach_ui_only(conn: &Conn) -> Result<(), HubError> {
         if conn.role() == Role::Ui {
             return Ok(());
@@ -5900,7 +6227,8 @@ mod tests {
             [("XDG_DATA_HOME".to_string(), d.clone())],
             "no mise here"
         );
-        let mise = home.path().join(".local/share/mise");
+        // Built part by part, as the hub builds it: on Windows the parts join with a backslash.
+        let mise = home.path().join(".local").join("share").join("mise");
         std::fs::create_dir_all(&mise).unwrap();
         assert_eq!(
             env("deepseek", &none),
@@ -6033,6 +6361,18 @@ mod tests {
         ] {
             assert_eq!(chat_word(lang), word, "{lang:?}");
         }
+    }
+
+    /// The composer's ↻ sends the agent's own command, as v2 does (Claude Code's reconnects every
+    /// server), labelled in the hub's language; a tool with no such command has none.
+    #[test]
+    fn the_mcp_refresh_is_each_agents_own_command_labelled_in_the_hubs_language() {
+        assert_eq!(mcp_refresh_text("claude"), Some("/mcp reconnect all"));
+        assert_eq!(mcp_refresh_text("codex"), Some("/mcp reconnect"));
+        assert_eq!(mcp_refresh_text("gemini"), None);
+        assert_eq!(mcp_refresh_label(Some("tr_TR.UTF-8")), "MCP Yenileme");
+        assert_eq!(mcp_refresh_label(Some("en")), "MCP Refresh");
+        assert_eq!(mcp_refresh_label(None), "MCP Refresh");
     }
 
     /// An agent that did not start: what kind of failure, beside its raw error.

@@ -433,6 +433,10 @@
     return wrap;
   }
 
+  /** `fn` once this draw is in the page and what else it queued has run (a scroll it keeps put
+   *  back first): two microtasks on, so before any timer, even in a window that is hidden. */
+  const afterDraw = (fn) => { Promise.resolve().then(() => Promise.resolve()).then(fn); };
+
   function detail(it, sh, pj, post) {
     const a = el('aside', 'fa-pj-det');
     a.setAttribute('aria-label', 'Madde ayrıntısı');
@@ -989,7 +993,13 @@
       acts.append(no, go);
       q.append(label, text, acts);
       box.append(q);
-      setTimeout(() => { if (asking && asking.item === it.id && !q.contains(document.activeElement)) { text.focus(); } }, 0);
+      // Seen where it opened (in a small window it opens under the panel's fold) and the
+      // keyboard in it; once the page is drawn, not on a timer (a hidden window's sleep).
+      afterDraw(() => {
+        if (!q.isConnected) { return; }
+        q.scrollIntoView({ block: 'nearest' });
+        if (!q.contains(document.activeElement)) { text.focus({ preventScroll: true }); }
+      });
       return box;
     }
     if (startable(it, sh)) { box.append(starter(it, pj, post)); }

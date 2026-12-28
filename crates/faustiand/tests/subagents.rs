@@ -181,3 +181,140 @@ async fn a_subagent_is_one_item_with_its_tool_calls_inside() {
     assert_eq!(row(&c, &chat).await["subagents"], 0);
     stop(c, &root).await;
 }
+
+/// A recorded turn of Claude Code's adapter that runs a subagent
+/// (`tests/fixtures/streams/subagent-turn.json`), played by the stand-in. The subagent is one item
+/// with its whole title, its type and its two tool calls inside it, running until it reports;
+/// its own session's settings (only Haiku, no plan mode), commands, words and usage leave the
+/// chat's as they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recorded_subagent_turn_is_one_box_and_leaves_the_chats_settings_as_they_were() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "commands?"}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let before = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["meta"]["commands"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty())
+    })
+    .await["meta"]
+        .clone();
+    let choices = |meta: &Value, id: &str| -> Vec<String> {
+        meta["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == id)
+            .map(|o| {
+                o["choices"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|c| c["value"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert!(
+        choices(&before, "mode").contains(&"plan".to_string()),
+        "{before}"
+    );
+    assert_eq!(choices(&before, "model"), ["default", "opus", "haiku"]);
+
+    c.call_raw(
+        "chat.send",
+        json!({"chat": chat, "text": "play-subagent-start"}),
+    )
+    .await
+    .unwrap();
+    let title = "Map every caller of the hub's start path across all of the crates";
+    let p = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && items(p, "subagent").any(|s| s["tools"].as_array().map(Vec::len) == Some(2))
+    })
+    .await;
+    let s = items(&p, "subagent").next().unwrap();
+    assert_eq!(s["title"], title, "its whole title");
+    assert_eq!(s["agentType"], "general-purpose");
+    assert_eq!(s["state"], "running");
+    assert_eq!(
+        s["prompt"],
+        "Find every place that starts the hub, and say which crate each is in."
+    );
+    let tools: Vec<(&Value, &Value)> = s["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (&t["toolId"], &t["status"]))
+        .collect();
+    assert_eq!(
+        tools,
+        [
+            (&json!("toolu_rec_grep"), &json!("completed")),
+            (&json!("toolu_rec_read"), &json!("pending"))
+        ]
+    );
+    // The chat's own: its settings, its commands, no usage, none of the subagent's words.
+    for k in ["options", "commands"] {
+        assert_eq!(p["meta"][k], before[k], "{k}: the subagent's are its own");
+    }
+    assert!(p["meta"].get("usage").is_none(), "{}", p["meta"]);
+    assert!(
+        !p["items"].as_array().unwrap().iter().any(|i| i["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("Looking for"))),
+        "{p}"
+    );
+    let top: Vec<&Value> = items(&p, "tool").map(|t| &t["toolId"]).collect();
+    assert_eq!(
+        top,
+        [&json!("toolu_rec_task")],
+        "the Task call is the chat's"
+    );
+    assert_eq!(row(&c, &chat).await["subagents"], 1);
+
+    c.call_raw(
+        "chat.send",
+        json!({"chat": chat, "text": "play-subagent-end"}),
+    )
+    .await
+    .unwrap();
+    let p = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && items(p, "subagent").any(|s| s["state"] == "completed")
+    })
+    .await;
+    let subs: Vec<&Value> = items(&p, "subagent").collect();
+    assert_eq!(subs.len(), 1, "still one item");
+    assert_eq!(subs[0]["title"], title);
+    assert_eq!(
+        subs[0]["report"],
+        "Two callers: the app's hub start and the CLI's."
+    );
+    assert_eq!(subs[0]["stopReason"], "end_turn");
+    assert!(
+        subs[0]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["status"] == "completed"),
+        "{}",
+        subs[0]
+    );
+    serde_json::from_value::<SubagentItem>(subs[0].clone()).expect("a SubagentItem");
+    for k in ["options", "commands"] {
+        assert_eq!(p["meta"][k], before[k], "{k}");
+    }
+    assert_eq!(row(&c, &chat).await["subagents"], 0);
+    stop(c, &root).await;
+}

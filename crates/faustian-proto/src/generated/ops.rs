@@ -10,6 +10,87 @@ use super::types::*;
 pub struct WhoamiArgs {
 }
 
+/// `limits.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListArgs {
+    /// Only this limit's row (NOT_FOUND when there is none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// `limits.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListData {
+    pub limits: Vec<LimitsListDataLimits>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsListDataLimitsClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsListDataLimitsClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsListDataLimitsClass::Neutral => "neutral",
+            LimitsListDataLimitsClass::Protective => "protective",
+            LimitsListDataLimitsClass::Security => "security",
+            LimitsListDataLimitsClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimits {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsListDataLimitsClass,
+    pub parts: Vec<LimitsListDataLimitsParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsListDataLimitsList>,
+}
+
 /// `hub.status` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusArgs {
@@ -199,6 +280,119 @@ pub struct EventsUnsubscribeData {
     pub sub: String,
 }
 
+/// `mcpClients.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsListArgs {
+}
+
+/// `mcpClients.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsListData {
+    pub clients: Vec<McpClientsListDataClients>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsListDataClients {
+    pub id: String,
+    pub name: String,
+    pub grants: serde_json::Map<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<u64>,
+    #[serde(rename = "lastSeen")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub online: Option<u64>,
+}
+
+/// `mcpClients.add` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsAddArgs {
+    /// What the user calls it (60 characters at most are kept).
+    pub name: String,
+    /// What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grants: Option<McpClientsAddArgsGrants>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsAddArgsGrants {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<bool>,
+    #[serde(rename = "autoChats")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_chats: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<bool>,
+    #[serde(rename = "jobsAdmin")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs_admin: Option<bool>,
+}
+
+/// `mcpClients.add` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsAddData {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    /// What the client runs: the command Faustian writes at each start (R/bin/faustian-mcp), or cmd on Windows.
+    pub command: String,
+    /// Its arguments: none, or on Windows /c and the command (R/bin/faustian-mcp.cmd).
+    pub args: Vec<String>,
+}
+
+/// `mcpClients.update` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsUpdateArgs {
+    /// Its id (mcpClients.list).
+    pub client: String,
+    /// What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added.
+    pub grants: McpClientsUpdateArgsGrants,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsUpdateArgsGrants {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<bool>,
+    #[serde(rename = "autoChats")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_chats: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs: Option<bool>,
+    #[serde(rename = "jobsAdmin")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs_admin: Option<bool>,
+}
+
+/// `mcpClients.update` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsUpdateData {
+    pub id: String,
+    pub grants: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `mcpClients.remove` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpClientsRemoveArgs {
+    /// Its id (mcpClients.list).
+    pub client: String,
+}
+
+/// `mcpClients.remove` data.
+pub type McpClientsRemoveData = serde_json::Map<String, serde_json::Value>;
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -287,7 +481,7 @@ pub struct ChatSendArgs {
     #[serde(rename = "timeoutSeconds")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_seconds: Option<u64>,
-    /// Wait for the running turn to end instead of joining it. Without it, a message with no attachments joins a running turn when the chat's agent can take it in (the meta's canSteer); otherwise, or when the agent does not take it, it waits for the turn.
+    /// Wait for the running turn to end instead of joining it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<bool>,
     /// What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too).
@@ -533,6 +727,23 @@ pub struct ChatOptionData {
     pub chat: String,
     /// The chat's options now (as ChatSummary options).
     pub options: Vec<serde_json::Value>,
+}
+
+/// `chat.balanceFree` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The balance card's id.
+    pub item: String,
+}
+
+/// `chat.balanceFree` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeData {
+    pub chat: String,
+    /// Whether the agent took the free model.
+    pub free: bool,
 }
 
 /// `chat.autoApprove` arguments.
@@ -1058,6 +1269,44 @@ impl ChatSteerDataOutcome {
             ChatSteerDataOutcome::Queued => "queued",
             ChatSteerDataOutcome::Sent => "sent",
             ChatSteerDataOutcome::Unknown => "",
+        }
+    }
+}
+
+/// `chat.mcpRefresh` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpRefreshArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.mcpRefresh` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpRefreshData {
+    pub chat: String,
+    pub status: ChatMcpRefreshDataStatus,
+    /// It waits for the running turn (or for the agent to start).
+    pub queued: bool,
+    /// The command sent.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatMcpRefreshDataStatus {
+    #[serde(rename = "sent")]
+    Sent,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatMcpRefreshDataStatus {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatMcpRefreshDataStatus::Sent => "sent",
+            ChatMcpRefreshDataStatus::Unknown => "",
         }
     }
 }
@@ -1918,6 +2167,25 @@ pub struct ProjectCreateArgs {
     /// Keep the files in ~/.faustian/projects instead of the repository (false by default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<bool>,
+}
+
+/// `project.delete` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteArgs {
+    /// The project: its id, folder or title.
+    pub project: String,
+    /// Folders to look in as well (paths), as project.list's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `project.delete` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteData {
+    /// The project's id.
+    pub id: String,
+    /// Its folder, a full path (still there).
+    pub folder: String,
 }
 
 /// `item.edit` arguments.
@@ -3421,6 +3689,9 @@ pub struct TermOpenArgs {
     /// user (default) or signin (an account's sign-in card).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<TermOpenArgsPurpose>,
+    /// Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\), and has its group in term.list. NOT_FOUND when there is no such terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3653,6 +3924,27 @@ pub const OPS: &[OpInfo] = &[
         has_data: false,
     },
     OpInfo {
+        name: "limits.list",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit get comes with the limit registry's CLI (0zx3k0)"),
+        description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named. For the app and the CLI; agents read limits with MCP get_limits (g19yb1).",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's row (NOT_FOUND when there is none)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
         name: "hub.status",
         area: "hub",
         grant: "read",
@@ -3705,7 +3997,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::Path(&["events"]),
-        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change, and to the app's own connection (role ui) only, term.list {terms} (term.list's answer) when a terminal is opened, renamed, started again or closed, or its program ends. With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
+        description: "Hub-wide events (plan/11 §7.3): the result has the chat list now and a subscription; chat.list then comes when the list changes (debounced 150 ms), chat.gone {chat} when a chat is deleted (chat.forget), accounts.changed {accounts} (accounts.list's rows) when an account is signed in or out, added or removed, or when its agents say something new of its rate limit (rateLimit; at most once each 2 s, the last said going once that time is up) and once a reset it said has passed (its row allowed again; the hub wakes only at that time), projects.changed {project, items} when a project's files change (the ids of its items that changed, none to read it all; once a burst of writes is over), reach.changed {reach, always} (reach.get's answer) when the user's reach setting or its always pairs change, and to the app's own connection (role ui) only, term.list {terms} (term.list's answer) when a terminal is opened, renamed, started again or closed, or its program ends, and projects.created {project, title, folder, personal, by: {chat, nickname}} when an agent made a project (create_project; none when the user did). With since, a reconnect resumes: the missed events follow, or reset with the list when they are gone.",
         args: &[
             ArgInfo { name: "kinds", kind: "array", required: false, cli: false, description: "Only these events (all by default)." },
             ArgInfo { name: "since", kind: "integer", required: false, cli: false, description: "Resume after this seq." },
@@ -3730,6 +4022,90 @@ pub const OPS: &[OpInfo] = &[
         description: "Close a subscription from events.subscribe.",
         args: &[
             ArgInfo { name: "sub", kind: "string", required: true, cli: false, description: "The subscription." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.list",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. The app's own connection only.",
+        args: &[],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.add",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        args: &[
+            ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
+            ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.update",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. The app's own connection only.",
+        args: &[
+            ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
+            ArgInfo { name: "grants", kind: "object", required: true, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpClients.remove",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
+        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. The app's own connection only.",
+        args: &[
+            ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
         ],
         has_data: true,
     },
@@ -3843,7 +4219,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "text", kind: "string", required: true, cli: false, description: "The message." },
             ArgInfo { name: "wait", kind: "boolean", required: false, cli: false, description: "Wait for the reply (false by default)." },
             ArgInfo { name: "timeoutSeconds", kind: "integer", required: false, cli: false, description: "How long to wait for the reply (45 by default)." },
-            ArgInfo { name: "queue", kind: "boolean", required: false, cli: true, description: "Wait for the running turn to end instead of joining it. Without it, a message with no attachments joins a running turn when the chat's agent can take it in (the meta's canSteer); otherwise, or when the agent does not take it, it waits for the turn." },
+            ArgInfo { name: "queue", kind: "boolean", required: false, cli: true, description: "Wait for the running turn to end instead of joining it." },
             ArgInfo { name: "attachments", kind: "array", required: false, cli: false, description: "What comes with the message (at most 10): a file by its full path {path}, or pasted bytes {name?, mimeType?, data: base64} (what a page that knows no path gives). As v2: pasted bytes, and a file from outside the chat's folder, are copied into the folder's .faustian/attachments (a folder whose own .gitignore says *; the project's .gitignore is not touched), named safely (no folder, no .., no control or invisible character; -2, -3… when the name is taken), readable by the user alone, never executable; a file in the folder is not copied. Pasted bytes of image/png|image/jpeg|image/gif|image/webp are an image; any other (application/octet-stream without a type), and a file by its path, a file. Each may be at most the limit chat.dropMax (50 MB). One call is one frame of the hub's wire, at most 16 MiB of JSON: keep a message's pasted bytes under about 11 MiB in all. The agent gets a file as a link to it named by its path from the folder (with its type when known) and an image as an image with its file's uri (a link to it when it takes no images, or when it is over 5 MiB); the user item says each ({kind, name, path, rel?, kept?, mimeType?, size?}). Refused before anything is kept, with detail {code, args}: attachment_too_many {max}; attachment_missing {path} (not there, or not a full path); attachment_bad_type {name, mimeType} (no media type such as text/plain); attachment_bad_data {name}; attachment_too_large {name, size, max, setting} (setting: the limit's key, chat.dropMax); attachment_save_failed {name, error} (FAILED; a .faustian or attachments there that is a link or no folder too)." },
         ],
         has_data: true,
@@ -4013,6 +4389,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "option", kind: "string", required: true, cli: false, description: "The option's id (chats.list gives them)." },
             ArgInfo { name: "value", kind: "string", required: true, cli: false, description: "The choice's value." },
             ArgInfo { name: "confirmed", kind: "string", required: false, cli: false, description: "For an automatic mode: typed or yes." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.balanceFree",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's balance card only"),
+        description: "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The balance card's id." },
         ],
         has_data: true,
     },
@@ -4392,6 +4790,27 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
             ArgInfo { name: "text", kind: "string", required: false, cli: false, description: "The message, as queued says it." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.mcpRefresh",
+        area: "chats",
+        grant: "message",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's ↻ only"),
+        description: "Makes the chat's agent reconnect its MCP servers, as v2's ↻ does: a message of Faustian's own (its label MCP Refresh, or MCP Yenileme in Turkish) with the agent's command, /mcp reconnect all for Claude Code and /mcp reconnect for Codex. A server that gained tools shows them from the next message on. It waits for a running turn and never joins it (queued true); with no turn running it goes at once. An agent of another tool has no such command: REFUSED.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
         has_data: true,
     },
@@ -5057,6 +5476,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "personal", kind: "boolean", required: false, cli: false, description: "Keep the files in ~/.faustian/projects instead of the repository (false by default)." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "project.delete",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the user's only, from the app (the Delete of the notice that an agent made a project)"),
+        description: "Deletes a project's own files, as Faustian 2 does after the user said yes: its .faustian/project in the repository (and the .faustian around it when nothing else is left in it), or a personal project's folder in the home, then its runtime folder in the home. The folder's other files, its worktrees and branches stay; no link is followed. The app's only: any other connection is refused project_delete_ui_only. Refused with detail {code, args}: project_missing {project} (no such project), project_delete_outside {project} (its files are not where Faustian keeps a project's; nothing is deleted).",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: true, cli: false, description: "The project: its id, folder or title." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.edit",
@@ -7369,6 +7810,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
             ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+            ArgInfo { name: "beside", kind: "string", required: false, cli: false, description: "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal." },
         ],
         has_data: true,
     },
@@ -7538,7 +7980,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"),
-        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe). A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "title", kind: "string", required: true, cli: false, description: "The new name; empty for the one it was opened with." },

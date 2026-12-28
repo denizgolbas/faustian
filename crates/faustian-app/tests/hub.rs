@@ -332,9 +332,10 @@ fn an_app_closing_while_it_redials_starts_no_hub_behind_it() {
 }
 
 /// A team chat's MCP server is this executable with `mcp` (the hub runs from it and gives it
-/// as itself). Nothing else of the app runs there: without the team token it says so on stderr
-/// and exits 2 at once, with nothing on stdout (no window waits for a close); with one, stdout
-/// carries the protocol's answers only.
+/// as itself), and so is an outside MCP client's (`R/bin/faustian-mcp`: `mcp --home R`). Nothing
+/// else of the app runs there: stdout carries the protocol's answers only (no window waits for
+/// a close). Without a team token it is an outside client's: with no client token it says how
+/// to connect; `--home` with no folder says so on stderr and exits 2 at once.
 #[test]
 fn the_apps_mcp_is_the_team_server_and_nothing_else() {
     use std::io::Write as _;
@@ -347,17 +348,54 @@ fn the_apps_mcp_is_the_team_server_and_nothing_else() {
             .env("USERPROFILE", s.dir.path())
             .env("FAUSTIAN_HOME", s.dir.path().join("root"))
             .env_remove("FAUSTIAN_TEAM_ADDRESS")
+            .env_remove("FAUSTIAN_MCP_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         c
     };
-    let out = app().env_remove("FAUSTIAN_TEAM_TOKEN").output().unwrap();
+    let out = app()
+        .arg("--home")
+        .env_remove("FAUSTIAN_TEAM_TOKEN")
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("no team token"),
+        String::from_utf8_lossy(&out.stderr).contains("--home needs a folder"),
         "{out:?}"
+    );
+
+    let mut child = app()
+        .arg("--home")
+        .arg(s.dir.path().join("root"))
+        .env_remove("FAUSTIAN_TEAM_TOKEN")
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#
+        )
+        .unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"list_chats","arguments":{{}}}}}}"#
+        )
+        .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not the protocol: {l:?} {e}")))
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(
+        lines[1]["result"]["content"][0]["text"],
+        faustiand::mcp::OUTSIDE_NOT_CONNECTED,
+        "{lines:?}"
     );
 
     let mut child = app().env("FAUSTIAN_TEAM_TOKEN", "t").spawn().unwrap();

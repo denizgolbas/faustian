@@ -877,7 +877,7 @@ pub struct SigninItem {
     pub state: Option<String>,
 }
 
-/// v2: a paid model ran out of balance; the card offers a free one.
+/// A turn failed for want of balance or credit (v2's card): the agent's own words in reason, the message to send again in retry, and the free model the agent lists (free {id, value, name}) when it offers one. state: ask (the way on is asked), switching (the free model is being set), free (it is on), other (handed to another account). chat.balanceFree answers it with the free model; chat.handover with another account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BalanceItem {
     /// UUID, as today (phones key by it).
@@ -892,13 +892,49 @@ pub struct BalanceItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    pub state: Option<BalanceItemState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub free: Option<serde_json::Value>,
+    pub free: Option<BalanceItemFree>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BalanceItemState {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "switching")]
+    Switching,
+    #[serde(rename = "free")]
+    Free,
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl BalanceItemState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BalanceItemState::Ask => "ask",
+            BalanceItemState::Switching => "switching",
+            BalanceItemState::Free => "free",
+            BalanceItemState::Other => "other",
+            BalanceItemState::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BalanceItemFree {
+    pub id: String,
+    pub value: String,
+    pub name: String,
 }
 
 /// items-ui 2 (new). Sent to items-ui 1 readers as a notice with its message.
@@ -1262,6 +1298,23 @@ pub struct ProjectsChanged {
     pub items: Vec<String>,
 }
 
+/// Event `projects.created`.
+/// event projects.created: an agent made a work-item project (create_project, while the user lets agents make projects), so the app tells the user, as Faustian 2 does with its Open and Delete. project is its id; title its goal's title; folder the folder it was made in; personal whether its files are in the home rather than the folder's .faustian/project; by the agent's chat key and nickname. Sent to the app's own connection (role ui) only: no agent and no other client hears of it. None when the user made the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectsCreated {
+    pub project: String,
+    pub title: String,
+    pub folder: String,
+    pub personal: bool,
+    pub by: ProjectsCreatedBy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectsCreatedBy {
+    pub chat: String,
+    pub nickname: String,
+}
+
 /// Event `accounts.changed`.
 /// event accounts.changed: an account was signed in or out (Claude Code's /login or /logout with the account's folder, seen by the hub as it happens); accounts is what accounts.list gives now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1311,7 +1364,7 @@ impl ReachChangedReach {
 }
 
 /// Event `term.list`.
-/// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
+/// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TermList {
     pub terms: Vec<TermInfo>,
@@ -1927,7 +1980,7 @@ pub struct ChatSummary {
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
-    /// Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, or a process other than its agent and its MCP servers runs under its agent. Its next message starts an agent that takes the session up (session/load).
+    /// Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, a process other than its agent and its MCP servers runs under its agent, or its agent's processes used more than chats.sleepCpuLimit percent of one core (2 by default) over the last 50 s. Its next message starts an agent that takes the session up (session/load).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
     #[serde(rename = "lastActivity")]
@@ -2352,6 +2405,9 @@ pub struct TermInfo {
     /// The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The terminals that share a tab side by side have the same group (term.open beside): the id of the first of them; a terminal opened on its own is its own group. It stays when another of the group is closed, and lasts as long as the hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub cols: u64,
     pub rows: u64,
     /// Bytes printed so far.
@@ -2416,6 +2472,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("chat.update", "ChatUpdate"),
     ("chat.gone", "ChatGone"),
     ("projects.changed", "ProjectsChanged"),
+    ("projects.created", "ProjectsCreated"),
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
     ("term.list", "TermList"),

@@ -14,7 +14,7 @@ use fa_shell_live::{ShellIn, ToWindow};
 use faustian_hub_client::{
     Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError, Starter,
 };
-use faustian_link::{StreamItem, Subscription};
+use faustian_link::{EventStream, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -243,6 +243,10 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     Ok(a) => a,
                     Err(e) => return drop(tx.send(failed(&e))),
                 };
+                // The connection is followed before the window hears it is ready: a hub that
+                // dies right after the ready is said as lost too. (Followed after, a hub dying
+                // between the two was never said: the stream then opened on a redial.)
+                let events = follow(&app).await;
                 let msg = match app.accounts().await {
                     Ok(accounts) => FromHub::Ready { accounts },
                     Err(e) => failed(&e),
@@ -251,7 +255,9 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     return;
                 }
                 // The connection from now on: dropped, back, or gone for good.
-                tokio::spawn(watch(app.clone(), tx.clone()));
+                if let Some(events) = events {
+                    tokio::spawn(watch(app.clone(), events, tx.clone()));
+                }
                 // Where each chat's page was when it went: one for the app's life, so a chat
                 // shown again is put back there (`fa_chat_pane::views`).
                 let views = fa_chat_live::Views::default();
@@ -321,21 +327,26 @@ fn waking<T: Send + 'static>(out: tmpsc::UnboundedSender<T>) -> tmpsc::Unbounded
 /// The hub event [`watch`] subscribes to: an account signed in or out.
 const ACCOUNTS_CHANGED: &str = "accounts.changed";
 
-/// Follows the connection while the app runs: a stream of `accounts.changed` only
-/// (`events.subscribe`) gives each sign-in or sign-out as it happens ([`FromHub::Accounts`]), and
-/// says when the link drops ([`FromHub::Lost`]) and when it is back, to the same hub or to a new
-/// one ([`FromHub::Back`], the accounts read again). It ends when the stream does: the link
-/// closed (the window is closing) or reconnecting gave up ([`FromHub::Failed`]).
-async fn watch(app: AppHub, tx: WindowTx) {
+/// The stream [`watch`] follows: `accounts.changed` only (`events.subscribe`). None (said on
+/// stderr) if it could not be opened.
+async fn follow(app: &AppHub) -> Option<EventStream> {
     let mut args = serde_json::Map::new();
     args.insert("kinds".into(), json!([ACCOUNTS_CHANGED]));
-    let mut events = match app.hub().subscribe(Subscription::events(args)).await {
-        Ok((_, events)) => events,
+    match app.hub().subscribe(Subscription::events(args)).await {
+        Ok((_, events)) => Some(events),
         Err(e) => {
             crate::errln!("faustian-app: the connection is not followed: {e}");
-            return;
+            None
         }
-    };
+    }
+}
+
+/// Follows the connection while the app runs: its stream ([`follow`]) gives each sign-in or
+/// sign-out as it happens ([`FromHub::Accounts`]), and says when the link drops
+/// ([`FromHub::Lost`]) and when it is back, to the same hub or to a new one ([`FromHub::Back`],
+/// the accounts read again). It ends when the stream does: the link closed (the window is
+/// closing) or reconnecting gave up ([`FromHub::Failed`]).
+async fn watch(app: AppHub, mut events: EventStream, tx: WindowTx) {
     let mut lost = false;
     while let Some(item) = events.next().await {
         let msg = match item {

@@ -38,12 +38,13 @@ regex = "1"
 # The op table read op by op, a chat's MCP server keeping only its tools' (mcp.rs).
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.11"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
 notify = "8"
 # An item's branch name, folded to ASCII as v2 folds it (projects/git.rs).
 unicode-normalization = "0.1"
 # The processes under a chat's agent, before it may sleep (hub/sleeper.rs).
-sysinfo = { version = "0.31", default-features = false, features = ["system"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 # O_NOFOLLOW: a project's files are opened without following a link (projects/plain.rs).
 [target.'cfg(unix)'.dependencies]

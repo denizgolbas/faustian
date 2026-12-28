@@ -94,6 +94,8 @@
     { "t": "chat.mcpRefresh", "dir": "p2h", "body": "Empty" },
     { "t": "chat.restart", "dir": "p2h", "body": "Empty" },
     { "t": "chat.handover", "dir": "p2h", "body": "ChatHandover" },
+    { "t": "chat.balanceFree", "dir": "p2h", "body": "ChatItemRef", "description": "A balance card's \"Ücretsiz modelle devam et\": the hub's chat.balanceFree for the card; refused, the page is told why in its words (chat.draft's note)." },
+    { "t": "chat.balanceOther", "dir": "p2h", "body": "ChatBalanceOther", "description": "The account picked from a balance card's \"Başka hesap seç\": the hub's chat.handover with it, which answers the card." },
     { "t": "chat.openHandedFrom", "dir": "p2h", "body": "Empty", "description": "A handed-over chat's note: show the chat it took the work over from." },
     { "t": "chat.openFrom", "dir": "p2h", "body": "ChatItemRef", "description": "A reach card's \"Sohbeti aç\": show the chat that asks to reach this one." },
     { "t": "chat.showSubagent", "dir": "p2h", "body": "ChatItemRef" },
@@ -120,15 +122,21 @@
     { "t": "term.state", "dir": "h2p", "body": "TermState", "description": "The terminal's title and whether its program runs; the page says it in its language." },
     { "t": "term.input", "dir": "p2h", "body": "TermInput", "description": "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
     { "t": "term.resize", "dir": "p2h", "body": "TermSize", "description": "The page's emulator fits a new size (cells)." },
-    { "t": "term.restart", "dir": "p2h", "body": "Empty", "description": "The program ended and the user asked for a new terminal." },
+    { "t": "term.restart", "dir": "p2h", "body": "TermWhich", "description": "The program ended and the user asked for a new terminal (beside the other one, in a split)." },
     { "t": "term.give", "dir": "h2p", "body": "Empty", "description": "⌘L (agent.give) while the terminal has the keyboard: the page gives the error to an agent (term.toChat) when its error band shows; else nothing." },
     { "t": "term.toChat", "dir": "p2h", "body": "TermText", "description": "Give the error to an agent: the selected lines, or the last 100, as a fenced block with a heading. The host puts it in the message box of the chat in front (chat.insert), with no full home path and no secret-looking environment value; nothing is sent by itself." },
-    { "t": "term.rerun", "dir": "p2h", "body": "Empty", "description": "The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab." },
-    { "t": "term.tabs", "dir": "h2p", "body": "TermTabs", "description": "The drawer's tabs: the terminals it can show, in the hub's order, and the shown one." },
+    { "t": "term.rerun", "dir": "p2h", "body": "TermWhich", "description": "The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab." },
+    { "t": "term.tabs", "dir": "h2p", "body": "TermTabs", "description": "The drawer's tabs: the terminals it can show, in the hub's order (a group's together), and the shown one." },
+    { "t": "term.layout", "dir": "h2p", "body": "TermLayout", "description": "The terminals the drawer shows: one, or two side by side (a tab's group, the hub's term.list group). Sent before what they print; each term.output, term.reset and term.state names its terminal." },
+    { "t": "term.split", "dir": "h2p", "body": "Empty", "description": "⌘\\ (pane.split; Ctrl+Shift+\\ in the terminal on Windows/Linux) while the terminal has the keyboard: the page makes room for a second terminal and asks for it (term.beside); nothing when it shows two." },
+    { "t": "term.other", "dir": "h2p", "body": "Empty", "description": "⌥⌘→ or ⌥⌘← (pane.focusNext/Prev; Alt+Shift+→/←) while the terminal has the keyboard and the drawer shows two: the keyboard goes to the other one." },
+    { "t": "term.beside", "dir": "p2h", "body": "TermSize", "description": "A terminal beside the shown one, of this size (the second's room): the hub's term.open with beside; the drawer then shows both (term.layout)." },
     { "t": "term.pick", "dir": "p2h", "body": "TermPick", "description": "The user picked a tab: the drawer shows that terminal." },
     { "t": "term.close", "dir": "p2h", "body": "TermClose", "description": "The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first." },
     { "t": "term.ask", "dir": "h2p", "body": "TermAsk", "description": "A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it." },
     { "t": "term.new", "dir": "p2h", "body": "Empty", "description": "The user asked for a new terminal (\"+\", Ctrl+Shift+`): the drawer opens one and shows it." },
+    { "t": "term.max", "dir": "p2h", "body": "Empty", "description": "⇧Esc in the drawer (Shift+Esc on Windows and Linux), or its Maximise/Restore button: the drawer fills the window's page area, or goes back to its height when it was maximised. The terminal fits its new size (term.resize)." },
+    { "t": "term.sized", "dir": "h2p", "body": "TermSized", "description": "Whether the drawer is maximised (term.max), sent when that changes and when the page gets ready: the page's button says Maximise or Restore." },
     { "t": "term.rename", "dir": "p2h", "body": "TermRename", "description": "The user named a tab (its Rename: a double click, F2, or its menu): the hub's term.rename, and every window's tabs follow (term.list on events.subscribe). An empty title gives back the name it was opened with." },
     { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
@@ -463,6 +471,11 @@
       "type": "object",
       "properties": { "account": { "type": "string", "maxLength": 128 } }
     },
+    "ChatBalanceOther": {
+      "type": "object",
+      "required": ["item", "account"],
+      "properties": { "item": { "type": "string", "maxLength": 128 }, "account": { "type": "string", "maxLength": 128 } }
+    },
     "ChatItemRef": {
       "type": "object",
       "required": ["item"],
@@ -578,7 +591,7 @@
     "TermBytes": {
       "type": "object",
       "required": ["data"],
-      "properties": { "data": { "type": "string", "maxLength": 699052, "description": "Base64 bytes." } }
+      "properties": { "data": { "type": "string", "maxLength": 699052, "description": "Base64 bytes." }, "term": { "type": "string", "maxLength": 64, "description": "Which of the shown terminals (the drawer's split): its id; the first one when absent." } }
     },
     "TermReset": {
       "type": "object",
@@ -586,7 +599,8 @@
       "properties": {
         "data": { "type": "string", "maxLength": 4000000, "description": "Base64 bytes, written to a cleared emulator of cols x rows." },
         "cols": { "type": "integer", "minimum": 1, "maximum": 1000 },
-        "rows": { "type": "integer", "minimum": 1, "maximum": 1000 }
+        "rows": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "term": { "type": "string", "maxLength": 64, "description": "Which of the shown terminals (the drawer's split): its id; the first one when absent." }
       }
     },
     "TermState": {
@@ -600,7 +614,8 @@
         "why": { "type": "string", "enum": ["sign_in_no_claude", "sign_in_no_program"], "x-open-enum": true, "description": "failed: a reason the page words (sign_in_no_claude: no Claude Code to sign in with; sign_in_no_program: no program of the account's tool, named in tool)." },
         "command": { "type": "string", "maxLength": 1000, "description": "failed, sign_in_no_claude: the command that installs Claude Code, for the user to run." },
         "tool": { "type": "string", "maxLength": 64, "description": "failed, sign_in_no_program: the tool whose program is not installed, as the user reads it (Codex)." },
-        "via": { "type": "string", "maxLength": 64, "description": "failed, sign_in_no_program: the tool whose program it runs on, when another one's (DeepSeek on OpenCode)." }
+        "via": { "type": "string", "maxLength": 64, "description": "failed, sign_in_no_program: the tool whose program it runs on, when another one's (DeepSeek on OpenCode)." },
+        "term": { "type": "string", "maxLength": 64, "description": "Which of the shown terminals (the drawer's split): its id; the first one when absent." }
       }
     },
     "TermTabs": {
@@ -618,7 +633,8 @@
         "term": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 200 },
         "ended": { "type": "boolean", "description": "Its program ended." },
-        "failed": { "type": "boolean", "description": "Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise." }
+        "failed": { "type": "boolean", "description": "Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise." },
+        "group": { "type": "string", "maxLength": 64, "description": "The hub's group (term.list): the terminals of one group share a tab, side by side. Absent: its own." }
       }
     },
     "TermText": {
@@ -637,6 +653,13 @@
       "properties": {
         "term": { "type": "string", "maxLength": 64 },
         "sure": { "type": "boolean", "description": "The user said yes to term.ask: closed even while a program runs." }
+      }
+    },
+    "TermSized": {
+      "type": "object",
+      "required": ["max"],
+      "properties": {
+        "max": {"type": "boolean", "description": "The drawer fills the window's page area."}
       }
     },
     "TermRename": {
@@ -658,12 +681,21 @@
     "TermInput": {
       "type": "object",
       "required": ["data"],
-      "properties": { "data": { "type": "string", "maxLength": 65536 } }
+      "properties": { "data": { "type": "string", "maxLength": 65536 }, "term": { "type": "string", "maxLength": 64, "description": "Which of the shown terminals (the drawer's split): its id; the first one when absent." } }
     },
     "TermSize": {
       "type": "object",
       "required": ["cols", "rows"],
-      "properties": { "cols": { "type": "integer", "minimum": 1, "maximum": 1000 }, "rows": { "type": "integer", "minimum": 1, "maximum": 1000 } }
+      "properties": { "cols": { "type": "integer", "minimum": 1, "maximum": 1000 }, "rows": { "type": "integer", "minimum": 1, "maximum": 1000 }, "term": { "type": "string", "maxLength": 64, "description": "Which of the shown terminals (the drawer's split): its id; the first one when absent." } }
+    },
+    "TermWhich": {
+      "type": "object",
+      "properties": { "term": { "type": "string", "maxLength": 64, "description": "Which of the shown terminals (the drawer's split): its id; the first one when absent." } }
+    },
+    "TermLayout": {
+      "type": "object",
+      "required": ["terms"],
+      "properties": { "terms": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 2, "description": "The terminals the drawer shows, left to right: one, or two side by side (one tab's group)." } }
     },
     "TestSelector": {
       "type": "object",

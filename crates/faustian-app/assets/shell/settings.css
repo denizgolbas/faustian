@@ -57,3 +57,33 @@ body .ajanlar.ajan.fa-sxpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-sx-switch:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .fa-sx-switch:disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .fa-sx-switch i { transition: none; } }
+/* "MCP istemcileri": the client just connected with its settings to paste, "İstemci bağla", the
+   clients with their grants. */
+.fa-sx-mcp .btn { height: 26px; padding: 0 10px; border-radius: 7px; font: 500 12px var(--sans); border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); flex: none; }
+.fa-sx-mcp .btn:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-sx-mcp .btn:disabled { opacity: .5; }
+.fa-sx-mcp .btn.danger { border-color: var(--err); color: var(--err); }
+.fa-sx-mcp .fa-sx-go, .fa-sx-mcp .fa-sx-ok { background: var(--ember); border-color: var(--ember); color: var(--ember-on); }
+.fa-sx-mcp > .hl { margin: 0 0 8px; }
+.fa-sx-connect { align-self: flex-start; margin: 4px 0 8px; }
+.fa-sx-form { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
+.fa-sx-form input[type="text"] { height: 28px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg1); color: var(--tx); font: 13px var(--sans); padding: 0 8px; max-width: 360px; }
+.fa-sx-form input[type="text"]:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.fa-sx-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.fa-sx-grants { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; margin-top: 4px; }
+.fa-sx-grant { display: flex; align-items: flex-start; gap: 8px; }
+.fa-sx-grant input { margin: 2px 0 0; accent-color: var(--ember); flex: none; }
+.fa-sx-grant input:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-sx-clients { margin-top: 4px; }
+.fa-sx-client { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.fa-sx-client + .fa-sx-client { border-top: 1px solid var(--line); }
+.fa-sx-ask { font-size: 12px; color: var(--tx2); }
+.fa-sx-made { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin: 4px 0 8px; border: 1px solid var(--ember); border-radius: 10px; background: var(--bg2); }
+.fa-sx-made h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--tx); }
+.fa-sx-made .hl, .fa-sx-once { margin: 0; }
+.fa-sx-once { font-size: 12px; color: var(--warn, var(--tx)); line-height: 1.45; font-weight: 500; }
+.fa-sx-snip { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.fa-sx-snip-h { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--bg3); font-size: 12px; font-weight: 500; color: var(--tx); }
+.fa-sx-snip-h .ell { flex: 1; }
+.fa-sx-cmd { margin: 0; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; font: 12px var(--mono); color: var(--tx); background: var(--bg1); user-select: text; }
+.fa-sx-ok { align-self: flex-end; }

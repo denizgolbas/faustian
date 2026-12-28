@@ -339,6 +339,26 @@ fn the_catalogue_checks_what_the_session_lets_through() {
         now,
     );
     assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_OPEN_FROM));
+    // A balance card's buttons: the free model, the card it is on; another account, the card and
+    // the account picked (without one: refused).
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.balanceFree","b":{"item":"b1"}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_BALANCE_FREE));
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.balanceOther","b":{"item":"b1","account":"claude-2"}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_BALANCE_OTHER));
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.balanceOther","b":{"item":"b1"}}"#,
+        now,
+    );
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::BadBody));
     // Where the page is (chat.view): with what it opened; an id longer than an item's is refused.
     let view = |opened: &str| {
         format!(
@@ -568,8 +588,8 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
 /// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
 /// it picks or closes is a terminal's id, nothing else (closing may say the user is sure), and a
 /// name it gives one is at most the hub's 200 characters; its
-/// tabs come from the host, and so do why a terminal did not open and the question before a
-/// running one is closed.
+/// tabs come from the host, and so do why a terminal did not open, the question before a
+/// running one is closed, and whether the drawer is maximised (the page asks for it, ⇧Esc).
 #[test]
 fn the_terminal_island_sends_only_its_own_messages() {
     let env = |t: &str, b: Value| Envelope::event(t, Some(b));
@@ -584,6 +604,12 @@ fn the_terminal_island_sends_only_its_own_messages() {
         ),
         env("term.pick", json!({"term": "t2"})),
         env("term.new", json!({})),
+        env("term.max", json!({})),
+        env("term.input", json!({"data": "ls\r", "term": "t4"})),
+        env("term.resize", json!({"cols": 60, "rows": 30, "term": "t4"})),
+        env("term.restart", json!({"term": "t4"})),
+        env("term.rerun", json!({"term": "t4"})),
+        env("term.beside", json!({"cols": 60, "rows": 30})),
         env("term.close", json!({"term": "t2"})),
         env("term.close", json!({"term": "t2", "sure": true})),
         env("term.rename", json!({"term": "t2", "title": "derleme"})),
@@ -698,6 +724,17 @@ fn the_terminal_island_sends_only_its_own_messages() {
         check_host(&tabs(json!({"tabs": [failed]}))).is_ok(),
         "ended with an error"
     );
+    let sized = |b: Value| Envelope::event("term.sized", Some(b));
+    assert!(
+        check_host(&sized(json!({"max": true}))).is_ok(),
+        "maximised"
+    );
+    assert!(!check_host(&sized(json!({}))).is_ok(), "says which");
+    assert_ne!(
+        check_page("term", false, &sized(json!({"max": true}))),
+        Verdict::Ok,
+        "the host says it, not the page"
+    );
     assert!(
         !check_host(&tabs(
             json!({"tabs": [{"term": "t2", "title": "make", "ended": true, "failed": 2}]})
@@ -731,6 +768,40 @@ fn the_terminal_island_sends_only_its_own_messages() {
     let give = Envelope::event("term.give", Some(json!({})));
     assert!(check_host(&give).is_ok());
     assert_ne!(check_page("term", false, &give), Verdict::Ok, "the host's");
+    // The drawer's split (⌘\\): the host says which terminals it shows, at most two, and
+    // names the one each output is for; ⌘\\ and ⌥⌘←/→ are the host's to say.
+    let layout = |b: Value| Envelope::event("term.layout", Some(b));
+    assert!(check_host(&layout(json!({"terms": ["t1", "t4"]}))).is_ok());
+    assert!(check_host(&layout(json!({"terms": ["t1"]}))).is_ok(), "one");
+    assert!(
+        !check_host(&layout(json!({"terms": ["t1", "t4", "t5"]}))).is_ok(),
+        "at most two side by side"
+    );
+    assert!(
+        !check_host(&layout(json!({"terms": ["x".repeat(65)]}))).is_ok(),
+        "an id no longer than the hub's"
+    );
+    let output = Envelope::event("term.output", Some(json!({"data": "eA==", "term": "t4"})));
+    assert!(check_host(&output).is_ok(), "output for the second");
+    for host in ["term.split", "term.other"] {
+        let e = Envelope::event(host, Some(json!({})));
+        assert!(check_host(&e).is_ok(), "{host}");
+        assert_ne!(
+            check_page("term", false, &e),
+            Verdict::Ok,
+            "{host} is the host's"
+        );
+    }
+    assert_ne!(
+        check_page("term", false, &layout(json!({"terms": ["t1"]}))),
+        Verdict::Ok,
+        "the host lays them out"
+    );
+    assert_ne!(
+        check_page("term", false, &env("term.beside", json!({}))),
+        Verdict::Ok,
+        "the new one's size"
+    );
     // The chat's page cannot type into a terminal.
     let typed = env("term.input", json!({"data": "rm -rf ~\r"}));
     assert_eq!(check_page("chat", false, &typed), Verdict::Denied);

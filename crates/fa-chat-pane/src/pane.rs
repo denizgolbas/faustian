@@ -32,11 +32,13 @@ pub enum HubIn {
     Delta(Value),
     /// `chat.page`'s reply (`ChatPage`) to the call [`Out::Hub`] marked with `tag`.
     Paged { tag: u32, page: Value },
-    /// A call failed. `tag` is the call's, when it had one.
+    /// A call failed. `tag` is the call's, when it had one; `code` the hub's error code
+    /// (`CONFLICT`, `NOT_FOUND`…) when it gave one.
     Failed {
         op: String,
         tag: Option<u32>,
         msg: String,
+        code: Option<String>,
     },
     /// A call the hub refused with a code and args beside its message: its error's `detail
     /// {code, args}`. A message with images that comes back to the box says why
@@ -436,6 +438,7 @@ pub fn page_item(item: &Value) -> Value {
         Some("tool" | "plan" | "subagent" | "thought") => return filled_in(item),
         Some("notice") => return crate::notice::for_page(item),
         Some("user") => return crate::notice::labelled(item),
+        Some("balance") => return crate::notice::balance_card(item),
         _ => return item.clone(),
     }
     let mut out = item.as_object().cloned().unwrap_or_default();
@@ -899,6 +902,13 @@ impl ChatPane {
                 })],
                 _ => vec![],
             },
+            // The composer's ↻: the agent reconnects its MCP servers (a message of Faustian's
+            // own that waits for a running turn).
+            "chat.mcpRefresh" => vec![Out::Hub(Call {
+                op: "chat.mcpRefresh",
+                args: json!({ "chat": self.chat }),
+                tag: None,
+            })],
             // "Yeniden başlat" on a failed chat: its agent starts again, the chat goes on.
             "chat.restart" => vec![Out::Hub(Call {
                 op: "chat.restart",
@@ -938,6 +948,26 @@ impl ChatPane {
             // The account pill's menu and a limit's "Başka hesapla": the chat goes on with the
             // account the user picked there (none picked: nothing).
             "chat.handover" => match b["account"].as_str().filter(|a| self.offers(a)) {
+                Some(account) => vec![Out::Hub(Call {
+                    op: "chat.handover",
+                    args: json!({ "chat": self.chat, "account": account }),
+                    tag: None,
+                })],
+                None => vec![],
+            },
+            // A balance card's "Ücretsiz modelle devam et": the free model the card names goes
+            // on, and the message the turn failed on goes again (the hub's chat.balanceFree).
+            "chat.balanceFree" => match b["item"].as_str() {
+                Some(item) => vec![Out::Hub(Call {
+                    op: "chat.balanceFree",
+                    args: json!({ "chat": self.chat, "item": item }),
+                    tag: None,
+                })],
+                None => vec![],
+            },
+            // The account picked from a balance card's "Başka hesap seç": the chat goes on with
+            // it, as from the account pill's menu, which answers the card (state other).
+            "chat.balanceOther" => match b["account"].as_str().filter(|a| self.offers(a)) {
                 Some(account) => vec![Out::Hub(Call {
                     op: "chat.handover",
                     args: json!({ "chat": self.chat, "account": account }),
@@ -1074,6 +1104,15 @@ impl ChatPane {
                 }
                 _ => vec![],
             },
+            // A balance card's free model the hub did not put on: why, in the page's words,
+            // beside the message box (the card still asks).
+            HubIn::Failed { op, code, .. } if op == "chat.balanceFree" => {
+                let note = crate::notice::balance_free_failed(outcome::language(), code.as_deref());
+                vec![post(Envelope::event(
+                    "chat.draft",
+                    Some(json!({ "text": "", "note": note })),
+                ))]
+            }
             HubIn::Failed { op, msg, .. } if op == "chat.handover" => {
                 vec![handed_over(json!({ "from": self.chat, "error": msg }))]
             }
@@ -1086,11 +1125,17 @@ impl ChatPane {
                 let why = crate::notice::refused_in(outcome::language(), &detail).unwrap_or(msg);
                 self.sent_back(tag, why)
             }
-            HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed { op, tag, msg }),
+            HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed {
+                op,
+                tag,
+                msg,
+                code: None,
+            }),
             HubIn::Failed {
                 op,
                 tag: Some(tag),
                 msg,
+                ..
             } if op == "chat.send" && self.sending.iter().any(|(t, _)| *t == tag) => {
                 self.sent_back(tag, msg)
             }

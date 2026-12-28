@@ -1,9 +1,13 @@
-//! `faustiand mcp`: the stdio MCP server a team chat's agent runs ([`crate::team`]). JSON-RPC
-//! 2.0, one message per line. It only translates: each tool call goes to the hub over the team
-//! socket with the chat's token ([`crate::team::TOKEN_ENV`]); the hub applies every rule. Its
-//! errors never carry the token.
+//! `faustiand mcp`: the stdio MCP server a team chat's agent runs ([`crate::team`]), and an MCP
+//! client outside Faustian through it (with its client token, [`clients::TOKEN_ENV`]; `--home`
+//! names the data root, else the usual one). JSON-RPC 2.0, one message per line. It only
+//! translates: each tool call goes to the hub over the team socket with the chat's token
+//! ([`crate::team::TOKEN_ENV`]) or the client's; the hub applies every rule. Its errors never
+//! carry the token.
 
+pub mod clients;
 pub mod keep;
+pub mod launcher;
 pub mod serve;
 
 use crate::team::{self, LINE_MAX};
@@ -15,10 +19,35 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 
 const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or started again); the team tools work again in the chat's next session.";
 
-/// Runs the server on stdin and stdout until stdin ends; the exit code.
-pub fn run() -> i32 {
-    let token = std::env::var(team::TOKEN_ENV).unwrap_or_default();
-    let address = std::env::var(team::ADDRESS_ENV).unwrap_or_default();
+/// An outside client's words when the hub is not there, and when its token opens nothing (v2's
+/// mcp-server/server.js).
+pub const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
+pub const OUTSIDE_NOT_CONNECTED: &str = "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.";
+
+/// Runs the server on stdin and stdout until stdin ends; the exit code. A chat's token wins
+/// (v2): an agent whose tool also reads a `faustian` server set up with a client token acts as
+/// its chat. Without one, an outside client of the data root `home` (or the usual one).
+pub fn run(home: Option<&str>) -> i32 {
+    let chat = std::env::var(team::TOKEN_ENV).unwrap_or_default();
+    let (token, address, outside) = if chat.is_empty() {
+        let root = home
+            .map(faustian_hub_life::Root::from_flag)
+            .or_else(faustian_hub_life::Root::from_env);
+        let address = root.map_or_else(String::new, |r| {
+            team::address_text(&team::address(r.path(), &r.address()))
+        });
+        (
+            std::env::var(clients::TOKEN_ENV).unwrap_or_default(),
+            address,
+            true,
+        )
+    } else {
+        (
+            chat,
+            std::env::var(team::ADDRESS_ENV).unwrap_or_default(),
+            false,
+        )
+    };
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -29,7 +58,7 @@ pub fn run() -> i32 {
             return 1;
         }
     };
-    rt.block_on(serve(token, address));
+    rt.block_on(serve(token, address, outside));
     0
 }
 
@@ -91,6 +120,21 @@ pub fn tools() -> Value {
     ])
 }
 
+/// The tools only an outside client lists, as its grants allow: answer_permission (v2's, with the
+/// permissions grant; agents never answer the user's questions).
+fn client_only_tools() -> Value {
+    json!([from_ops("permission.answer")])
+}
+
+/// Every tool: the agents' ([`tools`]) and the outside clients' own ([`client_only_tools`]).
+fn all_tools() -> Value {
+    let mut all = tools();
+    if let (Some(a), Value::Array(more)) = (all.as_array_mut(), client_only_tools()) {
+        a.extend(more);
+    }
+    all
+}
+
 /// The op table (`schema/ops.json`), as the hub's `hub.ops` gives it.
 const OPS_JSON: &str = include_str!("../../../schema/ops.json");
 
@@ -138,6 +182,7 @@ const TABLE_OPS: &[&str] = &[
     "projects.list",
     "chat.setOption",
     "project.create",
+    "permission.answer",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -253,7 +298,7 @@ fn agents_words(op: &str) -> Option<&'static str> {
 /// 19). The hub checks it, not this server: an agent may call the team socket itself.
 pub fn bad_args(op: &str, args: &serde_json::Map<String, Value>) -> Option<String> {
     static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let tools = TOOLS.get_or_init(tools);
+    let tools = TOOLS.get_or_init(all_tools);
     let tool = tools
         .as_array()?
         .iter()
@@ -337,6 +382,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "list_projects" => Some("team.projects"),
         "set_chat_option" => Some("team.option"),
         "create_project" => Some("team.createProject"),
+        "answer_permission" => Some("team.permission"),
         _ => None,
     }
 }
@@ -347,7 +393,7 @@ pub(crate) struct Conn {
     next: u64,
 }
 
-async fn serve(token: String, address: String) {
+async fn serve(token: String, address: String, outside: bool) {
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut stdout = tokio::io::stdout();
     let mut hub: Option<Conn> = None;
@@ -355,7 +401,7 @@ async fn serve(token: String, address: String) {
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let Some((answer, _)) = answer(&m, &mut hub, &token, &address).await else {
+        let Some((answer, _)) = answer(&m, &mut hub, &token, &address, outside).await else {
             continue;
         };
         let mut out = answer.to_string();
@@ -367,12 +413,15 @@ async fn serve(token: String, address: String) {
 }
 
 /// The answer to one JSON-RPC message (none for a notification: `notifications/initialized`, a
-/// cancel), and whether the hub said the token no longer opens anything (`team_off`).
+/// cancel), and whether the hub said the token no longer opens anything (`team_off`). `outside`:
+/// for an MCP client outside Faustian, which lists the tools of its grants and is told what v2
+/// told it.
 pub(crate) async fn answer(
     m: &Value,
     hub: &mut Option<Conn>,
     token: &str,
     address: &str,
+    outside: bool,
 ) -> Option<(Value, bool)> {
     let id = m.get("id").cloned()?;
     let mut off = false;
@@ -390,9 +439,16 @@ pub(crate) async fn answer(
             }})
         }
         "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
-        "tools/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools()}}),
+        "tools/list" => {
+            let tools = if outside {
+                client_tools(&grants(hub, token, address).await)
+            } else {
+                tools()
+            };
+            json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools}})
+        }
         "tools/call" => {
-            let (result, gone) = call(hub, token, address, &m["params"]).await;
+            let (result, gone) = call(hub, token, address, &m["params"], outside).await;
             off = gone;
             json!({"jsonrpc": "2.0", "id": id, "result": result})
         }
@@ -404,7 +460,13 @@ pub(crate) async fn answer(
 
 /// A tool call's MCP result: the hub's answer as text (and structured), or its refusal; and
 /// whether that refusal was `team_off`.
-async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value) -> (Value, bool) {
+async fn call(
+    hub: &mut Option<Conn>,
+    token: &str,
+    address: &str,
+    params: &Value,
+    outside: bool,
+) -> (Value, bool) {
     let name = params["name"].as_str().unwrap_or("");
     let Some(op) = op_of(name) else {
         return (failed(&format!("There is no tool named {name:?}.")), false);
@@ -413,11 +475,28 @@ async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value
         Value::Null => json!({}),
         a => a.clone(),
     };
+    let not_running = if outside {
+        OUTSIDE_NOT_RUNNING
+    } else {
+        NOT_RUNNING
+    };
+    // What the caller reads of a refusal: an outside client whose token opens nothing is told
+    // how to connect, as v2 told it.
+    let refused = |e: &Value| {
+        if outside && is_off(e) {
+            OUTSIDE_NOT_CONNECTED.to_string()
+        } else {
+            refusal(e)
+        }
+    };
+    if outside && token.is_empty() {
+        return (failed(OUTSIDE_NOT_CONNECTED), false);
+    }
     if hub.is_none() {
         match connect(token, address).await {
             Ok(c) => *hub = Some(c),
-            Err(Dial::Refused(e)) => return (failed(&refusal(&e)), is_off(&e)),
-            Err(Dial::Down) => return (failed(NOT_RUNNING), false),
+            Err(Dial::Refused(e)) => return (failed(&refused(&e)), is_off(&e)),
+            Err(Dial::Down) => return (failed(not_running), false),
         }
     }
     let conn = hub.as_mut().expect("connected above");
@@ -434,12 +513,75 @@ async fn call(hub: &mut Option<Conn>, token: &str, address: &str, params: &Value
                 false,
             )
         }
-        Some(r) => (failed(&refusal(&r["error"])), is_off(&r["error"])),
+        Some(r) => (failed(&refused(&r["error"])), is_off(&r["error"])),
         None => {
+            // The connection ended under the call: whether the token still opens anything (a
+            // removed client's does not) is asked again; the call is not sent twice.
             *hub = None;
-            (failed(NOT_RUNNING), false)
+            match connect(token, address).await {
+                Err(Dial::Refused(e)) => (failed(&refused(&e)), is_off(&e)),
+                Ok(c) => {
+                    *hub = Some(c);
+                    (failed(not_running), false)
+                }
+                Err(Dial::Down) => (failed(not_running), false),
+            }
         }
     }
+}
+
+/// The grants of the outside client `token` is the token of, as the hub says them; v2's
+/// defaults (reading and messaging) when the hub is not there or does not know the token.
+async fn grants(hub: &mut Option<Conn>, token: &str, address: &str) -> Vec<String> {
+    let defaults = || {
+        clients::GRANTS
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(g, _)| (*g).to_string())
+            .collect()
+    };
+    if hub.is_none() {
+        match connect(token, address).await {
+            Ok(c) => *hub = Some(c),
+            Err(_) => return defaults(),
+        }
+    }
+    let conn = hub.as_mut().expect("connected above");
+    conn.next += 1;
+    let id = conn.next;
+    match ask(conn, &json!({"id": id, "op": "team.whoami", "args": {}})).await {
+        Some(r) => r["result"]["grants"].as_array().map_or_else(defaults, |g| {
+            g.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        }),
+        None => {
+            *hub = None;
+            defaults()
+        }
+    }
+}
+
+/// The tools an outside client with `grants` lists: those of its grants among the ones open to
+/// outside clients ([`clients::CLIENT_OPS`]).
+fn client_tools(grants: &[String]) -> Value {
+    let open = |tool: &Value| {
+        let op = tool["name"].as_str().and_then(op_of);
+        op.is_some_and(|op| clients::CLIENT_OPS.contains(&op))
+            && op
+                .and_then(table_op)
+                .is_some_and(|row| grants.iter().any(|g| g == row.grant))
+    };
+    Value::Array(
+        all_tools()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| open(t))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// The hub's refusal of a token that opens nothing (a chat closed, a session ended).
@@ -675,7 +817,8 @@ mod tests {
     /// made of, each once, and no other op: a chat's server does not hold the whole table.
     #[test]
     fn the_tools_keep_only_their_ops_of_the_table() {
-        let tools = tools();
+        // The agents' tools and the outside clients' own (answer_permission).
+        let tools = all_tools();
         let mut kept: Vec<&str> = kept_ops()
             .iter()
             .map(|o| o["name"].as_str().unwrap())

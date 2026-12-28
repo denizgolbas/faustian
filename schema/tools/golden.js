@@ -179,7 +179,7 @@ const SAMPLES = {
     ITEM('compaction', { compactionId: 'c', status: 'done', summary: 's', error: '' }),
     ITEM('mcp', { failed: [{ name: 'x', why: 'y' }], auth: [] }),
     ITEM('signin', { server: 'gh', message: 'sign in', url: 'https://example.invalid', state: 'ask' }),
-    ITEM('balance', { state: 'ask', reason: 'empty', retry: '', free: { name: 'free' } }),
+    ITEM('balance', { state: 'ask', reason: 'empty', retry: '', free: { id: 'model', value: 'zen-free', name: 'free' } }),
     ITEM('limit', { account: 'a', limitKind: 'weekly', resetsAt: 1766600000000, message: 'Weekly limit', actions: ['wait', 'handover'] }),
   ],
   ChatPage: [
