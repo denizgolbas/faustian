@@ -11125,6 +11125,12 @@ fn the_accounts_bars_say_the_use_the_hub_lists_and_not_known_before() {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         let card = "#root .ajan .fa-ac-card[data-account=\"claude\"]";
         let accounts = || -> Result<(), String> {
+            // The rail's use is drawn a moment after the chat's page is ready (none yet, seen
+            // on Linux' CI); a user clicks it once it shows.
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .inbox .fa-use", "timeout_ms": 20000}),
+            )?;
             r.call(
                 "island.click",
                 json!({"island": "shell", "selector": "#root .ajan .inbox .fa-use"}),
@@ -11199,6 +11205,10 @@ fn a_use_past_a_share_of_the_limit_is_said_in_the_chat_and_on_the_card() {
             "\"claude\" hesabı, kullanım yüksek: 5 saatlik sınırın %80 kadarı kullanıldı.",
         )?;
         let card = "#root .ajan .fa-ac-card[data-account=\"claude\"]";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .fa-use", "timeout_ms": 20000}),
+        )?;
         r.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .inbox .fa-use"}),
