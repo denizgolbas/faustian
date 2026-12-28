@@ -296,6 +296,17 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
             .description
             .contains("projects.created")
     );
+    // A project deleted (v2's remove): the app's alone, its id and folder back.
+    let m = op("project.delete").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("projects", "v3", false));
+    let gone = serde_json::json!({"id": "fixt01", "folder": "/w/shop"});
+    same::<faustian_proto::generated::ops::ProjectDeleteData>(&gone, "project.delete");
+    assert_eq!(check_data("project.delete", Some(&gone)), "");
+    assert_ne!(
+        check_args("project.delete", Some(&serde_json::json!({}))),
+        "",
+        "project.delete needs project"
+    );
 }
 
 /// The status ops and `item.start` (dvvkc0) take v3's `expectRev`: the revision the caller
