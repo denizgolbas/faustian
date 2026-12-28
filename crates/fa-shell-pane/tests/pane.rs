@@ -8132,7 +8132,7 @@ fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
         json!({"project": other, "ok": true, "text": format!(
             "{title} listeden kaldırıldı. Dosyaları yerinde; aynı klasörde yeni proje açarsan geri gelir.")})
     );
-    assert_eq!(ids(&pj), [shown.clone()]);
+    assert_eq!(ids(&pj), std::slice::from_ref(&shown));
     assert_eq!(pj["pick"], json!(shown));
     assert!(calls(&out).iter().any(|c| c.op == "project.list"));
 
