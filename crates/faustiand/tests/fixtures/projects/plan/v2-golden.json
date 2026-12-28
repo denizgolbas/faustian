@@ -856,6 +856,42 @@
     }
   },
   {
+    "op": "plan.saveVersion",
+    "args": {
+      "item": "pd0001",
+      "items": [
+        {
+          "key": "x",
+          "title": "Kept"
+        }
+      ]
+    },
+    "data": {
+      "versions": [
+        {
+          "at": "@NOW@",
+          "items": [
+            {
+              "key": "x",
+              "title": "Kept",
+              "description": "",
+              "size": "",
+              "criteria": [],
+              "after": [],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    "paths": [
+      "home/.faustian/projects/plid01/plans/pd0001.json"
+    ],
+    "saved": [
+      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"x\",\"title\":\"Kept\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]"
+    ]
+  },
+  {
     "op": "plan.discard",
     "args": {
       "item": "pa0001"
@@ -865,11 +901,13 @@
     },
     "paths": [
       "home/.faustian/projects/plid01/runtime.json",
-      "repo/.faustian/project/items/pa0001.log.jsonl"
+      "repo/.faustian/project/items/pa0001.log.jsonl",
+      "home/.faustian/projects/plid01/plans/pd0001.json"
     ],
     "saved": [
       "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"pn0005\": {\n      \"machine\": \"local\",\n      \"account\": \"\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}",
-      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n"
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n",
+      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"x\",\"title\":\"Kept\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]"
     ]
   },
   {
