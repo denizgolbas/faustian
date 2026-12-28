@@ -22,6 +22,10 @@
 //!   closes the terminal in the hub; while another program than the terminal's own runs in it
 //!   (term.list `busy`, or where the hub does not say), `term.ask` asks first. The tabs are
 //!   the hub's list, so a window opened again has them back.
+//! - Files dropped on the drawer ([`PageIn::Dropped`]; macOS and Linux, where the host gives
+//!   the window their paths): their paths are typed into the shown terminal, quoted as its
+//!   program reads them ([`typed_paths`]), as v2's terminal (VS Code's) does. Never Enter: the
+//!   user runs the line. A name with a line break or another control character is not typed.
 
 use std::sync::OnceLock;
 
@@ -139,6 +143,77 @@ pub enum PageIn {
     /// Not the page's: the window's, for "Giriş yap" of this account. The drawer shows the
     /// terminal the hub opens for its sign-in (`accounts.signIn`).
     SignIn(String),
+    /// Files dropped on the drawer, by their paths: typed into the shown terminal
+    /// ([`typed_paths`]).
+    Dropped(Vec<String>),
+}
+
+/// How a terminal's program reads a quoted word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quoting {
+    /// sh, bash, zsh, fish, …: single quotes, a `'` in the name as `'\''`.
+    Posix,
+    /// PowerShell (pwsh, powershell): single quotes, a quote mark in the name doubled.
+    PowerShell,
+    /// cmd: double quotes, which a Windows file name cannot have.
+    Cmd,
+}
+
+/// The quoting of the program a terminal runs, by its name (its tab's title by default, as
+/// the hub names it: `zsh`, `pwsh`, `C:\Windows\System32\cmd.exe`, …).
+fn quoting(program: &str) -> Quoting {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let name = name.to_ascii_lowercase();
+    match name.strip_suffix(".exe").unwrap_or(&name) {
+        "pwsh" | "powershell" => Quoting::PowerShell,
+        "cmd" => Quoting::Cmd,
+        _ => Quoting::Posix,
+    }
+}
+
+/// One path as `q`'s program reads it as one word: as it is when every character is plain
+/// for it, else quoted. None for a path cmd cannot quote (a `"` in it).
+fn quote(path: &str, q: Quoting) -> Option<String> {
+    let plain = |extra: &str| {
+        !path.is_empty()
+            && path
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-./:".contains(c) || extra.contains(c))
+    };
+    Some(match q {
+        Quoting::Posix if plain("@+,") => path.to_string(),
+        Quoting::Posix => format!("'{}'", path.replace('\'', "'\\''")),
+        Quoting::PowerShell if plain("\\") => path.to_string(),
+        // PowerShell takes the typographic single quotes as quote marks too.
+        Quoting::PowerShell => {
+            let mut out = String::from("'");
+            for c in path.chars() {
+                if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                    out.push(c);
+                }
+                out.push(c);
+            }
+            out.push('\'');
+            out
+        }
+        Quoting::Cmd if path.contains('"') => return None,
+        Quoting::Cmd if plain("\\") => path.to_string(),
+        // %NAME% is still read in double quotes; the user sees the line before running it.
+        Quoting::Cmd => format!("\"{path}\""),
+    })
+}
+
+/// What dropping `paths` types into a terminal running `program`: each path quoted for it
+/// ([`quote`]), with a space between, and no Enter. None, so nothing is typed, when a name
+/// has a line break or another control character (typing it would press that key) or cmd
+/// cannot quote it.
+pub fn typed_paths(paths: &[String], program: &str) -> Option<String> {
+    if paths.is_empty() || paths.iter().any(|p| p.chars().any(char::is_control)) {
+        return None;
+    }
+    let q = quoting(program);
+    let words: Option<Vec<String>> = paths.iter().map(|p| quote(p, q)).collect();
+    Some(words?.join(" "))
 }
 
 /// How much base64 one `term.output` carries at most (512 KiB of bytes; the bridge's
@@ -513,6 +588,13 @@ pub async fn run(
                     }
                 }
                 Some(PageIn::Gone) => events = None,
+                Some(PageIn::Dropped(paths)) => {
+                    if let Some((t, title)) = &term
+                        && let Some(data) = typed_paths(&paths, title)
+                    {
+                        let _ = queue.send(("term.input", json!({ "term": t, "data": data })));
+                    }
+                }
                 Some(PageIn::App(env)) => {
                     let b = env.b.clone().unwrap_or(Value::Null);
                     match env.t.as_str() {
@@ -1183,5 +1265,64 @@ mod tests {
         let envs = on_item(&StreamItem::Event(ev), "bash");
         assert_eq!(envs.len(), 1);
         assert_eq!(envs[0].b, Some(json!({"data": "aMSxCg=="})));
+    }
+
+    #[test]
+    fn dropped_paths_are_typed_quoted_for_the_terminals_program() {
+        let typed = |paths: &[&str], program: &str| {
+            let paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+            typed_paths(&paths, program)
+        };
+        // A POSIX shell: plain paths as they are, the rest in single quotes, a ' in it as '\''.
+        assert_eq!(
+            typed(&["/tmp/a.txt", "/tmp/bir dosya's.txt"], "zsh").as_deref(),
+            Some("/tmp/a.txt '/tmp/bir dosya'\\''s.txt'")
+        );
+        for odd in [
+            "/tmp/$(x)",
+            "/tmp/a;b",
+            "/tmp/`x`",
+            "/tmp/~",
+            "/tmp/*",
+            "/tmp/ğ",
+        ] {
+            assert_eq!(
+                typed(&[odd], "/bin/bash"),
+                Some(format!("'{odd}'")),
+                "{odd}"
+            );
+        }
+        // PowerShell: single quotes, a quote mark doubled (the typographic ones too).
+        assert_eq!(
+            typed(&[r"C:\Users\a\x.txt", r"C:\Users\a\b c's ’.txt"], "pwsh").as_deref(),
+            Some(r"C:\Users\a\x.txt 'C:\Users\a\b c''s ’’.txt'")
+        );
+        assert_eq!(
+            quoting(r"C:\Program Files\PowerShell\7\PowerShell.EXE"),
+            Quoting::PowerShell
+        );
+        // cmd: double quotes when needed; a " cannot be quoted.
+        assert_eq!(
+            typed(
+                &[r"C:\a\x.txt", r"C:\a b\y&z.txt"],
+                r"C:\Windows\System32\cmd.exe"
+            )
+            .as_deref(),
+            Some(r#"C:\a\x.txt "C:\a b\y&z.txt""#)
+        );
+        assert_eq!(typed(&["a\"b"], "cmd"), None);
+        // Never a line break or another control character, so never a key pressed: the whole
+        // drop is not typed.
+        for bad in [
+            "/tmp/a\nb",
+            "/tmp/a\rb",
+            "/tmp/a\u{3}b",
+            "/tmp/a\u{1b}[31mb",
+            "/tmp/a\u{85}b",
+        ] {
+            assert_eq!(typed(&["/tmp/ok", bad], "zsh"), None, "{bad:?}");
+            assert_eq!(typed(&[bad], "pwsh"), None, "{bad:?}");
+        }
+        assert_eq!(typed(&[], "zsh"), None);
     }
 }
