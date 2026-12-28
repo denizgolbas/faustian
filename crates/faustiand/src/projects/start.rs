@@ -547,8 +547,9 @@ pub fn worktree(plan: &Plan) -> Result<Option<git::Worktree>, HubError> {
 }
 
 /// What the agent works in and is told: the item as it is now, where it belongs, what it
-/// builds on.
-pub fn started(plan: &Plan, w: Option<&git::Worktree>) -> Started {
+/// builds on; its first message at most `context` characters (the registry's
+/// `projects.contextChars`).
+pub fn started(plan: &Plan, w: Option<&git::Worktree>, context: usize) -> Started {
     let p = plan.p;
     let now = &plan.now;
     let root = p.root_id();
@@ -615,7 +616,7 @@ pub fn started(plan: &Plan, w: Option<&git::Worktree>) -> Started {
         siblings: siblings.iter().map(as_named).collect(),
         branch: &branch,
         worktree: &worktree,
-        limit: prompt::LIMIT,
+        limit: context,
     });
     let label = if item_number.is_empty() {
         format!("▣ {}", now.title)

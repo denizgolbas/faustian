@@ -115,6 +115,7 @@ impl Hub {
                 &self.item_counts,
                 &self.projects_seq,
                 allowed,
+                self.item_limits(),
             )
         });
         let refusal = match r {

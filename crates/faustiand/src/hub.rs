@@ -2366,7 +2366,7 @@ impl Hub {
                 tokio::task::block_in_place(|| git::undo(plan.home(), w));
             }
         };
-        let started = start::started(&plan, made.as_ref());
+        let started = start::started(&plan, made.as_ref(), self.item_limits().context);
         let (chat, nickname, _) = match self.new_chat_with(
             &started.account,
             &started.cwd.to_string_lossy(),
@@ -2429,7 +2429,9 @@ impl Hub {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
         });
         let account_ok = |account: &str| self.item_account_ok(account);
-        let asked = tokio::task::block_in_place(|| roles::check(&all, op, args, account_ok))?;
+        let context = self.item_limits().context;
+        let asked =
+            tokio::task::block_in_place(|| roles::check(&all, op, args, account_ok, context))?;
         let (chat, nickname, _) = self.new_chat_with(
             &asked.account,
             &asked.cwd.to_string_lossy(),
@@ -2673,6 +2675,12 @@ impl Hub {
         answer
     }
 
+    /// The projects' limits as the limit registry has them now ([`crate::limits::projects`]):
+    /// read each time one is used, so a `limits.set` applies at once.
+    pub(crate) fn item_limits(&self) -> crate::projects::Limits {
+        crate::limits::projects(&*self.limits.lock().unwrap())
+    }
+
     /// One of the projects' ops ([`crate::projects::call`]), read and written off the hub's
     /// threads.
     fn projects_op(
@@ -2689,6 +2697,7 @@ impl Hub {
                 places::home().as_deref(),
                 ui,
                 &self.projects_seq,
+                self.item_limits(),
             );
             // The projects the page shows are the ones watched: the app's folders, and the
             // home's again each time it lists them (one added there meanwhile).

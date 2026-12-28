@@ -116,15 +116,57 @@ pub const CLOSE_FINISHED_CHATS: Spec = Spec {
     unit: "choice",
 };
 
+/// The most items one call of an item agent's team tools may make or change (v2's
+/// `MAX_PER_CALL`): past it the user is asked ([`crate::projects::agent`]).
+pub const ITEMS_PER_CALL: Spec = Spec {
+    key: "projects.maxPerCall",
+    default: Some(50),
+    min: 1,
+    max: 500,
+    unit: "items",
+};
+
+/// The most items one chat's agent may make (v2's `MAX_PER_CHAT`): past it the user is asked.
+pub const ITEMS_PER_CHAT: Spec = Spec {
+    key: "projects.maxPerChat",
+    default: Some(200),
+    min: 10,
+    max: 2000,
+    unit: "items",
+};
+
+/// How many draft versions of an item are kept (v2's `MAX_VERSIONS`).
+pub const VERSIONS_KEPT: Spec = Spec {
+    key: "projects.versionsKept",
+    default: Some(30),
+    min: 5,
+    max: 500,
+    unit: "versions",
+};
+
+/// The most characters of an item's agent's first message (v2's `contextChars`): longer parts
+/// are cut from the middle ([`crate::projects::prompt`]).
+pub const CONTEXT_CHARS: Spec = Spec {
+    key: "projects.contextChars",
+    default: Some(12_000),
+    min: 1_000,
+    max: 200_000,
+    unit: "characters",
+};
+
 /// The one-value rows the hub applies (each checked against its registry row in the tests).
 #[cfg(test)]
-const ALL: [Spec; 6] = [
+const ALL: [Spec; 10] = [
     PARALLEL_PER_ACCOUNT,
     USAGE_INTERVAL,
     SLEEP_AFTER,
     SLEEP_CPU,
     DROP_MAX,
     CLOSE_FINISHED_CHATS,
+    ITEMS_PER_CALL,
+    ITEMS_PER_CHAT,
+    VERSIONS_KEPT,
+    CONTEXT_CHARS,
 ];
 
 /// What the hub needs from the limit registry: the current value of a key, or `None` when the
@@ -309,6 +351,23 @@ pub fn drop_max(src: &dyn LimitSource) -> Result<u64, LimitError> {
 /// `projects.closeFinishedChats`: whether a finished item's chat is closed on its own.
 pub fn close_finished_chats(src: &dyn LimitSource) -> Result<bool, LimitError> {
     Ok(read(src, CLOSE_FINISHED_CHATS)? == Some(1))
+}
+
+/// The projects' limits as `src` has them now ([`ITEMS_PER_CALL`], [`ITEMS_PER_CHAT`],
+/// [`VERSIONS_KEPT`], [`CONTEXT_CHARS`]), read each time one is used so a `limits.set` applies
+/// at once; a stored value out of range gives the default (the registry refuses one when set).
+pub fn projects(src: &dyn LimitSource) -> crate::projects::Limits {
+    let d = crate::projects::Limits::default();
+    let of = |s: Spec, default: usize| match read(src, s) {
+        Ok(Some(v)) => v as usize,
+        _ => default,
+    };
+    crate::projects::Limits {
+        per_call: of(ITEMS_PER_CALL, d.per_call),
+        per_chat: of(ITEMS_PER_CHAT, d.per_chat),
+        versions: of(VERSIONS_KEPT, d.versions),
+        context: of(CONTEXT_CHARS, d.context),
+    }
 }
 
 /// `accounts.quotaWarn`: the shares (percent) at which an account is warned, lowest first, each
