@@ -84,7 +84,9 @@
 //! background shell does. One containing "schedule-wakeup" calls ScheduleWakeup (delaySeconds
 //! 600, completed), a timer inside the agent. One containing "burn-cpu" keeps a core of its own
 //! process busy (no process under it, nothing said) until a file `cool` is in its folder, for at
-//! most 30 s.
+//! most 30 s. One containing "leave-server" starts itself with `--linger` as an MCP server
+//! would be, but in a process group of its own (on Unix), so stopping the stub's group leaves it
+//! running (its pid in `server.pid`, in a scratch folder only).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -720,6 +722,25 @@ fn main() {
                     );
                     // Reaped once it ends, so it does not stay under the stub as a zombie.
                     std::thread::spawn(move || child.wait());
+                }
+                if cue.contains("leave-server")
+                    && let Ok(me) = std::env::current_exe()
+                {
+                    let mut cmd = std::process::Command::new(me);
+                    cmd.arg("--linger")
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null());
+                    #[cfg(unix)]
+                    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+                    if let Ok(mut child) = cmd.spawn() {
+                        write_in_scratch(
+                            &here.to_string_lossy(),
+                            "server.pid",
+                            &child.id().to_string(),
+                        );
+                        std::thread::spawn(move || child.wait());
+                    }
                 }
                 if cue.contains("burn-cpu") {
                     let cool = here.join("cool");
