@@ -4556,6 +4556,9 @@ impl Handler for Hub {
                 "chats": self.chat_count(),
                 "clients": self.clients(),
                 "working": self.working_count(),
+                // The port of the HTTP MCP endpoint the hub gives agents now (null: none yet,
+                // or it is starting again; an agent that starts meanwhile gets its own stdio).
+                "mcpPort": self.mcp_port.get().and_then(|p| *p.borrow()),
             })),
             "hub.stop" => {
                 let if_idle = args.get("ifIdle").and_then(Value::as_bool) == Some(true);
