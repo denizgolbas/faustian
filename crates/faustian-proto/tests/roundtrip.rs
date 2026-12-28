@@ -229,6 +229,51 @@ fn limits_list_says_each_limit_with_its_parts() {
     );
 }
 
+/// `limits.set` and `limits.reset` (0zx3k0): the app's and the CLI's (`control`), not agents';
+/// a key with one of a value, values or a choice word; the answer is the row, as `limits.list`
+/// gives it.
+#[test]
+fn limits_set_and_reset_take_a_key_and_give_its_row() {
+    for name in ["limits.set", "limits.reset"] {
+        let m = op(name).unwrap();
+        assert_eq!(
+            (m.grant, m.since, m.agents),
+            ("control", "v3", false),
+            "{name}"
+        );
+    }
+    let ok = |args: serde_json::Value| check_args("limits.set", Some(&args));
+    assert_eq!(
+        ok(serde_json::json!({"key": "ui.fontSize", "value": 14})),
+        ""
+    );
+    assert_eq!(
+        ok(serde_json::json!({"key": "phone.outbox", "values": [1024, 14]})),
+        ""
+    );
+    assert_eq!(
+        ok(serde_json::json!({"key": "crash.send", "choice": "never"})),
+        ""
+    );
+    assert_ne!(ok(serde_json::json!({"value": 14})), "", "a key");
+    assert_ne!(
+        ok(serde_json::json!({"key": "ui.fontSize", "value": "big"})),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "limits.reset",
+            Some(&serde_json::json!({"key": "x", "value": 1}))
+        ),
+        ""
+    );
+    let row = serde_json::json!({"limit": {"key": "ui.fontSize", "class": "neutral",
+        "set": true, "parts": [{"unit": "pt", "default": 13, "min": 9, "max": 32, "value": 14}]}});
+    same::<LimitsSetData>(&row, "limits.set");
+    same::<LimitsResetData>(&row, "limits.reset");
+    assert_eq!(check_data("limits.set", Some(&row)), "");
+}
+
 /// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
 /// type and passes the check (the answer kept in faustiand's golden file, made by v2), a
 /// snapshot after writes with the seq that counts them; and the event that says when to read it

@@ -91,6 +91,173 @@ pub struct LimitsListDataLimits {
     pub list: Option<LimitsListDataLimitsList>,
 }
 
+/// `limits.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetArgs {
+    pub key: String,
+    /// A row of one value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+    /// A row of parts (in order) or a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<i64>>,
+    /// A choice's word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
+}
+
+/// `limits.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetData {
+    pub limit: LimitsSetDataLimit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsSetDataLimitClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsSetDataLimitClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsSetDataLimitClass::Neutral => "neutral",
+            LimitsSetDataLimitClass::Protective => "protective",
+            LimitsSetDataLimitClass::Security => "security",
+            LimitsSetDataLimitClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetDataLimitParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetDataLimitList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsSetDataLimit {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsSetDataLimitClass,
+    pub parts: Vec<LimitsSetDataLimitParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsSetDataLimitList>,
+}
+
+/// `limits.reset` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetArgs {
+    pub key: String,
+}
+
+/// `limits.reset` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetData {
+    pub limit: LimitsResetDataLimit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsResetDataLimitClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsResetDataLimitClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsResetDataLimitClass::Neutral => "neutral",
+            LimitsResetDataLimitClass::Protective => "protective",
+            LimitsResetDataLimitClass::Security => "security",
+            LimitsResetDataLimitClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetDataLimitParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetDataLimitList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsResetDataLimit {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsResetDataLimitClass,
+    pub parts: Vec<LimitsResetDataLimitParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsResetDataLimitList>,
+}
+
 /// `hub.status` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusArgs {
@@ -3941,6 +4108,51 @@ pub const OPS: &[OpInfo] = &[
         description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named. For the app and the CLI; agents read limits with MCP get_limits (g19yb1).",
         args: &[
             ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's row (NOT_FOUND when there is none)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "limits.set",
+        area: "hub",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
+        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
+            ArgInfo { name: "value", kind: "integer", required: false, cli: false, description: "A row of one value." },
+            ArgInfo { name: "values", kind: "array", required: false, cli: false, description: "A row of parts (in order) or a list." },
+            ArgInfo { name: "choice", kind: "string", required: false, cli: false, description: "A choice's word." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "limits.reset",
+        area: "hub",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
+        description: "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
         ],
         has_data: true,
     },
