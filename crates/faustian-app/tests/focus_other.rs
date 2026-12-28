@@ -399,7 +399,8 @@ fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
         } else {
             let t = d.last_seq()?;
             d.call("click", json!({"test_id": "app.label.title"}))?;
-            d.owner(t, "title")?
+            d.owner(t, "title")
+                .map_err(|e| format!("{e}; the keyboard's owners so far: {owners:?}"))?
         };
         let mut bar = Vec::new();
         let page = loop {
