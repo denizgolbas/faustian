@@ -16016,10 +16016,9 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        // The rail's place may not be drawn yet when the chat is (a slow start): it is waited
+        // for before the click.
+        go_to(&r, "review")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16206,10 +16205,9 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        // The rail's place may not be drawn yet when the chat is (a slow start): it is waited
+        // for before the click.
+        go_to(&r, "review")?;
         let page = "#root .ajan.rv.fa-rvpage";
         wait(
             &format!("{page} .rv-cen .aj-ph h1"),
