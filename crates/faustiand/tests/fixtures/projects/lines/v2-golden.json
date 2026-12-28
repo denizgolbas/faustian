@@ -431,12 +431,14 @@
       "p1ag00",
       "a1ag00",
       "s1ag00",
+      "f1ag00",
       "k3ag00"
     ],
     "text": [
       "---\nid: p1ag00\nparent: g0ag00\norder: \"n\"\ntitle: The planner's item\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nPlan the export.\n",
       "---\nid: a1ag00\nparent: p1ag00\norder: t\ntitle: An accepted part of the plan\nstatus: accepted\nflags: []\nowner: user\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nRead the old CSV.\n",
       "---\nid: s1ag00\nparent: p1ag00\norder: u\ntitle: A started part of the plan\nstatus: running\nflags: []\nowner: agent Starter\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nWrite the new CSV.\n",
+      "---\nid: f1ag00\nparent: p1ag00\norder: v\ntitle: A finished part of the plan\nstatus: done\nflags: []\nowner: agent Finisher\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 5\n---\nCheck the new CSV.\n",
       "---\nid: k3ag00\nparent: p1ag00\norder: x\ntitle: Kept by the user under the draft\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nKeep this.\n"
     ],
     "texts": [
@@ -607,11 +609,13 @@
     "file": [
       "a1ag00",
       "s1ag00",
+      "f1ag00",
       "k3ag00"
     ],
     "text": [
       "---\nid: a1ag00\nparent: p1ag00\norder: t\ntitle: An accepted part of the plan\nstatus: accepted\nflags: []\nowner: user\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nRead the old CSV.\n",
       "---\nid: s1ag00\nparent: p1ag00\norder: u\ntitle: A started part of the plan\nstatus: running\nflags: []\nowner: agent Starter\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nWrite the new CSV.\n",
+      "---\nid: f1ag00\nparent: p1ag00\norder: v\ntitle: A finished part of the plan\nstatus: done\nflags: []\nowner: agent Finisher\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 5\n---\nCheck the new CSV.\n",
       "---\nid: k3ag00\nparent: p1ag00\norder: x\ntitle: Kept by the user under the draft\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nKeep this.\n"
     ],
     "paths": [
