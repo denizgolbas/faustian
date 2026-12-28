@@ -68,6 +68,9 @@ pub struct Row {
     pub list_most: usize,
     /// A list's default.
     pub list_default: &'static [i64],
+    /// Plan/18 §2 "ajan için kapatılamaz": an agent may make it tighter, never looser, not even
+    /// on the owner's card; only the owner's own way (Ayarlar, the CLI) loosens it.
+    pub agent_tightens_only: bool,
 }
 
 const fn num(default: Option<i64>, min: i64, max: Option<i64>, unit: &'static str) -> Part {
@@ -108,6 +111,15 @@ const fn row(key: &'static str, class: Class, parts: &'static [Part]) -> Row {
         parts,
         list_most: 0,
         list_default: &[],
+        agent_tightens_only: false,
+    }
+}
+
+/// `r`, which an agent may only make tighter ([`Row::agent_tightens_only`]).
+const fn agent_tightens_only(r: Row) -> Row {
+    Row {
+        agent_tightens_only: true,
+        ..r
     }
 }
 
@@ -186,6 +198,7 @@ pub const ROWS: &[Row] = &[
         parts: &[num(None, 50, Some(99), "percent")],
         list_most: 4,
         list_default: &[80, 95],
+        agent_tightens_only: false,
     },
     row(
         "accounts.usageInterval",
@@ -408,13 +421,13 @@ pub const ROWS: &[Row] = &[
         &[num(Some(1_000), 100, Some(100_000), "lines")],
     ),
     row("docker.statsInterval", N, &[num(Some(2), 1, Some(60), "s")]),
-    row("docker.destroyNeedsApproval", G, &[ON]),
+    agent_tightens_only(row("docker.destroyNeedsApproval", G, &[ON])),
     row(
         "git.logLimit",
         N,
         &[num(Some(500), 50, Some(100_000), "commits")],
     ),
-    row("git.pushNeedsApproval", G, &[ON]),
+    agent_tightens_only(row("git.pushNeedsApproval", G, &[ON])),
     // Updates, crash reports, the hub, the CLI.
     row("updates.check", N, &[ON]),
     row("updates.channel", N, &[pick(1, &["stable", "beta"])]),
@@ -783,6 +796,27 @@ mod tests {
         }
         let keys: std::collections::HashSet<&str> = LOOSE.iter().map(|(k, _)| *k).collect();
         assert_eq!(keys.len(), LOOSE.len(), "one entry per key");
+    }
+
+    #[test]
+    fn only_the_two_rows_plan_18_keeps_from_agents_are_tightened_only() {
+        let only: Vec<&str> = ROWS
+            .iter()
+            .filter(|r| r.agent_tightens_only)
+            .map(|r| r.key)
+            .collect();
+        assert_eq!(
+            only,
+            ["docker.destroyNeedsApproval", "git.pushNeedsApproval"]
+        );
+        for key in only {
+            assert_eq!(row_of(key).unwrap().class, Class::Security, "{key}");
+            // Turning it on is tighter (an agent may); turning it off is not.
+            assert!(
+                tighter(key, &[0], &[1]) && !tighter(key, &[], &[0]),
+                "{key}"
+            );
+        }
     }
 
     #[test]
