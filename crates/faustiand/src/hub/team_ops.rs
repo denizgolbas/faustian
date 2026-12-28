@@ -1005,6 +1005,7 @@ impl Hub {
             "team.createItems" => self.team_items(&me, "items.create", args),
             "team.updateItems" => self.team_items(&me, "items.update", args),
             "team.limits" => self.team_limits(args),
+            "team.setLimit" => self.team_set_limit(&me, args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),

@@ -300,6 +300,155 @@
       }
     },
     {
+      "name": "limits.agentSet",
+      "grant": "control",
+      "tool": "set_limit",
+      "agents": true,
+      "agentGrant": "message",
+      "since": "v3",
+      "cli": {
+        "none": "an agent's own op, through its team tools (MCP set_limit); the user sets a limit with limits.set"
+      },
+      "description": "An agent's change of a limit of the registry (plan/18 §2), with limits.set's arguments, through the team socket only (MCP set_limit): a neutral limit at once; a protective or security one only after the user allows it on a card in the agent's own chat (no answer in 2 minutes: refused). Never an outside MCP client's: it has no chat of its own for the card.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "value": {
+            "type": "integer",
+            "description": "A row of one value."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 16,
+            "description": "A row of parts (in order) or a list."
+          },
+          "choice": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "A choice's word."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "protective",
+                  "security"
+                ],
+                "description": "plan/18 §2: who may loosen it (N, K, G)."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "integer",
+                      "description": "Absent: none, or no limit."
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "description": "Absent: no upper bound."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A choice's words; its value is the word's index."
+                    },
+                    "value": {
+                      "type": "integer",
+                      "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "min"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "set": {
+                "type": "boolean",
+                "description": "A value other than the default was set."
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "required": [
+                  "most",
+                  "default",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "description": "A row whose value is a list of one to most values of its one part."
+              }
+            },
+            "required": [
+              "key",
+              "class",
+              "parts",
+              "set"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "limits.history",
       "grant": "read",
       "agents": false,

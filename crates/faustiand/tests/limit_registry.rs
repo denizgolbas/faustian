@@ -81,8 +81,9 @@ async fn every_limit_is_listed_with_its_value_and_a_value_set_shows_at_once() {
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 
-/// An agent reads the limits with its chat's token through MCP get_limits (plan/18), reading
-/// only: no tool of an agent's changes one.
+/// An agent reads the limits with its chat's token through MCP get_limits (plan/18), and
+/// changes one only through set_limit (its own op, on the owner's card for a protective or
+/// security one): no other op of the registry is a tool, nor an agent's.
 #[test]
 fn an_agent_cannot_list_the_limits_with_its_chats_token() {
     let op = faustian_proto::op("limits.list").unwrap();
@@ -93,8 +94,16 @@ fn an_agent_cannot_list_the_limits_with_its_chats_token() {
         .iter()
         .filter(|o| o.name.starts_with("limits."))
     {
-        if o.name != "limits.list" {
-            assert!(o.tool.is_none(), "{} is a tool", o.name);
+        match o.name {
+            "limits.list" => {}
+            "limits.agentSet" => {
+                assert_eq!(o.tool, Some("set_limit"));
+                assert_eq!(faustiand::mcp::agent_refusal(o), None);
+            }
+            _ => {
+                assert!(o.tool.is_none(), "{} is a tool", o.name);
+                assert!(faustiand::mcp::agent_refusal(o).is_some(), "{}", o.name);
+            }
         }
     }
 }

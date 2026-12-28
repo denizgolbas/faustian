@@ -24,7 +24,8 @@
 //! [`MemLimits`] checks the value against its row, [`save`] keeps it in the data root
 //! (`limits.json`, [`load`] at the hub's start). Plan/18 §1: a value out of its range is
 //! refused with the range, never clipped; a change applies at once, without a restart. An
-//! agent only reads (MCP `get_limits`) until the owner's card comes. Every change is a line of
+//! agent reads them with MCP `get_limits` and changes one with `set_limit`, a protective or
+//! security one only on the owner's card. Every change is a line of
 //! the limit history ([`history`], kept in the same file): `limits.history` says them and
 //! `limits.undo` takes a line's limit back. The hub reads the values only through [`LimitSource`], as the island manager does
 //! (`fa-islands`' `limits`); the tests also set them through `test.limit` (not kept).
