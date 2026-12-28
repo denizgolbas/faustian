@@ -1311,7 +1311,7 @@ impl ReachChangedReach {
 }
 
 /// Event `term.list`.
-/// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
+/// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TermList {
     pub terms: Vec<TermInfo>,

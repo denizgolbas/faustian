@@ -7538,7 +7538,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's terminal panel (a tab's Rename); the CLI's term commands come with HUB-36"),
-        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe). A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
+        description: "Give a terminal's tab another name: title, without the spaces around it; an empty one gives back the name it was opened with (the program's by default). The name is in term.list from then on, so a window opened again has it, and term.rerun keeps it; the app's connections get term.list (events.subscribe) when the name changes, not for the same name again. A name with a line break or another control character is BAD_ARGS; an unknown terminal is NOT_FOUND.",
         args: &[
             ArgInfo { name: "term", kind: "string", required: true, cli: false, description: "The terminal, as term.open gave it." },
             ArgInfo { name: "title", kind: "string", required: true, cli: false, description: "The new name; empty for the one it was opened with." },
