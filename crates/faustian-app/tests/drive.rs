@@ -16018,8 +16018,10 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
-        go_to(&r, "review")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16115,8 +16117,10 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
         drawn(&r, "topla.py:1 — Türünü de yaz")?;
 
         // The review again; Esc on the page (no box being written in) leaves it for the chat.
-        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
-        go_to(&r, "review")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16204,8 +16208,10 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
-        go_to(&r, "review")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
         let page = "#root .ajan.rv.fa-rvpage";
         wait(
             &format!("{page} .rv-cen .aj-ph h1"),
@@ -16266,8 +16272,10 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         // does not answer. Then the review again.
         go_to(&r, "chat")?;
         drawn(&r, "echo: topla.py:1 — Türünü de yaz")?;
-        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
-        go_to(&r, "review")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
         let note = shell(&format!(
             "const n = document.querySelector('{page} .fa-rv-note'); return n ? n.textContent : null;"
