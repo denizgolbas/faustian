@@ -1,10 +1,10 @@
 //! An agent makes a work-item project (`create_project`, v2's `createForAgent`): only while the
 //! user lets agents make projects (`mayCreateProjects`, off until the app turns it on; the CLI
-//! never does), and only in its own folder, one inside it, or the folder of a chat it may reach
-//! (`crate::reach`; not that of one it may not), as `start_agent`'s rule has it; never the home
-//! itself, Faustian's own data, or a folder that is not there. What it makes
-//! names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent and its
-//! chat in the goal's log.
+//! never does), and only in its own folder, one inside it, or the folder of an open chat it may
+//! reach (`crate::reach`; not that of one it may not, nor of a closed one), as `start_agent`'s
+//! rule has it; never the home itself, Faustian's own data, or a folder that is not there. What
+//! it makes names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent
+//! and its chat in the goal's log.
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -269,6 +269,20 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     .await;
     assert!(refused(&echo, "project_create_outside"), "{echo}");
     assert!(!apart.join(".faustian").exists(), "a chat it may not reach");
+    // A chat of its team, closed: its folder is no longer open in Faustian.
+    let gone = home.join("gone");
+    let (g, _) = start(&app, &gone, "hello gone").await;
+    app.call_raw("chat.close", json!({"chat": g}))
+        .await
+        .unwrap();
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": gone.to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_outside"), "{echo}");
+    assert!(!gone.join(".faustian").exists(), "a closed chat's folder");
     let echo = create(&app, &a, json!({"folder": "~", "title": "No"})).await;
     assert!(refused(&echo, "project_create_home"), "{echo}");
     let echo = create(
