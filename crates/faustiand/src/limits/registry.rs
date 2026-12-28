@@ -532,4 +532,125 @@ mod tests {
             }
         }
     }
+
+    /// The limit history keeps a row's values ([`super::super::history`]): no row may hold the
+    /// content of a path, an account or a token. A part is a whole number by its type; this
+    /// keeps its unit a measure (a count, a size, a time, a rate, money, a share or a choice of
+    /// the registry's own words) and no key's words naming such a thing. A row that needs one is
+    /// not a limit: it is a setting of its own, never in this registry or its history.
+    #[test]
+    fn no_row_holds_a_path_an_account_or_a_token() {
+        const MEASURES: &[&str] = &[
+            // Counts.
+            "agents",
+            "cards",
+            "characters",
+            "commits",
+            "devices",
+            "files",
+            "islands",
+            "items",
+            "jobs",
+            "lines",
+            "messages",
+            "panes",
+            "steps",
+            "times",
+            "tokens",
+            "versions",
+            "windows",
+            "words",
+            "worktrees",
+            // Sizes, times, rates, money, shares, a port number, a choice.
+            "KB",
+            "MB",
+            "GB",
+            "pt",
+            "s",
+            "min",
+            "h",
+            "hour",
+            "days",
+            "fps",
+            "agents/h",
+            "messages/h",
+            "reads/min",
+            "requests/10 s",
+            "USD",
+            "percent",
+            "port",
+            "choice",
+        ];
+        const CONTENT: &[&str] = &[
+            "path",
+            "dir",
+            "directory",
+            "folder",
+            "home",
+            "account",
+            "email",
+            "mail",
+            "user",
+            "login",
+            "name",
+            "id",
+            "token",
+            "secret",
+            "password",
+            "credential",
+            "url",
+            "host",
+            "address",
+        ];
+        let words = |key: &str| -> Vec<String> {
+            let mut out = Vec::new();
+            for seg in key.split('.') {
+                let mut w = String::new();
+                for c in seg.chars() {
+                    if c.is_ascii_uppercase() && !w.is_empty() {
+                        out.push(std::mem::take(&mut w));
+                    }
+                    w.push(c.to_ascii_lowercase());
+                }
+                out.push(w);
+            }
+            out
+        };
+        let content_in = |r: &Row| -> Option<String> {
+            let w = words(r.key);
+            for (i, word) in w.iter().enumerate() {
+                // "…PerAccount" scopes a count; it holds no account.
+                let scope = i > 0 && w[i - 1] == "per";
+                if !scope && CONTENT.contains(&word.as_str()) {
+                    return Some(format!("{}: {word:?} names what it holds", r.key));
+                }
+            }
+            for p in r.parts {
+                if !MEASURES.contains(&p.unit) {
+                    return Some(format!("{}: unit {:?} is not a measure", r.key, p.unit));
+                }
+                for c in p.choices {
+                    if !c.chars().all(|c| c.is_ascii_lowercase()) || CONTENT.contains(c) {
+                        return Some(format!("{}: choice {c:?}", r.key));
+                    }
+                }
+            }
+            None
+        };
+        for r in ROWS {
+            assert_eq!(content_in(r), None);
+        }
+        // Such a row is caught: by its key's words, its unit or a choice.
+        const PATH: &[Part] = &[num(None, 0, None, "path")];
+        const RUN_AS: &[Part] = &[pick(0, &["owner", "account"])];
+        for (r, why) in [
+            (row("projects.defaultFolder", N, &[OFF]), "\"folder\""),
+            (row("accounts.githubToken", G, &[OFF]), "\"token\""),
+            (row("ui.theme", N, PATH), "unit \"path\""),
+            (row("jobs.runAs", K, RUN_AS), "choice"),
+        ] {
+            let got = content_in(&r).unwrap_or_default();
+            assert!(got.contains(why), "{}: {got:?}", r.key);
+        }
+    }
 }

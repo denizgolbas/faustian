@@ -179,6 +179,117 @@ pub struct LimitsSetDataLimit {
     pub list: Option<LimitsSetDataLimitList>,
 }
 
+/// `limits.history` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsHistoryArgs {
+    /// Only this limit's lines (NOT_FOUND when there is no such limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// `limits.history` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsHistoryData {
+    pub changes: Vec<LimitsHistoryDataChanges>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsHistoryDataChangesWho {
+    #[serde(rename = "owner")]
+    Owner,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsHistoryDataChangesWho {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsHistoryDataChangesWho::Owner => "owner",
+            LimitsHistoryDataChangesWho::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsHistoryDataChangesFrom {
+    #[serde(rename = "ui")]
+    Ui,
+    #[serde(rename = "window")]
+    Window,
+    #[serde(rename = "cli")]
+    Cli,
+    #[serde(rename = "client")]
+    Client,
+    #[serde(rename = "mcp")]
+    Mcp,
+    #[serde(rename = "runner")]
+    Runner,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsHistoryDataChangesFrom {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsHistoryDataChangesFrom::Ui => "ui",
+            LimitsHistoryDataChangesFrom::Window => "window",
+            LimitsHistoryDataChangesFrom::Cli => "cli",
+            LimitsHistoryDataChangesFrom::Client => "client",
+            LimitsHistoryDataChangesFrom::Mcp => "mcp",
+            LimitsHistoryDataChangesFrom::Runner => "runner",
+            LimitsHistoryDataChangesFrom::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsHistoryDataChangesApproval {
+    #[serde(rename = "owner")]
+    Owner,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsHistoryDataChangesApproval {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsHistoryDataChangesApproval::Owner => "owner",
+            LimitsHistoryDataChangesApproval::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsHistoryDataChanges {
+    /// The line's number: limits.undo's id.
+    pub id: u64,
+    /// When, in ms since 1970.
+    pub at: i64,
+    pub key: String,
+    /// Who changed it (an agent's change waits for the owner's card).
+    pub who: LimitsHistoryDataChangesWho,
+    /// From where: the connection's role.
+    pub from: LimitsHistoryDataChangesFrom,
+    /// How it was approved: owner, the owner changed it.
+    pub approval: LimitsHistoryDataChangesApproval,
+    /// The value before: its one value, its parts or its list in order (a choice: its index); empty, the default.
+    pub old: Vec<i64>,
+    /// The value after, as old.
+    pub new: Vec<i64>,
+    /// The line this one undid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<u64>,
+}
+
 /// `limits.reset` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LimitsResetArgs {
@@ -256,6 +367,85 @@ pub struct LimitsResetDataLimit {
     /// A row whose value is a list of one to most values of its one part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<LimitsResetDataLimitList>,
+}
+
+/// `limits.undo` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsUndoArgs {
+    pub id: u64,
+}
+
+/// `limits.undo` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsUndoData {
+    pub limit: LimitsUndoDataLimit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsUndoDataLimitClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsUndoDataLimitClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsUndoDataLimitClass::Neutral => "neutral",
+            LimitsUndoDataLimitClass::Protective => "protective",
+            LimitsUndoDataLimitClass::Security => "security",
+            LimitsUndoDataLimitClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsUndoDataLimitParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsUndoDataLimitList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsUndoDataLimit {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsUndoDataLimitClass,
+    pub parts: Vec<LimitsUndoDataLimitParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsUndoDataLimitList>,
 }
 
 /// `hub.status` arguments.
@@ -4126,12 +4316,33 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
-        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
             ArgInfo { name: "value", kind: "integer", required: false, cli: false, description: "A row of one value." },
             ArgInfo { name: "values", kind: "array", required: false, cli: false, description: "A row of parts (in order) or a list." },
             ArgInfo { name: "choice", kind: "string", required: false, cli: false, description: "A choice's word." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "limits.history",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit history comes with the limit registry's CLI (0zx3k0)"),
+        description: "The limit history (plan/18 §1): every change of a limit, oldest first, with who made it, from where, its old and new value and how it was approved; or the named limit's. Numbers and fixed words only: never a path, an account or a token.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's lines (NOT_FOUND when there is no such limit)." },
         ],
         has_data: true,
     },
@@ -4153,6 +4364,27 @@ pub const OPS: &[OpInfo] = &[
         description: "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "limits.undo",
+        area: "hub",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("undoing a line comes with the limit registry's CLI (0zx3k0)"),
+        description: "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is, and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
+        args: &[
+            ArgInfo { name: "id", kind: "integer", required: true, cli: false, description: "" },
         ],
         has_data: true,
     },

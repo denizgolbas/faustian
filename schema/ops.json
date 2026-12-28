@@ -291,7 +291,7 @@
       "cli": {
         "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
       },
-      "description": "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+      "description": "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
       "args": {
         "type": "object",
         "properties": {
@@ -432,6 +432,114 @@
     },
     {
       "area": "hub",
+      "name": "limits.history",
+      "grant": "read",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "faustian limit history comes with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "The limit history (plan/18 §1): every change of a limit, oldest first, with who made it, from where, its old and new value and how it was approved; or the named limit's. Numbers and fixed words only: never a path, an account or a token.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Only this limit's lines (NOT_FOUND when there is no such limit)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The line's number: limits.undo's id."
+                },
+                "at": {
+                  "type": "integer",
+                  "description": "When, in ms since 1970."
+                },
+                "key": {
+                  "type": "string"
+                },
+                "who": {
+                  "type": "string",
+                  "enum": [
+                    "owner"
+                  ],
+                  "description": "Who changed it (an agent's change waits for the owner's card)."
+                },
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "ui",
+                    "window",
+                    "cli",
+                    "client",
+                    "mcp",
+                    "runner"
+                  ],
+                  "description": "From where: the connection's role."
+                },
+                "approval": {
+                  "type": "string",
+                  "enum": [
+                    "owner"
+                  ],
+                  "description": "How it was approved: owner, the owner changed it."
+                },
+                "old": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The value before: its one value, its parts or its list in order (a choice: its index); empty, the default."
+                },
+                "new": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The value after, as old."
+                },
+                "undoes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The line this one undid."
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "key",
+                "who",
+                "from",
+                "approval",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "hub",
       "name": "limits.reset",
       "grant": "control",
       "agents": false,
@@ -450,6 +558,137 @@
         },
         "required": [
           "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "protective",
+                  "security"
+                ],
+                "description": "plan/18 §2: who may loosen it (N, K, G)."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "integer",
+                      "description": "Absent: none, or no limit."
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "description": "Absent: no upper bound."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A choice's words; its value is the word's index."
+                    },
+                    "value": {
+                      "type": "integer",
+                      "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "min"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "set": {
+                "type": "boolean",
+                "description": "A value other than the default was set."
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "required": [
+                  "most",
+                  "default",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "description": "A row whose value is a list of one to most values of its one part."
+              }
+            },
+            "required": [
+              "key",
+              "class",
+              "parts",
+              "set"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "hub",
+      "name": "limits.undo",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "undoing a line comes with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is, and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id"
         ],
         "additionalProperties": false
       },

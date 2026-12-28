@@ -275,6 +275,33 @@ fn limits_set_and_reset_take_a_key_and_give_its_row() {
     assert_eq!(check_data("limits.set", Some(&row)), "");
 }
 
+#[test]
+fn limits_history_says_each_change_and_undo_takes_its_id() {
+    let m = op("limits.history").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("read", "v3", false));
+    let m = op("limits.undo").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("control", "v3", false));
+    let lines = serde_json::json!({"changes": [
+        {"id": 1, "at": 1_800_000_000_000_u64, "key": "phone.outbox", "who": "owner",
+            "from": "cli", "approval": "owner", "old": [], "new": [1024, 14]},
+        {"id": 2, "at": 1_800_000_000_100_u64, "key": "phone.outbox", "who": "owner",
+            "from": "ui", "approval": "owner", "old": [1024, 14], "new": [], "undoes": 1}]});
+    same::<LimitsHistoryData>(&lines, "limits.history");
+    assert_eq!(check_data("limits.history", Some(&lines)), "");
+    let mut other = lines.clone();
+    other["changes"][0]["from"] = serde_json::json!("/a/folder");
+    assert_ne!(
+        check_data("limits.history", Some(&other)),
+        "",
+        "a fixed word"
+    );
+    assert_eq!(
+        check_args("limits.undo", Some(&serde_json::json!({"id": 1}))),
+        ""
+    );
+    assert_ne!(check_args("limits.undo", Some(&serde_json::json!({}))), "");
+}
+
 /// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
 /// type and passes the check (the answer kept in faustiand's golden file, made by v2), a
 /// snapshot after writes with the seq that counts them; and the event that says when to read it

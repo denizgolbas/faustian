@@ -23,10 +23,12 @@
 //! [`MemLimits`] checks the value against its row, [`save`] keeps it in the data root
 //! (`limits.json`, [`load`] at the hub's start). Plan/18 §1: a value out of its range is
 //! refused with the range, never clipped; a change applies at once, without a restart. An
-//! agent only reads (MCP `get_limits`) until the owner's card comes; the history is the item's
-//! next step. The hub reads the values only through [`LimitSource`], as the island manager does
+//! agent only reads (MCP `get_limits`) until the owner's card comes. Every change is a line of
+//! the limit history ([`history`], kept in the same file): `limits.history` says them and
+//! `limits.undo` takes a line's limit back. The hub reads the values only through [`LimitSource`], as the island manager does
 //! (`fa-islands`' `limits`); the tests also set them through `test.limit` (not kept).
 
+pub mod history;
 pub mod registry;
 
 use serde_json::{Value, json};
@@ -338,6 +340,8 @@ fn checked_list(s: Spec, values: Vec<i64>) -> Result<Vec<i64>, LimitError> {
 pub struct MemLimits {
     values: HashMap<String, i64>,
     lists: HashMap<String, Vec<i64>>,
+    /// The limit history, oldest first ([`history`]).
+    history: Vec<history::Change>,
 }
 
 impl MemLimits {
@@ -415,6 +419,40 @@ impl MemLimits {
         Ok(())
     }
 
+    /// `key`'s value as it is kept: its one value, its parts or its list in order; empty, the
+    /// default (nothing set).
+    pub fn kept(&self, key: &str) -> Vec<i64> {
+        match (self.values.get(key), self.lists.get(key)) {
+            (Some(v), _) => vec![*v],
+            (None, Some(list)) => list.clone(),
+            (None, None) => Vec::new(),
+        }
+    }
+
+    /// Sets `key` to what [`MemLimits::kept`] said, checked against its row as any set is.
+    pub fn put(&mut self, key: &str, values: Vec<i64>) -> Result<(), LimitError> {
+        let r = row(key)?;
+        match values.as_slice() {
+            [] => self.reset(key),
+            [v] if r.parts.len() == 1 && r.list_most == 0 => self.set(key, *v),
+            _ => self.set_list(key, values),
+        }
+    }
+
+    /// Adds `change` to the history as its next line (its `id` is given here); the line.
+    pub fn record(&mut self, mut change: history::Change) -> &history::Change {
+        change.id = self.history.last().map_or(1, |c| c.id + 1);
+        self.history.push(change);
+        self.history.last().unwrap()
+    }
+
+    /// The history, oldest first: all of it, or `key`'s lines.
+    pub fn history(&self, key: Option<&str>) -> impl Iterator<Item = &history::Change> {
+        self.history
+            .iter()
+            .filter(move |c| key.is_none_or(|k| c.key == k))
+    }
+
     /// Stores a value without the range check: how a hand-edited or older registry file looks
     /// to the reader (which must refuse it).
     pub fn set_unchecked(&mut self, key: &str, value: i64) {
@@ -448,6 +486,9 @@ fn read_file(root: &std::path::Path) -> Result<Option<MemLimits>, String> {
             .and_then(|a| a.iter().map(Value::as_i64).collect::<Option<Vec<_>>>())
             .ok_or_else(|| format!("{k}: not a list of whole numbers"))?;
         l.lists.insert(k.clone(), list);
+    }
+    for line in v["history"].as_array().into_iter().flatten() {
+        l.history.push(history::Change::read(line)?);
     }
     Ok(Some(l))
 }
@@ -484,7 +525,8 @@ pub fn save(root: &std::path::Path, limits: &MemLimits) -> Result<(), String> {
         .map(|(k, v)| (k.clone(), json!(v)))
         .collect();
     let body = serde_json::to_vec_pretty(
-        &json!({"v": 1, "values": sorted(&values), "lists": sorted(&lists)}),
+        &json!({"v": 1, "values": sorted(&values), "lists": sorted(&lists),
+            "history": limits.history.iter().map(history::Change::json).collect::<Vec<_>>()}),
     )
     .map_err(|e| e.to_string())?;
     crate::private_file::write_private(&root.join(FILE), &body).map_err(|e| e.to_string())
@@ -911,5 +953,51 @@ mod tests {
             std::fs::read_to_string(root.join(FILE)).unwrap(),
             "secret {"
         );
+    }
+
+    #[test]
+    fn every_change_is_a_line_of_the_history_kept_with_the_values() {
+        let line = |key: &'static str, old: Vec<i64>, new: Vec<i64>| history::Change {
+            id: 0,
+            at_ms: 1,
+            key,
+            who: "owner",
+            from: "cli",
+            approval: "owner",
+            old,
+            new,
+            undoes: None,
+        };
+        let mut l = MemLimits::default();
+        assert_eq!(l.kept(SLEEP_AFTER.key), Vec::<i64>::new(), "the default");
+        l.set(SLEEP_AFTER.key, 30).unwrap();
+        l.set_list("phone.outbox", vec![1024, 14]).unwrap();
+        l.set_list(QUOTA_WARN.key, vec![70]).unwrap();
+        assert_eq!(l.kept(SLEEP_AFTER.key), [30]);
+        assert_eq!(l.kept("phone.outbox"), [1024, 14]);
+        assert_eq!(l.kept(QUOTA_WARN.key), [70]);
+        // What `kept` said puts it back, checked as a set is.
+        let mut m = MemLimits::default();
+        for k in [SLEEP_AFTER.key, "phone.outbox", QUOTA_WARN.key] {
+            m.put(k, l.kept(k)).unwrap();
+        }
+        assert_eq!(m, l);
+        m.put(SLEEP_AFTER.key, vec![]).unwrap();
+        assert_eq!(m.get(SLEEP_AFTER.key), None);
+        assert!(m.put(SLEEP_AFTER.key, vec![5000]).is_err());
+        // Lines are numbered in order, read by key, and kept in the file with the values.
+        assert_eq!(l.record(line(SLEEP_AFTER.key, vec![], vec![30])).id, 1);
+        assert_eq!(l.record(line("phone.outbox", vec![], vec![1024, 14])).id, 2);
+        let ids: Vec<u64> = l.history(Some("phone.outbox")).map(|c| c.id).collect();
+        assert_eq!(ids, [2]);
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), &l).unwrap();
+        assert_eq!(load(dir.path()), (l.clone(), None));
+        // A line the hub could not have written: the file is unreadable, and left alone.
+        let body = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+        std::fs::write(dir.path().join(FILE), body.replace("\"cli\"", "\"/x\"")).unwrap();
+        let (none, why) = load(dir.path());
+        assert_eq!(none, MemLimits::default());
+        assert!(why.unwrap().contains("from"));
     }
 }
