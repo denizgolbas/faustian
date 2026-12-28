@@ -3487,3 +3487,59 @@ async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
     );
     stop(c, &root).await;
 }
+
+/// The hub started again: the chat of an item it started before is closed once the item is
+/// finished, as v2's window closes it after a reload. The hub's bindings went with it; the
+/// item's runtime names the chat, and the hub takes it up from there.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let connect = || async {
+        HubClient::connect(ui(opts(&root, &base.join("home"))))
+            .await
+            .unwrap()
+    };
+    let folders = json!({"folders": [repo.to_string_lossy()]});
+    let c = connect().await;
+    c.call_raw("project.list", folders.clone()).await.unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: You are working on item 3.2").await;
+    drop(chat_events);
+    stop(c, &root).await;
+
+    // A new hub: the chat is back, open; the item is finished, and its chat is closed.
+    let c = connect().await;
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", folders).await.unwrap();
+    assert!(open_chats(&c).await.contains(&a), "the chat came back");
+    settled(&mut events).await;
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    until_closed(&c, &a).await;
+    let runtime: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    let row = runtime["items"]["m0n1p2"]["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chat"] == json!(a))
+        .unwrap()
+        .clone();
+    assert!(row["closed"].is_u64(), "{row}");
+    stop(c, &root).await;
+}
