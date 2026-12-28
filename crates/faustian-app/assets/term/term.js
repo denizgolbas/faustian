@@ -460,9 +460,11 @@
   const term = new window.Terminal({
     allowProposedApi: false,
     cursorBlink: true,
+    // v2's terminal (VS Code's "line" cursor and 1.25 line height).
+    cursorStyle: "bar",
     fontFamily: 'ui-monospace, "SF Mono", Menlo, "Cascadia Mono", "DejaVu Sans Mono", monospace',
     fontSize: 12,
-    lineHeight: 1.2,
+    lineHeight: 1.25,
     scrollback: 5000,
     // Option types the layout's third-level characters (@, €, …): no Meta from it.
     macOptionIsMeta: false,
