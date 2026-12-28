@@ -7579,6 +7579,103 @@ fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> boo
     })
 }
 
+/// Görünüm's "Yazı boyutu" (design/: a slider from 12 to 18 px, "13 px · varsayılan 13"): the
+/// size let go on the slider is the limit registry's `ui.fontSize`, kept by the hub, and the
+/// settings show it again after the app was quit and started again. A picture goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`settings-font-size.png`).
+#[test]
+fn the_text_size_set_in_the_settings_is_kept_and_comes_back_after_a_reopen() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let slider = "#root .fa-sx .fa-sx-font input[type=range]";
+    let now = "#root .fa-sx .fa-sx-font .fa-sx-now";
+    let open = |r: &Run| -> Result<(), String> {
+        r.event("hub_ready", 0)?;
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        let section = "#root .fa-sx .fa-sx-nav [data-k=\"section:appearance\"]";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": section, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": section}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{slider}:not(:disabled)"), "timeout_ms": 20000}),
+        )
+        .map(drop)
+    };
+    let first = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        open(&first)?;
+        let shown = first.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const i = document.querySelector('{slider}'); \
+                return [i.min, i.max, i.value, document.querySelector('{now}').textContent, \
+                document.querySelector('#root .fa-sx .fa-sx-font .nm').textContent];")}),
+        )?;
+        assert_eq!(
+            shown,
+            json!(["12", "18", "13", "13 px · varsayılan 13", "Yazı boyutu"])
+        );
+        // Let go at 16: said at once, kept by the hub.
+        first.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const i = document.querySelector('{slider}'); \
+                i.value = '16'; i.dispatchEvent(new Event('input', {{bubbles: true}})); \
+                i.dispatchEvent(new Event('change', {{bubbles: true}})); return true;")}),
+        )?;
+        first
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{slider}:not(:disabled)"),
+                    "until": format!("return document.querySelector('{now}').textContent === '16 px · varsayılan 13' \
+                        && document.querySelector('{slider}').value === '16' || null;"),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("16 not said: {e}"))?;
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            first.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-font-size.png")}),
+            )?;
+        }
+        let hub = s.client(&rt);
+        let kept = rt
+            .block_on(hub.call_raw("limits.list", json!({"key": "ui.fontSize"})))
+            .map_err(|e| format!("limits.list: {e}"))?;
+        assert_eq!(kept["limits"][0]["parts"][0]["value"], 16, "{kept}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    first.end(steps, "quit");
+
+    let again = Run::start(&s, &drv);
+    let steps = (|| {
+        open(&again)?;
+        let shown = again.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return [document.querySelector('{slider}').value, \
+                document.querySelector('{now}').textContent];")}),
+        )?;
+        assert_eq!(
+            shown,
+            json!(["16", "16 px · varsayılan 13"]),
+            "not back after a reopen"
+        );
+        Ok(())
+    })();
+    again.end(steps, "quit");
+}
+
 /// The half-written message outlives the app: the page hands it to the app, which keeps it on
 /// disk, so an app ended outright (as a crash would) and started again has it back in the
 /// chat's message box.

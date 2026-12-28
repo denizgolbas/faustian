@@ -1,5 +1,7 @@
 // The settings (design/app/screens/ayarlar.js) beside the rail, opened with the window's ⌘, and
-// its "Ayarlar…" (the page's `route: "settings"`). The nav has two sections. "Ajanlar ve
+// its "Ayarlar…" (the page's `route: "settings"`). The nav has three sections. "Görünüm"
+// (design/'s first): "Yazı boyutu", a slider from 12 to 18 px (`fontSizeSet {px}`, the limit
+// registry's ui.fontSize; the pane's `fontSize`), the whole app drawn at it. "Ajanlar ve
 // hesaplar": in it, "Hesap başına varsayılan model": the model each account's new chats start on
 // (`accountModel {id, model}`, the card's `defaultModel` through `accounts.update`). And
 // "Ajanlar arası erişim": the hub's reach setting
@@ -51,6 +53,8 @@
         mayCreateHelp: 'Yalnız var olan bir klasörde: kendi klasöründe, onun içindeki bir klasörde ya da ulaşabildiği bir sohbetin klasöründe',
         on: 'Açık', off: 'Kapalı',
         projects: 'Projeler', closeFinished: 'Biten maddenin sohbeti kapansın',
+        appearance: 'Görünüm', fontSize: 'Yazı boyutu', fontSizeHelp: 'Düzen yazıyla birlikte büyür.',
+        fontSizeNow: (px) => `${px} px · varsayılan 13`,
         closeFinishedHelp: 'Madde incelemeye ya da bitti durumuna geçince, son turu bitmiş ve senden bir şey beklemeyen sohbeti kapanır; konuşma saklanır. Senin kendi sohbetlerin hiç kapanmaz.',
         mcp: 'MCP istemcileri',
         mcpHelp: "Faustian'ın dışındaki MCP istemcileri (Claude Desktop, terminaldeki Claude Code, Codex, Cursor) buradan bağlanır; her biri yalnız ona verdiklerini yapar.",
@@ -101,6 +105,8 @@
         mayCreateHelp: 'Only in a folder that exists: their own, one inside it, or the folder of a chat they may reach',
         on: 'On', off: 'Off',
         projects: 'Projects', closeFinished: "Close a finished item's chat",
+        appearance: 'Appearance', fontSize: 'Text size', fontSizeHelp: 'Layout grows with the text.',
+        fontSizeNow: (px) => `${px} px · default 13`,
         closeFinishedHelp: 'When an item goes to review or done, its chat closes once its last turn has ended and nothing waits for you; the conversation is kept. Your own chats never close.',
         mcp: 'MCP clients',
         mcpHelp: 'MCP clients outside Faustian (Claude Desktop, Claude Code in a terminal, Codex, Cursor) connect here; each does only what you give it.',
@@ -130,6 +136,8 @@
   const ICONS = {
     spark: [['path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }]],
     plug: [['path', { d: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' }]],
+    // Lucide's sliders-horizontal (ISC), design/'s Görünüm.
+    sliders: [['path', { d: 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3' }]],
   };
   const icon = (name, size) => {
     const s = svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
@@ -543,6 +551,66 @@
     return inner;
   }
 
+  /** Görünüm: "Yazı boyutu", design/'s slider from 12 to 18 px with its ticks and the size now
+   *  ("13 px · varsayılan 13"); the size goes to the pane when the slider is let go (each step
+   *  while dragging only says it), one change at a time; a refused change said under it. */
+  function appearanceSection(v, post) {
+    const inner = el('div', 'fa-sx-in');
+    const head = el('div', 'fa-sx-h');
+    head.append(el('h2', null, W.appearance));
+    inner.append(head);
+    const set = el('div', 'fa-sx-set fa-sx-font');
+    set.setAttribute('role', 'group');
+    set.setAttribute('aria-label', W.fontSize);
+    set.append(el('span', 'nm', W.fontSize), el('span', 'hl', W.fontSizeHelp));
+    const busy = v.busy && Number.isInteger(v.busy.fontSize) ? v.busy.fontSize : null;
+    const had = Number.isInteger(v.fontSize) ? v.fontSize : null;
+    if (had === null && busy === null) {
+      set.append(el('p', 'quiet', W.reading));
+      inner.append(set);
+      return inner;
+    }
+    const px = busy !== null ? busy : had;
+    const row = el('div', 'fa-sx-row');
+    const range = el('div', 'fa-sx-range');
+    const input = el('input');
+    input.type = 'range';
+    input.min = '12';
+    input.max = '18';
+    input.step = '1';
+    input.value = String(px);
+    input.dataset.k = 'fontSize';
+    input.setAttribute('aria-label', W.fontSize);
+    input.setAttribute('aria-valuetext', `${px} px`);
+    input.disabled = !!v.busy;
+    const ticks = el('div', 'fa-sx-ticks');
+    ticks.setAttribute('aria-hidden', 'true');
+    for (let n = 12; n <= 18; n += 1) { ticks.append(el('span', null, String(n))); }
+    range.append(input, ticks);
+    const now = el('span', 'fa-sx-now', W.fontSizeNow(px));
+    // The track is filled up to the knob (design/'s slider).
+    const fill = () => input.style.setProperty('--fill', `${((Number(input.value) - 12) / 6) * 100}%`);
+    fill();
+    input.addEventListener('input', () => {
+      fill();
+      now.textContent = W.fontSizeNow(input.value);
+      input.setAttribute('aria-valuetext', `${input.value} px`);
+    });
+    input.addEventListener('change', () => {
+      const to = Number(input.value);
+      if (Number.isInteger(to) && to !== px) { sent = 'fontSize'; post({ op: 'fontSizeSet', px: to }); }
+    });
+    row.append(range, now);
+    set.append(row);
+    if (v.note && v.note.fontSize) {
+      const p = el('p', 'fa-sx-err', W.notSaved(v.note.error));
+      p.setAttribute('role', 'alert');
+      set.append(p);
+    }
+    inner.append(set);
+    return inner;
+  }
+
   /** The settings: the nav with its sections, then the one shown. */
   function screen(view, post) {
     const v = view || {};
@@ -555,7 +623,7 @@
     const nav = el('nav', 'fa-sx-nav');
     nav.setAttribute('aria-label', W.sections);
     let here = null;
-    for (const [id, ic, name] of [['agents', 'spark', W.agents], ['mcp', 'plug', W.mcp]]) {
+    for (const [id, ic, name] of [['appearance', 'sliders', W.appearance], ['agents', 'spark', W.agents], ['mcp', 'plug', W.mcp]]) {
       const b = el('button', 'fa-sx-sect');
       b.type = 'button';
       b.dataset.k = `section:${id}`;
@@ -566,8 +634,8 @@
     }
     const main = el('section', 'fa-sx-main');
     main.setAttribute('aria-label', W.content);
-    if (section === 'mcp') {
-      main.append(clientsSection(v, post));
+    if (section === 'mcp' || section === 'appearance') {
+      main.append(section === 'mcp' ? clientsSection(v, post) : appearanceSection(v, post));
       body.append(nav, main);
       root.append(bar, body);
       if (had) { setTimeout(() => { const back = root.querySelector(`[data-k="${CSS.escape(had)}"]`); const to = back && !back.disabled ? back : here; if (root.isConnected && to) { to.focus(); } }, 0); }

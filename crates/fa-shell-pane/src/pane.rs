@@ -30,6 +30,8 @@ const PICKED_MAX: usize = 8;
 /// The limit registry's key of "Biten maddenin sohbeti kapansın" (v2's
 /// `faustian.projects.closeFinishedChats`).
 const CLOSE_FINISHED: &str = "projects.closeFinishedChats";
+/// The limit registry's "Yazı boyutu" (px; design/'s `faustian ui font-size`).
+const FONT_SIZE: &str = "ui.fontSize";
 
 pub const BUSY: &str = "Başka bir ajan başlıyor; biraz sonra yeniden dene.";
 
@@ -240,6 +242,10 @@ enum Waiting {
     CloseFinished,
     /// `limits.set` of it from the settings.
     CloseFinishedSet,
+    /// `limits.list {key: "ui.fontSize"}`: at the start and when the settings open.
+    FontSize,
+    /// `limits.set` of it from the settings.
+    FontSizeSet,
     /// `reach.set` from the settings.
     ReachSet,
     /// `reach.unlink` of this pair from the settings.
@@ -536,6 +542,12 @@ impl ShellPane {
                 tag: None,
             }),
             accounts,
+            // "Yazı boyutu": every page is drawn at it from the start.
+            self.call(
+                "limits.list",
+                json!({ "key": FONT_SIZE }),
+                Waiting::FontSize,
+            ),
         ]
     }
 
@@ -972,6 +984,7 @@ impl ShellPane {
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
             out.extend(self.read_close_finished());
+            out.extend(self.read_font_size());
             out.extend(self.read_accounts_again());
             out.extend(self.read_clients());
         }
@@ -1181,6 +1194,20 @@ impl ShellPane {
         }
         let args = json!({ "key": CLOSE_FINISHED });
         Some(self.call("limits.list", args, Waiting::CloseFinished))
+    }
+
+    /// `limits.list` of "Yazı boyutu" (another window or the CLI may have set it), unless one is
+    /// already out.
+    fn read_font_size(&mut self) -> Option<Out> {
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::FontSize | Waiting::FontSizeSet))
+        {
+            return None;
+        }
+        let args = json!({ "key": FONT_SIZE });
+        Some(self.call("limits.list", args, Waiting::FontSize))
     }
 
     /// `reach.get` for the settings, unless one is already out (its answer is the newest).
@@ -1699,6 +1726,23 @@ impl ShellPane {
                     "limits.set",
                     json!({ "key": CLOSE_FINISHED, "choice": choice }),
                     Waiting::CloseFinishedSet,
+                ));
+                out
+            }
+            // "Yazı boyutu": one change at a time, as the other settings; the pages follow it
+            // once the hub kept it.
+            Ask::FontSize(px) => {
+                let settings = &mut self.shell.settings;
+                if settings.busy.is_some() || settings.font_size == Some(px) {
+                    return vec![];
+                }
+                settings.busy = Some(json!({ "fontSize": px }));
+                settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "limits.set",
+                    json!({ "key": FONT_SIZE, "value": px }),
+                    Waiting::FontSizeSet,
                 ));
                 out
             }
@@ -2691,6 +2735,32 @@ impl ShellPane {
                         if let Some(now) = state::close_finished_of(&v["limit"]) {
                             settings.close_finished = Some(now);
                         }
+                        self.state().into_iter().collect()
+                    }
+                    // "Yazı boyutu" as the hub keeps it, read or just set; a hub that could not
+                    // say leaves the pages at the size they are; a refused change says why under
+                    // the slider.
+                    (Waiting::FontSize, Ok(v)) => {
+                        let now = state::font_size_of(&v["limits"][0]);
+                        if now.is_none() || now == self.shell.settings.font_size {
+                            return vec![];
+                        }
+                        self.shell.settings.font_size = now;
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::FontSize, Err(_)) => vec![],
+                    (Waiting::FontSizeSet, Ok(v)) => {
+                        let settings = &mut self.shell.settings;
+                        settings.busy = None;
+                        if let Some(now) = state::font_size_of(&v["limit"]) {
+                            settings.font_size = Some(now);
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::FontSizeSet, Err(e)) => {
+                        self.shell.settings.busy = None;
+                        let note = json!({ "error": e, "fontSize": true });
+                        self.shell.settings.note = Some(note);
                         self.state().into_iter().collect()
                     }
                     (Waiting::CloseFinishedSet, Err(e)) => {
