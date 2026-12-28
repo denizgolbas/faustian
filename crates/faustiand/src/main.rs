@@ -23,10 +23,18 @@ fn usage(e: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    // Run by a team chat's agent, with only what its environment gives (no data root needed).
+    // Run by a team chat's agent, with only what its environment gives (no data root needed),
+    // or by an MCP client outside Faustian (`--home DIR`: its data root, else the usual one).
     let serve = args.get(1).map(String::as_str) == Some("serve");
     if args.first().map(String::as_str) == Some("mcp") && !serve {
-        return ExitCode::from(faustiand::mcp::run() as u8);
+        let home = match args.iter().position(|a| a == "--home") {
+            Some(i) => match args.get(i + 1) {
+                Some(h) => Some(h.as_str()),
+                None => return usage("--home needs a folder"),
+            },
+            None => None,
+        };
+        return ExitCode::from(faustiand::mcp::run(home) as u8);
     }
     // --home DIR, anywhere.
     let mut home = None;

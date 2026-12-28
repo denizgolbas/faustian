@@ -38,6 +38,7 @@ regex = "1"
 # The op table read op by op, a chat's MCP server keeping only its tools' (mcp.rs).
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.11"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
 notify = "8"
 # An item's branch name, folded to ASCII as v2 folds it (projects/git.rs).
