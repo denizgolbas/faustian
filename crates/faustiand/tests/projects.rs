@@ -225,7 +225,18 @@ fn golden_text(file: &Path, keys: &[&str], fresh: &[(String, String)]) -> String
             },
         )
         .collect();
-    hide_ids(text.join("\n"), fresh)
+    hide_quoted_ids(text.join("\n"), fresh)
+}
+
+/// [`hide_ids`] for an item file's text: a fresh id YAML would read as a number (`12e345`,
+/// `0x1a2b`: digits and `e`, or `0x` first; v2's ids may be such) is written in quotes, by v2
+/// as by v3 (`needsQuotes`), so its quoted form is named too: the golden file was made by a run
+/// whose id needed none.
+fn hide_quoted_ids(text: String, fresh: &[(String, String)]) -> String {
+    let text = fresh
+        .iter()
+        .fold(text, |t, (id, name)| t.replace(&format!("\"{id}\""), name));
+    hide_ids(text, fresh)
 }
 
 /// A path the golden file names, each fresh id's name back as the id it stands for.
@@ -541,6 +552,29 @@ async fn answers_as_v2(set: &Path, cases: usize) {
     }
     stop(c, &root).await;
     assert!(wrong.is_empty(), "differs from v2:\n{}", wrong.join("\n"));
+}
+
+/// An item file whose fresh id needs quotes (a random id may read as a number: `12e345`) is
+/// named as the golden file names it, so the golden cases do not fail now and then on such an
+/// id (an_agent_makes_and_changes_items_as_v2_lets_it, seen once in a full run).
+#[test]
+fn a_fresh_id_written_in_quotes_is_named_as_the_golden_file_names_it() {
+    let dir = scratch();
+    let file = dir.path().join("12e345.md");
+    std::fs::write(
+        &file,
+        "---\nid: \"12e345\"\nparent: hjk2m3\nblockedBy: [\"0x7a9b\", hjk2m3]\nupdated: x\n---\n",
+    )
+    .unwrap();
+    let fresh = [
+        ("hjk2m3".to_string(), "@ID4@".to_string()),
+        ("12e345".to_string(), "@ID5@".to_string()),
+        ("0x7a9b".to_string(), "@ID6@".to_string()),
+    ];
+    assert_eq!(
+        golden_text(&file, &["updated"], &fresh),
+        "---\nid: @ID5@\nparent: @ID4@\nblockedBy: [@ID6@, @ID4@]\nupdated: @NOW@\n---\n"
+    );
 }
 
 /// Reading changes nothing on disk: not the item files, and not the runtime files v2 writes.

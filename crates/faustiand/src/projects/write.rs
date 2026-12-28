@@ -114,17 +114,52 @@ fn needs_quotes(s: &str) -> bool {
     {
         return true;
     }
-    // Anything a number reader would take.
+    // Anything a number reader would take, as v2 tells it.
     let unsigned = s.strip_prefix(['-', '+']).unwrap_or(s);
-    let numeric = !unsigned.is_empty()
-        && unsigned
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '_' | '.' | 'e' | 'E' | '+' | '-'))
-        && unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.');
-    numeric
+    number_like(s)
         || lower.starts_with("0x")
         || lower.starts_with("0o")
         || matches!(unsigned.to_ascii_lowercase().as_str(), ".inf" | ".nan")
+}
+
+/// v2's number test, `/^[-+]?(\d[\d_]*)?(\.\d+)?([eE][-+]?\d+)?$/`: a sign, digits (with `_`
+/// after the first), a fraction, an exponent, each optional, in that order. So `12e345` and
+/// `e12345` are numbers and `12345e`, `1e2e34` or `2026-12-28` are not (written plain).
+fn number_like(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
+    let mut i = 0;
+    if matches!(b.first(), Some(b'+' | b'-')) {
+        i += 1;
+    }
+    if digit(i) {
+        i += 1;
+        while digit(i) || b.get(i) == Some(&b'_') {
+            i += 1;
+        }
+    }
+    if b.get(i) == Some(&b'.') {
+        if !digit(i + 1) {
+            return false;
+        }
+        i += 1;
+        while digit(i) {
+            i += 1;
+        }
+    }
+    if matches!(b.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(b.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        if !digit(i) {
+            return false;
+        }
+        while digit(i) {
+            i += 1;
+        }
+    }
+    i == b.len()
 }
 
 /// A value as v2 writes it in front matter: a list as `[a, b]`, each part a string.
@@ -574,6 +609,43 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A string that reads as a number is quoted exactly where v2's `needsQuotes` quotes it (its
+    /// answers, from v2's frontmatter.js): a random id may be one (`12e345`, `e12345`), and a
+    /// date or version is not (`2026-12-28`, `1.2.3`).
+    #[test]
+    fn a_number_like_string_is_quoted_where_v2_quotes_it() {
+        let v2 = [
+            ("12e345", true),
+            ("0x7a9b", true),
+            ("e12345", true),
+            ("12345e", false),
+            ("1e2e34", false),
+            ("12ee34", false),
+            ("1.2.3", false),
+            ("1-2", false),
+            ("2026-12-28", false),
+            ("+", true),
+            ("1_000", true),
+            ("1.5", true),
+            ("1.5e-3", true),
+            (".5", true),
+            ("-1e+5", true),
+            ("1e", false),
+            ("e", false),
+            ("hjk2m3", false),
+            ("1234ab", false),
+            ("0o17", true),
+            ("+.inf", true),
+            ("1__2", true),
+            ("_12", false),
+        ];
+        let wrong: Vec<_> = v2
+            .iter()
+            .filter(|(s, quoted)| needs_quotes(s) != *quoted)
+            .collect();
+        assert!(wrong.is_empty(), "not as v2 quotes them: {wrong:?}");
+    }
 
     /// v2's writer: a list as `[a, b]`, quoted where YAML needs it; a line taken out where v2
     /// leaves it out (no value, an empty list but `flags`'s); a new field that is not one of
