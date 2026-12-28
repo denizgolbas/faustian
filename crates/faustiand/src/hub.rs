@@ -5961,7 +5961,8 @@ mod tests {
             [("XDG_DATA_HOME".to_string(), d.clone())],
             "no mise here"
         );
-        let mise = home.path().join(".local/share/mise");
+        // Built part by part, as the hub builds it: on Windows the parts join with a backslash.
+        let mise = home.path().join(".local").join("share").join("mise");
         std::fs::create_dir_all(&mise).unwrap();
         assert_eq!(
             env("deepseek", &none),

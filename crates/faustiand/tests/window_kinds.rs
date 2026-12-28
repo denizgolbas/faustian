@@ -8,6 +8,8 @@
 //! The table below is the list. Its test checks it against this hub: every op it names is
 //! served (not `UNKNOWN_OP`), every tool is the team server's, and what is still to come is
 //! not served yet. When one of those lands, the test fails until its row moves to `Op`.
+//!
+//! A row still to come names its item on the board in its comment ("maddesi yok": none yet).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -87,15 +89,16 @@ const KINDS: &[(&str, &[Via])] = &[
     ("accounts", &[Op("accounts.list"), Tool("list_accounts")]),
     // The folders to start an agent in.
     ("folders", &[Op("places.list")]),
-    // A chat's files and one of them, read only.
+    // A chat's files and one of them, read only. Item: maddesi yok.
     ("previews", &[Later("file.list")]),
     ("file", &[Later("file.read")]),
     ("projects", &[Op("project.list"), Tool("list_projects")]),
-    // Erasing or deleting a device, which only the user may allow.
+    // Erasing or deleting a device, which only the user may allow. Item: va2qqd.
     (
         "confirmDevice",
         &[Later("device.erase"), Later("device.delete")],
     ),
+    // Item: va2qqd (its services), zzkypd (more of them).
     ("docker", &[Later("docker.")]),
     ("transcript", &[Op("chat.read"), Tool("read_chat")]),
     // A work item's chat, opened or taken up again, and what is delivered into it.
@@ -122,8 +125,10 @@ const KINDS: &[(&str, &[Via])] = &[
     ("decide", &[Op("permission.answer")]),
     ("startAgent", &[Tool("start_agent"), Op("agent.start")]),
     ("setOption", &[Tool("set_chat_option"), Op("chat.option")]),
+    // The user's terminal brings a chat to the front. Item: maddesi yok.
     ("reveal", &[Later("chat.reveal")]),
     ("close", &[Op("chat.close")]),
+    // Item: dvvkc0.
     (
         "moreItems",
         &[Missing(
@@ -132,9 +137,13 @@ const KINDS: &[(&str, &[Via])] = &[
     ),
     // The user's terminal: automatic approval and a chat's setting.
     ("control", &[Op("chat.autoApprove"), Op("chat.option")]),
+    // An agent's own web pages. Item: n7aczp.
     ("browser", &[Later("browser.")]),
+    // Another computer's accounts and a chat folder's files there. Items: 2fv6gv (machine.*);
+    // file.list maddesi yok.
     ("machineAccounts", &[Later("machine.")]),
     ("fileList", &[Later("file.list")]),
+    // Item: m9wvsn.
     (
         "machineMark",
         &[Missing(
@@ -154,22 +163,20 @@ const POST: &[(&str, &[Via])] = &[
     ("autoApprove", &[Op("chat.autoApprove")]),
     ("signin", &[Op("accounts.signIn")]),
     ("link", &[Op("reach.set")]),
+    // Item: 9m2nc5 (MCP refresh).
     (
         "mcpRefresh",
         &[Missing("the chat's agent reads its MCP servers again")],
     ),
     ("restart", &[Op("chat.restart")]),
+    // Item: m9wvsn. Words only from what the agent says, else "bilinmiyor" (the limits rule).
     (
         "balanceFree",
-        &[Missing(
-            "a zero balance: go on with the free model (deferred, j7br22)",
-        )],
+        &[Missing("a zero balance: go on with the free model")],
     ),
     (
         "balanceOther",
-        &[Missing(
-            "a zero balance: go on with another account (deferred, j7br22)",
-        )],
+        &[Missing("a zero balance: go on with another account")],
     ),
 ];
 
