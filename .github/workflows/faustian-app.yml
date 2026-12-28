@@ -103,13 +103,24 @@ jobs:
           cargo build --locked -p fa-island-host --features smoke
       - name: the window, for real (island host, shell, a chat; one run must fail)
         run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      # fifty_agents… measures a row's change against a 16.7 ms limit: run beside the other
+      # scenarios it measured the runner's load (19-59 ms the same day), while alone it passes
+      # (ci-pr-full's nextest gives it the machine, `.config/nextest.toml`). Here too it runs
+      # after them, alone; the limit and the test are the same.
       - name: the driver's scenarios (tests/drive.rs, tests/tour.rs)
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: |
           mkdir -p out
           dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
             cargo test --locked -p faustian-app --all-features --test drive --test tour --test focus_other --no-fail-fast \
-            -- --nocapture 2>&1 | tee out/driver.txt
+            -- --nocapture --skip fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once 2>&1 | tee out/driver.txt
+      - name: fifty agents in the rail, alone (tests/drive.rs)
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          mkdir -p out
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" \
+            cargo test --locked -p faustian-app --all-features --test drive \
+            -- --nocapture --exact fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once 2>&1 | tee out/driver-fifty.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
