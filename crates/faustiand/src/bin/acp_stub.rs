@@ -2,7 +2,7 @@
 //! `FAUSTIAN_TEST_ACP`; never used otherwise). It answers `initialize` and `session/new`, and a
 //! `session/prompt` with "echo: <text>" sent in three `agent_message_chunk` updates. A prompt
 //! containing "permission" first asks for a permission (options `allow` = allow once, `reject` =
-//! reject once), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
+//! reject once; "permission-forever": also `always` = allow always), waits for the answer and adds it to the echo ("(allowed)", "(rejected)",
 //! "(cancelled)"); one containing "exit" ends the process (of the first message of a handover
 //! its old chat could not write, only the first paragraph is read for these cues, not the old
 //! chat's words after it); one containing "refuse" ends its turn
@@ -816,12 +816,20 @@ fn main() {
                 }
                 if cue.contains("permission") {
                     next += 1;
+                    let mut options = vec![
+                        json!({"optionId": "allow", "name": "Allow", "kind": "allow_once"}),
+                        json!({"optionId": "reject", "name": "Reject", "kind": "reject_once"}),
+                    ];
+                    // "permission-forever": an "always allow" option too.
+                    if cue.contains("permission-forever") {
+                        options.push(
+                            json!({"optionId": "always", "name": "Always allow", "kind": "allow_always"}),
+                        );
+                    }
                     send(
                         &json!({"jsonrpc": "2.0", "id": next, "method": "session/request_permission",
                         "params": {"sessionId": sid, "toolCall": {"title": "touch a file", "kind": "edit",
-                            "rawInput": {"description": "make it", "file_path": "/tmp/stub-file"}}, "options": [
-                            {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
-                            {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}}),
+                            "rawInput": {"description": "make it", "file_path": "/tmp/stub-file"}}, "options": options}}),
                     );
                     // The answer to this request (a session/cancel may come first: ignored).
                     while let Ok(l) = lines.recv() {
