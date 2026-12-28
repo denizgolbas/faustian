@@ -116,3 +116,8 @@ tempfile = "3"
 # `tests/focus_other.rs`: keys typed through the OS (`SendInput`) on a CI runner (UI-S1.7).
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
+# `tests/focus_other.rs` types keys through the X server (XTest), and gives the window the
+# input focus under Xvfb, where no window manager does.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
