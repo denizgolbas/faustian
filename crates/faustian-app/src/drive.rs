@@ -627,6 +627,19 @@ mod on {
                     })
                 })
             }
+            // The pages drawn `{zoom}` times their CSS size, as the text size will set it
+            // (`AppWindow::set_zoom`): out of 0.5–3 it is refused.
+            "window.zoom" => {
+                let zoom = p["zoom"].as_f64().filter(|z| (0.5..=3.0).contains(z));
+                let done = zoom.map(|z| this.update(cx, |w, cx| w.set_zoom(z, cx)));
+                with(|d| {
+                    d.send(match done {
+                        Some(Ok(())) => Response::ok(re, json!({})),
+                        Some(Err(_)) => Response::err(re, "no_window", "window.zoom: no window"),
+                        None => Response::err(re, "bad_zoom", "window.zoom: zoom is 0.5–3"),
+                    })
+                })
+            }
             // An island limit (`{key, value}`: `ui.liveIslands`, `ui.islandMemoryBudget`) set as
             // the limit registry will (not written yet, 0zx3k0): out of range it is refused.
             "limits.set" => {

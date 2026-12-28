@@ -317,6 +317,15 @@ impl Web {
         false
     }
 
+    /// Draws the page at `zoom` times its CSS size (the engine's zoom level).
+    pub fn set_zoom(&self, zoom: f64) {
+        on_view(self.id, move |view| {
+            if view.zoom(zoom).is_err() {
+                errln!("fa-island-host: the zoom was refused");
+            }
+        });
+    }
+
     /// Queues one script for the page (a bridge envelope's `to_page_script`). The call
     /// happens on the island thread, so this cannot tell whether the engine took it.
     pub fn try_post(&self, script: &str) -> bool {

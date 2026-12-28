@@ -212,6 +212,14 @@ impl Island {
         self.drops.as_ref().is_some_and(|d| dragged(d, drop))
     }
 
+    /// Draws the page at `zoom` times its CSS size (WKWebView's pageZoom): the page lays
+    /// out in a viewport that much smaller, so its vh and vw follow.
+    pub fn set_zoom(&self, zoom: f64) {
+        if self.webview.zoom(zoom).is_err() {
+            errln!("fa-island-host: the zoom was refused");
+        }
+    }
+
     /// Hands the page one script (a bridge envelope's `to_page_script`). False when the
     /// engine refused the call.
     pub fn try_post(&self, script: &str) -> bool {
