@@ -442,11 +442,18 @@ pub fn tab_round(d: &Driven) -> Result<(), String> {
     let (last, t) = next_owner(d, t)?;
     match last.as_str() {
         "chat" => {
+            // Tab past the page's last stop lands on its last sentinel. A hidden window on
+            // Windows is never the active one, so its web view has no OS focus and the engine
+            // fires no focus event for `focus()`: there the event Tab brings is sent by hand.
             let sentinels = d.chat(
                 "const s = document.querySelectorAll('[data-faustian-sentinel]'); \
                  const at = document.activeElement; \
                  if (!at || at === document.body || at.hasAttribute('data-faustian-sentinel')) return 'nothing focused'; \
-                 s[s.length - 1].focus(); return s.length;",
+                 const end = s[s.length - 1]; let fired = false; \
+                 end.addEventListener('focus', () => { fired = true; }, { once: true }); \
+                 end.focus(); \
+                 if (!fired) end.dispatchEvent(new FocusEvent('focus', { relatedTarget: at })); \
+                 return s.length;",
             )?;
             assert_eq!(sentinels, 2, "the chat page's sentinels");
         }
