@@ -8018,3 +8018,146 @@ fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
         json!({"error": "ui.fontSize: no", "fontSize": true})
     );
 }
+
+/// The bar's "Projeyi kaldır", once asked: off the list only (`project.forget`), or its items
+/// and records deleted too (`project.delete`, "Dosyaları da sil" ticked: `files` exactly true),
+/// its folders given as every projects call gives them; one at a time, of a project on the
+/// list. Done: said in v2's words, the project shown no more and the list read again. Refused:
+/// why, in the user's language, the project kept.
+#[test]
+fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
+    for (files, want) in [
+        (json!(true), true),
+        (json!(false), false),
+        (json!("true"), false),
+        (Value::Null, false),
+    ] {
+        assert_eq!(
+            ask(&area_msg(
+                json!({"op": "projectRemove", "project": "p2", "files": files})
+            )),
+            Ask::ProjectRemove {
+                project: "p2".into(),
+                files: want
+            }
+        );
+    }
+    assert_eq!(ask(&area_msg(json!({"op": "projectRemove"}))), Ask::Nothing);
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([
+            {"id": "p2", "title": "Ödeme", "folder": "/w"},
+            {"id": "p3", "title": "Kargo", "folder": "/k"}])),
+    });
+    let read = calls(&out)[0];
+    assert_eq!(read.op, "project.snapshot");
+    let shown = read.args["project"].as_str().unwrap().to_string();
+    let other = if shown == "p2" { "p3" } else { "p2" };
+    p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"id": shown, "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1}]})),
+    });
+    // Not on the list: nothing.
+    assert!(
+        p.on_page(&area(
+            json!({"op": "projectRemove", "project": "p9", "files": false})
+        ))
+        .is_empty()
+    );
+    let remove = |p: &mut ShellPane, project: &str, files: bool| {
+        let out = p.on_page(&area(
+            json!({"op": "projectRemove", "project": project, "files": files}),
+        ));
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["removing"], &pj["removeNote"]),
+            (&json!(project), &Value::Null)
+        );
+        let c = calls(&out)[0];
+        let op = if files {
+            "project.delete"
+        } else {
+            "project.forget"
+        };
+        assert_eq!((c.op, &c.args["project"]), (op, &json!(project)));
+        assert!(c.args["folders"].is_array(), "{}", c.args);
+        // While one is out, not another.
+        assert!(
+            p.on_page(&area(
+                json!({"op": "projectRemove", "project": project, "files": files})
+            ))
+            .is_empty()
+        );
+        c.tag.unwrap()
+    };
+    let projects = |out: &[Out]| state_of(out)["areaData"]["projects"].clone();
+    let ids = |pj: &Value| {
+        pj["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    // Off the list, refused: why; it stays.
+    let tag = remove(&mut p, other, false);
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "only the app may take a project off the list".into(),
+        detail: json!({"code": "project_forget_ui_only", "args": {}}),
+    });
+    let pj = projects(&out);
+    assert_eq!(pj["removing"], Value::Null);
+    assert_eq!(
+        pj["removeNote"],
+        json!({"project": other, "ok": false,
+            "text": "İzin yok: projeleri listeden yalnız kullanıcı kaldırır."})
+    );
+    assert_eq!(ids(&pj), ["p2", "p3"]);
+
+    // Off the list: said; gone from it, the one shown still shown; the list read again.
+    let tag = remove(&mut p, other, false);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"id": other, "folder": "/x", "kept": true})),
+    });
+    let pj = projects(&out);
+    let title = if other == "p2" { "Ödeme" } else { "Kargo" };
+    assert_eq!(
+        pj["removeNote"],
+        json!({"project": other, "ok": true, "text": format!(
+            "{title} listeden kaldırıldı. Dosyaları yerinde; aynı klasörde yeni proje açarsan geri gelir.")})
+    );
+    assert_eq!(ids(&pj), [shown.clone()]);
+    assert_eq!(pj["pick"], json!(shown));
+    assert!(calls(&out).iter().any(|c| c.op == "project.list"));
+
+    // Deleted with its files, refused: the delete's words.
+    let tag = remove(&mut p, &shown, true);
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "no project".into(),
+        detail: json!({"code": "project_missing", "args": {"project": shown}}),
+    });
+    assert_eq!(projects(&out)["removeNote"]["text"], "Bu proje artık yok.");
+
+    // Deleted: said; the one shown is shown no more.
+    let tag = remove(&mut p, &shown, true);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"id": shown, "deleted": true})),
+    });
+    let pj = projects(&out);
+    let title = if shown == "p2" { "Ödeme" } else { "Kargo" };
+    assert_eq!(
+        pj["removeNote"]["text"],
+        format!("{title} kaldırıldı ve iş dosyaları silindi. Klasördeki kod yerinde.")
+    );
+    assert_eq!((&pj["pick"], &pj["snap"]), (&Value::Null, &Value::Null));
+    assert!(ids(&pj).is_empty());
+    assert!(calls(&out).iter().any(|c| c.op == "project.list"));
+}

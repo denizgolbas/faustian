@@ -9321,6 +9321,195 @@ fn a_made_projects_delete_asks_first_and_deletes_only_its_own_files() {
     r.end(steps, "quit");
 }
 
+/// The projects bar's "Projeyi kaldır" asks first (v2's "… projesi kaldırılsın mı?", its
+/// "Dosyaları da sil" unticked, "Vazgeç" with the focus). Yes, unticked: the project is off
+/// Faustian's list (the hub's `project.forget`) and its files stay where they are; ticked: its
+/// `.faustian/project` is deleted too (`project.delete`) and the folder's own files stay. Each
+/// is said under the bar in v2's words, the project gone from the page. A picture of the
+/// question goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-remove-ask.png`).
+#[test]
+fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    // A second project as the fixture's first: in a folder of its own with a file of its own,
+    // another id and title, its runtime in the home.
+    let other = s.dir.path().join("ikinci");
+    common::copy_tree(&fixture.join("repo"), &other);
+    std::fs::write(other.join("notes.txt"), "kept").unwrap();
+    let json = other.join(".faustian/project/project.json");
+    let text = std::fs::read_to_string(&json).unwrap();
+    std::fs::write(
+        &json,
+        text.replace("\"fixt01\"", "\"fixt02\"")
+            .replace("\"Örnek proje: v2 ile aynı okuma\"", "\"İkinci iş\""),
+    )
+    .unwrap();
+    let second = "fixt02";
+    let other_at = std::fs::canonicalize(&other).unwrap();
+    let home = s.user().join(".faustian/projects");
+    common::copy_tree(&home.join("fixt01"), &home.join(second));
+    for (id, at) in [("fixt01", &work), (second, &other_at)] {
+        let runtime = home.join(id).join("runtime.json");
+        let text = std::fs::read_to_string(&runtime).unwrap();
+        std::fs::write(
+            &runtime,
+            text.replace("@REPO@", &at.to_string_lossy().replace('\\', "\\\\")),
+        )
+        .unwrap();
+    }
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        go_to(&r, "projects")?;
+        let pick = "#root .ajan.fa-pjpage .fa-pj select.fa-pj-pick";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{pick} option[value=\"{second}\"]"),
+                "timeout_ms": 20000}),
+        )?;
+        // The project `title` shown, its "Projeyi kaldır" there to press.
+        let shown = |title: &str| -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .fa-pj .fa-pj-remove:not(:disabled)",
+                    "timeout_ms": 20000,
+                    "until": format!("const b = document.querySelector('#root .fa-pj .fa-pj-remove'); \
+                        return b && !b.disabled && b.getAttribute('aria-label') === {} || null;",
+                        json!(format!("{title}: Projeyi kaldır")))}),
+            )
+            .map(drop)
+            .map_err(|e| format!("{title} not shown: {e}"))
+        };
+        shown("Örnek proje: v2 ile aynı okuma")?;
+        let listed = || -> Result<Vec<String>, String> {
+            let all = rt
+                .block_on(hub.call_raw("project.list", json!({})))
+                .map_err(|e| format!("project.list: {e}"))?;
+            Ok(all
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p["id"].as_str().map(str::to_string))
+                .collect())
+        };
+        assert!(listed()?.contains(&"fixt01".to_string()));
+
+        // Asked first.
+        let ask = "body > .st-scrim .st-dialog[role=alertdialog]";
+        let press = || -> Result<(), String> {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": "#root .fa-pj .fa-pj-remove"}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ask, "timeout_ms": 20000}),
+            )
+            .map(drop)
+        };
+        press()?;
+        let said = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const d = document.querySelector('{ask}'); \
+                const c = d.querySelector('.st-d-check input'); \
+                return [d.querySelector('.st-d-title').textContent, d.querySelector('.st-d-check').textContent, c.checked, \
+                [...d.querySelectorAll('.st-d-acts button')].map(b => b.textContent), \
+                document.activeElement && document.activeElement.textContent];")}),
+        )?;
+        assert_eq!(
+            said[0], "Örnek proje: v2 ile aynı okuma projesi kaldırılsın mı?",
+            "{said}"
+        );
+        assert!(
+            said[1].as_str().is_some_and(
+                |t| t.starts_with("Dosyaları da sil") && t.contains(".faustian/project")
+            ),
+            "{said}"
+        );
+        assert_eq!(said[2], false, "the box unticked: {said}");
+        assert_eq!(said[3], json!(["Vazgeç", "Projeyi kaldır"]), "{said}");
+        assert_eq!(said[4], "Vazgeç", "the safe answer has the focus: {said}");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-remove-ask.png")}),
+            )?;
+        }
+
+        // Yes, unticked: off the list, its files where they were.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{ask} .st-d-acts button.danger")}),
+        )?;
+        let note = "#root .fa-pj .fa-pj-removed[role=status]";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": note, "timeout_ms": 20000,
+                "text": "Örnek proje: v2 ile aynı okuma listeden kaldırıldı. Dosyaları yerinde; aynı klasörde yeni proje açarsan geri gelir."}),
+        )
+        .map_err(|e| format!("not said: {e}"))?;
+        assert!(!listed()?.contains(&"fixt01".to_string()), "still listed");
+        assert!(
+            s.work().join(".faustian/project/project.json").is_file(),
+            "its files stay"
+        );
+        assert!(s.work().join(".faustian/project/items/h7j8k9.md").is_file());
+
+        // The other one shown now; yes, ticked: its project files go, the folder's own stay.
+        shown("İkinci iş")?;
+        let alone = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return !document.querySelector('{pick}');")}),
+        )?;
+        assert_eq!(alone, true, "the picker with one project left");
+        assert!(other.join(".faustian/project/project.json").is_file());
+        press()?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{ask} .st-d-check input")}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{ask} .st-d-acts button.danger")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": note, "timeout_ms": 20000,
+                "text": "İkinci iş kaldırıldı ve iş dosyaları silindi. Klasördeki kod yerinde."}),
+        )
+        .map_err(|e| format!("not said: {e}"))?;
+        assert!(
+            !other.join(".faustian/project").exists(),
+            "its project files are still there"
+        );
+        assert_eq!(
+            std::fs::read_to_string(other.join("notes.txt")).map_err(|e| e.to_string())?,
+            "kept"
+        );
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-pj", "timeout_ms": 20000,
+                "text": "Bu bilgisayarda proje yok"}),
+        )
+        .map_err(|e| format!("a project still drawn: {e}"))?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A real hub's reach card left unanswered closes on the chat's page with no buttons, saying
 /// why; the agent is told no.
 #[test]

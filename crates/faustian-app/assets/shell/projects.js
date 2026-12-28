@@ -14,6 +14,10 @@
 // settings it starts with ("Ajan ayarları": `itemSet`, the hub's `item.set`).
 // The bar's "Değişiklikleri işle" commits the project's own files (`projectCommit`: the hub's
 // `project.commit`, v2's "Proje Değişikliklerini İşle"), never anything else of the user's.
+// Its "Projeyi kaldır" asks first, then takes the project off the list (`projectRemove`: the
+// hub's `project.forget`), or deletes its items and their records too when "Dosyaları da sil"
+// is ticked (`project.delete`); the code in its folder is never touched. What it came to is
+// said under the bar (`removeNote`).
 // Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
@@ -39,6 +43,8 @@
     pencil: [['path', { d: 'M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z' }], ['path', { d: 'm15 5 4 4' }]],
     alert: [['path', { d: 'M12 3l10 18H2z' }], ['line', { x1: 12, y1: 10, x2: 12, y2: 14 }], ['line', { x1: 12, y1: 17.5, x2: 12, y2: 17.6 }]],
     pr: [['circle', { cx: 6, cy: 6, r: 2.5 }], ['circle', { cx: 6, cy: 18, r: 2.5 }], ['circle', { cx: 18, cy: 18, r: 2.5 }], ['line', { x1: 6, y1: 8.5, x2: 6, y2: 15.5 }], ['path', { d: 'M18 15.5V9a3 3 0 0 0-3-3h-4' }], ['polyline', { points: '13 3.5 10.5 6 13 8.5' }]],
+    // Lucide's trash-2 (ISC).
+    trash: [['path', { d: 'M3 6h18' }], ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }], ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }], ['line', { x1: 10, y1: 11, x2: 10, y2: 17 }], ['line', { x1: 14, y1: 11, x2: 14, y2: 17 }]],
     branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
   };
   const icon = (name, size) => {
@@ -1345,6 +1351,22 @@
     ? `Bu klasörde daha önce listeden kaldırılan ${c.title || c.id} projesi vardı: olduğu gibi geri geldi.`
     : `${c.title || c.id} projesi hazır.`;
 
+  /** v2's question before "Projeyi kaldır": the project leaves Faustian's list and nothing is
+   *  deleted, unless "Dosyaları da sil" is ticked (its items and their records; never the
+   *  code). Yes: `projectRemove {project, files}`, `files` exactly whether it was ticked. */
+  async function askRemove(snap, title, post) {
+    const S = window.FaustianStates;
+    if (!S || !S.confirm) { return; }
+    const got = await S.confirm({
+      title: `${title} projesi kaldırılsın mı?`,
+      text: 'Proje Faustian’ın listesinden çıkar. Klasör ve içindeki kod yerinde kalır; aynı klasörde yeni proje açarsan geri gelir.',
+      check: { label: 'Dosyaları da sil', hint: `Projenin öğeleri ve kayıtları ${snap.personal ? '~/.faustian/projects' : '.faustian/project'} içinden silinir. Kod dosyalarına dokunulmaz. Geri alınamaz.` },
+      yes: { text: 'Projeyi kaldır', danger: true },
+      no: 'Vazgeç',
+    });
+    if (got) { post({ op: 'projectRemove', project: snap.id, files: got.checked === true }); }
+  }
+
   function screen(pj, post) {
     pj = pj || {};
     const col = el('section', 'panel fa-pj');
@@ -1365,6 +1387,12 @@
       const box = maker(pj, post);
       if (box) { meta.textContent = 'Yeni proje'; col.append(box); return col; }
       np.disabled = false;
+    }
+    const rn = pj.removeNote;
+    if (rn) {
+      const n = el('p', rn.ok ? 'fa-pj-made fa-pj-removed' : 'fa-pj-note fa-pj-removed', rn.text);
+      n.setAttribute('role', rn.ok ? 'status' : 'alert');
+      col.append(n);
     }
     if (pj.created && pj.created.id === pj.pick) {
       const n = el('p', 'fa-pj-made', madeWords(pj.created));
@@ -1446,6 +1474,17 @@
       if (!bar.querySelector('.grow')) { bar.append(el('span', 'grow')); }
       bar.append(c);
     }
+    // v2's "Projeyi kaldır", asked first: off Faustian's list only (the hub's `project.forget`),
+    // its items and their records deleted too when "Dosyaları da sil" is ticked
+    // (`project.delete`); the code in its folder is never touched.
+    const title = snap.title || shown.title || snap.id;
+    const rm = button('fa-pj-btn ghost fa-pj-remove', '', () => askRemove(snap, title, post));
+    rm.append(icon('trash', 13));
+    rm.title = 'Projeyi kaldır';
+    rm.setAttribute('aria-label', `${title}: Projeyi kaldır`);
+    rm.disabled = !!pj.removing;
+    if (!bar.querySelector('.grow')) { bar.append(el('span', 'grow')); }
+    bar.append(rm);
     const cn = pj.commitNote;
     if (cn && cn.project === snap.id) {
       const n = el('p', cn.ok ? 'fa-pj-made fa-pj-committed' : 'fa-pj-note fa-pj-committed', cn.text);

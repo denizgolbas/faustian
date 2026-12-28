@@ -767,6 +767,12 @@ pub struct Projects {
     /// What the last commit came to: `{project, ok, text}` ([`project_committed`], or why not,
     /// [`project_commit_refusal`]), until another is asked for.
     pub commit_note: Option<Value>,
+    /// The project being taken off the list or deleted ("Projeyi kaldır": `project.forget` or
+    /// `project.delete` sent, not answered).
+    pub removing: Option<String>,
+    /// What the last "Projeyi kaldır" came to: `{project, ok, text}` ([`project_removed`], or
+    /// why not), until another is asked for.
+    pub remove_note: Option<Value>,
 }
 
 impl Projects {
@@ -809,6 +815,8 @@ impl Projects {
             "startAnswers": self.start_answers,
             "committing": self.committing,
             "commitNote": self.commit_note,
+            "removing": self.removing,
+            "removeNote": self.remove_note,
             "plans": self.plans_data(),
         })
     }
@@ -2103,6 +2111,11 @@ pub enum Ask {
     /// The bar's "Proje değişikliklerini işle" (`projectCommit`): the hub's `project.commit` of
     /// the project shown, only its own files (v2's "Commit Project Changes").
     ProjectCommit,
+    /// The bar's "Projeyi kaldır", once the user said yes (`projectRemove {project, files}`):
+    /// off the list only, the hub's `project.forget`; with "Dosyaları da sil" ticked (`files`
+    /// exactly true), its items and their records deleted too, `project.delete`. The code in
+    /// its folder is never touched (v2's `removeProject`).
+    ProjectRemove { project: String, files: bool },
     /// The new project's "Klasör seç…" (`projectFolder`): the window's folder picker, its
     /// answer the new project's folder ([`Projects::folder`]), not a new agent's.
     ProjectFolder,
@@ -2455,6 +2468,12 @@ pub fn ask(m: &Value) -> Ask {
                 Some("madeDelete") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeDelete),
                 Some("projectFolder") => Ask::ProjectFolder,
                 Some("projectCommit") => Ask::ProjectCommit,
+                Some("projectRemove") => {
+                    text(&a["project"]).map_or(Ask::Nothing, |project| Ask::ProjectRemove {
+                        project,
+                        files: a["files"] == true,
+                    })
+                }
                 Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
                     Some(item) => Ask::Plan {
                         item,
@@ -3160,6 +3179,56 @@ pub fn project_delete_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         }
         .to_string(),
     )
+}
+
+/// Why `project.forget` was refused, in the user's language: the app's only, no such project.
+/// `None` for the rest ([`refusal`] then, else the hub's words).
+pub fn project_forget_refusal(detail: &Value) -> Option<String> {
+    project_forget_refusal_in(language(), detail)
+}
+
+/// [`project_forget_refusal`] in `lang`.
+pub fn project_forget_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(
+        match detail["code"].as_str()? {
+            "project_forget_ui_only" => "İzin yok: projeleri listeden yalnız kullanıcı kaldırır.",
+            "project_missing" => "Bu proje artık yok.",
+            _ => return None,
+        }
+        .to_string(),
+    )
+}
+
+/// What "Projeyi kaldır" came to, in v2's words: project `title` off the list, its files where
+/// they were (`files` false), or its item files deleted too, the code in its folder kept.
+pub fn project_removed(title: &str, files: bool) -> String {
+    project_removed_in(language(), title, files)
+}
+
+/// [`project_removed`] in `lang`.
+pub fn project_removed_in(lang: Lang, title: &str, files: bool) -> String {
+    let title: String = title.chars().take(80).collect();
+    match (files, lang) {
+        (true, Lang::Tr) => {
+            format!("{title} kaldırıldı ve iş dosyaları silindi. Klasördeki kod yerinde.")
+        }
+        (false, Lang::Tr) => format!(
+            "{title} listeden kaldırıldı. Dosyaları yerinde; aynı klasörde yeni proje açarsan \
+             geri gelir."
+        ),
+        (true, Lang::En) => {
+            format!(
+                "{title} was removed and its item files deleted. The code in the folder is kept."
+            )
+        }
+        (false, Lang::En) => format!(
+            "{title} was taken off the list. Its files are kept; a new project in the same \
+             folder brings it back."
+        ),
+    }
 }
 
 /// Why `project.create` was refused, in the user's language: no such folder, no title, a

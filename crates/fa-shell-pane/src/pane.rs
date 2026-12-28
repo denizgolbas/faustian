@@ -237,6 +237,12 @@ enum Waiting {
     ProjectCreate,
     /// `project.commit` of this project ("Proje değişikliklerini işle").
     ProjectCommit(String),
+    /// `project.forget` (`files` false) or `project.delete` (true) of this project ("Projeyi
+    /// kaldır").
+    ProjectRemove {
+        project: String,
+        files: bool,
+    },
     /// `plan.accept` or `plan.discard` of the drafts under an item of this project.
     Plan(String),
     /// `plan.versions` of an item (project, item).
@@ -1920,6 +1926,30 @@ impl ShellPane {
                 out.push(self.call("project.commit", args, Waiting::ProjectCommit(project)));
                 out
             }
+            // "Projeyi kaldır": one at a time, of a project on the list; off the list only, or its
+            // files deleted too. The answer says it under the bar.
+            Ask::ProjectRemove { project, files } => {
+                let pj = &self.shell.projects;
+                let known = pj
+                    .list
+                    .iter()
+                    .flatten()
+                    .any(|p| p["id"] == project.as_str());
+                if pj.removing.is_some() || !known {
+                    return vec![];
+                }
+                self.shell.projects.removing = Some(project.clone());
+                self.shell.projects.remove_note = None;
+                let args = json!({"project": project, "folders": self.project_folders()});
+                let op = if files {
+                    "project.delete"
+                } else {
+                    "project.forget"
+                };
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(op, args, Waiting::ProjectRemove { project, files }));
+                out
+            }
             Ask::ProjectFolder => {
                 self.folder_for_project = true;
                 vec![Out::App(App::PickFolder)]
@@ -2014,6 +2044,7 @@ impl ShellPane {
                 self.shell.projects.snapshot = None;
                 self.shell.projects.note = None;
                 self.shell.projects.created = None;
+                self.shell.projects.remove_note = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.read_snapshot(project));
                 out
@@ -2646,10 +2677,16 @@ impl ShellPane {
                 let made = self.waiting.iter().any(|(t, w)| {
                     *t == tag && matches!(w, Waiting::ItemAdd(_) | Waiting::ItemDelete(_))
                 });
-                let deleted = self
-                    .waiting
-                    .iter()
-                    .any(|(t, w)| *t == tag && matches!(w, Waiting::MadeDelete(_)));
+                let deleted = self.waiting.iter().any(|(t, w)| {
+                    *t == tag
+                        && matches!(
+                            w,
+                            Waiting::MadeDelete(_) | Waiting::ProjectRemove { files: true, .. }
+                        )
+                });
+                let forgot = self.waiting.iter().any(|(t, w)| {
+                    *t == tag && matches!(w, Waiting::ProjectRemove { files: false, .. })
+                });
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -2692,6 +2729,11 @@ impl ShellPane {
                     why
                 } else if let Some(why) = deleted
                     .then(|| state::project_delete_refusal(&detail))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = forgot
+                    .then(|| state::project_forget_refusal(&detail))
                     .flatten()
                 {
                     why
@@ -3157,6 +3199,54 @@ impl ShellPane {
                             Waiting::Projects,
                         ));
                         out
+                    }
+                    // Off the list (or deleted): said under the bar; it is shown no more, nor told
+                    // as made, and the list is read again (the hub's `projects.changed` comes
+                    // too, for a project no longer there).
+                    (Waiting::ProjectRemove { project, files }, Ok(_)) => {
+                        self.shell.made.retain(|m| m["project"] != project.as_str());
+                        let pj = &mut self.shell.projects;
+                        let title = pj
+                            .list
+                            .iter()
+                            .flatten()
+                            .find(|p| p["id"] == project.as_str())
+                            .and_then(|p| p["title"].as_str())
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or(&project)
+                            .to_string();
+                        pj.removing = None;
+                        let text = state::project_removed(&title, files);
+                        pj.remove_note =
+                            Some(json!({"project": project, "ok": true, "text": text}));
+                        if let Some(list) = pj.list.as_mut() {
+                            list.retain(|p| p["id"] != project.as_str());
+                        }
+                        if pj.pick.as_deref() == Some(project.as_str()) {
+                            pj.pick = None;
+                            pj.snapshot = None;
+                            pj.note = None;
+                            pj.created = None;
+                            pj.commit_note = None;
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        if self.shell.route == Route::Projects {
+                            let folders = self.project_folders();
+                            out.push(self.call(
+                                "project.list",
+                                json!({ "folders": folders }),
+                                Waiting::Projects,
+                            ));
+                        }
+                        out
+                    }
+                    // Not removed: why, under the bar; the project stays.
+                    (Waiting::ProjectRemove { project, .. }, Err(why)) => {
+                        let pj = &mut self.shell.projects;
+                        pj.removing = None;
+                        pj.remove_note =
+                            Some(json!({"project": project, "ok": false, "text": why}));
+                        self.state().into_iter().collect()
                     }
                     // Committed or not: said, for the project it was asked for.
                     (Waiting::ProjectCommit(project), result) => {
