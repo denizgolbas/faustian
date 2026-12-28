@@ -2599,6 +2599,16 @@ pub struct ProjectDeleteData {
     pub folder: String,
 }
 
+/// `project.forget` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectForgetArgs {
+    /// The project: its id, folder or title.
+    pub project: String,
+    /// Folders to look in as well (paths), as project.list's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
 /// `item.edit` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemEditArgs {
@@ -6028,6 +6038,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
         ],
         has_data: true,
+    },
+    OpInfo {
+        name: "project.forget",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the user's only, from the app (the Remove of the Projeler page, its box for the files unticked)"),
+        description: "Takes a project off Faustian's list, as Faustian 2 does: no file is deleted. Its runtime file in the home says hidden, so the project is not listed nor read any more, and making a project in its folder again brings it back as it was, its items and their logs with it (project.create's restored). The answer is {id, folder, kept: true}; the list hears of it (projects.changed). The app's only: any other connection is refused project_forget_ui_only (v2's \"only the user removes projects from the list\"). Refused with detail {code, args}: project_missing {project} (no such project).",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: true, cli: false, description: "The project: its id, folder or title." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
+        ],
+        has_data: false,
     },
     OpInfo {
         name: "item.edit",
