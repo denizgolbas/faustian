@@ -260,7 +260,9 @@ again. v2 itself (`main`) is not touched.
   one row's change is one row put in, not the fifty drawn and laid out again (which, under load,
   took longer than a frame after the hub's word came). A kept row keeps focus; the app's
   focus-start.js moves it on to the shown chat's row when another one is shown meanwhile. The
-  list's scroll is read only when the rail goes in anew (the read lays the page out first).
+  list's scroll is read only when the rail goes in anew (the read lays the page out first). The
+  rail's search with the keyboard keeps it in the rail drawn anew, with its selection (the window
+  crossing 960 px draws the rail anew; focus-start.js would put the caret at its end).
   A chat's row the same as one in the page is not even built (`inboxItem`, `drawnRows`): only a
   stand-in with its key, which `railRows` matches to the row drawn, and which is built where it
   would go in itself (`builtRows`). Building the fifty anew for one row's state took 10–37 ms on
