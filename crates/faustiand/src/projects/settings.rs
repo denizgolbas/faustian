@@ -1,11 +1,13 @@
 //! An item's own settings (`item.set`, dvvkc0): the `tool`, `model`, `effort`, `mode` and
-//! `account` its agent starts with ([`super::start::run`]), in its front matter. Checked by
-//! 7yk7kf's contract as `item.start` checks them ([`super::start::contract`]), with the item's
-//! other settings, before anything is written: one that is not right is refused, naming it
-//! (`item_run_invalid {errors}`), and nothing is written. An empty one takes the field out: the
-//! agent starts on the default. Written in place (every other byte stays), then one line in the
-//! item's log (`settings`, each field set, `null` for one taken out). The app's only for now: an
-//! agent does not set its own item's model or account (the hub's `item_set_ui_only`).
+//! `account` its agent starts with ([`super::start::run`]) and the `reviewModel` and
+//! `reviewAccount` its reviewer starts with ([`super::start::review`]), in its front matter.
+//! Checked by 7yk7kf's contract as `item.start` and `review.start` check them
+//! ([`super::start::settings_ok`]), with the item's other settings, before anything is
+//! written: one that is not right is refused, naming it (`item_run_invalid {errors}`), and
+//! nothing is written. An empty one takes the field out: the agent starts on the default.
+//! Written in place (every other byte stays), then one line in the item's log (`settings`, each
+//! field set, `null` for one taken out). The app's only for now: an agent does not set its own
+//! item's model or account (the hub's `item_set_ui_only`).
 
 use super::write::{self, bad, bad_coded, conflict};
 use super::{Projects, Seqs, edit, folders_of, start};
@@ -70,7 +72,8 @@ pub fn set(
         return Err(bad_coded(
             "item_set_nothing",
             json!({}),
-            "nothing to set: give tool, model, effort, mode or account (empty to take it out)",
+            "nothing to set: give tool, model, effort, mode, account, reviewModel or \
+             reviewAccount (empty to take it out)",
         ));
     }
     let was = start::run_fields(now.text());
@@ -81,8 +84,7 @@ pub fn set(
             v => settings.insert((*k).to_string(), v.clone()),
         };
     }
-    let own = settings.get("account").is_some_and(|v| !v.is_null());
-    start::contract(&settings, own, accounts)?;
+    start::settings_ok(&settings, accounts)?;
     let changed: Vec<(&'static str, Value)> = asked
         .into_iter()
         .filter(|(k, v)| was.get(*k).unwrap_or(&Value::Null) != v)

@@ -2135,7 +2135,8 @@ pub enum Ask {
     /// review), `reviewStart {item, account, mayAccept}`: the hub's `plan.start` or
     /// `review.start` starts the item's planner or reviewer with `account` (v2's "Hangi hesap
     /// planlasın?", "Hangi hesap incelesin?"); `may_accept`: the reviewer may accept or reopen
-    /// (v2's "Evet: kabul edebilir ya da geri gönderebilir"), else its verdict is advice.
+    /// (v2's "Evet: kabul edebilir ya da geri gönderebilir"), else its verdict is advice. A
+    /// reviewer's `account` empty: the item's own `reviewAccount` (the hub's, v3's).
     HelperStart {
         item: String,
         review: bool,
@@ -2528,12 +2529,15 @@ pub fn ask(m: &Value) -> Ask {
                     None => Ask::Nothing,
                 },
                 Some(op @ ("planStart" | "reviewStart")) => {
-                    match (text(&a["item"]), text(&a["account"])) {
+                    let review = op == "reviewStart";
+                    // A reviewer with none: the item's own reviewAccount.
+                    let account = text(&a["account"]).or_else(|| review.then(String::new));
+                    match (text(&a["item"]), account) {
                         (Some(item), Some(account)) => Ask::HelperStart {
                             item,
-                            review: op == "reviewStart",
+                            review,
                             account,
-                            may_accept: op == "reviewStart" && a["mayAccept"] == true,
+                            may_accept: review && a["mayAccept"] == true,
                         },
                         _ => Ask::Nothing,
                     }
@@ -2955,6 +2959,8 @@ fn run_errors_in(lang: Lang, args: &Value) -> Option<Vec<(String, String)>> {
                     "effort" => "efor",
                     "mode" => "mod",
                     "account" => "hesap",
+                    "reviewModel" => "inceleme modeli",
+                    "reviewAccount" => "inceleme hesabı",
                     _ => "model",
                 };
                 match (e["field"].as_str(), value) {
@@ -2962,15 +2968,15 @@ fn run_errors_in(lang: Lang, args: &Value) -> Option<Vec<(String, String)>> {
                     (Some("tool"), v) => format!(
                         "araç \"{v}\": maddenin ajanı şimdilik yalnız Claude Code ile çalışır"
                     ),
-                    (Some("account"), v) if allowed.is_empty() => {
-                        format!("hesap \"{v}\" kullanılamaz")
+                    (Some("account" | "reviewAccount"), v) if allowed.is_empty() => {
+                        format!("{name} \"{v}\" kullanılamaz")
                     }
-                    (Some("account"), v) => format!(
-                        "hesap \"{v}\" kullanılamaz; olabilecekler: {}",
+                    (Some("account" | "reviewAccount"), v) => format!(
+                        "{name} \"{v}\" kullanılamaz; olabilecekler: {}",
                         allowed.join(", ")
                     ),
-                    (Some("model"), v) => format!(
-                        "model \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
+                    (Some("model" | "reviewModel"), v) => format!(
+                        "{name} \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
                          adı (claude-opus-5-5 gibi)",
                         allowed.join(", ")
                     ),
@@ -3050,8 +3056,17 @@ pub const ITEM_CRITERIA_MAX: usize = 50;
 pub const ITEM_CRITERION_MAX: usize = 1000;
 /// The most flags of an item, as the hub keeps them.
 pub const ITEM_FLAGS_MAX: usize = 20;
-/// An item's agent settings the page writes (`item.set`'s): what its agent starts with.
-pub const ITEM_SETTINGS: [&str; 5] = ["tool", "model", "effort", "mode", "account"];
+/// An item's agent settings the page writes (`item.set`'s): what its agent and its reviewer
+/// start with.
+pub const ITEM_SETTINGS: [&str; 7] = [
+    "tool",
+    "model",
+    "effort",
+    "mode",
+    "account",
+    "reviewModel",
+    "reviewAccount",
+];
 /// The most characters of one of an item's agent settings, as the hub takes it.
 pub const ITEM_SETTING_MAX: usize = 200;
 /// The most characters of a project's title, as the hub keeps it.
@@ -3907,6 +3922,23 @@ mod tests {
                  (claude-opus-5-5 gibi); efor \"turbo\" bu araçta yok; olabilecekler: low, high; \
                  mod yazı olmalı; hesap \"nobody\" kullanılamaz; olabilecekler: claude; hesap \
                  \"x\" kullanılamaz. Maddenin dosyasında düzelt ya da sil."
+            )
+        );
+        // A reviewer's own (`review.start`): its model and account by their own names.
+        assert_eq!(
+            say(
+                "item_run_invalid",
+                json!({"errors": [
+                    {"field": "reviewModel", "value": "gpt-9", "allowed": ["opus"]},
+                    {"field": "reviewAccount", "value": "nobody", "allowed": ["claude"]}]}),
+                "x"
+            )
+            .as_deref(),
+            Some(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: inceleme modeli \
+                 \"gpt-9\" bu araçta yok; olabilecekler: opus, ya da tam bir model adı \
+                 (claude-opus-5-5 gibi); inceleme hesabı \"nobody\" kullanılamaz; \
+                 olabilecekler: claude. Maddenin dosyasında düzelt ya da sil."
             )
         );
         assert_eq!(say("item_run_invalid", json!({"errors": []}), "x"), None);

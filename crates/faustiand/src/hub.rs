@@ -2487,8 +2487,10 @@ impl Hub {
         });
         let account_ok = |account: &str| self.item_account_ok(account);
         let context = self.item_limits().context;
-        let asked =
-            tokio::task::block_in_place(|| roles::check(&all, op, args, account_ok, context))?;
+        let accounts = self.accounts();
+        let asked = tokio::task::block_in_place(|| {
+            roles::check(&all, op, args, &accounts, account_ok, context)
+        })?;
         let (chat, nickname, _) = self.new_chat_with(
             &asked.account,
             &asked.cwd.to_string_lossy(),
@@ -2497,7 +2499,8 @@ impl Hub {
             Some(&asked.prompt),
             Some(&asked.label),
             Default::default(),
-            Vec::new(),
+            // A reviewer's own model ([`roles::check`]).
+            asked.start_with.clone(),
             None,
             |_| {},
         )?;

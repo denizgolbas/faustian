@@ -14177,11 +14177,12 @@ fn the_projects_detail_writes_an_items_title_description_and_criteria_into_its_f
 }
 
 /// The projects view's detail sets the picked item's agent settings through the real hub
-/// (dvvkc0's `item.set`), into the item's file: "Ajan ayarları" shows the five (araç, model,
-/// efor, mod, hesap), "Varsayılan" where the item writes none, and opens by a click on them. A
-/// model that is not right is refused: the editor stays open with why in Turkish under the
-/// model's field, and nothing is written. A right one and an effort are written, and shown; an
-/// effort emptied is taken out ("Varsayılan" again). Pictures go to `FAUSTIAN_LOOK_DIR` when it
+/// (dvvkc0's `item.set`), into the item's file: "Ajan ayarları" shows the seven (araç, model,
+/// efor, mod, hesap, inceleme modeli, inceleme hesabı), "Varsayılan" where the item writes none,
+/// and opens by a click on them. A model that is not right is refused: the editor stays open
+/// with why in Turkish under the model's field, and nothing is written. A right one, an effort
+/// and the reviewer's model are written, and shown; an effort emptied is taken out
+/// ("Varsayılan" again). Pictures go to `FAUSTIAN_LOOK_DIR` when it
 /// is set (`projects-item-settings-refused.png`, `projects-item-settings.png`).
 #[test]
 fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
@@ -14244,16 +14245,7 @@ fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
             ))
         };
         wait(format!("{det} .fa-pj-ed-settings"), "Ajan ayarları")?;
-        assert_eq!(
-            shown()?,
-            json!([
-                "Varsayılan",
-                "Varsayılan",
-                "Varsayılan",
-                "Varsayılan",
-                "Varsayılan"
-            ])
-        );
+        assert_eq!(shown()?, json!(vec!["Varsayılan"; 7]));
         let open = || -> Result<(), String> {
             shell(&format!(
                 "document.querySelector('{det} .fa-pj-ed-settings').scrollIntoView({{block: 'nearest'}}); return true;"
@@ -14266,6 +14258,10 @@ fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
             Ok(())
         };
         let typed = |k: &str, text: &str| -> Result<(), String> {
+            // Where a user scrolls to: the editor is taller than the window here.
+            shell(&format!(
+                "document.querySelector('{ed} #fa-pj-set-{k}').scrollIntoView({{block: 'center'}}); return true;"
+            ))?;
             r.call(
                 "island.type",
                 json!({"island": "shell", "selector": format!("{ed} #fa-pj-set-{k}"), "text": text}),
@@ -14328,19 +14324,32 @@ fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
         )?;
         assert_eq!(read(), before, "nothing written when refused");
 
-        // A right model and an effort: written, and shown.
+        // A right model, an effort and the reviewer's model: written, and shown.
         typed("model", "opus")?;
         typed("effort", "high")?;
+        typed("reviewModel", "haiku")?;
         save()?;
         closed()?;
         wait(format!("{det} .fa-pj-setgrid .fa-pj-set-model"), "opus")?;
         assert_eq!(
-            (field("model").as_deref(), field("effort").as_deref()),
-            (Some("opus"), Some("high"))
+            (
+                field("model").as_deref(),
+                field("effort").as_deref(),
+                field("reviewModel").as_deref()
+            ),
+            (Some("opus"), Some("high"), Some("haiku"))
         );
         assert_eq!(
             shown()?,
-            json!(["Varsayılan", "opus", "high", "Varsayılan", "Varsayılan"])
+            json!([
+                "Varsayılan",
+                "opus",
+                "high",
+                "Varsayılan",
+                "Varsayılan",
+                "haiku",
+                "Varsayılan"
+            ])
         );
         r.call(
             "island.snapshot",
@@ -15349,8 +15358,10 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
 /// (dvvkc0's `plan.start`, `review.start`), with v2's words: "Bir ajanla planla" over the list
 /// (the goal's; "Parçala" a phase's in view, which "İptal" closes) asks "Hangi hesap
 /// planlasın?", and "Bir ajana incelet" on a done item asks "Hangi hesap incelesin?" and
-/// whether it may accept or reopen. Each starts its chat, which is shown; the hub keeps it in
-/// the item's runtime entry with its role, and the done item goes to review. Pictures go to
+/// whether it may accept or reopen; an item that writes its own reviewer account
+/// (`reviewAccount`, "Ajan ayarları") has it first, picked, and sent as none (the hub takes the
+/// item's). Each starts its chat, which is shown; the hub keeps it in the item's runtime entry
+/// with its role and account, and the done item goes to review. Pictures go to
 /// `FAUSTIAN_LOOK_DIR` when it is set (`projects-planner.png`, `projects-reviewer.png`).
 #[test]
 fn the_projects_view_starts_an_items_planner_and_reviewer() {
@@ -15508,7 +15519,19 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
         ))?;
         assert_eq!(reviewer, false, "a reviewer for an item to do");
 
-        // A done item's: "Bir ajana incelet", which may decide.
+        // A done item's: "Bir ajana incelet", which may decide; the item writes its own
+        // reviewer account.
+        let item = work.join(".faustian/project/items/pc0001.md");
+        let text = std::fs::read_to_string(&item).unwrap();
+        std::fs::write(
+            &item,
+            text.replacen(
+                "\nstatus: done\n",
+                &format!("\nstatus: done\nreviewAccount: {account}\n"),
+                1,
+            ),
+        )
+        .unwrap();
         let row = format!("{pj} tbody tr[data-item=\"pc0001\"]");
         wait(row.clone(), "Phase C, done")?;
         click(format!("{row} .nm"))?;
@@ -15523,6 +15546,14 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
             "Bu inceleyen kabul edebilsin ya da geri gönderebilsin mi?",
         )?;
         click(format!("{det} .fa-pj-helper input[value=\"yes\"]"))?;
+        wait(
+            format!("{det} .fa-pj-helper select option:first-child"),
+            "Maddenin inceleme hesabı:",
+        )?;
+        let picked = shell(&format!(
+            "return document.querySelector('{det} .fa-pj-helper select').value;"
+        ))?;
+        assert_eq!(picked, "", "the item's own, picked");
         r.call(
             "island.snapshot",
             json!({"island": "shell", "path": look.join("projects-reviewer.png")}),
@@ -15533,8 +15564,12 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
         let reviewer = chats("pc0001");
         assert_eq!(reviewer.len(), 1, "{reviewer:?}");
         assert_eq!(
-            (reviewer[0]["role"].as_str(), &reviewer[0]["mayAccept"]),
-            (Some("reviewer"), &json!(true))
+            (
+                reviewer[0]["role"].as_str(),
+                &reviewer[0]["mayAccept"],
+                reviewer[0]["account"].as_str()
+            ),
+            (Some("reviewer"), &json!(true), Some(account.as_str()))
         );
         assert_eq!(status("pc0001").as_deref(), Some("toReview"));
         Ok(())
