@@ -239,6 +239,59 @@ async fn a_closed_chat_sleeps_and_its_next_message_takes_up_the_session() {
     stop(c, &root).await;
 }
 
+/// A chat waiting on the user's answer to a permission question is at work too (v2: its X asks
+/// first, as for a running turn): `chat.close` needs `stop: true`, and the question still open
+/// is then answered "cancelled".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_chat_waiting_on_a_permission_asks_first() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (chat, mut events, _) = a_chat(&c, dir.path()).await;
+    c.call_raw(
+        "chat.send",
+        json!({"chat": chat, "text": "permission please"}),
+    )
+    .await
+    .unwrap();
+    until(&mut events, |s, _| s == "permission").await;
+    let refused = c.call_raw("chat.close", json!({"chat": chat})).await;
+    assert!(
+        matches!(
+            refused,
+            Err(LinkError::Hub {
+                code: Some(ErrorCode::NeedsConfirm),
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(page["meta"]["state"], "permission", "still asking");
+    let closed = c
+        .call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    assert_eq!(closed["closed"], true);
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let asked: Vec<&Value> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "permission")
+        .collect();
+    assert_eq!(asked.len(), 1, "{page}");
+    assert_eq!(asked[0]["state"], "cancelled");
+    drop(events);
+    stop(c, &root).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_a_running_turn_ends_it_with_nothing_after() {
     let dir = scratch();
