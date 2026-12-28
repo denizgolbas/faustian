@@ -552,6 +552,28 @@ fn a_drafts_note_and_attach_cancel_are_read() {
     ));
 }
 
+/// chat.limits {draftMax} goes only to a page, and only a most chat.draftMax may have.
+#[test]
+fn the_limits_a_chat_page_says_are_read() {
+    let limits = |b: Value| Envelope::event("chat.limits", Some(b));
+    assert!(check_host(&limits(json!({"draftMax": 100_000}))).is_ok());
+    for bad in [
+        json!({"draftMax": 0}),
+        json!({"draftMax": 1_000_001}),
+        json!({"draftMax": "x"}),
+        json!({}),
+    ] {
+        assert!(!check_host(&limits(bad.clone())).is_ok(), "{bad}");
+    }
+    assert!(
+        !check_page("chat", false, &limits(json!({"draftMax": 10}))).is_ok(),
+        "the host's, not the page's"
+    );
+    let typed: generated::body::ChatLimits =
+        serde_json::from_value(json!({"draftMax": 10_000})).unwrap();
+    assert_eq!(typed.draft_max, 10_000);
+}
+
 #[test]
 fn a_pick_and_the_files_added_by_their_path_are_read() {
     let pick = Envelope::event("attach.pick", Some(json!({})));
