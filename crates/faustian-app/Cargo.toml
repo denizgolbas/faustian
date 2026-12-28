@@ -112,3 +112,7 @@ t01-driver = { path = "../t01-driver", features = ["runner"] }
 # The terminal island's vendored xterm.js is checked against the sha256 its README names.
 sha2 = "0.11"
 tempfile = "3"
+
+# `tests/focus_other.rs`: keys typed through the OS (`SendInput`) on a CI runner (UI-S1.7).
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }

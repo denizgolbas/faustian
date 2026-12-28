@@ -159,6 +159,18 @@ jobs:
           mkdir -p out
           cargo test --locked -p faustian-app --all-features --test drive --test tour --test focus_other --no-fail-fast \
             -- --nocapture 2>&1 | tee out/driver.txt
+      # Keys typed through the OS (SendInput) into the page Tab went to: the one test that makes
+      # the window the active one, so it runs alone and only here, where nothing else is on the
+      # screen (the app refuses `window.activate` without CI=true and this variable).
+      - name: keys typed through the OS reach the page (tests/focus_other.rs)
+        if: ${{ !cancelled() }}
+        env:
+          FAUSTIAN_TEST_MAY_ACTIVATE: "1"
+        run: |
+          mkdir -p out
+          cargo test --locked -p faustian-app --all-features --test focus_other \
+            keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window \
+            -- --nocapture --exact 2>&1 | tee out/os-keys.txt
       # The terminal drawer's tests (tests/term.rs) against cmd.exe in ConPTY; macOS runs them in its
       # `tests` step and Linux in ci-pr-full's nextest.
       - name: the terminal drawer's tests (tests/term.rs)

@@ -161,3 +161,131 @@ fn a_chord_while_a_page_has_the_keyboard_reaches_the_window() {
 fn tab_goes_from_the_top_bar_into_a_page_and_back_out_both_ways() {
     driven(driven::tab_round);
 }
+
+/// Keys typed through the OS (`SendInput`): they go to whatever has the OS focus, as a user's.
+#[cfg(windows)]
+mod os_keys {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
+    };
+
+    fn input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        }
+    }
+
+    fn send(inputs: &[INPUT]) -> Result<(), String> {
+        // SAFETY: a slice of initialised INPUTs and their size; SendInput reads them only.
+        let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize == inputs.len() {
+            Ok(())
+        } else {
+            Err(format!("SendInput took {sent} of {} inputs", inputs.len()))
+        }
+    }
+
+    /// A key pressed and let go.
+    pub fn key(vk: VIRTUAL_KEY) -> Result<(), String> {
+        let none = KEYBD_EVENT_FLAGS(0);
+        send(&[input(vk, 0, none), input(vk, 0, KEYEVENTF_KEYUP)])
+    }
+
+    /// Each letter of `text` typed as a key of its own.
+    pub fn text(text: &str) -> Result<(), String> {
+        for unit in text.encode_utf16() {
+            send(&[
+                input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE),
+                input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+            ])?;
+        }
+        Ok(())
+    }
+}
+
+/// Keys typed through the OS, in the active window, reach the page the keyboard went to: Tab
+/// from the title into the list's first stop (the new agent button), Enter there opens the
+/// dialog, and the letters typed then are in its box. The window's own events say where the
+/// keyboard is; the keys themselves go where the OS focus is, so this fails if the web view
+/// does not get it (`OsFocus`, UI-S1.7).
+///
+/// Only on a CI runner that allows the window to come to the front (`CI=true`,
+/// `FAUSTIAN_TEST_MAY_ACTIVATE=1`: faustian-app.yml's Windows job); elsewhere it says so and
+/// does nothing, and the app refuses `window.activate`.
+#[cfg(windows)]
+#[test]
+fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_TAB};
+    let ci = std::env::var("CI").is_ok_and(|v| v == "true");
+    let allowed = std::env::var("FAUSTIAN_TEST_MAY_ACTIVATE").is_ok_and(|v| v == "1");
+    if !(ci && allowed) {
+        eprintln!(
+            "not run: only on a CI runner that allows the window to come to the front \
+             (CI=true, FAUSTIAN_TEST_MAY_ACTIVATE=1)"
+        );
+        return;
+    }
+    driven(|d| {
+        d.event("ready", 0)?;
+        let t = d.last_seq()?;
+        d.call("window.activate", json!({}))?;
+        // The window says it became the active one (it reads the accounts again).
+        d.event("accounts_read", t)?;
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        let mut t = d.owner(t, "title")?;
+        let mut bar = Vec::new();
+        let page = loop {
+            if bar.len() > 8 {
+                return Err(format!(
+                    "Tab typed through the OS did not reach a page: {bar:?}"
+                ));
+            }
+            os_keys::key(VK_TAB)?;
+            let (owner, seq) = driven::next_owner(d, t)?;
+            t = seq;
+            if driven::on_a_page(&owner) {
+                break owner;
+            }
+            bar.push(owner);
+        };
+        assert_eq!(page, "shell:inbox", "after {bar:?}");
+        // The page has the keyboard and the OS focus: its first stop is focused in a document
+        // that has the focus.
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": WAIT_MS,
+                   "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
+        )
+        .map_err(|e| {
+            let os = events(d, "os_focus", 0).unwrap_or_default();
+            format!("the list's first stop without the OS focus (os_focus {os:?}): {e}")
+        })?;
+        os_keys::key(VK_RETURN)?;
+        d.event("new_agent_dialog", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": WAIT_MS,
+                   "until": "return document.activeElement === document.querySelector('.na-modal textarea.txt') || null;"}),
+        )?;
+        os_keys::text("selam ğü")?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": WAIT_MS,
+                   "until": "return document.querySelector('.na-modal textarea.txt').value === 'selam ğü' || null;"}),
+        )
+        .map_err(|e| {
+            let typed = d.shell("return document.querySelector('.na-modal textarea.txt').value;");
+            format!("the letters typed did not reach the dialog's box ({typed:?}): {e}")
+        })?;
+        Ok(())
+    });
+}
