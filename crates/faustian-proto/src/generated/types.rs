@@ -1262,6 +1262,23 @@ pub struct ProjectsChanged {
     pub items: Vec<String>,
 }
 
+/// Event `projects.created`.
+/// event projects.created: an agent made a work-item project (create_project, while the user lets agents make projects), so the app tells the user, as Faustian 2 does with its Open and Delete. project is its id; title its goal's title; folder the folder it was made in; personal whether its files are in the home rather than the folder's .faustian/project; by the agent's chat key and nickname. Sent to the app's own connection (role ui) only: no agent and no other client hears of it. None when the user made the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectsCreated {
+    pub project: String,
+    pub title: String,
+    pub folder: String,
+    pub personal: bool,
+    pub by: ProjectsCreatedBy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectsCreatedBy {
+    pub chat: String,
+    pub nickname: String,
+}
+
 /// Event `accounts.changed`.
 /// event accounts.changed: an account was signed in or out (Claude Code's /login or /logout with the account's folder, seen by the hub as it happens); accounts is what accounts.list gives now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2416,6 +2433,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("chat.update", "ChatUpdate"),
     ("chat.gone", "ChatGone"),
     ("projects.changed", "ProjectsChanged"),
+    ("projects.created", "ProjectsCreated"),
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
     ("term.list", "TermList"),
