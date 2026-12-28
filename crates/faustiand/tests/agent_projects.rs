@@ -270,14 +270,32 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     assert!(refused(&echo, "project_create_outside"), "{echo}");
     assert!(!apart.join(".faustian").exists(), "a chat it may not reach");
     // Named another way, it is the same folder: a link inside its own folder, a way through
-    // `..`, the home as `~`. Each is followed to where it is, and refused there.
+    // `..`, the home as `~`, a relative path (from the hub's own folder, as v2's `path.resolve`
+    // takes it from its own; the hub started here, so it shares this test's). Each is followed
+    // to where it is, and refused there.
     #[cfg(unix)]
     std::os::unix::fs::symlink(&apart, proj.join("to-apart")).unwrap();
+    let here = std::env::current_dir().unwrap();
+    let mut relative = std::path::PathBuf::new();
+    let names = |p: &Path| {
+        p.components()
+            .filter(|c| matches!(c, std::path::Component::Normal(_)))
+            .map(|c| c.as_os_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    for _ in names(&here) {
+        relative.push("..");
+    }
+    for part in names(&apart) {
+        relative.push(part);
+    }
+    assert!(relative.is_relative(), "{}", relative.display());
     let mut other_names = vec![
         proj.join("sub/../../../apart")
             .to_string_lossy()
             .into_owned(),
         "~/apart".to_string(),
+        relative.to_string_lossy().into_owned(),
     ];
     if cfg!(unix) {
         other_names.push(proj.join("to-apart").to_string_lossy().into_owned());
