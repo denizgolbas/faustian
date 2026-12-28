@@ -28,6 +28,7 @@ macro_rules! errln {
 }
 
 pub mod accounts;
+pub mod agent_folder;
 pub mod ask;
 pub mod attach;
 pub mod chats;

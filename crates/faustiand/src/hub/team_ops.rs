@@ -266,51 +266,13 @@ fn starter(e: &Entry) -> Option<&str> {
     e.chat.started_by.as_ref().and_then(|b| b["chat"].as_str())
 }
 
-/// The places an agent's start is held back from: Faustian's own data (the data root,
-/// `~/.faustian*`: the accounts' sign-ins are there; but for the worktrees the hub made for
-/// chats, `worktrees/<one>` in the data root), never; and the broad places (the computer's
-/// root, the user's home itself), only as the agent's own folder, not what is inside them.
-pub(super) struct Never {
-    home: Option<PathBuf>,
-    data: PathBuf,
-}
-
-impl Never {
-    /// With the real paths of `home` and the data root `data`.
-    pub(super) fn new(home: Option<&Path>, data: &Path) -> Self {
-        Never {
-            home: home.and_then(|h| std::fs::canonicalize(h).ok()),
-            data: std::fs::canonicalize(data).unwrap_or_else(|_| data.to_path_buf()),
-        }
-    }
-
-    /// Whether the real path `real` is Faustian's own data.
-    fn data(&self, real: &Path) -> bool {
-        let worktrees = self.data.join("worktrees");
-        if real.starts_with(&worktrees) && real != worktrees {
-            return false;
-        }
-        if real.starts_with(&self.data) {
-            return true;
-        }
-        self.home
-            .as_ref()
-            .and_then(|h| real.strip_prefix(h).ok())
-            .and_then(|rest| rest.components().next())
-            .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with(".faustian"))
-    }
-
-    /// Whether the real path `real` is the computer's root or the home itself.
-    fn broad(&self, real: &Path) -> bool {
-        real.parent().is_none() || self.home.as_deref() == Some(real)
-    }
-}
+pub(super) use crate::agent_folder::{Never, Outside};
 
 /// The folder a started chat works in: `asked` (a full path, or one inside `base`; `base`
 /// itself when empty), as its real path: `base` itself, one inside it (when `base` is not the
 /// root or the home), or one of the `known` folders (those the hub's chats work in: the
 /// projects the user works in) itself; never Faustian's own data, nor the root or the home
-/// unless that is `base` ([`Never`]).
+/// unless that is `base` ([`Never`]): [`crate::agent_folder::check`]'s rule.
 fn inside(base: &str, asked: &str, known: &[String], never: &Never) -> Result<String, Notice> {
     let base = Path::new(base);
     let want = if asked.is_empty() {
@@ -337,28 +299,19 @@ fn inside(base: &str, asked: &str, known: &[String], never: &Never) -> Result<St
     let Ok(real) = std::fs::canonicalize(&want) else {
         return Err(outside(elsewhere));
     };
-    if never.data(&real) {
-        return Err(outside(
-            "is Faustian's own data (the accounts' sign-ins are there): an agent starts no agents there.",
-        ));
-    }
-    let real_base = std::fs::canonicalize(base).ok();
-    if real_base.as_deref() == Some(real.as_path()) {
-        return Ok(plain(real));
-    }
-    if never.broad(&real) {
-        return Err(outside(
-            "is the computer's root or the home folder: an agent starts agents there only when it works there itself.",
-        ));
-    }
-    let in_base = real_base.is_some_and(|b| !never.broad(&b) && real.starts_with(b));
-    let known = || {
-        known
-            .iter()
-            .any(|k| std::fs::canonicalize(k).is_ok_and(|k| k == real))
-    };
-    if !in_base && !known() {
-        return Err(outside(elsewhere));
+    match crate::agent_folder::check(base, &real, known, never) {
+        Ok(()) => {}
+        Err(Outside::Data) => {
+            return Err(outside(
+                "is Faustian's own data (the accounts' sign-ins are there): an agent starts no agents there.",
+            ));
+        }
+        Err(Outside::Broad) => {
+            return Err(outside(
+                "is the computer's root or the home folder: an agent starts agents there only when it works there itself.",
+            ));
+        }
+        Err(Outside::Elsewhere) => return Err(outside(elsewhere)),
     }
     Ok(plain(real))
 }
