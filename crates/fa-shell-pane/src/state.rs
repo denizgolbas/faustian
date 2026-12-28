@@ -566,6 +566,18 @@ pub struct SettingsView {
     /// The client just connected, as `mcpClients.add` answered (`{id, name, token, command,
     /// args}`): its token shown this once, until the user closes it or the settings are left.
     pub connected: Option<Value>,
+    /// "Biten maddenin sohbeti kapansın" (v2's `faustian.projects.closeFinishedChats`): the
+    /// limit registry's `projects.closeFinishedChats` as `limits.list` gives it (on or off),
+    /// once it came.
+    pub close_finished: Option<bool>,
+    /// The hub's words when it could not be read.
+    pub close_error: Option<String>,
+}
+
+/// Whether a `projects.closeFinishedChats` row of `limits.list` / `limits.set` is on: its one
+/// choice part's value, 1 for "on" (its `choices` are `["off", "on"]`).
+pub fn close_finished_of(row: &Value) -> Option<bool> {
+    row["parts"][0]["value"].as_i64().map(|v| v == 1)
 }
 
 impl SettingsView {
@@ -595,6 +607,8 @@ impl SettingsView {
             "clientsBusy": self.clients_busy,
             "clientsNote": self.clients_note,
             "connected": self.connected,
+            "closeFinished": self.close_finished,
+            "closeError": self.close_error,
         })
     }
 }
@@ -1998,6 +2012,9 @@ pub enum Ask {
     /// The settings' "Ajanlar proje açabilsin" (`reachMayCreate {on}`): `reach.set
     /// {mayCreateProjects}`; off until the user turns it on here.
     ReachMayCreate(bool),
+    /// The settings' "Biten maddenin sohbeti kapansın" (`closeFinishedSet {on}`): `limits.set
+    /// {key: "projects.closeFinishedChats", choice: "on" | "off"}`; on until turned off (v2).
+    CloseFinished(bool),
     /// The settings' "Hesap başına varsayılan model": the model an account's new chats start on
     /// (`accountModel {id, model}`; `""`: the tool's own), its card's `defaultModel`.
     AccountModel(String, String),
@@ -2331,6 +2348,10 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("reachMayCreate") => match a["on"].as_bool() {
                     Some(on) => Ask::ReachMayCreate(on),
+                    None => Ask::Nothing,
+                },
+                Some("closeFinishedSet") => match a["on"].as_bool() {
+                    Some(on) => Ask::CloseFinished(on),
                     None => Ask::Nothing,
                 },
                 Some("accountModel") => match (text(&a["id"]), a["model"].as_str()) {

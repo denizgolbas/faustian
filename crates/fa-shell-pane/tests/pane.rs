@@ -952,6 +952,99 @@ fn the_settings_let_agents_create_projects_or_not() {
     assert!(v["note"]["error"].is_string(), "{v}");
 }
 
+/// The settings' "Biten maddenin sohbeti kapansın" (v2's `faustian.projects.closeFinishedChats`):
+/// read with `limits.list` when they open, the row's one choice part (1 on, 0 off);
+/// `closeFinishedSet {on}` goes to `limits.set {key, choice}`, one change at a time with the
+/// other switches; the answer's row is what the page shows; a refusal says why (`note`) and the
+/// switch stays as the hub had it; one that could not be read says why (`closeError`).
+#[test]
+fn the_settings_turn_closing_a_finished_items_chat_off_and_on() {
+    let row = |v: i64| {
+        json!({"key": "projects.closeFinishedChats", "class": "N", "set": v == 0,
+            "parts": [{"unit": "choice", "min": 0, "default": 1, "max": 1,
+                "choices": ["off", "on"], "value": v}]})
+    };
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let c = calls(&out);
+    let read = c.iter().find(|c| c.op == "limits.list").unwrap();
+    assert_eq!(read.args, json!({"key": "projects.closeFinishedChats"}));
+    let out = pane.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"limits": [row(1)]})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["closeFinished"],
+        true
+    );
+    for bad in [
+        json!({"op": "closeFinishedSet"}),
+        json!({"op": "closeFinishedSet", "on": "off"}),
+    ] {
+        assert!(pane.on_page(&area(bad)).is_empty());
+    }
+
+    // Off: limits.set, the page waits; none other meanwhile.
+    let out = pane.on_page(&area(json!({"op": "closeFinishedSet", "on": false})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"closeFinishedChats": false})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "limits.set"));
+    assert_eq!(
+        c[0].args,
+        json!({"key": "projects.closeFinishedChats", "choice": "off"})
+    );
+    for other in [
+        json!({"op": "closeFinishedSet", "on": true}),
+        json!({"op": "reachMayCreate", "on": true}),
+    ] {
+        assert!(pane.on_page(&area(other)).is_empty(), "one at a time");
+    }
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"limit": row(0)})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(
+        (&v["busy"], &v["closeFinished"], &v["note"]),
+        (&Value::Null, &json!(false), &Value::Null)
+    );
+
+    // On again, refused: why, and the switch as the hub had it.
+    let out = pane.on_page(&area(json!({"op": "closeFinishedSet", "on": true})));
+    let c = calls(&out);
+    assert_eq!(c[0].args["choice"], "on");
+    let out = pane.on_hub(HubIn::Refused {
+        tag: c[0].tag.unwrap(),
+        text: "not kept: disk full".into(),
+        detail: json!({}),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(
+        (&v["busy"], &v["closeFinished"], &v["note"]["closeFinished"]),
+        (&Value::Null, &json!(false), &json!(true))
+    );
+    assert!(v["note"]["error"].is_string(), "{v}");
+
+    // Opened again: read again; not read, why.
+    pane.on_page(&area(json!({"op": "route", "route": "chat"})));
+    let out = pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let read = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "limits.list")
+        .unwrap();
+    let out = pane.on_hub(HubIn::Refused {
+        tag: read.tag.unwrap(),
+        text: "no limit".into(),
+        detail: json!({}),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert!(v["closeError"].is_string(), "{v}");
+}
+
 /// The settings (the rail's gear, ⌘,): they read the reach setting when they open and again
 /// on `reach.changed` while they show; a choice goes to `reach.set` and a pair's "Kaldır" to
 /// `reach.unlink`, one at a time, the page waiting (`busy`); what the last one said stays
@@ -1141,13 +1234,19 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         s["areaData"]["settings"],
         json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": [],
             "clients": null, "clientsError": null, "clientsBusy": null, "clientsNote": null,
-            "connected": null})
+            "connected": null, "closeFinished": null, "closeError": null})
     );
     let c = calls(&out);
     assert_eq!(
         c.iter().map(|c| c.op).collect::<Vec<_>>(),
-        ["reach.get", "accounts.list", "mcpClients.list"],
-        "the setting, the accounts for their models, and the MCP clients: {out:?}"
+        [
+            "reach.get",
+            "limits.list",
+            "accounts.list",
+            "mcpClients.list"
+        ],
+        "the setting, closing a finished item's chat, the accounts for their models, and the \
+         MCP clients: {out:?}"
     );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.

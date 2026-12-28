@@ -8298,6 +8298,114 @@ fn the_settings_switch_keeps_agents_from_starting_agents() {
     r.end(steps, "quit");
 }
 
+/// The settings' "Biten maddenin sohbeti kapansın" with a real hub (v2's
+/// `faustian.projects.closeFinishedChats`): on until turned off, its words; turned off, the hub
+/// keeps it (`limits.list` says 0), and a new hub (the first one ended as a crash would) has
+/// it off too, as the switch shows when the settings open there; on again, 1. A picture goes
+/// to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_switch_keeps_finished_items_chats_open() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let switch = "#root .fa-sx .fa-sx-close button[role=switch]";
+    let wait = |r: &Run, selector: &str| {
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let page = r
+                .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                .unwrap_or_default();
+            format!("{selector}: {e}; the view: {page}")
+        })
+    };
+    let value = |hub: &faustian_hub_client::HubClient| -> Result<Value, String> {
+        let got = rt
+            .block_on(hub.call_raw("limits.list", json!({"key": "projects.closeFinishedChats"})))
+            .map_err(|e| format!("limits.list: {e}"))?;
+        Ok(got["limits"][0]["parts"][0]["value"].clone())
+    };
+
+    let mut first = Run::start(&s, &drv);
+    let mut hub_pid = None;
+    let steps = (|| {
+        first.event("hub_ready", 0)?;
+        first.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait(
+            &first,
+            &format!("{switch}[aria-checked=true]:not(:disabled)"),
+        )?;
+        let words = first.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const g = document.querySelector('#root .fa-sx .fa-sx-projects'); return [g.querySelector('h3').textContent, g.querySelector('.nm').textContent, g.querySelector('.hl').textContent, g.querySelector('.fa-sx-now').textContent];"}),
+        )?;
+        assert_eq!(
+            words,
+            json!([
+                "Projeler",
+                "Biten maddenin sohbeti kapansın",
+                "Madde incelemeye ya da bitti durumuna geçince, son turu bitmiş ve senden bir şey beklemeyen sohbeti kapanır; konuşma saklanır. Senin kendi sohbetlerin hiç kapanmaz.",
+                "Açık"
+            ])
+        );
+        let hub = s.client(&rt);
+        assert_eq!(value(&hub)?, json!(1), "on until turned off");
+        first.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(
+            &first,
+            &format!("{switch}[aria-checked=false]:not(:disabled)"),
+        )?;
+        assert_eq!(value(&hub)?, json!(0), "the hub keeps it");
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            first.call(
+                "island.eval",
+                json!({"island": "shell", "js": "document.querySelector('#root .fa-sx-projects').scrollIntoView({block: 'end'}); return true;"}),
+            )?;
+            first.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-closefinished.png")}),
+            )?;
+        }
+        hub_pid = Some(s.hub_pid().ok_or("no hub")?);
+        Ok(())
+    })();
+    // The app and its hub end at once, as a crash would: the next hub reads what was kept.
+    let _ = first.app.kill();
+    let _ = first.app.wait();
+    steps.unwrap_or_else(|e: String| panic!("{e}"));
+    let pid = hub_pid.unwrap();
+    assert!(Scratch::kill(pid) && ends_within(pid, Duration::from_secs(10)));
+
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        assert_ne!(s.hub_pid(), Some(pid), "a new hub");
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait(&r, &format!("{switch}[aria-checked=false]:not(:disabled)"))?;
+        let hub = s.client(&rt);
+        assert_eq!(value(&hub)?, json!(0), "kept by the new hub");
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&r, &format!("{switch}[aria-checked=true]:not(:disabled)"))?;
+        assert_eq!(value(&hub)?, json!(1));
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The settings' "Ajanlar proje açabilsin" with a real hub (v2's
 /// `faustian.projects.agentsMayCreate`): off until the user turns it on, and while it is off a
 /// team agent's `create_project` is refused `project_create_off`; on, the hub keeps it
