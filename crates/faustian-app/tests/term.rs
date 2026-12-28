@@ -243,6 +243,37 @@ fn line(d: &Driven, re: &str) -> Result<String, String> {
     Ok(got["text"].as_str().unwrap_or_default().to_string())
 }
 
+/// Waits until one of the terminal's last rows (the screen's and as many again) matches the
+/// JavaScript regular expression `re`; that row. Each look reads those rows only, not the
+/// whole buffer as [`line`] does: on a full scrollback (thousands of rows) reading it all on
+/// each look kept a slow machine's page busy past the wait while the program was still writing.
+fn last_line(d: &Driven, re: &str) -> Result<String, String> {
+    let until = format!(
+        "const t = window.faustianTerm.term; const b = t.buffer.active; const re = new RegExp({}); \
+         for (let i = b.length - 1; i >= Math.max(0, b.length - 2 * t.rows); i--) {{ \
+           const l = b.getLine(i).translateToString(true); if (re.test(l)) return l; }} \
+         return null;",
+        json!(re)
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let tail = in_term(
+                d,
+                "const t = window.faustianTerm.term; const b = t.buffer.active; const out = []; \
+                 for (let i = Math.max(0, b.length - 12); i < b.length; i++) \
+                   out.push(b.getLine(i).translateToString(true)); \
+                 return [b.length, out];",
+            )
+            .unwrap_or_default();
+            format!("waiting for a last line {re:?} in the terminal: {e}; [rows, its end]: {tail}")
+        })?;
+    Ok(got["text"].as_str().unwrap_or_default().to_string())
+}
+
 /// Types `text` and Enter in the terminal (text as input events).
 fn run(d: &Driven, line: &str) -> Result<(), String> {
     in_term(
@@ -2696,8 +2727,10 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
                    printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti"
             )
         };
+        let t0 = std::time::Instant::now();
         run(d, &fill)?;
-        line(d, "^dolu-bitti")?;
+        last_line(d, "^dolu-bitti")?;
+        eprintln!("the 6000 lines were read in {:?}", t0.elapsed());
         let rows = in_term(d, "return window.faustianTerm.term.buffer.active.length;")?;
         assert!(rows.as_u64() > Some(5000), "a full scrollback: {rows}");
 
