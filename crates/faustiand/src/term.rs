@@ -262,7 +262,8 @@ impl Terms {
             Some(_) => return Err(bad("env must be an object")),
         }
         let purpose = str_arg(args, "purpose")?.unwrap_or_else(|| "user".into());
-        let title = str_arg(args, "title")?.unwrap_or_else(|| default_title(program.as_deref()));
+        let title =
+            str_arg(args, "title")?.unwrap_or_else(|| default_title(program.as_deref(), &env));
         // Beside another: its group, looked for before anything starts.
         let group = match str_arg(args, "beside")? {
             Some(b) => Some(
@@ -780,14 +781,14 @@ fn command_name(program: Option<&str>, env: &[(String, String)]) -> String {
         .to_string()
 }
 
-/// The program's name, or the login shell's.
-fn default_title(program: Option<&str>) -> String {
-    let shell = std::env::var("SHELL").ok();
-    let name = program.or(shell.as_deref()).unwrap_or("shell");
-    std::path::Path::new(name)
+/// The program's name, or the login shell's ([`command_name`]: `ComSpec` on Windows, `SHELL`
+/// elsewhere, `env` set on top first), without its extension.
+fn default_title(program: Option<&str>, env: &[(String, String)]) -> String {
+    let name = command_name(program, env);
+    std::path::Path::new(&name)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| name.to_string())
+        .unwrap_or(name)
 }
 
 fn snapshot_json(s: &Snapshot) -> Value {
@@ -850,8 +851,16 @@ mod tests {
 
     #[test]
     fn the_default_title_is_the_program_name() {
-        assert_eq!(default_title(Some("/usr/bin/vim")), "vim");
-        assert_eq!(default_title(Some("claude.exe")), "claude");
+        assert_eq!(default_title(Some("/usr/bin/vim"), &[]), "vim");
+        assert_eq!(default_title(Some("claude.exe"), &[]), "claude");
+        // No program: the login shell the PTY starts, as it is named where it runs: `ComSpec`
+        // on Windows (not a `SHELL` some tool set there), `SHELL` elsewhere.
+        let env = [
+            ("SHELL".to_string(), "/opt/bin/fish".to_string()),
+            ("ComSpec".to_string(), r"C:\tools\tcc.exe".to_string()),
+        ];
+        let shell = if cfg!(windows) { "tcc" } else { "fish" };
+        assert_eq!(default_title(None, &env), shell);
     }
 
     #[test]
