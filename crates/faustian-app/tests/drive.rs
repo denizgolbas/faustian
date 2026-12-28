@@ -2860,6 +2860,24 @@ fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
         r.call("island.click", json!({"selector": OPEN}))?;
         let back = r.event("chat_ready", after)?;
         assert_eq!(back["chat"], json!(old), "{back}");
+        // Its agent is not started, so it sleeps: v2's "☾ uyuyor" at its head (the hub's
+        // `meta.sleeping`), with why on hover.
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar .pill.sleep", "text": "uyuyor", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no sleeping mark on the old chat: {e}"))?;
+        let tip = r.call(
+            "island.eval",
+            json!({"js": "const p = document.querySelector('#bar .pill.sleep'); return [p.textContent.trim(), p.title];"}),
+        )?;
+        assert_eq!(
+            tip,
+            json!([
+                "☾ uyuyor",
+                "Uykuda: bellek boşalsın diye ajanı durduruldu. Yazınca uyanır."
+            ])
+        );
         let rows = list_until(&r, "listed the old chat again", "rows.length === 2")?;
         assert!(
             rows.iter().any(|(n, shown)| *n == old_name && *shown),
@@ -2910,6 +2928,12 @@ fn a_handed_over_chats_note_opens_the_chat_it_took_the_work_over_from() {
             "island.wait_for",
             json!({"selector": OPEN, "timeout_ms": 20000}),
         )?;
+        // The new chat's agent was not stopped: no mark at its head.
+        let marked = r.call(
+            "island.eval",
+            json!({"js": "return !!document.querySelector('#bar .pill.sleep');"}),
+        )?;
+        assert_eq!(marked, false, "a sleeping mark on the chat at work");
         let after = r.seq()?;
         r.call("island.click", json!({"selector": OPEN}))?;
         let asked = r.event("chat_open_asked", after)?;

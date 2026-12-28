@@ -155,6 +155,28 @@ fn the_page_gets_the_whole_chat_once_both_the_page_and_the_chat_are_ready() {
     assert_eq!(posts(&pane.on_page_ready()).len(), 1);
 }
 
+/// A sleeping chat (the hub's meta says `sleeping: true` only while it sleeps): the page gets
+/// it for v2's "☾ Uyuyor" mark; the delta that wakes it has none, and the page's meta then has
+/// none either (the meta is the hub's as a whole, not merged into the one before).
+#[test]
+fn a_sleeping_chats_mark_comes_with_its_meta_and_goes_when_it_wakes() {
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    let mut asleep = page_of(1, vec![item(0, "user", "hi")], None);
+    asleep["meta"] = json!({"state": "idle", "sleeping": true});
+    let out = pane.on_hub(HubIn::Page(asleep));
+    let meta = posts(&out)[0].b.as_ref().unwrap()["meta"].clone();
+    assert_eq!(meta["sleeping"], true, "{meta}");
+
+    let mut woke = delta(json!([]));
+    woke["meta"] = json!({"state": "starting"});
+    let out = pane.on_hub(HubIn::Delta(woke));
+    let meta = posts(&out)[0].b.as_ref().unwrap()["meta"].clone();
+    assert_eq!(meta["state"], "starting", "{meta}");
+    assert!(meta.get("sleeping").is_none(), "{meta}");
+}
+
 #[test]
 fn a_long_chat_goes_in_chunks_and_the_full_one_comes_last() {
     let items: Vec<Value> = (0..600).map(|n| item(n, "user", "x")).collect();
