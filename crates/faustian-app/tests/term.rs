@@ -1080,8 +1080,8 @@ fn turkish_letters_and_dead_keys_reach_the_program() {
 }
 
 /// In the terminal the app's reserved chords stay the app's: ⌃` pressed in the page closes the
-/// drawer and the keyboard leaves it. Any other chord is the terminal's: Ctrl+C goes to the
-/// program as ETX, not to the window.
+/// drawer and the keyboard leaves it, ⌘K (the palette's) does not reach the program. Any other
+/// chord is the terminal's: Ctrl+C goes to the program as ETX and ⌃L as FF, not to the window.
 #[test]
 fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
     let s = Scratch::new();
@@ -1101,6 +1101,28 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
         )?;
         assert_eq!(taken, json!(true), "xterm.js takes Ctrl+C");
         assert_eq!(in_term(d, "return window.__sent;")?, json!(["\u{3}"]));
+        // ⌘K (Ctrl+Shift+K on Windows/Linux) is the palette's here too, so the program does not
+        // get it; there is no clear key (design/KLAVYE.md): ⌃L goes to the program, the shell's
+        // clear. That ⌘K opens the palette from the terminal is gymy0f's to check, with the
+        // palette.
+        let palette = if cfg!(target_os = "macos") {
+            "key: 'k', code: 'KeyK', metaKey: true"
+        } else {
+            "key: 'K', code: 'KeyK', ctrlKey: true, shiftKey: true"
+        };
+        let taken = in_term(
+            d,
+            &format!(
+                "{TYPE_JS} const app = fire('keydown', {{ {palette} }}, 75, 0); \
+                 fire('keydown', {{ key: 'l', code: 'KeyL', ctrlKey: true }}, 76, 0); return app;"
+            ),
+        )?;
+        assert_eq!(taken, json!(true), "the page gives ⌘K to the app");
+        assert_eq!(
+            in_term(d, "return window.__sent;")?,
+            json!(["\u{3}", "\u{c}"]),
+            "⌘K is not the program's, ⌃L is"
+        );
         let t = d.last_seq()?;
         in_term(d, &press("`", "Backquote", "ctrlKey: true,"))?;
         let closed = d.call(
