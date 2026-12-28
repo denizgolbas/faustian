@@ -262,17 +262,39 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
             }
         },
     };
-    let mut conn = session.lock().await;
+    let mut kept = session.lock().await;
+    // Taken out while it is used and put back once its answer is read: a request cut meanwhile
+    // (its caller hung up) drops it with the call, so the next one does not read that answer as
+    // its own; it opens another.
+    let mut conn = match kept.take() {
+        Some(c) => Some(c),
+        None => match connect(&token, &state.address).await {
+            Ok(c) => Some(c),
+            Err(Dial::Refused(_)) => {
+                drop(kept);
+                state.forget(&token);
+                return unauthorized();
+            }
+            Err(Dial::Down) => {
+                return plain(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Faustian's hub is not reachable",
+                );
+            }
+        },
+    };
     // A tool call is the hub's to check; anything else is checked here first, at every request.
     if m["method"] != "tools/call" && !still_open(&mut conn).await {
-        drop(conn);
+        drop(kept);
         state.forget(&token);
         return unauthorized();
     }
-    match answer(&m, &mut conn, &token, &state.address, false).await {
+    let answered = answer(&m, &mut conn, &token, &state.address, false).await;
+    *kept = conn;
+    match answered {
         None => empty(StatusCode::ACCEPTED),
         Some((_, true)) => {
-            drop(conn);
+            drop(kept);
             state.forget(&token);
             unauthorized()
         }

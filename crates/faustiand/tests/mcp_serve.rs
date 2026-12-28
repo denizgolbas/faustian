@@ -255,6 +255,11 @@ fn tool(port: u16, token: &str, name: &str, args: Value) -> (u16, Value) {
     (status, serde_json::from_str(&body).unwrap_or(Value::Null))
 }
 
+/// The start of an answer, for a failure message.
+fn short(v: &Value) -> String {
+    v.to_string().chars().take(300).collect()
+}
+
 /// The text of a tool call's answer.
 fn text(answer: &Value) -> &str {
     answer["result"]["content"][0]["text"]
@@ -481,4 +486,75 @@ async fn the_hub_keeps_one_endpoint_and_it_ends_with_the_hub() {
     kill(u64::from(hub2));
     ends(pid, "the endpoint of a hub that was killed").await;
     drop(c);
+}
+
+/// A call whose caller hung up (an HTTP request cut while it waits for another chat's answer)
+/// holds nothing: the chat's next call is answered at once, as itself, and the answer it waited
+/// for may be waited for again (nbhdjh: a request after a lost one stayed unanswered).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_whose_caller_hung_up_holds_nothing_up() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (fa, fb) = (dir.path().join("wa"), dir.path().join("wb"));
+    let _a = start(&c, &fa).await;
+    let b = start(&c, &fb).await;
+    let token = token_of(&fa);
+    let port = port_of(&kept(&root, None).await);
+
+    // A slow answer: B streams for a while.
+    let (status, sent) = tool(
+        port,
+        &token,
+        "send_message",
+        json!({"chat": b, "text": "slow, please"}),
+    );
+    assert_eq!(status, 200, "{sent}");
+    let id = sent["result"]["structuredContent"]["messageId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{sent}"))
+        .to_string();
+
+    // A waits for it, and hangs up while it waits.
+    let body = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "wait_reply", "arguments": {"messageId": id, "timeoutSeconds": 60}}})
+    .to_string();
+    let mut cut = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        cut,
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    // sleep-ok: the request must reach the hub before it is cut; nothing outside says it has.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    drop(cut);
+
+    // Its next call is answered now, with its own answer.
+    let started = std::time::Instant::now();
+    let (status, listed) = tool(port, &token, "list_chats", json!({}));
+    assert_eq!(status, 200, "{listed}");
+    assert!(
+        listed["result"]["structuredContent"]["chats"].is_array(),
+        "the answer to list_chats: {}",
+        short(&listed)
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "list_chats waited {:?} behind the call that was cut",
+        started.elapsed()
+    );
+    // And no call waits for the answer any more: it may be waited for again.
+    let (_, again) = tool(
+        port,
+        &token,
+        "wait_reply",
+        json!({"messageId": id, "timeoutSeconds": 1}),
+    );
+    assert!(
+        !text(&again).contains("team_already_waiting"),
+        "the cut call still waits: {}",
+        short(&again)
+    );
+    stop(c, &root).await;
 }

@@ -869,7 +869,22 @@ impl Hub {
             let called = self.team_call(&token, m["op"].as_str().unwrap_or(""), &args);
             // A team call may change the list (a chat started) as a call to the hub does.
             self.poke();
-            let result = ask::settle(called).await;
+            let result = match called {
+                // A card is answered, or runs out, whether or not its caller stays.
+                Ok(Answer::Later(f)) => {
+                    let card = tokio::spawn(f);
+                    unless_gone(&mut r, async {
+                        card.await.unwrap_or_else(|_| Err(team_off()))
+                    })
+                    .await
+                }
+                // A wait whose caller hung up ends with it: nothing waits for that answer
+                // any more (it may be waited for again, or comes as a message).
+                called => unless_gone(&mut r, ask::settle(called)).await,
+            };
+            let Some(result) = result else {
+                break;
+            };
             let answer = match result {
                 Ok(result) => json!({"id": m["id"], "result": result}),
                 Err(n) => json!({"id": m["id"], "error": error_of(&n)}),
@@ -1107,6 +1122,25 @@ async fn waited(
             Ok(sent)
         }
     }
+}
+
+/// `f`'s result, or none when the connection's caller hung up first (its input ended). A next
+/// line that comes meanwhile means it is there: `f` is then waited out.
+async fn unless_gone<R, T>(r: &mut R, f: impl std::future::Future<Output = T>) -> Option<T>
+where
+    R: tokio::io::AsyncBufRead + Unpin,
+{
+    use tokio::io::AsyncBufReadExt;
+    let mut f = std::pin::pin!(f);
+    tokio::select! {
+        v = &mut f => return Some(v),
+        read = r.fill_buf() => {
+            if !matches!(read, Ok(b) if !b.is_empty()) {
+                return None;
+            }
+        }
+    }
+    Some(f.await)
 }
 
 impl Hub {
