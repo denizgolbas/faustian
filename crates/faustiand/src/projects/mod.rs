@@ -19,6 +19,7 @@ pub mod create;
 pub mod edit;
 pub mod frontmatter;
 pub mod git;
+pub mod lines;
 pub mod make;
 pub mod model;
 pub mod plain;

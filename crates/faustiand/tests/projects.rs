@@ -361,14 +361,29 @@ async fn answers_as_v2(set: &Path, cases: usize) {
     let seqs = faustiand::projects::Seqs::default();
     let home = base.join("home");
     let folders = [base.join("repo").to_string_lossy().into_owned()];
-    for case in &golden {
+    for (n, case) in golden.iter().enumerate() {
         let op = case["op"].as_str().unwrap();
         let args_text = serde_json::to_string(&case["args"])
             .unwrap()
             .replace("@REPO@", &repo);
         let args: Value = serde_json::from_str(&args_text).unwrap();
-        // A case `as` a chat is its agent's call (`create_items`, `update_items`), by its key.
+        // A case `as` a chat is its agent's call (`create_items`, `update_items`), by its key;
+        // `turn.end`, the end of its turn with the reply `reply`, the notices it is told.
         let got: Result<Value, String> = match case["as"]["chat"].as_str() {
+            Some(chat) if op == "turn.end" => {
+                let said = tokio::task::block_in_place(|| {
+                    faustiand::projects::lines::turn_ended(
+                        Some(&home),
+                        &folders,
+                        chat,
+                        &format!("turn-{n}"),
+                        args["reply"].as_str().unwrap(),
+                        &seqs,
+                    )
+                });
+                let texts: Vec<&str> = said.said.iter().map(|s| s.text.as_str()).collect();
+                Ok(json!({"said": texts}))
+            }
             Some(chat) => tokio::task::block_in_place(|| {
                 faustiand::projects::agent::call(
                     Some(&home),
@@ -510,11 +525,24 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                     text.replace_range(i..end, "@NOW@");
                     from = i;
                 }
+                // A question's moment in a runtime file, in ms.
+                let key = r#""at": "#;
+                let mut from = 0;
+                while let Some(i) = text[from..].find(key).map(|i| from + i + key.len()) {
+                    let end = text[i..]
+                        .find(|c: char| !c.is_ascii_digit())
+                        .map_or(text.len(), |e| i + e);
+                    if end > i {
+                        text.replace_range(i..end, r#""@NOW@""#);
+                    }
+                    from = i;
+                }
                 text
             };
             for (p, want) in paths.iter().zip(want) {
                 let at = hide_ids_back(p.as_str().unwrap(), &fresh);
                 let text = std::fs::read_to_string(base.join(&at)).unwrap_or_default();
+                let text = without_lines_read(&text);
                 let text = hide_root(&at_now(&text), &base.to_string_lossy());
                 // A runtime file's folder in JSON, its separators as v2's on a Mac.
                 let text = if cfg!(windows) {
@@ -553,6 +581,36 @@ async fn answers_as_v2(set: &Path, cases: usize) {
     }
     stop(c, &root).await;
     assert!(wrong.is_empty(), "differs from v2:\n{}", wrong.join("\n"));
+}
+
+/// A runtime file without the reply each chat's row says v3 read last (`linesRead`, v3's
+/// own: v2 has no such key); any other file as it is.
+fn without_lines_read(text: &str) -> String {
+    let Ok(mut runtime) = serde_json::from_str::<Value>(text) else {
+        return text.to_string();
+    };
+    let Some(items) = runtime.get_mut("items").and_then(Value::as_object_mut) else {
+        return text.to_string();
+    };
+    let mut had = false;
+    for r in items.values_mut() {
+        for c in r
+            .get_mut("chats")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            had |= c
+                .as_object_mut()
+                .and_then(|c| c.remove("linesRead"))
+                .is_some();
+        }
+    }
+    if had {
+        serde_json::to_string_pretty(&runtime).unwrap()
+    } else {
+        text.to_string()
+    }
 }
 
 /// An item file whose fresh id needs quotes (a random id may read as a number: `12e345`) is
@@ -3118,6 +3176,18 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
     answers_as_v2(&fixture().join("agent"), 19).await;
 }
 
+/// The `ITEM:` lines an item's agent ends its reply with, as v2's window takes them at the end
+/// of its turn (lines/: the agent/ fixture's worker, planner and reviewer, and a chat no row
+/// names): only the closing lines, each an operation on the chat's own item made as its agent
+/// (`done` to review with its result, `review` with its note, `ask` the item's question,
+/// `flag`), judged by its role (a reviewer's done refused, in v2's words, and logged); a
+/// planner's and an unbound chat's lines do nothing; a malformed line is said; a reopened item
+/// running again once its agent answered. The same notices, files, logs and runtime as v2's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_agent_acts_with_its_replys_item_lines_as_v2_reads_them() {
+    answers_as_v2(&fixture().join("lines"), 11).await;
+}
+
 /// A hub whose cards wait `seconds` for the user's answer.
 #[cfg(unix)]
 fn asks_for(mut o: HubOpts, seconds: u64) -> HubOpts {
@@ -4320,6 +4390,207 @@ async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() 
         .unwrap()
         .clone();
     assert!(row["closed"].is_u64(), "{row}");
+    stop(c, &root).await;
+}
+
+/// The notices with `code` in chat `chat`, once there is one (at most 15 s): the hub says
+/// them just after the turn's end.
+#[cfg(unix)]
+async fn notices(c: &HubClient, chat: &str, code: &str) -> Vec<Value> {
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            check.tick().await;
+            let page = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+                .await
+                .unwrap();
+            let said: Vec<Value> = page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["code"] == code)
+                .cloned()
+                .collect();
+            if !said.is_empty() {
+                return said;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{chat} was told no {code}"))
+}
+
+/// The item `id`'s status and result now, as `item.get` gives them.
+#[cfg(unix)]
+async fn status_and_result(c: &HubClient, id: &str) -> (String, String) {
+    let d = c.call_raw("item.get", json!({"item": id})).await.unwrap();
+    let s = |k: &str| d[k].as_str().unwrap_or("").to_string();
+    (s("status"), s("result"))
+}
+
+/// Waits (at most 15 s) until item `id`'s status is `to`.
+#[cfg(unix)]
+async fn until_status(c: &HubClient, id: &str, to: &str) {
+    let mut check = tokio::time::interval(Duration::from_millis(100));
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while status_and_result(c, id).await.0 != to {
+            check.tick().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{id} did not go to {to}"));
+}
+
+/// An item's agent says it is done with its reply's closing `ITEM: done:` line, as v2's
+/// window reads it at the end of the turn: the item goes to review with its result, and its
+/// chat is closed (`projects.closeFinishedChats` on), or stays open (off). Only the agent's own
+/// reply is read: the user's message with an `ITEM:` line does nothing, and a line it does not
+/// understand is said in the chat (`item_line_not_read`). The same reply read again (a hub
+/// started again reads it from the files, with nothing in memory) does nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_agent_that_says_done_closes_its_chat_as_the_switch_says() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &a, "You are working on item 3.2").await;
+    settled(&mut events).await;
+
+    // The user's own line is not the agent's: its echo does not end with it.
+    agent_says(&c, &a, "ITEM: done: Said by the user.").await;
+    // One the agent ends with but v2 does not read is said in the chat.
+    agent_says(&c, &a, "Hm.\nITEM: nonsense").await;
+    let said = notices(&c, &a, "item_line_not_read").await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(
+        said[0]["args"],
+        json!({"problem": "not understood: ITEM: nonsense"})
+    );
+    assert_eq!(
+        said[0]["text"],
+        "Work item: not read: not understood: ITEM: nonsense"
+    );
+    settled(&mut events).await;
+    assert_eq!(status_and_result(&c, "m0n1p2").await.0, "running");
+
+    // Sent back by the review (Faustian's message, so the chat is not the user's), its agent
+    // says done: to review, with its result, and the chat is closed.
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "m0n1p2", "comment": "Fixed.\nITEM: done: Fixed the status line."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "m0n1p2", "toReview").await;
+    assert_eq!(
+        status_and_result(&c, "m0n1p2").await.1,
+        "Fixed the status line."
+    );
+    until_closed(&c, &a).await;
+
+    // Read again, as a hub started again would read it: nothing is done twice.
+    let page = c
+        .call_raw("chat.page", json!({"chat": a, "tail": 50}))
+        .await
+        .unwrap();
+    let last = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|i| i["kind"] == "agent")
+        .unwrap()
+        .clone();
+    let log = || std::fs::read_to_string(items.join("m0n1p2.log.jsonl")).unwrap();
+    let before = log();
+    let again = tokio::task::block_in_place(|| {
+        faustiand::projects::lines::turn_ended(
+            Some(&base.join("home")),
+            &[repo.to_string_lossy().into_owned()],
+            &a,
+            last["id"].as_str().unwrap(),
+            last["text"].as_str().unwrap(),
+            &faustiand::projects::Seqs::default(),
+        )
+    });
+    assert_eq!(again, faustiand::projects::lines::Turn::default());
+    assert_eq!(log(), before, "the reply read again changed the log");
+    // Another reply is read: done again in review, its new result is written (v2 shows it at
+    // once, and writes it with the item's next change).
+    let other = tokio::task::block_in_place(|| {
+        faustiand::projects::lines::turn_ended(
+            Some(&base.join("home")),
+            &[repo.to_string_lossy().into_owned()],
+            &a,
+            "another-turn",
+            "Better.\nITEM: done: Fixed the status line twice.",
+            &faustiand::projects::Seqs::default(),
+        )
+    });
+    assert_eq!(other.was.as_deref(), Some("toReview"));
+    assert_eq!(
+        status_and_result(&c, "m0n1p2").await,
+        ("toReview".into(), "Fixed the status line twice.".into())
+    );
+
+    // The user's switch off: the agent of another item says done, and its chat stays open.
+    // On again, the first item's chat, sent back and done after it, is closed: the second was
+    // looked at and kept.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let started_b = c
+        .call_raw("item.start", json!({"item": "t6v7w8", "account": "claude"}))
+        .await
+        .unwrap();
+    let b = started_b["chat"].as_str().unwrap().to_string();
+    agent_answers(&c, &b, "You are working on item").await;
+    settled(&mut events).await;
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "t6v7w8", "comment": "Look.\nITEM: done: Looked again."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "t6v7w8", "toReview").await;
+    settled(&mut events).await;
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.closeFinishedChats", "choice": "on"}),
+    )
+    .await
+    .unwrap();
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "m0n1p2", "comment": "Once more.\nITEM: done: Once more."}),
+    )
+    .await
+    .unwrap();
+    until_status(&c, "m0n1p2", "toReview").await;
+    until_closed(&c, &a).await;
+    assert!(
+        open_chats(&c).await.contains(&b),
+        "closed while the setting was off"
+    );
     stop(c, &root).await;
 }
 

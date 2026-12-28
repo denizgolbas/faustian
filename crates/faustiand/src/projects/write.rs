@@ -473,6 +473,23 @@ pub(super) fn set_status(
     args: &Map<String, Value>,
     extra: Map<String, Value>,
 ) -> Result<Value, HubError> {
+    set_status_by(all, p, it, to, args, extra, "user", None)
+}
+
+/// [`set_status`] by `by` (the user, or an agent as its log names it), with the item's result
+/// (`## Result`) as `result` says when given: written with the status, as v2 writes the result
+/// it set only when the status changes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn set_status_by(
+    all: &Projects,
+    p: &Project,
+    it: &Item,
+    to: &str,
+    args: &Map<String, Value>,
+    extra: Map<String, Value>,
+    by: &str,
+    result: Option<&str>,
+) -> Result<Value, HubError> {
     let file = p.dir.join("items").join(format!("{}.md", it.id));
     let old = plain::read(&file).map_err(|e| failed(format!("the item's file: {e}")))?;
     let Ok(text) = std::str::from_utf8(&old) else {
@@ -502,7 +519,7 @@ pub(super) fn set_status(
     let mut rev = now.rev;
     if from != to {
         rev += 1;
-        let new = set_fields(
+        let mut new = set_fields(
             text,
             &[
                 ("status", json!(to)),
@@ -510,13 +527,26 @@ pub(super) fn set_status(
                 ("rev", json!(rev)),
             ],
         )?;
+        if let Some(r) = result {
+            let mut body = now.body.clone();
+            body.result = r.to_string();
+            new = set_body(&new, &body)?;
+        }
         replace(&file, Some(&old), &new)?;
+    } else if let Some(r) = result.filter(|r| frontmatter::js_trim(r) != now.body.result) {
+        // A new result with the status as it was: v2 keeps it in memory and writes it with the
+        // item's next change; v3 keeps no item in memory, so it is written now.
+        rev += 1;
+        let new = set_fields(text, &[("updated", json!(now_iso())), ("rev", json!(rev))])?;
+        let mut body = now.body.clone();
+        body.result = r.to_string();
+        replace(&file, Some(&old), &set_body(&new, &body)?)?;
     }
     if to != "running" && p.needs_you(&it.id) {
         clear_question(&all.base, &p.id, &it.id)?;
     }
     let mut entry = Map::new();
-    entry.insert("by".into(), json!("user"));
+    entry.insert("by".into(), json!(by));
     entry.insert("kind".into(), json!("status"));
     entry.insert("from".into(), json!(from));
     entry.insert("to".into(), json!(to));

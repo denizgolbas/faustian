@@ -113,6 +113,7 @@ use crate::subagents;
 use crate::tools;
 
 mod finished;
+mod lines;
 mod renew;
 mod sleeper;
 mod team_ops;
@@ -4574,6 +4575,7 @@ impl Hub {
             self.team_answer(key, out);
         }
         if turn_over {
+            self.item_lines(key);
             self.next_turn(key);
             self.finished_turn(key);
         } else if put_back_one.get() {
@@ -4849,6 +4851,7 @@ impl Hub {
         if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
             self.team_answer(key, out);
         }
+        self.item_lines(key);
         self.next_turn(key);
     }
 

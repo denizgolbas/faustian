@@ -1050,6 +1050,26 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(stopped.code.as_deref(), Some("stopped_by"));
     assert_eq!(stopped.args.unwrap()["name"], "Chat 3");
+    // An item's agent ended its reply with an `ITEM:` line not read, or refused: v2's words.
+    for (code, args, text) in [
+        (
+            "item_line_not_read",
+            serde_json::json!({"problem": "not understood: ITEM: nonsense"}),
+            "Work item: not read: not understood: ITEM: nonsense",
+        ),
+        (
+            "item_line_refused",
+            serde_json::json!({"error": "not allowed: an agent may not set status done here"}),
+            "Work item: not allowed: an agent may not set status done here",
+        ),
+    ] {
+        let said: faustian_proto::generated::types::NoticeItem =
+            serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5f",
+                "text": text, "code": code, "args": args}))
+            .unwrap();
+        assert_eq!(said.code.as_deref(), Some(code));
+        assert_eq!(serde_json::Value::Object(said.args.unwrap()), args);
+    }
     // The hub's card asking whether an agent may reach the chat: a permission question with a
     // code and its words' values.
     let card: faustian_proto::generated::types::PermissionItem =

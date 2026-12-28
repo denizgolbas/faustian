@@ -12,7 +12,8 @@
 // a random id: each is @ID1@, @ID2@, ... in the order the answers first give them, and a case
 // with `files` records the files it made (their `created:` line as @NOW@ too). A case with `as`
 // is asked by the agent of that chat (`session`: its session id, which v2 knows it by; `chat`:
-// its key, which v3 does), not the user.
+// its key, which v3 does), not the user. A `turn.end` case is no op: that chat's turn ended with
+// the reply `args.reply`, taken as v2's window takes it (`turnEnded`).
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -52,6 +53,46 @@ function normal(v, root, made, since) {
   return out;
 }
 
+/**
+ * A `turn.end` case: the end of the turn of the chat `as` names, whose agent's reply is
+ * `args.reply`, as v2's window takes it (window.js's `turnEnded`, its `ITEM:` lines, for a chat
+ * bound to an item; v2's own code, with its words for the notices in English): the notices the
+ * chat is told, as `said`.
+ */
+async function turnEnded(svc, as, reply) {
+  const protocol = require(path.join(path.resolve(v2), 'workitems', 'protocol.js'));
+  const user = { kind: 'user' };
+  // window.js's `bindingOf`: the first item whose runtime has the chat's session.
+  let b = null;
+  for (const p of (await svc.run(user, 'project.list', {})).data) {
+    const snap = (await svc.run(user, 'project.snapshot', { project: p.id })).data;
+    for (const it of snap.items) {
+      const chat = (it.runtime && it.runtime.chats || []).find((c) => c.sessionId === as.session);
+      if (chat && !b) { b = { p, it, chat }; }
+    }
+  }
+  const said = [];
+  // i18n.js's wiProtocolProblem and wiProtocolRefused, in English.
+  const notice = (text) => said.push(text);
+  if (!b || b.chat.role === 'planner') { return said; }
+  const call = async (op, args) => svc.run({ kind: 'agent', sessionId: as.session }, op, args);
+  const base = { project: b.p.id, item: b.it.id };
+  const { actions, problems } = protocol.itemLines(reply);
+  for (const problem of problems) { notice(`Work item: not read: ${problem}`); }
+  for (const a of actions) {
+    let r = { ok: true };
+    if (a.kind === 'done') { r = await call('item.setStatus', { ...base, status: 'done', summary: a.text }); }
+    else if (a.kind === 'review') { r = await call('item.requestReview', { ...base, note: a.text }); }
+    else if (a.kind === 'ask') { r = await call('item.ask', { ...base, question: a.text }); }
+    else if (a.kind === 'flag') { r = await call('item.flags', { ...base, add: a.add, remove: a.remove }); }
+    if (!r.ok) { notice(`Work item: ${r.error}`); }
+  }
+  if (b.chat.role === 'worker' && b.it.status === 'reopened' && !actions.some((a) => a.kind === 'done' || a.kind === 'review')) {
+    await call('item.setStatus', { ...base, status: 'running' });
+  }
+  return said;
+}
+
 /** A path as it goes inside a JSON string: Windows' backslashes escaped. */
 const inJson = (p) => JSON.stringify(p).slice(1, -1);
 
@@ -73,7 +114,9 @@ async function answer(dir) {
   try {
     for (const c of cases) {
       const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(inJson(path.join(root, 'repo'))));
-      const r = await svc.run(c.as ? { kind: 'agent', sessionId: c.as.session } : { kind: 'user' }, c.op, args);
+      const r = c.op === 'turn.end'
+        ? { ok: true, data: { said: await turnEnded(svc, c.as, args.reply) } }
+        : await svc.run(c.as ? { kind: 'agent', sessionId: c.as.session } : { kind: 'user' }, c.op, args);
       const real = (id) => [...fresh].find(([, k]) => k === id)?.[0] || id;
       const itemFile = (id) => {
         const text = fs.readFileSync(path.join(root, 'repo', '.faustian', 'project', 'items', `${real(id)}.md`), 'utf8').replace(/^updated: .*$/m, 'updated: @NOW@');
@@ -94,7 +137,9 @@ async function answer(dir) {
         let at = p;
         for (const [id, k] of fresh) { at = at.split(k).join(id); }
         const text = fs.readFileSync(path.join(root, ...at.split('/')), 'utf8')
-          .replace(/^(updated|created): .*$/gm, '$1: @NOW@').replace(/"at":"[^"]*"/g, '"at":"@NOW@"');
+          .replace(/^(updated|created): .*$/gm, '$1: @NOW@').replace(/"at":"[^"]*"/g, '"at":"@NOW@"')
+          // A question's moment in a runtime file, in ms.
+          .replace(/"at": \d+/g, '"at": "@NOW@"');
         return hide(text.split(inJson(root)).join('@ROOT@').split(root).join('@ROOT@'));
       }) };
       const file = !c.file ? {} : Array.isArray(c.file)
@@ -141,7 +186,7 @@ function prompts() {
 
 (async () => {
   // The fixture, the tree of v2's roll-up test (tree/), projects made (create/), plans (plan/),
-  // agents' items (agent/).
-  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create'), path.join(here, 'plan'), path.join(here, 'agent')]) { await answer(dir); }
+  // agents' items (agent/), the `ITEM:` lines of their replies (lines/).
+  for (const dir of [here, path.join(here, 'tree'), path.join(here, 'create'), path.join(here, 'plan'), path.join(here, 'agent'), path.join(here, 'lines')]) { await answer(dir); }
   prompts();
 })();

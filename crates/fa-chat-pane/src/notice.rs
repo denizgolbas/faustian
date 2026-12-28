@@ -902,6 +902,11 @@ pub fn words_at(
              Devam etmesi için ajana yaz.",
             args["max"].as_u64()?
         ),
+        // An item's agent ended its reply with an `ITEM:` line that was not read, or that its
+        // item or role did not let it make: v2's `wiProtocolProblem` and `wiProtocolRefused`
+        // (their inner words are the hub's, in English, as v2 gives them).
+        "item_line_not_read" => format!("İş: okunamadı: {}", s("problem")?),
+        "item_line_refused" => format!("İş: {}", s("error")?),
         // A card no one answered in time: its notice (the card's own line is
         // [`reach_closed_in`]'s).
         "reach_timeout" => format!("Cevap verilmedi; {} bu sohbete ulaşamadı.", s("fromName")?),
@@ -1895,6 +1900,24 @@ mod tests {
             balance_free_failed(Lang::Tr, Some("TIMEOUT")),
             "Ücretsiz modele geçilemedi."
         );
+    }
+
+    /// v2's `wiProtocolProblem` and `wiProtocolRefused` in Turkish (i18n.js).
+    #[test]
+    fn an_item_line_not_read_or_refused_is_said_in_turkish_as_v2_says_it() {
+        let problem = json!({"problem": "not understood: ITEM: nonsense"});
+        assert_eq!(
+            words_in(Lang::Tr, "item_line_not_read", &problem).as_deref(),
+            Some("İş: okunamadı: not understood: ITEM: nonsense")
+        );
+        let error = json!({"error": "not allowed: an agent may not set status done here"});
+        assert_eq!(
+            words_in(Lang::Tr, "item_line_refused", &error).as_deref(),
+            Some("İş: not allowed: an agent may not set status done here")
+        );
+        // English is the hub's own line (v2's "Work item: …"); so is one with its arg missing.
+        assert_eq!(words_in(Lang::En, "item_line_refused", &error), None);
+        assert_eq!(words_in(Lang::Tr, "item_line_refused", &json!({})), None);
     }
 
     #[test]
