@@ -153,6 +153,8 @@ pub(crate) struct ConnShared {
     pub(crate) role: Role,
     pub(crate) name: String,
     pub(crate) version: Option<String>,
+    /// `hello.token`: a secret, never in a log, the metrics or an error.
+    token: Option<String>,
     pub(crate) framing: Framing,
     pub(crate) protocol: u32,
     pub(crate) started: std::time::Instant,
@@ -195,6 +197,12 @@ impl Conn {
     /// `hello.client.name`.
     pub fn name(&self) -> &str {
         &self.0.name
+    }
+
+    /// `hello.token` (an outside client's `FAUSTIAN_TOKEN`, say), when it gave one: a secret,
+    /// for the hub to check and never to show.
+    pub fn token(&self) -> Option<&str> {
+        self.0.token.as_deref()
     }
 
     pub fn protocol(&self) -> u32 {
@@ -340,6 +348,12 @@ impl Conn {
         *self.0.stop.borrow()
     }
 
+    /// Once the connection has ended (or is ending).
+    pub async fn ended(&self) {
+        let mut stop = self.0.stop.subscribe();
+        let _ = stop.wait_for(|s| *s).await;
+    }
+
     /// Once all that was queued is written to the system, or the connection has ended: an
     /// answer the hub must not lose as it goes ends there, not in its queue.
     pub async fn sent(&self) {
@@ -465,6 +479,7 @@ impl Server {
             role: hello.role,
             name: client.as_ref().map(|c| c.name.clone()).unwrap_or_default(),
             version: client.and_then(|c| c.version),
+            token: hello.token.clone().filter(|t| !t.is_empty()),
             framing,
             protocol,
             started: opts.clock.now(),
