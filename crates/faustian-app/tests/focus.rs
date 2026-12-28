@@ -1174,6 +1174,39 @@ fn a_permission_is_answered_from_the_keyboard() {
         d.there("chat", "#go[data-act=\"send\"]")?;
         let decided = d.chat("return document.querySelectorAll('.perm .dec').length;")?;
         assert_eq!(decided, 2, "Enter in the composer did not answer the card");
+
+        // A third: Enter on one of its buttons is that button's own (v2), the page's key does
+        // not answer it; Esc with a menu of the chat open closes the menu only, it never
+        // rejects the question; Esc in the empty composer then does.
+        ask("permission three")?;
+        d.chat(
+            "document.querySelector('button[data-act=\"decide\"][data-option=\"reject\"]').focus(); \
+             return true;",
+        )?;
+        assert_eq!(
+            d.chat(&press("Enter", "Enter", ""))?,
+            false,
+            "the page's key answered from a button"
+        );
+        d.chat(
+            "const b = document.querySelector('button[data-act=\"settings\"]'); b.focus(); b.click(); \
+             return true;",
+        )?;
+        assert_eq!(
+            d.chat("return !document.getElementById('menu').hidden;")?,
+            true
+        );
+        assert_eq!(d.chat(&press("Escape", "Escape", ""))?, true);
+        assert_eq!(
+            d.chat("return document.getElementById('menu').hidden;")?,
+            true,
+            "Esc did not close the menu"
+        );
+        d.chat("document.getElementById('input').focus(); return true;")?;
+        assert_eq!(d.chat(&press("Escape", "Escape", ""))?, true);
+        d.there("chat", "#go[data-act=\"send\"]")?;
+        let decided = d.chat("return document.querySelectorAll('.perm .dec').length;")?;
+        assert_eq!(decided, 3, "one answer for the third card, Esc's");
         Ok(())
     });
 }
