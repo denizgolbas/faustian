@@ -1092,15 +1092,16 @@ fn a_dropped_or_pasted_file_is_copied_into_the_chats_folder_which_git_ignores() 
         let echo = drawn(&r, "[image image/png, 8 bytes]")?;
         let copies = folder.join(".faustian").join("attachments");
         // file:///…/my-notes.txt (forward slashes on Windows too; the scratch path has no
-        // character a URI escapes).
+        // character a URI escapes). Pasted on Windows, it has the type the page gave it.
         let at = copies
             .join("my-notes.txt")
             .display()
             .to_string()
             .replace('\\', "/");
         let link = format!(
-            "[link .faustian/attachments/my-notes.txt file://{}{at}]",
-            if at.starts_with('/') { "" } else { "/" }
+            "[link .faustian/attachments/my-notes.txt file://{}{at}{}]",
+            if at.starts_with('/') { "" } else { "/" },
+            if cfg!(windows) { " text/plain" } else { "" }
         );
         assert!(echo.contains(&link), "{link} in {echo}");
         let sent = r.call(
