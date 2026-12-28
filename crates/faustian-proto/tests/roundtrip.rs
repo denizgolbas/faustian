@@ -283,6 +283,19 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
             .description
             .contains("projects.changed")
     );
+    // An agent made a project: the app hears of it (v2's projectByAgent), its maker named.
+    let created = serde_json::json!({"project": "fixt01", "title": "Shop",
+        "folder": "/w/shop", "personal": false, "by": {"chat": "hub:1", "nickname": "Chat 1"}});
+    same::<faustian_proto::generated::types::ProjectsCreated>(&created, "projects.created");
+    assert!(
+        faustian_proto::generated::types::EVENTS.contains(&("projects.created", "ProjectsCreated"))
+    );
+    assert!(
+        op("events.subscribe")
+            .unwrap()
+            .description
+            .contains("projects.created")
+    );
 }
 
 /// The status ops and `item.start` (dvvkc0) take v3's `expectRev`: the revision the caller
@@ -448,6 +461,16 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     assert_eq!(
         (asleep.state.as_str(), asleep.sleeping),
         ("idle", Some(true))
+    );
+    // What puts it to sleep is said where the row is described: both limits of the rule.
+    let chats: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schema/hub/ops/chats.json")).unwrap();
+    let why = chats["$defs"]["ChatSummary"]["properties"]["sleeping"]["description"]
+        .as_str()
+        .unwrap();
+    assert!(
+        why.contains("chats.sleepAfterMinutes") && why.contains("chats.sleepCpuLimit"),
+        "{why}"
     );
     // A chat stopped by the usage limit says when it opens again.
     let row = serde_json::json!({"key": "hub:1", "nickname": "Notes", "state": "idle",

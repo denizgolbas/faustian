@@ -106,6 +106,37 @@ impl Hub {
         }
     }
 
+    /// The hub started again: the item chats it bound before are bound again, as the items'
+    /// runtime names them ([`close::bound_chats`]), each open chat of its own with its item's
+    /// status as seen now, so the item finishing later closes it. Read off the hub's threads.
+    pub fn rebind_item_chats(&self) {
+        let folders = self.projects_watch.lock().unwrap().folders.clone();
+        let home = places::home();
+        for (chat, b, status) in close::bound_chats(home.as_deref(), &folders) {
+            let open = self
+                .chats
+                .lock()
+                .unwrap()
+                .get(&chat)
+                .map(|e| !e.chat.closed);
+            if open != Some(true) {
+                continue;
+            }
+            let mut bound = self.item_chats.lock().unwrap();
+            if bound.contains_key(&chat) {
+                continue;
+            }
+            bound.insert(chat.clone(), b);
+            drop(bound);
+            self.finished
+                .lock()
+                .unwrap()
+                .was
+                .entry(chat)
+                .or_insert(status);
+        }
+    }
+
     /// A turn of `chat` ended (v2's `turnEnded`): a chat waiting to be closed is tried again.
     pub(super) fn finished_turn(self: &Arc<Self>, chat: &str) {
         if self.finished.lock().unwrap().closing.contains_key(chat) {

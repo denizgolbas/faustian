@@ -171,6 +171,8 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         if loaded > 0 {
             (say)("chats.loaded", json!({"chats": loaded}));
         }
+        // The item chats bound before the hub ended are bound again, from the items' runtime.
+        tokio::task::block_in_place(|| ops.rebind_item_chats());
         hub.ready()?;
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });

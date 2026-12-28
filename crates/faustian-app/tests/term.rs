@@ -342,6 +342,14 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
             words,
             json!(["Terminali kapat (⌃`)", "Terminal çekmecesi", "tr"])
         );
+        // v2's terminal: a line cursor (VS Code's "line", xterm.js's "bar"), lines 1.25 high.
+        assert_eq!(
+            in_term(
+                d,
+                "const o = window.faustianTerm.term.options; return [o.cursorStyle, o.lineHeight];",
+            )?,
+            json!(["bar", 1.25])
+        );
         // The program's prompt, then what is typed runs. (The system's start file puts the
         // machine's and the user's names in the prompt: the picture gets a plain one, and the
         // screen is cleared of the first.)

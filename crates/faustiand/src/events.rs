@@ -8,7 +8,9 @@
 //! ids of its items that changed, none when its own file did (read it all), never what is in them;
 //! `reach.changed {reach, always}` when the user's reach setting or its always pairs change;
 //! `term.list {terms}` when the hub's terminals change ([`crate::term`]), to the app's own
-//! connections (role `ui`) only, as the `term.*` ops are.
+//! connections (role `ui`) only, as the `term.*` ops are; `projects.created {project, title,
+//! folder, personal, by}` when an agent made a project (`create_project`), to the app's own
+//! connections only too, so it tells the user (none when the user made it, as in v2).
 //!
 //! The answer is `{sub, seq, list}`: the list now and the last seq. Seqs start at the hub's epoch
 //! (ms), so a `since` from an earlier hub is older than any seq here. With a `since` whose
@@ -36,9 +38,10 @@ fn wants(kinds: Option<&[String]>, event: &str) -> bool {
 }
 
 /// Whether a connection of `role` gets `event`: the terminals' only the app's own, as the
-/// `term.*` ops are only its (an agent subscribing to every event learns of no terminal).
+/// `term.*` ops are only its (an agent subscribing to every event learns of no terminal); so is
+/// `projects.created`, the notice that tells the user (v2's `projectByAgent`, to a window only).
 fn may_see(role: Role, event: &str) -> bool {
-    !event.starts_with("term.") || role == Role::Ui
+    !(event.starts_with("term.") || event == "projects.created") || role == Role::Ui
 }
 
 impl Sub {
@@ -135,6 +138,13 @@ impl Events {
         self.push("projects.changed", data);
     }
 
+    /// An agent made a project (`create_project`): `{project, title, folder, personal, by:
+    /// {chat, nickname}}`, as v2's `projectByAgent` tells the window (its `dir` left out: a
+    /// personal project's is in Faustian's own data).
+    pub fn created(&mut self, data: Map<String, Value>) {
+        self.push("projects.created", data);
+    }
+
     /// The user's reach setting or its always pairs changed: `reach.get`'s reach and always now.
     pub fn reach(&mut self, now: Map<String, Value>) {
         self.push("reach.changed", now);
@@ -227,5 +237,17 @@ mod tests {
             !wants(Some(&[]), "chat.list"),
             "an empty list wants nothing"
         );
+    }
+
+    #[test]
+    fn only_the_app_hears_that_an_agent_made_a_project() {
+        for role in [Role::Ui, Role::Cli, Role::Client, Role::Mcp] {
+            assert_eq!(
+                may_see(role, "projects.created"),
+                role == Role::Ui,
+                "{role:?}"
+            );
+            assert!(may_see(role, "projects.changed"), "{role:?}");
+        }
     }
 }

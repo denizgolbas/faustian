@@ -124,8 +124,16 @@ impl Hub {
             .clamp(1, limits::WAIT_MAX);
         // The chats before the team's state, as everywhere.
         let chats = self.chats.lock().unwrap();
-        chats.get(me).ok_or_else(team_off)?;
+        if !super::is_client(me) {
+            chats.get(me).ok_or_else(team_off)?;
+        }
         let mut st = self.team.lock().unwrap();
+        // An outside client's answer that came while no call waited (kept for it).
+        if super::is_client(me)
+            && let Some((answer, _)) = st.kept.remove(&id)
+        {
+            return Ok(Answer::Now(answer));
+        }
         let to = match st.pending.get(&id) {
             Some(p) if p.from == me => p.to.clone(),
             _ => return Err(unknown_message(&json!(id.to_string()))),
@@ -165,10 +173,7 @@ impl Hub {
         let seen = self.seen();
         let (key, running, by) = {
             let chats = self.chats.lock().unwrap();
-            let by = chats
-                .get(me)
-                .map(|e| e.chat.nickname.clone())
-                .ok_or_else(team_off)?;
+            let by = self.caller_name(&chats, me).ok_or_else(team_off)?;
             let target = target(&chats, me, &seen, name)?;
             if target.chat.key == me {
                 return Err(Notice::new(
@@ -193,13 +198,20 @@ impl Hub {
         })?;
         // The user sees who stopped it.
         if running {
-            self.with_chat(&key, |e| {
-                e.chat.notice(&Notice::new(
+            let notice = if super::is_client(me) {
+                Notice::new(
+                    "stopped_by_client",
+                    json!({"name": by}),
+                    format!("{by} stopped this turn: an MCP client outside Faustian."),
+                )
+            } else {
+                Notice::new(
                     "stopped_by",
                     json!({"name": by, "chat": me}),
                     format!("{by} stopped this turn: an agent of the team."),
-                ));
-            });
+                )
+            };
+            self.with_chat(&key, |e| e.chat.notice(&notice));
         }
         Ok(Answer::Now(answer))
     }
@@ -333,6 +345,19 @@ impl Hub {
         let made = tokio::task::block_in_place(|| {
             make::for_agent(home.as_deref(), args, &caller, &known, &self.root, may)
         });
+        if let Ok(snap) = &made {
+            // The user hears of it (v2's projectByAgent): the app only, never an agent.
+            let mut data = Map::new();
+            for k in ["title", "folder", "personal"] {
+                data.insert(k.into(), snap.get(k).cloned().unwrap_or(Value::Null));
+            }
+            data.insert(
+                "project".into(),
+                snap.get("id").cloned().unwrap_or(Value::Null),
+            );
+            data.insert("by".into(), json!({"chat": key, "nickname": nickname}));
+            self.events.lock().unwrap().created(data);
+        }
         made.map(Answer::Now).map_err(|e| {
             let detail = e.detail.unwrap_or_default();
             let code = match detail.get("code").and_then(Value::as_str) {

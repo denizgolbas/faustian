@@ -115,6 +115,21 @@ struct Pending {
 pub(super) struct State {
     next: u64,
     pending: HashMap<u64, Pending>,
+    /// The answers to an outside client's messages that no call waited for, kept for its
+    /// `wait_reply` an hour (v2's `KEEP_REPLY`): it has no chat to get them in.
+    kept: HashMap<u64, (Value, std::time::Instant)>,
+}
+
+/// How long an answer no call waited for is kept for an outside client (v2: an hour).
+const KEEP_REPLY: Duration = Duration::from_secs(60 * 60);
+
+/// The `me` of an outside client: `client:<id>`, never a chat's key.
+fn client_key(id: &str) -> String {
+    format!("client:{id}")
+}
+
+fn is_client(me: &str) -> bool {
+    me.starts_with("client:")
 }
 
 impl State {
@@ -164,6 +179,9 @@ pub(super) enum Answer {
 /// What the agent gets for a waiting message: another agent's says whose it is.
 pub(super) fn prompt_text(w: &Waiting) -> String {
     match &w.from {
+        // An outside client's words go as written, as v2 gave them (its name is the item's
+        // label in the chat).
+        Some(f) if f.msg.is_some() && is_client(&f.key) => w.text.clone(),
         Some(f) if f.msg.is_some() => format!(
             "[A message from {} ({}), another agent in Faustian; your answer goes back to it.]\n{}",
             f.name, f.key, w.text
@@ -329,6 +347,41 @@ fn plain(p: PathBuf) -> String {
     s
 }
 
+/// The account row `asked` names: its id, its name, or "<tool> · <name>", any case.
+fn account_named<'a>(rows: &'a [Value], asked: &str) -> Result<&'a Value, Notice> {
+    let wanted = asked.to_lowercase();
+    let named = |r: &Value| {
+        let label = r["label"].as_str().unwrap_or("");
+        let tool = r["toolName"].as_str().unwrap_or("");
+        r["id"] == asked
+            || label.to_lowercase() == wanted
+            || format!("{tool} · {label}").to_lowercase() == wanted
+    };
+    rows.iter().find(|r| named(r)).ok_or_else(|| {
+        Notice::new(
+            "team_no_account",
+            json!({"account": asked}),
+            format!("There is no account {asked:?} (list_accounts gives them)."),
+        )
+    })
+}
+
+/// A team start's chat that did not open, as its caller is told.
+fn start_failed(e: HubError) -> Notice {
+    let detail = e.detail.unwrap_or_default();
+    let args = detail.get("args").cloned().unwrap_or_default();
+    match detail.get("code").and_then(Value::as_str) {
+        Some("nickname_taken") => Notice::new("nickname_taken", args, e.message),
+        Some("nickname_too_long") => Notice::new("nickname_too_long", args, e.message),
+        Some("account_parallel_full") => Notice::new("account_parallel_full", args, e.message),
+        _ => Notice::new(
+            "team_start_failed",
+            json!({"error": e.message}),
+            format!("The chat could not start: {}", e.message),
+        ),
+    }
+}
+
 fn team_off() -> Notice {
     Notice::new(
         "team_off",
@@ -425,7 +478,8 @@ fn target<'a>(
 ) -> Result<&'a Entry, Notice> {
     let e = find(chats, name)?;
     let key = e.chat.key.as_str();
-    if key == me {
+    // An outside client reaches every chat its grants let it (v2 had no reach rule for one).
+    if key == me || is_client(me) {
         return Ok(e);
     }
     let views: Vec<reach::Chat> = chats.values().map(view).collect();
@@ -459,6 +513,17 @@ const ASK: &str = "reach_ask";
 
 fn number(key: &str) -> u64 {
     crate::store::number_of(key).unwrap_or(u64::MAX)
+}
+
+/// Whether a chat runs without permission questions: automatic approval on, or a mode that acts
+/// without asking (v2's `automatic`).
+fn automatic(e: &Entry) -> bool {
+    e.chat.auto_approve
+        || e.chat.options.iter().any(|o| {
+            o["current"]
+                .as_str()
+                .is_some_and(|v| crate::options::is_automatic(o, v))
+        })
 }
 
 /// What the reach rules read of a chat: its folder as the system has it when that was read.
@@ -904,10 +969,19 @@ impl Hub {
             .map(Caller::Client)
     }
 
+    /// The name a caller's messages and stops go by: its chat's nickname, or an outside
+    /// client's name with "(MCP)" (v2's label).
+    fn caller_name(&self, chats: &BTreeMap<String, Entry>, me: &str) -> Option<String> {
+        match me.strip_prefix("client:") {
+            Some(id) => self.clients.name_of(id).map(|n| format!("{n} (MCP)")),
+            None => chats.get(me).map(|e| e.chat.nickname.clone()),
+        }
+    }
+
     /// A team op called by an outside client `c`: its grants as v2's hub checked them, and no
-    /// reach rule (v2 had none for clients); only [`crate::mcp::clients::CLIENT_OPS`] for now.
+    /// reach rule (v2 had none for clients).
     fn client_call(
-        &self,
+        self: &Arc<Self>,
         c: &crate::mcp::clients::Client,
         op: &str,
         args: &Map<String, Value>,
@@ -934,22 +1008,46 @@ impl Hub {
                 why,
             ));
         }
-        if !crate::mcp::clients::CLIENT_OPS.contains(&op) {
-            return Err(Notice::new(
-                "team_client_not_yet",
-                json!({"op": row.name}),
-                format!(
-                    "{}: not open to MCP clients outside Faustian in this version yet; agents in \
-                     Faustian's chats have it.",
-                    row.name
-                ),
-            ));
-        }
         if let Some(why) = crate::mcp::bad_args(op, args) {
             return Err(Notice::new("team_bad_args", json!({"op": op}), why));
         }
         let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
         (self.say)("team.call", json!({"op": op, "client": c.id, "to": to}));
+        let me = client_key(&c.id);
+        // A chat that runs without permission questions is for those with autoChats only (v2):
+        // a message or a setting from another could make it do anything.
+        if matches!(op, "team.send" | "team.option") && !c.grants.contains(&"autoChats") {
+            let chats = self.chats.lock().unwrap();
+            if let Ok(e) = find(&chats, to)
+                && automatic(e)
+            {
+                let does = if op == "team.send" {
+                    "messaging it"
+                } else {
+                    "changing it"
+                };
+                return Err(Notice::new(
+                    "team_automatic_chat",
+                    json!({"chat": e.chat.key}),
+                    format!(
+                        "{} runs without permission questions (automatic approval or an automatic \
+                         mode); {does} needs the autoChats grant.",
+                        e.chat.nickname
+                    ),
+                ));
+            }
+        }
+        match op {
+            "team.send" => return self.team_send(&me, args),
+            "team.wait" => return self.team_wait(&me, args),
+            "team.stopTurn" => return self.team_stop_turn(&me, args),
+            "team.flag" => return self.team_flag(&me, args),
+            "team.option" => return self.team_option(&me, args),
+            "team.start" => return self.client_start(c, args),
+            "team.accounts" => return Ok(self.team_accounts()),
+            "team.projects" => return Ok(self.team_projects(&me)),
+            _ => {}
+        }
         let seen = self.seen();
         let chats = self.chats.lock().unwrap();
         match op {
@@ -963,10 +1061,15 @@ impl Hub {
                 }
                 Ok(Answer::Now(all))
             }
-            _ => {
+            "team.read" => {
                 let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
                 find(&chats, name).map(|e| Answer::Now(page(e, args)))
             }
+            _ => Err(Notice::new(
+                "team_unknown_op",
+                json!({"op": op}),
+                format!("The team has no op {op:?} for MCP clients."),
+            )),
         }
     }
 }
@@ -1033,6 +1136,13 @@ impl Hub {
                 json!({"chat": to}),
                 format!("{to} is waiting for your answer; answer in your reply instead."),
             ));
+        }
+        // An outside client's message starts no chain and has no chat to count it in (v2: no
+        // hop counter and no caps for a client; the user's own grants are its limit).
+        if is_client(me) {
+            drop(st);
+            drop(chats);
+            return self.deliver(me, &to, text, 0, wait);
         }
         let from = chats.get_mut(me).ok_or_else(team_off)?;
         let hops = from.session.turn_hops + 1;
@@ -1170,22 +1280,7 @@ impl Hub {
                     c.team_depth = depth;
                 },
             )
-            .map_err(|e| {
-                let detail = e.detail.unwrap_or_default();
-                let args = detail.get("args").cloned().unwrap_or_default();
-                match detail.get("code").and_then(Value::as_str) {
-                    Some("nickname_taken") => Notice::new("nickname_taken", args, e.message),
-                    Some("nickname_too_long") => Notice::new("nickname_too_long", args, e.message),
-                    Some("account_parallel_full") => {
-                        Notice::new("account_parallel_full", args, e.message)
-                    }
-                    _ => Notice::new(
-                        "team_start_failed",
-                        json!({"error": e.message}),
-                        format!("The chat could not start: {}", e.message),
-                    ),
-                }
-            })?;
+            .map_err(start_failed)?;
         self.with_chat(&key, |e| {
             e.chat.notice(&Notice::new(
                 "started_by",
@@ -1196,6 +1291,87 @@ impl Hub {
         self.deliver(me, &key, text, hops, wait_of(args))
     }
 
+    /// `team.start` from the outside client `c` (its start grant checked): a new chat with the
+    /// account and in the folder it names, as v2 had it. Neither is taken from a chat, so both
+    /// are needed; the folder is any the user's computer has but Faustian's own data, the
+    /// account any of the user's (no group: a client has none). The chat is no agent's child:
+    /// the user's own, its first message the client's, its head saying who started it.
+    fn client_start(
+        self: &Arc<Self>,
+        c: &crate::mcp::clients::Client,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        let me = client_key(&c.id);
+        let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
+        check_text(text)?;
+        let given = |k: &str| {
+            args.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        };
+        let asked = given("folder").unwrap_or("");
+        check_folder(Path::new(asked))?;
+        let real = std::fs::canonicalize(asked).map_err(|e| {
+            Notice::new(
+                "team_start_failed",
+                json!({"error": e.to_string()}),
+                format!("The chat could not start: {e}"),
+            )
+        })?;
+        let never = Never::new(crate::places::home().as_deref(), &self.root);
+        if never.data(&real) {
+            return Err(Notice::new(
+                "team_folder_outside",
+                json!({"folder": asked}),
+                format!(
+                    "\"{asked}\" is Faustian's own data (the accounts' sign-ins are there): no \
+                     agent starts there."
+                ),
+            ));
+        }
+        let Some(wanted) = given("account") else {
+            return Err(Notice::new(
+                "team_no_account",
+                json!({"account": ""}),
+                "Name the account the new agent starts with (list_accounts gives them).",
+            ));
+        };
+        let rows = self.accounts();
+        let row = account_named(&rows, wanted)?;
+        let account = row["id"].as_str().unwrap_or(wanted).to_string();
+        let shown = format!(
+            "{} · {}",
+            row["toolName"].as_str().unwrap_or(""),
+            row["label"].as_str().unwrap_or("")
+        );
+        let start_with = ["model", "effort", "mode"]
+            .into_iter()
+            .filter_map(|k| given(k).map(|v| (k, v.to_string())))
+            .collect();
+        let (key, _, _) = self
+            .new_chat(
+                &account,
+                &plain(real),
+                false,
+                given("nickname"),
+                None,
+                Default::default(),
+                start_with,
+                |_| {},
+            )
+            .map_err(start_failed)?;
+        let name = format!("{} (MCP)", c.name);
+        self.with_chat(&key, |e| {
+            e.chat.notice(&Notice::new(
+                "started_by_client",
+                json!({"name": name, "account": shown}),
+                format!("{name} started this chat with {shown}: an MCP client outside Faustian."),
+            ));
+        });
+        self.deliver(&me, &key, text, 0, wait_of(args))
+    }
+
     /// The account `asked` (its id, its name, or "<tool> · <name>", any case), as an agent of
     /// account `mine` may start one with: only of its own group, as v2's account groups have it
     /// (`accountgroups.js`: a group's name compared without case or outer spaces; accounts with
@@ -1203,21 +1379,7 @@ impl Hub {
     /// both groups and the accounts it may use, in v2's words.
     fn account_to_start(&self, mine: &str, asked: &str) -> Result<String, Notice> {
         let rows = self.accounts();
-        let wanted = asked.to_lowercase();
-        let named = |r: &Value| {
-            let label = r["label"].as_str().unwrap_or("");
-            let tool = r["toolName"].as_str().unwrap_or("");
-            r["id"] == asked
-                || label.to_lowercase() == wanted
-                || format!("{tool} · {label}").to_lowercase() == wanted
-        };
-        let Some(account) = rows.iter().find(|r| named(r)) else {
-            return Err(Notice::new(
-                "team_no_account",
-                json!({"account": asked}),
-                format!("There is no account {asked:?} (list_accounts gives them)."),
-            ));
-        };
+        let account = account_named(&rows, asked)?;
         let group = |r: &Value| r["group"].as_str().unwrap_or("").to_string();
         let own = rows
             .iter()
@@ -1273,10 +1435,7 @@ impl Hub {
         wait: Option<u64>,
     ) -> Result<Answer, Notice> {
         let mut chats = self.chats.lock().unwrap();
-        let from_name = chats
-            .get(me)
-            .map(|e| e.chat.nickname.clone())
-            .ok_or_else(team_off)?;
+        let from_name = self.caller_name(&chats, me).ok_or_else(team_off)?;
         let target = chats.get(to).ok_or_else(|| unknown_chat(to))?;
         if target.chat.closed {
             return Err(closed(to));
@@ -1322,9 +1481,11 @@ impl Hub {
         match (rx, wait) {
             (Some(rx), Some(seconds)) => Ok(Answer::Wait { rx, seconds, sent }),
             _ => {
-                sent["note"] = json!(
+                sent["note"] = json!(if is_client(me) {
+                    "Call wait_reply with this messageId for the reply."
+                } else {
                     "Its answer comes to your chat as a new message when it is ready; or call wait_reply with this messageId."
-                );
+                });
                 Ok(Answer::Now(sent))
             }
         }
@@ -1343,9 +1504,18 @@ impl Hub {
             .map_or_else(|| key.to_string(), |e| e.chat.nickname.clone());
         let answer = json!({"messageId": msg.to_string(), "chat": key, "nickname": name,
             "status": "answered", "answer": text});
-        if let Some(w) = p.waiter
-            && w.send(Ok(answer)).is_ok()
-        {
+        let answer = match p.waiter {
+            Some(w) => match w.send(Ok(answer)) {
+                Ok(()) => return,
+                Err(r) => r.unwrap_or_default(),
+            },
+            None => answer,
+        };
+        // An outside client has no chat to get it in: kept for its wait_reply.
+        if is_client(&p.from) {
+            let mut st = self.team.lock().unwrap();
+            st.kept.retain(|_, (_, at)| at.elapsed() < KEEP_REPLY);
+            st.kept.insert(msg, (answer, std::time::Instant::now()));
             return;
         }
         let Some(e) = chats.get_mut(&p.from).filter(|e| !e.chat.closed) else {

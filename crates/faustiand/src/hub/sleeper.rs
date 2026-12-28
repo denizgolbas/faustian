@@ -3,7 +3,8 @@
 //! [`crate::limits::SLEEP_AFTER`], 0: never) whose rules all hold has its agent stopped. The
 //! chat stays as it is, `sleeping` in its row, its session kept: its next message starts the
 //! agent again, which takes the session up (`session/load`), as a chat closed and opened again
-//! does. A round that cannot list the processes puts no chat to sleep.
+//! does. A round that cannot list the processes puts no chat to sleep. A chat's CPU is watched
+//! from a little before it has been idle long enough (its window, [`sleep::cpu_reason`]).
 
 use super::*;
 use crate::sleep::{self, ChatView, Proc, Scheduled, Server};
@@ -112,9 +113,11 @@ fn processes() -> Vec<Proc> {
     let mut sys = System::new();
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
-        ProcessRefreshKind::new()
+        true,
+        ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_exe(UpdateKind::Always),
+            .with_exe(UpdateKind::Always)
+            .with_cpu(),
     );
     sys.processes()
         .values()
@@ -134,6 +137,7 @@ fn processes() -> Vec<Proc> {
                 .collect::<Vec<_>>()
                 .join(" "),
             started: Some(p.start_time()),
+            cpu_ms: Some(p.accumulated_cpu_time()),
         })
         .collect()
 }
@@ -174,6 +178,14 @@ impl Hub {
         });
     }
 
+    /// When `key` last had something happen (ms); a chat gone is as if just now.
+    fn last_activity(&self, key: &str) -> i64 {
+        self.chats.lock().unwrap().get(key).map_or_else(
+            || crate::chats::now_ms() as i64,
+            |e| e.chat.last_activity as i64,
+        )
+    }
+
     fn any_awake(&self) -> bool {
         self.chats
             .lock()
@@ -185,7 +197,7 @@ impl Hub {
     /// One round: each chat idle long enough whose rules hold sleeps. What it found of each chat
     /// with an agent awake, by key: `slept`, or why it stays awake (v2's reason keys: `recent`,
     /// `agent`, `state`, `permission`, `toolCall`, `scheduled`…, `noCheck`, `background`,
-    /// `mcpChild`); `test.sleepRound` gives it.
+    /// `mcpChild`, `measuring`, `cpu`); `test.sleepRound` gives it.
     /// `blind` (a test's): as if the process tree could not be read.
     pub(super) async fn sleep_round(self: &Arc<Self>, blind: bool) -> Map<String, Value> {
         let mut seen = Map::new();
@@ -197,6 +209,14 @@ impl Hub {
             return seen;
         }
         let after_ms = (after * minute_ms()) as i64;
+        let window_ms = sleep::cpu_window_ms(minute_ms() as i64);
+        // The window opens a little (a quarter of a minute) before the chat is idle long enough.
+        let opens_ms = after_ms - window_ms - minute_ms() as i64 / 4;
+        let cpu_limit = crate::limits::sleep_cpu_limit(&*self.limits.lock().unwrap())
+            .unwrap_or_else(|e| {
+                (self.say)("limits.unread", json!({"error": e.to_string()}));
+                crate::limits::SLEEP_CPU.default.unwrap_or(2) as u64
+            });
         let now = crate::chats::now_ms() as i64;
         let candidates: Vec<Candidate> = {
             let chats = self.chats.lock().unwrap();
@@ -219,7 +239,7 @@ impl Hub {
                     if let Some(w) = sleep::chat_reason(&v, now) {
                         return awake(w.key);
                     }
-                    if now - (e.chat.last_activity as i64) < after_ms {
+                    if now - (e.chat.last_activity as i64) < opens_ms {
                         return awake("recent");
                     }
                     let Some(pid) = agent.pid() else {
@@ -236,6 +256,8 @@ impl Hub {
                 })
                 .collect()
         };
+        // A window is kept only for a chat this round measures; any other's ends.
+        let mut was = std::mem::take(&mut *self.sleep_samples.lock().unwrap());
         if candidates.is_empty() {
             return seen;
         }
@@ -279,6 +301,35 @@ impl Hub {
                 };
                 // Said each round: what keeps it awake, by name (no logging, every minute).
                 seen.insert(c.key, json!({"why": why, "what": sleep::shown_name(s)}));
+                continue;
+            }
+            let (why, keep) = sleep::cpu_reason(
+                was.remove(&c.key),
+                c.pid,
+                tree.cpu_ms,
+                crate::chats::now_ms() as i64,
+                window_ms,
+                cpu_limit,
+            );
+            if let Some(sample) = keep {
+                self.sleep_samples
+                    .lock()
+                    .unwrap()
+                    .insert(c.key.clone(), sample);
+            }
+            match why {
+                Some(w) if w.key == "cpu" => {
+                    seen.insert(c.key, json!({"why": "cpu", "percent": w.arg}));
+                    continue;
+                }
+                Some(w) => {
+                    seen.insert(c.key, json!(w.key));
+                    continue;
+                }
+                None => {}
+            }
+            if (crate::chats::now_ms() as i64) - self.last_activity(&c.key) < after_ms {
+                seen.insert(c.key, json!("recent"));
                 continue;
             }
             let slept = self.put_to_sleep(&c.key, &c.agent, after_ms, tree.pids.len());

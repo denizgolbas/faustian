@@ -487,7 +487,8 @@ fn under(top: u32) -> Vec<(u32, Vec<String>)> {
     let mut sys = System::new();
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
-        ProcessRefreshKind::new().with_cmd(UpdateKind::Always),
+        true,
+        ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
     );
     // Linux lists a process's threads as processes under it: they are the process itself.
     let all: Vec<(u32, u32, Vec<String>)> = sys

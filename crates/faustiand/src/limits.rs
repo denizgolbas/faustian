@@ -77,6 +77,16 @@ pub const SLEEP_AFTER: Spec = Spec {
     unit: "min",
 };
 
+/// The most CPU an idle chat's agent may use while its sleep is weighed ([`crate::sleep`]), in
+/// percent of one core over the window (v2's `CPU_LIMIT`): more keeps it awake.
+pub const SLEEP_CPU: Spec = Spec {
+    key: "chats.sleepCpuLimit",
+    default: Some(2),
+    min: 0,
+    max: 100,
+    unit: "percent",
+};
+
 /// The most a file dropped or pasted into a message may be (v2's `MAX_DROP`), in MB of
 /// 1024 × 1024 bytes: one past it is refused, naming this row ([`crate::attach`]).
 pub const DROP_MAX: Spec = Spec {
@@ -97,10 +107,11 @@ pub const CLOSE_FINISHED_CHATS: Spec = Spec {
     unit: "choice",
 };
 
-const ALL: [Spec; 5] = [
+const ALL: [Spec; 6] = [
     PARALLEL_PER_ACCOUNT,
     USAGE_INTERVAL,
     SLEEP_AFTER,
+    SLEEP_CPU,
     DROP_MAX,
     CLOSE_FINISHED_CHATS,
 ];
@@ -181,6 +192,12 @@ pub fn parallel_per_account(src: &dyn LimitSource) -> Result<Option<usize>, Limi
 /// `chats.sleepAfterMinutes`: how long an idle chat stays awake; 0: it never sleeps.
 pub fn sleep_after(src: &dyn LimitSource) -> Result<u64, LimitError> {
     Ok(read(src, SLEEP_AFTER)?.unwrap_or(0) as u64)
+}
+
+/// `chats.sleepCpuLimit`: the most CPU (percent of one core) an idle chat's agent may use and
+/// still sleep.
+pub fn sleep_cpu_limit(src: &dyn LimitSource) -> Result<u64, LimitError> {
+    Ok(read(src, SLEEP_CPU)?.unwrap_or(2) as u64)
 }
 
 /// `chat.dropMax`: the most bytes a file dropped or pasted into a message may be.
@@ -362,6 +379,18 @@ mod tests {
             sleep_after(&l).is_err(),
             "a stored value out of range is not run on"
         );
+    }
+
+    #[test]
+    fn an_idle_chats_agent_may_use_2_percent_of_a_core_until_another_share_is_set() {
+        let mut l = MemLimits::default();
+        assert_eq!(sleep_cpu_limit(&l), Ok(2), "v2's CPU_LIMIT");
+        l.set(SLEEP_CPU.key, 0).unwrap();
+        assert_eq!(sleep_cpu_limit(&l), Ok(0));
+        l.set(SLEEP_CPU.key, 100).unwrap();
+        assert!(l.set(SLEEP_CPU.key, 101).is_err());
+        assert!(l.set(SLEEP_CPU.key, -1).is_err());
+        assert_eq!(sleep_cpu_limit(&l), Ok(100));
     }
 
     #[test]
