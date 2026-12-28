@@ -573,8 +573,14 @@ fn the_terminal_answers_a_cursor_position_query() {
     let home = tempfile::tempdir().unwrap();
     let t = Terminal::open(probe_spawn("query", home.path())).unwrap();
     let (start, v) = t.attach(Some(0));
-    // Nobody watches the screen: the answer still reaches the program, which echoes it.
-    read_until(&v, start, |s| s.contains("\x1b[6n"));
+    // Nobody watches the screen: the answer still reaches the program, which echoes it. The
+    // viewer gets the query before the terminal writes its answer, so Enter waits for the
+    // answer's echo (`^[[r;cR`, after the query): typed earlier, it would end an empty line
+    // and the echo would come before the program's `got:` on its line.
+    read_until(&v, start, |s| {
+        s.split_once("\x1b[6n")
+            .is_some_and(|(_, after)| after.contains('R'))
+    });
     t.write(b"\r").unwrap();
     let text = more(&v, |s| s.contains("got:"));
     let got = text.lines().find(|l| l.starts_with("got:")).unwrap();
