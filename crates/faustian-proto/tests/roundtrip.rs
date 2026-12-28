@@ -1535,10 +1535,11 @@ fn term_ops_are_the_apps_alone_and_typed() {
     let changed = serde_json::json!({"terms": [{"term": "t1", "title": "derleme",
         "purpose": "user", "cols": 80, "rows": 24, "offset": 0}]});
     same::<faustian_proto::generated::types::TermList>(&changed, "term.list event");
-    // A row says whether another program is in its foreground, and its name.
+    // A row says whether another program is in its foreground, and its name; and what the
+    // terminal runs, by its file name (a renamed tab's too).
     let list = serde_json::json!({"terms": [
-        {"term": "t1", "title": "zsh", "purpose": "user", "pid": 7, "cols": 80, "rows": 24,
-            "offset": 9, "busy": true, "program": "vim"},
+        {"term": "t1", "title": "derleme", "command": "zsh", "purpose": "user", "pid": 7,
+            "cols": 80, "rows": 24, "offset": 9, "busy": true, "program": "vim"},
         {"term": "t2", "title": "zsh", "purpose": "user", "cols": 80, "rows": 24, "offset": 0,
             "busy": false}]});
     same::<faustian_proto::generated::ops::TermListData>(&list, "term.list");

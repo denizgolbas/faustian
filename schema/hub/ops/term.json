@@ -38,6 +38,11 @@
           "maxLength": 64,
           "description": "With busy true: that program's name, when the system gives it."
         },
+        "command": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "The program the terminal runs, by its file's name only (zsh, pwsh.exe, cmd.exe): the one term.open named, else the login shell. No folder, no arguments; a rename does not change it. The app quotes a dropped file's path for it."
+        },
         "cols": {
           "type": "integer",
           "minimum": 1

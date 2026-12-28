@@ -27,7 +27,8 @@
 //!   window or a terminal it opened or closed.
 //! - Files dropped on the drawer ([`PageIn::Dropped`]; macOS and Linux, where the host gives
 //!   the window their paths): their paths are typed into the shown terminal, quoted as its
-//!   program reads them ([`typed_paths`]), as v2's terminal (VS Code's) does. Never Enter: the
+//!   program reads them ([`dropped_text`]: the hub's `command`, never the tab's name, which
+//!   the user may have changed), as v2's terminal (VS Code's) does. Never Enter: the
 //!   user runs the line. A name with a line break or another control character is not typed.
 
 use std::sync::OnceLock;
@@ -162,8 +163,8 @@ enum Quoting {
     Cmd,
 }
 
-/// The quoting of the program a terminal runs, by its name (its tab's title by default, as
-/// the hub names it: `zsh`, `pwsh`, `C:\Windows\System32\cmd.exe`, …).
+/// The quoting of the program a terminal runs, by its file name (`term.list`'s `command`:
+/// `zsh`, `pwsh`, `cmd.exe`; a full path is read the same).
 fn quoting(program: &str) -> Quoting {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
     let name = name.to_ascii_lowercase();
@@ -210,6 +211,17 @@ fn quote(path: &str, q: Quoting) -> Option<String> {
 /// ([`quote`]), with a space between, and no Enter. None, so nothing is typed, when a name
 /// has a line break or another control character (typing it would press that key) or cmd
 /// cannot quote it.
+/// What dropping `paths` on terminal `term` types, by `list` (a `term.list` answer): quoted
+/// for the program it runs (its `command`), not by its tab's name; POSIX when the hub does not
+/// say. None when the terminal is not in the list or [`typed_paths`] types nothing.
+pub fn dropped_text(list: &Value, term: &str, paths: &[String]) -> Option<String> {
+    let row = list["terms"]
+        .as_array()?
+        .iter()
+        .find(|t| t["term"] == term)?;
+    typed_paths(paths, row["command"].as_str().unwrap_or_default())
+}
+
 pub fn typed_paths(paths: &[String], program: &str) -> Option<String> {
     if paths.is_empty() || paths.iter().any(|p| p.chars().any(char::is_control)) {
         return None;
@@ -601,8 +613,9 @@ pub async fn run(
                 }
                 Some(PageIn::Gone) => events = None,
                 Some(PageIn::Dropped(paths)) => {
-                    if let Some((t, title)) = &term
-                        && let Some(data) = typed_paths(&paths, title)
+                    if let Some((t, _)) = &term
+                        && let Ok(list) = app.hub().call_raw("term.list", json!({})).await
+                        && let Some(data) = dropped_text(&list, t, &paths)
                     {
                         let _ = queue.send(("term.input", json!({ "term": t, "data": data })));
                     }
@@ -1363,5 +1376,26 @@ mod tests {
             assert_eq!(typed(&[bad], "pwsh"), None, "{bad:?}");
         }
         assert_eq!(typed(&[], "zsh"), None);
+        // By what the terminal runs (the hub's command), never by its tab's name: a pwsh tab
+        // renamed "zsh" quotes for PowerShell, a zsh tab named "pwsh" for POSIX.
+        let list = json!({"terms": [
+            {"term": "t1", "title": "zsh", "command": "pwsh"},
+            {"term": "t2", "title": "pwsh", "command": "zsh"},
+            {"term": "t3", "title": "cmd"}]});
+        let paths = vec!["/tmp/a b's".to_string()];
+        assert_eq!(
+            dropped_text(&list, "t1", &paths).as_deref(),
+            Some("'/tmp/a b''s'")
+        );
+        assert_eq!(
+            dropped_text(&list, "t2", &paths).as_deref(),
+            Some("'/tmp/a b'\\''s'")
+        );
+        assert_eq!(
+            dropped_text(&list, "t3", &paths).as_deref(),
+            Some("'/tmp/a b'\\''s'"),
+            "POSIX when the hub does not say"
+        );
+        assert_eq!(dropped_text(&list, "t9", &paths), None, "not in the list");
     }
 }
