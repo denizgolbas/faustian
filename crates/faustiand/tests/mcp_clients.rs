@@ -1277,3 +1277,187 @@ async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
     );
     c.call_raw("hub.stop", json!({})).await.unwrap();
 }
+
+/// [`opts`] for a connection of `role` whose hello carries `token` (`FAUSTIAN_TOKEN`).
+fn with_token(root: &Root, role: faustian_proto::Role, token: &str) -> HubOpts {
+    let mut o = as_role(root, role);
+    o.link.token = Some(token.to_string());
+    o
+}
+
+/// A call's refusal, as text (an answer where one was refused: a failure).
+async fn refused(c: &HubClient, op: &str, args: Value) -> String {
+    match c.call_raw(op, args).await {
+        Ok(v) => panic!("{op} was answered: {v}"),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// CLI-1.13: a connection to the hub's own socket whose hello carries an outside client's token
+/// is that client, and nothing more: its team ops under its grants, whatever role it claims;
+/// every other op refused. A token that is no client's is refused at hello, never let in with
+/// the rights of a connection with no token; a client the user removes is cut at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() {
+    use faustian_proto::Role;
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    v2_clients(&root);
+    let app = HubClient::connect(as_role(&root, Role::Ui)).await.unwrap();
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = app
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "hello from the user", "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    page_until(&app, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["items"]
+                .as_array()
+                .is_some_and(|i| i.iter().any(|i| i["kind"] == "agent"))
+    })
+    .await;
+
+    // Desk (reading and messaging), on a connection that says it is the app.
+    let desk = HubClient::connect(with_token(&root, Role::Ui, DESK))
+        .await
+        .unwrap();
+    let me = desk.call_raw("whoami", json!({})).await.unwrap();
+    assert_eq!(me["role"], "client", "{me}");
+    assert_eq!(me["name"], "Desk (MCP)", "{me}");
+    assert_eq!(me["grants"], json!(["read", "message"]), "{me}");
+    let list = desk.call_raw("team.list", json!({})).await.unwrap();
+    assert!(
+        list["chats"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["chat"] == json!(chat))),
+        "{list}"
+    );
+    let read = desk
+        .call_raw("team.read", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert!(read.to_string().contains("hello from the user"), "{read}");
+    // A grant it does not have.
+    let e = refused(&desk, "team.start", json!({"prompt": "hi"})).await;
+    assert!(
+        e.contains("not allowed: agent.start needs the start grant"),
+        "{e}"
+    );
+    // Nothing but the team ops, whatever its grants and its role: not the app's own ops, not
+    // what a connection with no token reads.
+    for (op, args) in [
+        ("chats.list", json!({})),
+        ("accounts.list", json!({})),
+        ("chat.page", json!({"chat": chat, "tail": 5})),
+        ("chat.send", json!({"chat": chat, "text": "hi"})),
+        (
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+            "prompt": "hi"}),
+        ),
+        ("mcpClients.list", json!({})),
+        ("reach.set", json!({})),
+        ("hub.stop", json!({})),
+    ] {
+        let e = refused(&desk, op, args).await;
+        assert!(
+            e.contains(&format!(
+                "not allowed: {op} is not open to an outside client"
+            )),
+            "{op}: {e}"
+        );
+    }
+
+    // Blind may not read.
+    let blind = HubClient::connect(with_token(&root, Role::Client, BLIND))
+        .await
+        .unwrap();
+    let e = refused(&blind, "team.list", json!({})).await;
+    assert!(
+        e.contains("not allowed: chats.list needs the read grant"),
+        "{e}"
+    );
+
+    // A token that is no client's (one the hub does not know, a chat's): refused at hello, and
+    // nothing is answered on it.
+    let chat_token = {
+        let s: Value =
+            serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap())
+                .unwrap();
+        s[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == "FAUSTIAN_TEAM_TOKEN")
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    for (token, what) in [
+        (UNKNOWN, "an unknown token"),
+        (chat_token.as_str(), "a chat's token"),
+    ] {
+        let r = match HubClient::connect(with_token(&root, Role::Ui, token)).await {
+            Err(e) => e.to_string(),
+            Ok(c) => match c.call_raw("chats.list", json!({})).await {
+                Ok(v) => panic!("{what} was answered: {}", v.to_string().len()),
+                Err(e) => e.to_string(),
+            },
+        };
+        assert!(r.contains("not connected"), "{what}: {r}");
+        assert!(!r.contains(token), "{what}: the token in the refusal");
+    }
+
+    // One the app adds works until the app removes it: then it is cut at once.
+    let added = app
+        .call_raw("mcpClients.add", json!({"name": "Pad"}))
+        .await
+        .unwrap();
+    let pad_token = added["token"].as_str().unwrap().to_string();
+    let pad = HubClient::connect(with_token(&root, Role::Client, &pad_token))
+        .await
+        .unwrap();
+    pad.call_raw("team.list", json!({})).await.unwrap();
+    let online = app.call_raw("mcpClients.list", json!({})).await.unwrap();
+    let row = online["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == added["id"])
+        .unwrap_or_else(|| panic!("{online}"))
+        .clone();
+    assert_eq!(row["online"], 1, "it is counted while it is open: {row}");
+    app.call_raw("mcpClients.remove", json!({"client": added["id"]}))
+        .await
+        .unwrap();
+    let e = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Err(e) = pad.call_raw("team.list", json!({})).await {
+                return e.to_string();
+            }
+        }
+    })
+    .await
+    .expect("cut within 5 s");
+    assert!(e.contains("not connected"), "{e}");
+
+    // A connection with no token is as it was.
+    app.call_raw("chats.list", json!({})).await.unwrap();
+    app.call_raw("hub.stop", json!({})).await.unwrap();
+    let said = std::fs::read_to_string(root.log_file()).unwrap();
+    for t in [
+        DESK,
+        BLIND,
+        UNKNOWN,
+        chat_token.as_str(),
+        pad_token.as_str(),
+    ] {
+        assert!(!said.contains(t), "a token in the hub's log");
+    }
+}

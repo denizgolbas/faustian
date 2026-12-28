@@ -4909,6 +4909,10 @@ impl Handler for Hub {
         let _poke = PokeAfter(self);
         // `self` is behind the server's Arc; the session tasks need an Arc of their own.
         let me = self.arc();
+        // An outside client's token (CLI-1.13): that client's team ops, and nothing more.
+        if let Some(token) = conn.token() {
+            return me.client_link_call(conn, call, token);
+        }
         let args = call.args.unwrap_or_default();
         if self.test_ops {
             self.conns
@@ -5073,6 +5077,9 @@ impl Handler for Hub {
             "client connected",
             json!({"client": conn.label(), "name": name, "role": conn.role()}),
         );
+        if let Some(token) = conn.token() {
+            self.arc().client_link_opened(conn, token);
+        }
     }
 
     fn closed(&self, conn: &Conn) {

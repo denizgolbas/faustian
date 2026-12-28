@@ -734,3 +734,36 @@ async fn an_answer_is_sent_once_it_is_written_not_when_it_is_queued() {
     assert_eq!(left, 0, "nothing left queued");
     hub.stop();
 }
+
+/// CLI-1.13: the hub reads the token a hello gave (an outside client's `FAUSTIAN_TOKEN`) from
+/// the connection, to check it; none when it gave none. Nothing it shows has it: not the
+/// metrics. Once the connection ends, `ended` says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hellos_token_is_the_connections_and_shown_nowhere() {
+    const TOKEN: &str = "fmcp_made_up_for_this_test_only_0123456789abcdef";
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let hub = TestHub::start(&root, opts()).await;
+    let mut with = ConnectOpts::new(hub.target(), "with-token");
+    with.cookie = None;
+    with.token = Some(TOKEN.into());
+    let with = Link::connect(with).await.unwrap();
+    let without = link(&hub, "without-token", Framing::Ndjson).await;
+    let (a, b) = (
+        hub.conn("with-token").await,
+        hub.conn("without-token").await,
+    );
+    assert_eq!(a.token(), Some(TOKEN));
+    assert_eq!(b.token(), None);
+    let metrics = hub.server.metrics().to_string();
+    assert!(!metrics.contains(TOKEN), "the token in the metrics");
+
+    with.close().await;
+    tokio::time::timeout(Duration::from_secs(5), a.ended())
+        .await
+        .expect("ended within 5 s");
+    assert!(a.is_closed());
+    assert!(!b.is_closed());
+    without.close().await;
+    hub.stop();
+}
