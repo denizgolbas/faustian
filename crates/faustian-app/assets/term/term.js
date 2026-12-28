@@ -134,21 +134,27 @@
   // The host's own limit is 64 KiB of text per term.input; a long paste goes in pieces.
   const PIECE = 16384;
 
+  const mac = /Mac/.test(navigator.userAgent);
+  // A chord as the buttons' labels say it: macOS's signs there, spelled out elsewhere (as in v2's
+  // "Ctrl+Alt+J"): ctrl, shift, then the key.
+  const chord = (ctrl, shift, key) =>
+    mac ? `${ctrl ? "⌃" : ""}${shift ? "⇧" : ""}${key}` : [ctrl && "Ctrl", shift && "Shift", key].filter(Boolean).join("+");
+
   const $ = (id) => document.getElementById(id);
   $("drawer").setAttribute("aria-label", W.region);
   const close = $("close");
-  close.setAttribute("aria-label", `${W.close} (⌃\`)`);
-  close.title = `${W.close} (⌃\`)`;
+  close.setAttribute("aria-label", `${W.close} (${chord(true, false, "`")})`);
+  close.title = `${W.close} (${chord(true, false, "`")})`;
   close.addEventListener("click", () => B.send("ui.action", { id: "drawer.toggle" }));
   const add = $("new");
-  add.setAttribute("aria-label", `${W.newTerm} (⌃⇧\`)`);
-  add.title = `${W.newTerm} (⌃⇧\`)`;
+  add.setAttribute("aria-label", `${W.newTerm} (${chord(true, true, "`")})`);
+  add.title = `${W.newTerm} (${chord(true, true, "`")})`;
   add.addEventListener("click", () => B.send("term.new", {}));
   // Maximise or restore (⇧Esc): the window fills its page area with the drawer, or gives the
   // pages their room back, and says which (term.sized); the button follows.
   const maxBtn = $("max");
   function sayMax(max) {
-    const label = `${max ? W.restore : W.maximise} (⇧Esc)`;
+    const label = `${max ? W.restore : W.maximise} (${chord(false, true, "Esc")})`;
     maxBtn.setAttribute("aria-label", label);
     maxBtn.title = label;
     maxBtn.dataset.max = String(max);
@@ -157,7 +163,6 @@
   sayMax(false);
   maxBtn.addEventListener("click", () => B.send("term.max", {}));
   B.on("term.sized", (env) => sayMax(!!(env.b && env.b.max)));
-  const mac = /Mac/.test(navigator.userAgent);
   // ⇧Esc (Shift+Esc on Windows and Linux too) anywhere in the drawer, before xterm.js reads
   // it: maximise or restore. Ctrl+Shift+` anywhere in the drawer, before xterm.js reads it. ⌘R (Ctrl+R) while the error
   // band shows: Run again (its program has ended, so the key is no program's; no app chord
@@ -1041,7 +1046,7 @@
   findQ.setAttribute("aria-label", W.findHint);
   for (const [id, label, keys] of [
     ["find-up", W.findOlder, "Enter"],
-    ["find-down", W.findNewer, "⇧Enter"],
+    ["find-down", W.findNewer, chord(false, true, "Enter")],
     ["find-x", W.findClose, "Esc"],
   ]) {
     $(id).setAttribute("aria-label", label);
