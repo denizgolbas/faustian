@@ -11535,7 +11535,7 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
 /// A streamed answer comes in tens of updates a second; the chat page gives them to v2 at most
 /// once every 100 ms (the web view's memory grew with every drawing, and was not given back), and
 /// an update that changes only the answer leaves the composer's bar as it was drawn. The answer is
-/// whole at the end.
+/// whole at the end (stopped from the composer, its lines up to there).
 #[test]
 fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was() {
     let s = Scratch::new();
@@ -11566,10 +11566,15 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             kept, true,
             "the bar was drawn again for a piece of the answer"
         );
-        // The turn's end: the last line is there.
+        // Some more pieces, then the turn stopped from the composer and its end waited for. The
+        // stand-in's slow answer would end by itself only 30 s after it began, as long as the
+        // runner gives a driver call: Windows ran out of it (drive.rs:253:34 in run
+        // 52300296578, "no reply in 30s").
+        drawn(&r, "slow line 30")?;
+        r.call("island.click", json!({"selector": "#go[data-act=cancel]"}))?;
         r.call(
             "island.wait_for",
-            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 60000}),
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the turn did not end: {e}"))?;
         let got = r.call(
