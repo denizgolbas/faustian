@@ -3928,7 +3928,7 @@ pub const OPS: &[OpInfo] = &[
         area: "hub",
         grant: "read",
         tool: None,
-        agents: true,
+        agents: false,
         agents_if: None,
         agent_grant: None,
         read_only: false,
@@ -3938,7 +3938,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit get comes with the limit registry's CLI (0zx3k0)"),
-        description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named.",
+        description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named. For the app and the CLI; agents read limits with MCP get_limits (g19yb1).",
         args: &[
             ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's row (NOT_FOUND when there is none)." },
         ],

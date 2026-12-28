@@ -1,6 +1,7 @@
 //! The limit registry over the hub (plan/18, item 0zx3k0): `limits.list` says every limit with
 //! its class, default, range, unit and the value that applies now, or the one named; a value
-//! set shows at once. Only a scratch data root.
+//! set shows at once. It is the app's and the CLI's: an agent reads limits with MCP
+//! `get_limits` (g19yb1's), not this. Only a scratch data root.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -78,4 +79,16 @@ async fn every_limit_is_listed_with_its_value_and_a_value_set_shows_at_once() {
         "{err}"
     );
     let _ = c.call_raw("hub.stop", json!({})).await;
+}
+
+#[test]
+fn an_agent_cannot_list_the_limits_with_its_chats_token() {
+    let op = faustian_proto::op("limits.list").unwrap();
+    assert!(!op.agents);
+    assert_eq!(
+        faustiand::mcp::agent_refusal(op).as_deref(),
+        Some(
+            "limits.list: agents cannot do this; only the user can (in the chat tab or on the phone)"
+        )
+    );
 }
