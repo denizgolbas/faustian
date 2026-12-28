@@ -99,6 +99,37 @@ mod on {
     /// view) is asked to look again, besides its MutationObserver and `resize`.
     pub const LOOK_AGAIN: Duration = Duration::from_millis(250);
 
+    /// What a page runs when the hidden window resized its web view (macOS: [`resized`]): the
+    /// steps of a page's resize that macOS 15's WebKit runs only in a frame, which a window
+    /// that is never shown does not get. Its elements' style is made again (the body is not
+    /// drawn for a moment: a style change alone is not taken there, nor a new `100vh`), with
+    /// the focus and every scrolled box where they were, then `resize` comes as it would.
+    #[cfg(target_os = "macos")]
+    const RESIZED_JS: &str = "(() => { const b = document.body; if (!b) return; \
+        const focused = document.activeElement; \
+        const scrolled = [...document.querySelectorAll('*')].filter((e) => e.scrollTop || e.scrollLeft) \
+          .map((e) => [e, e.scrollTop, e.scrollLeft]); \
+        const at = [window.scrollX, window.scrollY]; \
+        const was = b.style.display; b.style.display = 'none'; void b.offsetWidth; b.style.display = was; \
+        void b.offsetWidth; \
+        for (const [e, top, left] of scrolled) { e.scrollTop = top; e.scrollLeft = left; } \
+        window.scrollTo(at[0], at[1]); \
+        if (focused && focused !== document.activeElement && focused.focus) focused.focus({ preventScroll: true }); \
+        window.dispatchEvent(new Event('resize')); })();";
+
+    /// After a hand-drawn frame: each island whose web view the frame gave another size than
+    /// the last runs [`RESIZED_JS`] (one seen the first time only has its size kept).
+    #[cfg(target_os = "macos")]
+    fn resized(w: &AppWindow) {
+        for (name, island) in w.islands_for_driver() {
+            let size = island.size();
+            let before = with(|d| d.sizes.insert(name, size)).flatten();
+            if before.is_some_and(|b| b != size) {
+                island.post(RESIZED_JS);
+            }
+        }
+    }
+
     /// The page script that looks again for call `re` (a no-op where it does not wait).
     fn look_again(re: u64) -> String {
         format!(
@@ -135,6 +166,9 @@ mod on {
         answers: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
+        /// Each island's size after the last hand-drawn frame ([`resized`]).
+        #[cfg(target_os = "macos")]
+        sizes: HashMap<String, (f64, f64)>,
     }
 
     thread_local! {
@@ -202,6 +236,8 @@ mod on {
                 answers: Answers::default(),
                 #[cfg(target_os = "macos")]
                 pump: None,
+                #[cfg(target_os = "macos")]
+                sizes: HashMap::new(),
             })
         });
         Ok(())
@@ -414,6 +450,7 @@ mod on {
             if let Some(p) = pump {
                 p.draw();
                 with(|d| d.pump = Some(p));
+                let _ = this.update(cx, |w, _| resized(w));
             }
         }
         // Linux and Windows: the window is shown there (`child::run`), so it draws itself;

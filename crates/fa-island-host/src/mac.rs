@@ -95,6 +95,14 @@ impl Island {
     /// other hosts need the call, so shared code makes it.
     pub fn set_visible(&self, _visible: bool) {}
 
+    /// The web view's size now, in points (its frame, as the last draw placed it). The test
+    /// driver reads it after drawing a hidden window by hand ([`Pump`]).
+    pub fn size(&self) -> (f64, f64) {
+        // SAFETY: main thread; `frame` is a plain NSView getter on the live web view.
+        let frame: Rect = unsafe { msg_send![&*self._wk, frame] };
+        (frame.size.width, frame.size.height)
+    }
+
     /// Creates the web view and loads `spec.start`. Call inside a window update on the main
     /// thread. The web view is never focused here: wry would activate the app.
     pub fn create(
@@ -290,6 +298,44 @@ impl Island {
             ];
         }
     }
+}
+
+/// AppKit's `NSRect` (`CGRect`), as `frame` gives it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Rect {
+    origin: Pair,
+    size: Extent,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Pair {
+    x: f64,
+    y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Extent {
+    width: f64,
+    height: f64,
+}
+
+// SAFETY: the layouts are CoreGraphics' (two f64 each, then two of those), as named.
+unsafe impl objc2::Encode for Pair {
+    const ENCODING: objc2::Encoding =
+        objc2::Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+}
+// SAFETY: as above.
+unsafe impl objc2::Encode for Extent {
+    const ENCODING: objc2::Encoding =
+        objc2::Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+}
+// SAFETY: as above.
+unsafe impl objc2::Encode for Rect {
+    const ENCODING: objc2::Encoding =
+        objc2::Encoding::Struct("CGRect", &[Pair::ENCODING, Extent::ENCODING]);
 }
 
 /// Draws a hidden window by hand. A window that is never shown (`show: false`, as tests and
