@@ -431,6 +431,96 @@ async fn a_chats_mcp_server_costs_at_most_half_of_v2s() {
     stop(c, &root).await;
 }
 
+/// A message as long as v2's took (100000 characters, each of three bytes: a line of more than
+/// 256 KiB) goes from an agent's `faustiand mcp` through the team socket to the other chat; one
+/// character more is refused in v2's words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_as_long_as_v2s_goes_and_one_character_more_is_refused() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let [a, b] = ["a", "b"].map(|n| dir.path().join(n));
+    for d in [&a, &b] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    start(&c, &a, "hello a", true).await;
+    let other = start(&c, &b, "hello b", true).await;
+    let s = servers(&a)[0].clone();
+    let mut cmd = std::process::Command::new(s["command"].as_str().unwrap());
+    cmd.args(
+        s["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str),
+    );
+    for e in s["env"].as_array().unwrap() {
+        cmd.env(e["name"].as_str().unwrap(), e["value"].as_str().unwrap());
+    }
+    let mut server = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap());
+    let mut ask = |id: u64, method: &str, params: Value| -> Value {
+        let m = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(to, "{m}").unwrap();
+        let mut line = String::new();
+        from.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|_| panic!("not JSON: {line:.300}"))
+    };
+    ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}}),
+    );
+    let long = "字".repeat(100_000);
+    assert!(long.len() > 256 * 1024);
+    let sent = ask(
+        2,
+        "tools/call",
+        json!({"name": "send_message", "arguments": {"chat": other, "text": long}}),
+    );
+    let short = |v: &Value| v.to_string().chars().take(300).collect::<String>();
+    assert_ne!(sent["result"]["isError"], true, "{}", short(&sent));
+    assert!(
+        sent["result"]["structuredContent"]["messageId"].is_string(),
+        "{}",
+        short(&sent)
+    );
+    let longer = format!("{long}字");
+    let refused = ask(
+        3,
+        "tools/call",
+        json!({"name": "send_message", "arguments": {"chat": other, "text": longer}}),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{}", short(&refused));
+    assert_eq!(
+        refused["result"]["content"][0]["text"],
+        "team_bad_args: chat.send: text is too long"
+    );
+    // The long one came, whole.
+    let page = c
+        .call_raw("chat.page", json!({"chat": other, "tail": 10}))
+        .await
+        .unwrap();
+    assert!(
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == "user" && i["text"].as_str().is_some_and(|t| t.contains(&long))),
+        "{}",
+        short(&page)
+    );
+    drop(to);
+    server.wait().unwrap();
+    stop(c, &root).await;
+}
+
 /// A team chat waiting on its permission question: the app's list says the question (Bekleyenler,
 /// `chats.list`), but another agent's `list_chats` and `read_chat` say nothing of it, neither the
 /// command or file it is about (`detail`) nor its options (its state, "permission", is listed as

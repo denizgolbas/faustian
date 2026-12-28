@@ -823,7 +823,7 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
              const go = [...document.querySelectorAll('.na-modal .foot button')]\
                .find(b => b.textContent.trim().startsWith('Başlat')); \
              if (!ta || !go) return 'none'; \
-             ta.value = 'team-call start_agent {\"prompt\": \"yardım\"}'; \
+             ta.value = 'team-call start_agent {\"account\": \"claude\", \"folder\": \".\", \"prompt\": \"yardım\"}'; \
              ta.dispatchEvent(new Event('input', { bubbles: true })); go.click(); return 'started';",
         )?;
         assert_eq!(started, "started");
