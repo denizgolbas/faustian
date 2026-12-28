@@ -21,7 +21,10 @@
 //! one to an island that is there but not drawn (the chat behind another place of the rail, a
 //! pane the layout leaves out) is answered at once with the error `hidden`, and
 //! `island.hidden` says whether one is: a hidden web view may never answer (WebView2's). The
-//! app's own messages to such an island go as they always do.
+//! app's own messages to such an island go as they always do. The rule is the driver's, the
+//! wait is the harness's: the driver never waits for an island to be drawn; a test's harness
+//! asks `island.hidden` until it is (20 s at most, no sleep), and asks a call answered `hidden`
+//! again, as the driver ran nothing.
 
 #[cfg(feature = "automation")]
 pub use on::*;
