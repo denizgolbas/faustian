@@ -644,6 +644,23 @@ pub struct ChatOptionData {
     pub options: Vec<serde_json::Value>,
 }
 
+/// `chat.balanceFree` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The balance card's id.
+    pub item: String,
+}
+
+/// `chat.balanceFree` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeData {
+    pub chat: String,
+    /// Whether the agent took the free model.
+    pub free: bool,
+}
+
 /// `chat.autoApprove` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatAutoApproveArgs {
@@ -4244,6 +4261,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "option", kind: "string", required: true, cli: false, description: "The option's id (chats.list gives them)." },
             ArgInfo { name: "value", kind: "string", required: true, cli: false, description: "The choice's value." },
             ArgInfo { name: "confirmed", kind: "string", required: false, cli: false, description: "For an automatic mode: typed or yes." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.balanceFree",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's balance card only"),
+        description: "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The balance card's id." },
         ],
         has_data: true,
     },

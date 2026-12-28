@@ -20,6 +20,9 @@
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
 //! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
+//! One containing "no-balance" fails its turn with a provider's "402 Insufficient Balance",
+//! unless the model is "zen-free": a free model that a folder whose name contains "with-free"
+//! adds to the models.
 //! One containing "hang-turn" starts a command (`toolu_hang`, in progress), says "hanging" and
 //! never ends its turn, a `session/cancel` too (v2's stub `HANG`): the next prompt is answered
 //! as ever.
@@ -150,6 +153,13 @@ fn config_options(mode: &str, model: &str, effort: &str) -> Value {
             {"value": "haiku", "name": "Haiku"}]}
     ]);
     let here = std::env::current_dir().unwrap_or_default();
+    // A folder whose name contains "with-free": a free model too (OpenCode Zen's way of
+    // naming one), for a zero balance.
+    if here.to_string_lossy().contains("with-free")
+        && let Some(models) = all[1]["options"].as_array_mut()
+    {
+        models.push(json!({"value": "zen-free", "name": "Zen (free)"}));
+    }
     if here.to_string_lossy().contains("with-effort")
         && let Some(list) = all.as_array_mut()
     {
@@ -305,8 +315,13 @@ fn main() {
                 let p = &m["params"];
                 let value = p["value"].as_str().unwrap_or("").to_string();
                 let modes = ["default", "acceptEdits", "plan", "bypassPermissions"];
+                let free = here.to_string_lossy().contains("with-free");
                 let models = ["default", "opus", "haiku"];
                 let ok = match p["configId"].as_str() {
+                    Some("model") if free && value == "zen-free" => {
+                        model = value;
+                        true
+                    }
                     Some("mode") if !stuck && modes.contains(&value.as_str()) => {
                         mode = value;
                         true
@@ -357,6 +372,13 @@ fn main() {
                 if cue.contains("auth-required") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Authentication required"}}),
+                    );
+                    continue;
+                }
+                // Out of balance, as a provider says it, until the free model is on.
+                if cue.contains("no-balance") && model != "zen-free" {
+                    send(
+                        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "402 Insufficient Balance: top up your account"}}),
                     );
                     continue;
                 }

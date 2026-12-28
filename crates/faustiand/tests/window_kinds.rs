@@ -165,15 +165,10 @@ const POST: &[(&str, &[Via])] = &[
     ("link", &[Op("reach.set")]),
     ("mcpRefresh", &[Op("chat.mcpRefresh")]),
     ("restart", &[Op("chat.restart")]),
-    // Item: m9wvsn. Words only from what the agent says, else "bilinmiyor" (the limits rule).
-    (
-        "balanceFree",
-        &[Missing("a zero balance: go on with the free model")],
-    ),
-    (
-        "balanceOther",
-        &[Missing("a zero balance: go on with another account")],
-    ),
+    // A balance card (a turn out of balance or credit, in the agent's own words): the free model
+    // the agent lists, or another account (which answers the card).
+    ("balanceFree", &[Op("chat.balanceFree")]),
+    ("balanceOther", &[Op("chat.handover")]),
 ];
 
 /// v2's `POSTABLE`, in its order.

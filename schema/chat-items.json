@@ -699,14 +699,20 @@
       ]
     },
     "BalanceItem": {
-      "description": "v2: a paid model ran out of balance; the card offers a free one.",
+      "description": "A turn failed for want of balance or credit (v2's card): the agent's own words in reason, the message to send again in retry, and the free model the agent lists (free {id, value, name}) when it offers one. state: ask (the way on is asked), switching (the free model is being set), free (it is on), other (handed to another account). chat.balanceFree answers it with the free model; chat.handover with another account.",
       "type": "object",
       "properties": {
         "kind": {
           "const": "balance"
         },
         "state": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "ask",
+            "switching",
+            "free",
+            "other"
+          ]
         },
         "reason": {
           "type": "string"
@@ -714,7 +720,25 @@
         "retry": {
           "type": "string"
         },
-        "free": {}
+        "free": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "value",
+            "name"
+          ]
+        }
       },
       "required": [
         "kind"
