@@ -99,8 +99,9 @@ fn real_of(p: &Path) -> PathBuf {
 }
 
 /// The folder an agent asked for, or why it may not have it (v2's `agentFolder`): compared as
-/// the system does, links followed. `known`: the folders the user's chats work in; `data`:
-/// Faustian's own data, never a project.
+/// the system does, links followed. Never the home itself (v2's own rule); else
+/// [`crate::agent_folder::check`]'s, the one `start_agent` follows: `known`, the folders of the
+/// chats it may reach; `data`, Faustian's own data, never a project.
 fn agent_folder(
     raw: Option<&Value>,
     chat: &Caller,
@@ -134,30 +135,27 @@ fn agent_folder(
             "an agent may not make the home folder a project",
         ));
     }
-    let data_real = real_of(data);
-    if real.starts_with(&data_real) {
-        return Err(not_allowed(
-            "project_create_data",
-            json!({"folder": text}),
-            format!("{text} is Faustian's own data"),
-        ));
-    }
-    let own = real_of(Path::new(chat.cwd));
-    // A chat working in the home folder or a drive's root gets that folder itself only.
-    let broad = same_path(&own, &home_real) || own.parent().is_none();
-    let mine = same_path(&real, &own) || (!broad && real.starts_with(&own));
-    let is_known = known
-        .iter()
-        .any(|k| !k.is_empty() && same_path(&real_of(Path::new(k)), &real));
-    if !mine && !is_known {
-        return Err(not_allowed(
-            "project_create_outside",
-            json!({"folder": text, "cwd": chat.cwd}),
-            format!(
-                "an agent creates a project only in its own folder ({}) or a folder inside it, or in a folder open in Faustian (list_projects); {text} is neither",
-                chat.cwd
-            ),
-        ));
+    // The rest is start_agent's rule (crate::agent_folder), said in v2's words.
+    let never = crate::agent_folder::Never::new(Some(home), data);
+    match crate::agent_folder::check(Path::new(chat.cwd), &real, known, &never) {
+        Ok(()) => {}
+        Err(crate::agent_folder::Outside::Data) => {
+            return Err(not_allowed(
+                "project_create_data",
+                json!({"folder": text}),
+                format!("{text} is Faustian's own data"),
+            ));
+        }
+        Err(_) => {
+            return Err(not_allowed(
+                "project_create_outside",
+                json!({"folder": text, "cwd": chat.cwd}),
+                format!(
+                    "an agent creates a project only in its own folder ({}) or a folder inside it, or in a folder open in Faustian (list_projects); {text} is neither",
+                    chat.cwd
+                ),
+            ));
+        }
     }
     Ok(folder)
 }
