@@ -1,14 +1,15 @@
 //! An agent makes a work-item project (`create_project`, v2's `createForAgent`): only while the
 //! user lets agents make projects (`mayCreateProjects`, off until the app turns it on; the CLI
-//! never does), and only in its own folder, one inside it, or the folder of a chat it may reach
-//! (`crate::reach`; not that of one it may not), as `start_agent`'s rule has it; never the home
-//! itself, Faustian's own data, or a folder that is not there. What it makes
-//! names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent and its
-//! chat in the goal's log.
+//! never does), and only in its own folder, one inside it, or the folder of an open chat it may
+//! reach (`crate::reach`; not that of one it may not, nor of a closed one), as `start_agent`'s
+//! rule has it; never the home itself, Faustian's own data, or a folder that is not there. What
+//! it makes names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent
+//! and its chat in the goal's log. The app hears of it (`projects.created`, v2's `projectByAgent`);
+//! no agent does, and a project the user makes says nothing.
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
-use faustian_link::LinkError;
+use faustian_link::{EventStream, LinkError, StreamItem, Subscription};
 use faustian_proto::Role;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -130,6 +131,37 @@ fn refused(echo: &str, code: &str) -> bool {
     echo.contains(&format!("[team create_project refused: {code}: "))
 }
 
+/// The events on `events` up to the next `reach.changed` (the mark the test sets), as (name,
+/// fields).
+async fn events_up_to_mark(events: &mut EventStream) -> Vec<(String, Value)> {
+    let mut seen = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let StreamItem::Event(ev) = events.next().await.expect("the stream goes on") {
+                if ev.event == "reach.changed" {
+                    return;
+                }
+                seen.push((ev.event.clone(), Value::Object(ev.data.clone())));
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no mark in time; seen: {seen:?}"));
+    seen
+}
+
+/// Every events subscriber gets a `reach.changed`: whether agents may start agents is turned
+/// over and back, so nothing else changes.
+async fn mark(app: &HubClient) {
+    let start = app.call_raw("reach.get", json!({})).await.unwrap()["mayStart"].clone();
+    let other = !start.as_bool().unwrap();
+    for v in [json!(other), start] {
+        app.call_raw("reach.set", json!({"mayStart": v}))
+            .await
+            .unwrap();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     let dir = scratch();
@@ -187,6 +219,13 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     let kept: Value =
         serde_json::from_slice(&std::fs::read(base.join("data/reach.json")).unwrap()).unwrap();
     assert_eq!(kept["mayCreateProjects"], true, "kept in reach.json");
+    // Subscribed to every event: the app, and an agent's own connection (faustian-mcp's).
+    let kinds = || Subscription::events(serde_json::Map::new());
+    let (_, mut app_events) = app.subscribe(kinds()).await.unwrap();
+    let agent_side = HubClient::connect(opts(&root, &home, Role::Mcp))
+        .await
+        .unwrap();
+    let (_, mut agent_events) = agent_side.subscribe(kinds()).await.unwrap();
 
     // In its own folder: made, and named as its maker.
     let echo = create(
@@ -221,6 +260,37 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         .map(String::as_str)
         .collect();
     assert_eq!(keys.last(), Some(&"createdBy"), "after v2's keys");
+    // The app hears of it (v2's projectByAgent), once; a project the user makes says nothing;
+    // the agent's side hears of neither.
+    let mine = home.join("mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    app.call_raw(
+        "project.create",
+        json!({"folder": mine.to_string_lossy(), "title": "Mine"}),
+    )
+    .await
+    .unwrap();
+    mark(&app).await;
+    let created = |seen: &[(String, Value)]| -> Vec<Value> {
+        seen.iter()
+            .filter(|(e, _)| e == "projects.created")
+            .map(|(_, d)| d.clone())
+            .collect()
+    };
+    let to_app = created(&events_up_to_mark(&mut app_events).await);
+    assert_eq!(
+        to_app,
+        vec![
+            json!({"project": snap["id"], "title": "Shop", "folder": proj_text,
+            "personal": false, "by": {"chat": a, "nickname": nickname}})
+        ],
+        "one, the agent's"
+    );
+    let to_agent = events_up_to_mark(&mut agent_events).await;
+    assert_eq!(created(&to_agent), Vec::<Value>::new(), "{to_agent:?}");
+    drop(app_events);
+    drop(agent_events);
+    agent_side.close().await;
     let root_id = snap["rootId"].as_str().unwrap();
     let log = std::fs::read_to_string(dir_made.join(format!("items/{root_id}.log.jsonl"))).unwrap();
     let line: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
@@ -269,6 +339,56 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     .await;
     assert!(refused(&echo, "project_create_outside"), "{echo}");
     assert!(!apart.join(".faustian").exists(), "a chat it may not reach");
+    // Named another way, it is the same folder: a link inside its own folder, a way through
+    // `..`, the home as `~`, a relative path (from the hub's own folder, as v2's `path.resolve`
+    // takes it from its own; the hub started here, so it shares this test's). Each is followed
+    // to where it is, and refused there.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&apart, proj.join("to-apart")).unwrap();
+    let here = std::env::current_dir().unwrap();
+    let mut relative = std::path::PathBuf::new();
+    let names = |p: &Path| {
+        p.components()
+            .filter(|c| matches!(c, std::path::Component::Normal(_)))
+            .map(|c| c.as_os_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    for _ in names(&here) {
+        relative.push("..");
+    }
+    for part in names(&apart) {
+        relative.push(part);
+    }
+    assert!(relative.is_relative(), "{}", relative.display());
+    let mut other_names = vec![
+        proj.join("sub/../../../apart")
+            .to_string_lossy()
+            .into_owned(),
+        "~/apart".to_string(),
+        relative.to_string_lossy().into_owned(),
+    ];
+    if cfg!(unix) {
+        other_names.push(proj.join("to-apart").to_string_lossy().into_owned());
+    }
+    for name in other_names {
+        let echo = create(&app, &a, json!({"folder": name, "title": "No"})).await;
+        assert!(refused(&echo, "project_create_outside"), "{name}: {echo}");
+        assert!(!apart.join(".faustian").exists(), "{name}");
+    }
+    // A chat of its team, closed: its folder is no longer open in Faustian.
+    let gone = home.join("gone");
+    let (g, _) = start(&app, &gone, "hello gone").await;
+    app.call_raw("chat.close", json!({"chat": g}))
+        .await
+        .unwrap();
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": gone.to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_outside"), "{echo}");
+    assert!(!gone.join(".faustian").exists(), "a closed chat's folder");
     let echo = create(&app, &a, json!({"folder": "~", "title": "No"})).await;
     assert!(refused(&echo, "project_create_home"), "{echo}");
     let echo = create(

@@ -1,6 +1,6 @@
 // The settings (design/app/screens/ayarlar.js) beside the rail, opened with the window's ⌘, and
-// its "Ayarlar…" (the page's `route: "settings"`). The nav has one section, "Ajanlar ve
-// hesaplar". In it, "Hesap başına varsayılan model": the model each account's new chats start on
+// its "Ayarlar…" (the page's `route: "settings"`). The nav has two sections. "Ajanlar ve
+// hesaplar": in it, "Hesap başına varsayılan model": the model each account's new chats start on
 // (`accountModel {id, model}`, the card's `defaultModel` through `accounts.update`). And
 // "Ajanlar arası erişim": the hub's reach setting
 // (ask, linked, all; `reach.set`) and the pairs of chats the owner chose "Her zaman izin ver" for
@@ -9,8 +9,13 @@
 // `faustian.projects.agentsMayCreate`; `reachMayCreate {on}`, reach.set's `mayCreateProjects`,
 // off until turned on here). The data is the pane's `areaData.settings`
 // ({reach: reach.get's {reach, always, chats}, error, busy, note}); a pair's names come from its
-// `chats`. Its words are in the page's language (`<html lang>`), as handover.js's are. Everything
-// is built with el()/textContent.
+// `chats`. "MCP istemcileri" (HUB-31; v2's "Faustian: Connect An MCP Client" and "MCP
+// Clients"): `clients` (mcpClients.list's, never a token), "İstemci bağla" (`clientAdd {name,
+// grants}`), each client's grants (`clientGrants {client, grants}`) and "Kaldır", asked once more
+// (`clientRemove {client}`); the client just connected (`connected`) shows its settings to paste,
+// its token in them this once, each with "Kopyala", until "Tamam" (`clientShown`) or the settings
+// are left. Its words are in the page's language (`<html lang>`), as handover.js's are.
+// Everything is built with el()/textContent.
 (function () {
   'use strict';
   const FS = window.FaustianShell;
@@ -42,6 +47,29 @@
         mayCreate: 'Ajanlar proje açabilsin',
         mayCreateHelp: 'Yalnız var olan bir klasörde: kendi klasöründe, onun içindeki bir klasörde ya da ulaşabildiği bir sohbetin klasöründe',
         on: 'Açık', off: 'Kapalı',
+        mcp: 'MCP istemcileri',
+        mcpHelp: "Faustian'ın dışındaki MCP istemcileri (Claude Desktop, terminaldeki Claude Code, Codex, Cursor) buradan bağlanır; her biri yalnız ona verdiklerini yapar.",
+        connect: 'İstemci bağla', connecting: 'Bağlanıyor…', go: 'Bağla', cancel: 'Vazgeç',
+        clientName: 'İstemcinin adı', clientNameHelp: 'Mesajları bu adla etiketlenir.', clientNameHint: 'Örneğin Claude Desktop',
+        mayDo: 'Neler yapabilsin', noClients: 'Henüz bağlı bir MCP istemcisi yok.',
+        grants: {
+          read: ['Okuma', 'sohbetleri listele ve oku, hesapları ve projeleri listele'],
+          message: ['Mesaj', 'mesaj gönder, cevap bekle, bir turu durdur'],
+          autoChats: ['Otomatik sohbetlere mesaj', 'izin sormadan çalışan sohbetlere mesaj gönder'],
+          start: ['Ajan başlatma', 'hesaplarından biriyle bir ajan başlat'],
+          permissions: ['İzinleri yanıtlama', 'bir sohbetin izin sorusuna bir kez izin ver ya da reddet'],
+          jobs: ['Görevler', 'görevleri ve çalışmalarını listele, görev çalıştır, çalışma iptal et'],
+          jobsAdmin: ['Görevleri değiştir', 'görev oluştur, değiştir, duraklat ve sil (kapalı başlarlar)'],
+        },
+        notYet: 'Bu sürümde henüz bunun aracı yok.',
+        online: 'bağlı', lastSeen: (when) => `son bağlantı ${when}`, never: 'hiç bağlanmadı',
+        removeAsk: (n) => `${n} kaldırılsın mı? Bağlantısı hemen kesilir.`,
+        clientRemoved: (n) => `${n} kaldırıldı.`, grantsSaved: 'Kaydedildi.',
+        connected: (n) => `${n} bağlandı`,
+        how: 'Bunlardan birini istemcinin ayarına yapıştır, sonra istemciyi yeniden başlat.',
+        once: 'Anahtar yalnız şimdi gösteriliyor, bir daha gösterilmeyecek: Faustian yalnız özetini saklar. Kapatmadan kopyala.',
+        copy: 'Kopyala', copied: 'Kopyalandı', done: 'Tamam',
+        snippets: ['Claude Desktop: claude_desktop_config.json', 'Claude Code: terminalde çalıştır', 'Codex: ~/.codex/config.toml', 'Cursor ve diğerleri: bu komut ve değişken'],
       }
     : {
         title: 'Settings', sections: 'Settings sections', content: 'Settings content', agents: 'Agents and accounts',
@@ -67,10 +95,34 @@
         mayCreate: 'Agents may create projects',
         mayCreateHelp: 'Only in a folder that exists: their own, one inside it, or the folder of a chat they may reach',
         on: 'On', off: 'Off',
+        mcp: 'MCP clients',
+        mcpHelp: 'MCP clients outside Faustian (Claude Desktop, Claude Code in a terminal, Codex, Cursor) connect here; each does only what you give it.',
+        connect: 'Connect a client', connecting: 'Connecting…', go: 'Connect', cancel: 'Cancel',
+        clientName: "The client's name", clientNameHelp: 'Its messages are labelled with it.', clientNameHint: 'For example Claude Desktop',
+        mayDo: 'What it may do', noClients: 'No MCP client is connected yet.',
+        grants: {
+          read: ['Read', 'list chats and read them, list accounts and projects'],
+          message: ['Message', 'send messages, wait for replies, stop a turn'],
+          autoChats: ['Message automatic chats', 'message chats that run without permission questions'],
+          start: ['Start agents', 'start an agent with one of your accounts'],
+          permissions: ['Answer permissions', "allow once or reject a chat's permission question"],
+          jobs: ['Jobs', 'list jobs and their runs, run jobs, cancel runs'],
+          jobsAdmin: ['Change jobs', 'create, change, pause and delete jobs (they start turned off)'],
+        },
+        notYet: 'This version has no tool for it yet.',
+        online: 'connected', lastSeen: (when) => `last connected ${when}`, never: 'never connected',
+        removeAsk: (n) => `Remove ${n}? It is cut off at once.`,
+        clientRemoved: (n) => `${n} is removed.`, grantsSaved: 'Saved.',
+        connected: (n) => `${n} is connected`,
+        how: "Paste one of these into the client's settings, then restart the client.",
+        once: 'The token is shown only now and will not be shown again: Faustian keeps only a hash of it. Copy it before closing.',
+        copy: 'Copy', copied: 'Copied', done: 'Done',
+        snippets: ['Claude Desktop: claude_desktop_config.json', 'Claude Code: run in a terminal', 'Codex: ~/.codex/config.toml', 'Cursor and others: this command and variable'],
       };
 
   const ICONS = {
     spark: [['path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }]],
+    plug: [['path', { d: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' }]],
   };
   const icon = (name, size) => {
     const s = svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
@@ -245,7 +297,246 @@
     return null;
   }
 
-  /** The settings: the nav with its one section, then that section. */
+  /** The section shown ("agents" or "mcp"), and "MCP istemcileri"'s own: "İstemci bağla" is
+   * open, with what was typed and ticked in it (kept across redraws); the client whose "Kaldır"
+   * asks (its id). */
+  let section = 'agents';
+  let adding = false;
+  let draft = '';
+  let ticked = null;
+  let asking = null;
+  const GRANTS = ['read', 'message', 'autoChats', 'start', 'permissions', 'jobs', 'jobsAdmin'];
+  /** v2's defaults for a new client: reading and messaging. */
+  const fresh = () => Object.fromEntries(GRANTS.map((g) => [g, g === 'read' || g === 'message']));
+  /** The grants this version has no tool for yet (the hub keeps them, as v2's table has them). */
+  const LATER = new Set(['permissions', 'jobs', 'jobsAdmin']);
+
+  /** Copied as it is: the web view's own copy (a hidden text box selected, "copy" run within the
+   * click) with the async clipboard as the fallback, as dialog.js's "Kopyala". */
+  function copy(text, at) {
+    const back = document.activeElement;
+    const box = el('textarea');
+    box.value = text;
+    box.setAttribute('readonly', '');
+    Object.assign(box.style, { position: 'fixed', opacity: '0', pointerEvents: 'none' });
+    at.append(box);
+    box.select();
+    let done = false;
+    try { done = document.execCommand('copy'); } catch (_) { done = false; }
+    box.remove();
+    if (back && typeof back.focus === 'function') { back.focus(); }
+    if (!done && navigator.clipboard) { navigator.clipboard.writeText(text).catch(() => {}); }
+  }
+
+  /** The settings to paste for the client just connected (v2's four), each with "Kopyala". */
+  function snippets(c) {
+    const command = String(c.command || '');
+    const args = Array.isArray(c.args) ? c.args.map(String) : [];
+    const token = String(c.token || '');
+    const shown = [command, ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
+    const desktop = { command };
+    if (args.length) { desktop.args = args; }
+    desktop.env = { FAUSTIAN_MCP_TOKEN: token };
+    return [
+      JSON.stringify({ mcpServers: { faustian: desktop } }, null, 2),
+      `claude mcp add faustian -e FAUSTIAN_MCP_TOKEN=${token} -- ${shown}`,
+      `[mcp_servers.faustian]\ncommand = ${JSON.stringify(command)}\n${args.length ? `args = ${JSON.stringify(args)}\n` : ''}env = { FAUSTIAN_MCP_TOKEN = ${JSON.stringify(token)} }\ntool_timeout_sec = 660`,
+      `command: ${shown}\nFAUSTIAN_MCP_TOKEN=${token}`,
+    ].map((text, i) => [W.snippets[i], text]);
+  }
+
+  /** The client just connected: its settings to paste, its token in them shown this once. */
+  function made(c, post) {
+    const box = el('div', 'fa-sx-made');
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', W.connected(c.name || ''));
+    box.append(el('h3', null, W.connected(c.name || '')), el('p', 'hl', W.how));
+    const once = el('p', 'fa-sx-once', W.once);
+    once.setAttribute('role', 'status');
+    box.append(once);
+    for (const [title, text] of snippets(c)) {
+      const one = el('div', 'fa-sx-snip');
+      const head = el('div', 'fa-sx-snip-h');
+      const b = el('button', 'btn sm copy', W.copy);
+      b.type = 'button';
+      b.setAttribute('aria-label', `${W.copy}: ${title}`);
+      b.addEventListener('click', () => {
+        copy(text, box);
+        b.textContent = W.copied;
+        const live = document.getElementById('fa-live');
+        if (live) { live.textContent = W.copied; }
+        setTimeout(() => { if (b.isConnected) { b.textContent = W.copy; } }, 1500);
+      });
+      head.append(el('span', 'ell', title), b);
+      one.append(head, el('pre', 'fa-sx-cmd', text));
+      box.append(one);
+    }
+    const ok = el('button', 'btn sm fa-sx-ok', W.done);
+    ok.type = 'button';
+    ok.dataset.k = 'clientShown';
+    ok.addEventListener('click', () => post({ op: 'clientShown' }));
+    box.append(ok);
+    return box;
+  }
+
+  /** A client's grants as checkboxes (`now`: each true or false); `change(grant, on)`. */
+  function grantBoxes(now, disabled, key, change) {
+    const list = el('div', 'fa-sx-grants');
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', W.mayDo);
+    for (const g of GRANTS) {
+      const [name, hint] = W.grants[g];
+      const row = el('label', 'fa-sx-grant');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = !!now[g];
+      box.disabled = disabled;
+      box.dataset.k = `${key}:${g}`;
+      box.dataset.grant = g;
+      box.addEventListener('change', () => change(g, box.checked));
+      const txt = el('span', 'fa-sx-optt');
+      txt.append(el('span', 'nm', name), el('span', 'hl', LATER.has(g) ? `${hint}. ${W.notYet}` : hint));
+      row.append(box, txt);
+      list.append(row);
+    }
+    return list;
+  }
+
+  /** "İstemci bağla": a button, or the box with the name and what it may do. */
+  function connectBox(busy, post) {
+    if (!adding) {
+      const b = el('button', 'btn sm fa-sx-connect', W.connect);
+      b.type = 'button';
+      b.dataset.k = 'connect';
+      b.disabled = !!busy;
+      b.addEventListener('click', () => { adding = true; draft = ''; ticked = fresh(); FS.redraw(); });
+      return b;
+    }
+    const going = !!(busy && busy.add);
+    const form = el('form', 'fa-sx-form');
+    form.setAttribute('aria-label', W.connect);
+    const label = el('label', 'nm', W.clientName);
+    label.htmlFor = 'fa-sx-client-name';
+    const input = el('input');
+    input.id = 'fa-sx-client-name';
+    input.type = 'text';
+    input.maxLength = 60;
+    input.autocomplete = 'off';
+    input.placeholder = W.clientNameHint;
+    input.value = draft;
+    input.disabled = going;
+    const go = el('button', 'btn sm fa-sx-go', going ? W.connecting : W.go);
+    go.type = 'submit';
+    go.disabled = going || !draft.trim();
+    input.addEventListener('input', () => { draft = input.value; go.disabled = going || !draft.trim(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !going) { e.preventDefault(); e.stopPropagation(); adding = false; FS.redraw(); }
+    });
+    const no = el('button', 'btn sm', W.cancel);
+    no.type = 'button';
+    no.disabled = going;
+    no.addEventListener('click', () => { adding = false; FS.redraw(); });
+    const acts = el('div', 'fa-sx-acts');
+    acts.append(no, go);
+    form.append(label, el('span', 'hl', W.clientNameHelp), input, el('span', 'nm', W.mayDo),
+      grantBoxes(ticked || fresh(), going, 'new', (g, on) => { ticked = { ...(ticked || fresh()), [g]: on }; }), acts);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = draft.trim();
+      if (name && !going) { post({ op: 'clientAdd', name, grants: ticked || fresh() }); }
+    });
+    setTimeout(() => { if (adding && !input.disabled && input.isConnected && document.activeElement !== input && !form.contains(document.activeElement)) { input.focus(); } }, 0);
+    return form;
+  }
+
+  /** When a client was last seen, in the page's language; never: said so. */
+  function seen(c) {
+    if (!c.lastSeen) { return W.never; }
+    return W.lastSeen(new Date(c.lastSeen).toLocaleString(tr ? 'tr-TR' : 'en-GB'));
+  }
+
+  /** The clients connected: each with its name, when it was seen, its grants and "Kaldır". */
+  function clientList(list, busy, note, post) {
+    const ul = el('ul', 'fa-sx-list fa-sx-clients');
+    ul.setAttribute('aria-label', W.mcp);
+    for (const c of list) {
+      const li = el('li', 'fa-sx-client');
+      li.dataset.client = c.id;
+      const head = el('div', 'fa-sx-row');
+      const who = el('span', 'fa-sx-optt');
+      who.append(el('span', 'nm ell', c.name || c.id), el('span', 'hl', c.online ? `${W.online} · ${seen(c)}` : seen(c)));
+      head.append(who);
+      if (asking === c.id) {
+        const q = el('span', 'fa-sx-ask', W.removeAsk(c.name || c.id));
+        q.setAttribute('role', 'alert');
+        const yes = el('button', 'btn sm danger', W.remove);
+        yes.type = 'button';
+        yes.dataset.k = `remove-yes:${c.id}`;
+        yes.disabled = !!busy;
+        yes.addEventListener('click', () => post({ op: 'clientRemove', client: c.id }));
+        const no = el('button', 'btn sm', W.cancel);
+        no.type = 'button';
+        no.addEventListener('click', () => { asking = null; FS.redraw(); });
+        head.append(q, no, yes);
+        setTimeout(() => { if (yes.isConnected && !yes.disabled) { yes.focus(); } }, 0);
+      } else {
+        const rm = el('button', 'btn sm', W.remove);
+        rm.type = 'button';
+        rm.dataset.k = `remove:${c.id}`;
+        rm.setAttribute('aria-label', `${W.remove}: ${c.name || c.id}`);
+        rm.disabled = !!busy;
+        rm.addEventListener('click', () => { asking = c.id; FS.redraw(); });
+        head.append(rm);
+      }
+      const pending = busy && busy.grants === c.id ? busy.to : null;
+      const now = { ...(c.grants || {}), ...(pending || {}) };
+      li.append(head, grantBoxes(now, !!busy, `grant:${c.id}`, (g, on) => post({ op: 'clientGrants', client: c.id, grants: { [g]: on } })));
+      if (note && note.saved === c.id) { li.append(el('p', 'fa-sx-said', W.grantsSaved)); }
+      ul.append(li);
+    }
+    return ul;
+  }
+
+  /** "MCP istemcileri": the client just connected (its token this once), "İstemci bağla", then
+   * the clients, and what the last change said. */
+  function clientsSection(v, post) {
+    const inner = el('div', 'fa-sx-in fa-sx-mcp');
+    const head = el('div', 'fa-sx-h');
+    head.append(el('h2', null, W.mcp));
+    inner.append(head, el('p', 'hl', W.mcpHelp));
+    const busy = v.clientsBusy || null;
+    const note = v.clientsNote || null;
+    // Connected: the box closes; the settings to paste show instead.
+    if (v.connected) { adding = false; }
+    if (v.connected && v.connected.token) { inner.append(made(v.connected, post)); }
+    inner.append(connectBox(busy, post));
+    if (note && note.error) {
+      const p = el('p', 'fa-sx-err', note.add ? W.notSaved(note.error) : note.error);
+      p.setAttribute('role', 'alert');
+      inner.append(p);
+    }
+    if (note && note.removed) {
+      const p = el('p', 'fa-sx-said', W.clientRemoved(note.removed));
+      p.setAttribute('role', 'status');
+      inner.append(p);
+    }
+    if (v.clientsError) {
+      const e = el('p', 'fa-sx-err', v.clientsError);
+      e.setAttribute('role', 'alert');
+      inner.append(e);
+      return inner;
+    }
+    if (!v.clients) {
+      inner.append(el('p', 'quiet', W.reading));
+      return inner;
+    }
+    const list = Array.isArray(v.clients.clients) ? v.clients.clients.filter((c) => c && c.id) : [];
+    if (asking && !list.some((c) => c.id === asking)) { asking = null; }
+    inner.append(list.length ? clientList(list, busy, note, post) : el('p', 'quiet fa-sx-none', W.noClients));
+    return inner;
+  }
+
+  /** The settings: the nav with its sections, then the one shown. */
   function screen(view, post) {
     const v = view || {};
     const reach = v.reach && typeof v.reach === 'object' ? v.reach : null;
@@ -256,13 +547,25 @@
     const body = el('div', 'fa-sx-body');
     const nav = el('nav', 'fa-sx-nav');
     nav.setAttribute('aria-label', W.sections);
-    const here = el('button', 'fa-sx-sect');
-    here.type = 'button';
-    here.setAttribute('aria-current', 'page');
-    here.append(icon('spark', 14), el('span', null, W.agents));
-    nav.append(here);
+    let here = null;
+    for (const [id, ic, name] of [['agents', 'spark', W.agents], ['mcp', 'plug', W.mcp]]) {
+      const b = el('button', 'fa-sx-sect');
+      b.type = 'button';
+      b.dataset.k = `section:${id}`;
+      if (id === section) { b.setAttribute('aria-current', 'page'); here = b; }
+      b.append(icon(ic, 14), el('span', null, name));
+      b.addEventListener('click', () => { if (section !== id) { section = id; asking = null; FS.redraw(); } });
+      nav.append(b);
+    }
     const main = el('section', 'fa-sx-main');
     main.setAttribute('aria-label', W.content);
+    if (section === 'mcp') {
+      main.append(clientsSection(v, post));
+      body.append(nav, main);
+      root.append(bar, body);
+      if (had) { setTimeout(() => { const back = root.querySelector(`[data-k="${CSS.escape(had)}"]`); const to = back && !back.disabled ? back : here; if (root.isConnected && to) { to.focus(); } }, 0); }
+      return root;
+    }
     const inner = el('div', 'fa-sx-in');
     const head = el('div', 'fa-sx-h');
     head.append(el('h2', null, W.agents));
@@ -314,7 +617,7 @@
   }
 
   /** What the page draws from besides the pane's view: it is drawn again when this changes. */
-  function key() { return JSON.stringify([sent, tr]); }
+  function key() { return JSON.stringify([sent, tr, section, adding, asking]); }
 
   window.FaustianSettings = { screen, key };
 })();

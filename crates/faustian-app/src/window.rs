@@ -297,6 +297,12 @@ impl Pane {
 struct TermIsland {
     page: Page,
     open: bool,
+    /// It shows two terminals side by side (the pane's last `term.layout`): ⌥⌘→ / ⌥⌘← go
+    /// between them while it has the keyboard.
+    split: bool,
+    /// Maximised (⇧Esc, `term.max`): the drawer fills the island area, the pages above it are
+    /// not drawn. Only while it is open and has the keyboard; pressed again, its height again.
+    max: bool,
     /// What the island said, to the pane (closing it ends the pane).
     to_pane: tmpsc::UnboundedSender<term::PageIn>,
     /// The pane's envelopes, to post to the island.
@@ -1025,6 +1031,8 @@ impl AppWindow {
                     self.term = Some(TermIsland {
                         page,
                         open: false,
+                        split: false,
+                        max: false,
                         to_pane,
                         posts,
                     });
@@ -1049,9 +1057,36 @@ impl AppWindow {
         cx.notify();
     }
 
+    /// The drawer maximised or at its height again (`term.max`, ⇧Esc): the pages above it are
+    /// drawn again or not, its page hears of it (`term.sized`, for its button), and every page
+    /// is told it was resized, so the terminal fits its columns and rows to its new size.
+    fn drawer_max(&mut self, max: bool, cx: &mut Context<Self>) {
+        let Some(t) = self.term.as_mut() else {
+            return;
+        };
+        if t.max == max {
+            return;
+        }
+        t.max = max;
+        t.page
+            .island
+            .post(&Envelope::event("term.sized", Some(json!({ "max": max }))).to_page_script());
+        report("drawer_max", json!({"ms": ms(self.started), "max": max}));
+        if max {
+            self.focus_state.focus_term();
+        }
+        self.moved = true;
+        cx.notify();
+    }
+
     /// One tick of the terminal drawer: what its page said, what its pane posts. A page the
     /// host gave up closes the drawer, said in the status line; the next ⌃` makes it anew.
     fn term_step(&mut self, cx: &mut Context<Self>) {
+        // Maximised, while the keyboard is elsewhere (a page key, F6, the drawer closed): at its
+        // height again, so that what has the keyboard is drawn.
+        if self.term.as_ref().is_some_and(|t| t.max) && !self.focus_state.holds_term() {
+            self.drawer_max(false, cx);
+        }
         let Some(t) = self.term.as_mut() else {
             return;
         };
@@ -1069,6 +1104,7 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        let mut max = None;
         // Files dropped on the drawer: their paths typed into the shown terminal, quoted.
         for paths in t.page.dropped() {
             report(
@@ -1084,6 +1120,8 @@ impl AppWindow {
                     let _ = t.to_pane.send(term::PageIn::Ready);
                     let reserved = self.focus_state.term_ready();
                     t.page.island.post(&reserved.to_page_script());
+                    let sized = Envelope::event("term.sized", Some(json!({ "max": t.max })));
+                    t.page.island.post(&sized.to_page_script());
                     // Opened with ⌃`: the keyboard is the terminal's once its page can take it.
                     if t.open {
                         self.focus_state.focus_term();
@@ -1092,6 +1130,8 @@ impl AppWindow {
                 Inbound::App(env) if drive::on_page(&env) => {}
                 // "Tarayıcıda aç" in a link's menu, over the terminal.
                 Inbound::App(env) if env.t == "link.open" => open_link(&env, term::KIND, cx),
+                // ⇧Esc or the Maximise/Restore button.
+                Inbound::App(env) if env.t == "term.max" => max = Some(!t.max),
                 // The drawer's close button.
                 Inbound::App(env) if env.t == "ui.action" => {
                     let id = env.b.as_ref().and_then(|b| b["id"].as_str());
@@ -1113,6 +1153,13 @@ impl AppWindow {
             if env.t == term::TO_CHAT {
                 to_chat.push(env);
                 continue;
+            }
+            if env.t == "term.layout" {
+                t.split = env
+                    .b
+                    .as_ref()
+                    .and_then(|b| b["terms"].as_array())
+                    .is_some_and(|l| l.len() > 1);
             }
             t.page.island.post(&env.to_page_script());
         }
@@ -1140,6 +1187,9 @@ impl AppWindow {
                     cx.notify();
                 }
             }
+        }
+        if let Some(max) = max {
+            self.drawer_max(max, cx);
         }
     }
 
@@ -2809,19 +2859,21 @@ impl Render for AppWindow {
                 }
             })
             .collect();
-        // The terminal drawer, under the island area, while it is open.
+        // The terminal drawer, under the island area, while it is open; maximised, in its place.
+        let maxed = self.term.as_ref().is_some_and(|t| t.open && t.max);
         let drawer = self.term.as_ref().filter(|t| t.open).map(|t| {
-            div()
-                .h(px(DRAWER_H))
-                .flex_none()
-                .relative()
-                .bg(island_bg())
-                .child(
-                    div()
-                        .absolute()
-                        .size_full()
-                        .child(t.page.island.view.clone()),
-                )
+            let d = div();
+            let d = if maxed {
+                d.flex_1()
+            } else {
+                d.h(px(DRAWER_H)).flex_none()
+            };
+            d.relative().bg(island_bg()).child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .child(t.page.island.view.clone()),
+            )
         });
         div()
             .size_full()
@@ -2922,15 +2974,17 @@ impl Render for AppWindow {
             .children(failure)
             .children(page_failure)
             .children(question)
-            .child(
+            // Under a maximised drawer the pages are not drawn (their islands hide), and keep
+            // their places for when it is at its height again.
+            .children((!maxed).then(|| {
                 div()
                     .flex_1()
                     .relative()
                     .bg(island_bg())
                     .children(shell_view)
                     .children(chat_view)
-                    .children(side_views),
-            )
+                    .children(side_views)
+            }))
             .children(drawer)
             .children(drive::frame_end())
     }

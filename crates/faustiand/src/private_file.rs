@@ -9,6 +9,11 @@ use std::path::Path;
 /// `<name>.<pid>.tmp`, made new, written, synced, then renamed over `path`. A rename that fails
 /// takes the temporary file away.
 pub(crate) fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
+    write_private_as(path, body, 0o600)
+}
+
+/// [`write_private`] with the file's `mode` on Unix (0700: a command only the user runs).
+pub(crate) fn write_private_as(path: &Path, body: &[u8], mode: u32) -> io::Result<()> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -31,9 +36,11 @@ pub(crate) fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            o.mode(0o600);
+            o.mode(mode);
         }
         let mut f = o.open(&tmp)?;
+        #[cfg(not(unix))]
+        let _ = mode;
         f.write_all(body)?;
         f.sync_all()?;
     }

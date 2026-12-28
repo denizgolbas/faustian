@@ -150,6 +150,12 @@ impl FocusState {
         self.focus.in_term()
     }
 
+    /// Whether the keyboard is in the terminal's page, on any platform (a maximised drawer goes
+    /// back to its height once it is not).
+    pub(super) fn holds_term(&self) -> bool {
+        matches!(self.focus.owner(), Owner::Island { island, .. } if island == focus::TERM)
+    }
+
     /// An island's page is ready: the envelope to post to it (`key.reserved`). A chat page
     /// is also given the keyboard, in its composer.
     pub(super) fn page_ready(&mut self, chat: bool) -> Envelope {
@@ -257,6 +263,31 @@ impl AppWindow {
             }
             Some(name) => self.focus_island(name),
             None => self.island(),
+        }
+    }
+
+    /// Whether the island a driver call names is there but not drawn: the chat while the
+    /// shell's page has no room for it (another place of the rail is shown), a pane beside it
+    /// that the layout leaves out (the stack's and focus's others). A test's call to it is
+    /// answered at once (`drive.rs`); the app's own messages to it go as they always do.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn island_hidden(&self, name: Option<&str>) -> bool {
+        let side = |n: Option<usize>| n.is_some_and(|n| self.side_place(n).is_none());
+        match name {
+            Some("side") => self.island_named(name).is_some() && side(Some(0)),
+            Some(n) if n.starts_with("side:") => {
+                self.island_named(name).is_some()
+                    && side(
+                        n["side:".len()..]
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|n| n.checked_sub(1)),
+                    )
+            }
+            Some(focus::CHAT) | None => {
+                self.focus_island(focus::CHAT).is_some() && matches!(self.slot, Some(None))
+            }
+            _ => false,
         }
     }
 
@@ -428,13 +459,33 @@ impl AppWindow {
             }
             // The chat shown before beside the one shown now, or no longer (with the next
             // tick: opening an island wants the window's context).
-            Some(AppAction::Split) => self.split_wanted = true,
+            // In the terminal it splits the terminal (its page asks for the second one).
+            Some(AppAction::Split) => {
+                if self.focus_state.focus.term_owns()
+                    && let Some(t) = &self.term
+                {
+                    let split = Envelope::event("term.split", Some(json!({})));
+                    t.page.island.post(&split.to_page_script());
+                } else {
+                    self.split_wanted = true;
+                }
+            }
             // The terminal drawer opens or closes (with the next tick: making its island
             // wants the window's context).
             Some(AppAction::ToggleDrawer) => self.drawer_wanted = true,
             // With the window split, the next pane's (or the one before's) chat is shown where
             // it is: the keyboard and the orange edge go to it, the panes stay.
-            Some(AppAction::OtherPane { back }) => self.focus_pane(back),
+            // In a split terminal, its other side gets the keyboard instead.
+            Some(AppAction::OtherPane { back }) => {
+                if self.focus_state.focus.term_owns()
+                    && let Some(t) = self.term.as_ref().filter(|t| t.split)
+                {
+                    let other = Envelope::event("term.other", Some(json!({})));
+                    t.page.island.post(&other.to_page_script());
+                } else {
+                    self.focus_pane(back);
+                }
+            }
             // The panes' layout: a grid, a stack, one in focus.
             Some(AppAction::Layout(layout)) => self.set_layout(layout),
             // Carried out with the next tick, like what a page asks for.

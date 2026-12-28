@@ -3,7 +3,9 @@
 //! [`crate::limits::SLEEP_AFTER`], 0: never) whose rules all hold has its agent stopped. The
 //! chat stays as it is, `sleeping` in its row, its session kept: its next message starts the
 //! agent again, which takes the session up (`session/load`), as a chat closed and opened again
-//! does. A round that cannot list the processes puts no chat to sleep.
+//! does. A round that cannot list the processes puts no chat to sleep. A chat's CPU is watched
+//! from a little before it has been idle long enough (its window, [`sleep::cpu_reason`]). Once it
+//! sleeps, what its agent left behind is ended ([`Hub::end_left`]).
 
 use super::*;
 use crate::sleep::{self, ChatView, Proc, Scheduled, Server};
@@ -106,15 +108,79 @@ fn view<'a>(e: &'a Entry, scheduled: &'a [Scheduled], awaited: bool) -> ChatView
     }
 }
 
+/// How long after its agent stopped what it left behind is looked for: 3 s of a minute (v2's).
+fn left_wait() -> Duration {
+    Duration::from_millis(minute_ms() / 20)
+}
+
+/// How long a process left behind has to end once asked, before it is made to: 5 s of a minute,
+/// at least 100 ms.
+fn left_grace() -> Duration {
+    Duration::from_millis((minute_ms() / 12).max(100))
+}
+
+/// Asks process `pid` to end (SIGTERM; on Windows `taskkill` without `/F`, which asks).
+fn ask_to_end(pid: u32) {
+    #[cfg(unix)]
+    // SAFETY: kill has no memory preconditions; ESRCH (already gone) is fine.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+    #[cfg(windows)]
+    taskkill(pid, false);
+}
+
+/// Makes process `pid` end (SIGKILL; on Windows `taskkill /F`). Only that process: what it
+/// started is listed and judged by itself.
+fn force_end(pid: u32) {
+    #[cfg(unix)]
+    // SAFETY: as in `ask_to_end`.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    taskkill(pid, true);
+}
+
+#[cfg(windows)]
+fn taskkill(pid: u32, force: bool) {
+    use std::os::windows::process::CommandExt;
+    let pid = pid.to_string();
+    let mut args = vec!["/PID", pid.as_str()];
+    if force {
+        args.push("/F");
+    }
+    let _ = std::process::Command::new("taskkill")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status();
+}
+
+/// Of `left`, those that still run as the same processes now.
+async fn still_running(left: &[Proc]) -> Vec<Proc> {
+    let now = tokio::task::spawn_blocking(processes)
+        .await
+        .unwrap_or_default();
+    left.iter()
+        .filter(|p| now.iter().any(|q| sleep::same_process(q, p)))
+        .cloned()
+        .collect()
+}
+
 /// The processes running now, as the rules read them.
 fn processes() -> Vec<Proc> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let mut sys = System::new();
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
-        ProcessRefreshKind::new()
+        true,
+        ProcessRefreshKind::nothing()
             .with_cmd(UpdateKind::Always)
-            .with_exe(UpdateKind::Always),
+            .with_exe(UpdateKind::Always)
+            .with_cpu(),
     );
     sys.processes()
         .values()
@@ -134,6 +200,7 @@ fn processes() -> Vec<Proc> {
                 .collect::<Vec<_>>()
                 .join(" "),
             started: Some(p.start_time()),
+            cpu_ms: Some(p.accumulated_cpu_time()),
         })
         .collect()
 }
@@ -174,6 +241,14 @@ impl Hub {
         });
     }
 
+    /// When `key` last had something happen (ms); a chat gone is as if just now.
+    fn last_activity(&self, key: &str) -> i64 {
+        self.chats.lock().unwrap().get(key).map_or_else(
+            || crate::chats::now_ms() as i64,
+            |e| e.chat.last_activity as i64,
+        )
+    }
+
     fn any_awake(&self) -> bool {
         self.chats
             .lock()
@@ -185,7 +260,7 @@ impl Hub {
     /// One round: each chat idle long enough whose rules hold sleeps. What it found of each chat
     /// with an agent awake, by key: `slept`, or why it stays awake (v2's reason keys: `recent`,
     /// `agent`, `state`, `permission`, `toolCall`, `scheduled`…, `noCheck`, `background`,
-    /// `mcpChild`); `test.sleepRound` gives it.
+    /// `mcpChild`, `measuring`, `cpu`); `test.sleepRound` gives it.
     /// `blind` (a test's): as if the process tree could not be read.
     pub(super) async fn sleep_round(self: &Arc<Self>, blind: bool) -> Map<String, Value> {
         let mut seen = Map::new();
@@ -197,6 +272,14 @@ impl Hub {
             return seen;
         }
         let after_ms = (after * minute_ms()) as i64;
+        let window_ms = sleep::cpu_window_ms(minute_ms() as i64);
+        // The window opens a little (a quarter of a minute) before the chat is idle long enough.
+        let opens_ms = after_ms - window_ms - minute_ms() as i64 / 4;
+        let cpu_limit = crate::limits::sleep_cpu_limit(&*self.limits.lock().unwrap())
+            .unwrap_or_else(|e| {
+                (self.say)("limits.unread", json!({"error": e.to_string()}));
+                crate::limits::SLEEP_CPU.default.unwrap_or(2) as u64
+            });
         let now = crate::chats::now_ms() as i64;
         let candidates: Vec<Candidate> = {
             let chats = self.chats.lock().unwrap();
@@ -219,7 +302,7 @@ impl Hub {
                     if let Some(w) = sleep::chat_reason(&v, now) {
                         return awake(w.key);
                     }
-                    if now - (e.chat.last_activity as i64) < after_ms {
+                    if now - (e.chat.last_activity as i64) < opens_ms {
                         return awake("recent");
                     }
                     let Some(pid) = agent.pid() else {
@@ -236,6 +319,8 @@ impl Hub {
                 })
                 .collect()
         };
+        // A window is kept only for a chat this round measures; any other's ends.
+        let mut was = std::mem::take(&mut *self.sleep_samples.lock().unwrap());
         if candidates.is_empty() {
             return seen;
         }
@@ -258,7 +343,13 @@ impl Hub {
                     servers.extend(sleep::claude_own_servers(&claude, &mcp, &c.folder));
                     let tree =
                         sleep::tree_check(c.pid, &procs, Some("claude"), &servers, cfg!(windows));
-                    (c, tree)
+                    // What it may leave behind: its tree as seen now, but the agent itself.
+                    let left: Vec<Proc> = procs
+                        .iter()
+                        .filter(|p| p.pid != c.pid && tree.pids.contains(&p.pid))
+                        .cloned()
+                        .collect();
+                    (c, tree, left)
                 })
                 .collect::<Vec<_>>()
         })
@@ -266,7 +357,7 @@ impl Hub {
         let Ok(found) = found else {
             return seen;
         };
-        for (c, tree) in found {
+        for (c, tree, left) in found {
             if !tree.found {
                 seen.insert(c.key, json!("noCheck"));
                 continue;
@@ -281,7 +372,36 @@ impl Hub {
                 seen.insert(c.key, json!({"why": why, "what": sleep::shown_name(s)}));
                 continue;
             }
-            let slept = self.put_to_sleep(&c.key, &c.agent, after_ms, tree.pids.len());
+            let (why, keep) = sleep::cpu_reason(
+                was.remove(&c.key),
+                c.pid,
+                tree.cpu_ms,
+                crate::chats::now_ms() as i64,
+                window_ms,
+                cpu_limit,
+            );
+            if let Some(sample) = keep {
+                self.sleep_samples
+                    .lock()
+                    .unwrap()
+                    .insert(c.key.clone(), sample);
+            }
+            match why {
+                Some(w) if w.key == "cpu" => {
+                    seen.insert(c.key, json!({"why": "cpu", "percent": w.arg}));
+                    continue;
+                }
+                Some(w) => {
+                    seen.insert(c.key, json!(w.key));
+                    continue;
+                }
+                None => {}
+            }
+            if (crate::chats::now_ms() as i64) - self.last_activity(&c.key) < after_ms {
+                seen.insert(c.key, json!("recent"));
+                continue;
+            }
+            let slept = self.put_to_sleep(&c.key, &c.agent, after_ms, tree.pids.len(), left);
             seen.insert(c.key, json!(if slept { "slept" } else { "changed" }));
         }
         seen
@@ -289,7 +409,14 @@ impl Hub {
 
     /// `key`'s agent stops and the chat sleeps, if it is still the same agent, idle as long, and
     /// its rules still hold (anything may have changed while the processes were listed).
-    fn put_to_sleep(&self, key: &str, was: &Arc<Agent>, after_ms: i64, processes: usize) -> bool {
+    fn put_to_sleep(
+        &self,
+        key: &str,
+        was: &Arc<Agent>,
+        after_ms: i64,
+        processes: usize,
+        left: Vec<Proc>,
+    ) -> bool {
         let now = crate::chats::now_ms() as i64;
         let mut chats = self.chats.lock().unwrap();
         let awaited = self.team.lock().unwrap().awaited(key);
@@ -334,8 +461,48 @@ impl Hub {
             json!({"chat": key, "processes": processes, "idleMin": idle_min}),
         );
         if let Some(a) = agent {
-            tokio::spawn(async move { a.shutdown_with(Duration::from_secs(1)).await });
+            let say = self.say.clone();
+            tokio::spawn(async move {
+                a.shutdown_with(Duration::from_secs(1)).await;
+                Self::end_left(left, say).await;
+            });
         }
         true
+    }
+
+    /// Ends what a sleeping chat's agent left behind (v2's): a moment after the agent stopped,
+    /// each process of `left` (its tree as the check saw it) that still runs as the same process
+    /// is asked to end, and made to if it has not within [`left_grace`]. Nothing else is
+    /// touched: not a process outside that tree, nor one that only looks the same (by name or
+    /// command line). Said by its id and why, never its command line.
+    async fn end_left(left: Vec<Proc>, say: Say) {
+        if left.is_empty() {
+            return;
+        }
+        tokio::time::sleep(left_wait()).await;
+        let asked = still_running(&left).await;
+        for p in &asked {
+            ask_to_end(p.pid);
+            say(
+                "sleep.leftover",
+                json!({"pid": p.pid, "reason": "left behind by a sleeping chat's agent"}),
+            );
+        }
+        if asked.is_empty() {
+            return;
+        }
+        let until = tokio::time::Instant::now() + left_grace();
+        let mut stay = asked;
+        while !stay.is_empty() && tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            stay = still_running(&stay).await;
+        }
+        for p in still_running(&stay).await {
+            force_end(p.pid);
+            say(
+                "sleep.leftover",
+                json!({"pid": p.pid, "reason": "did not end when asked"}),
+            );
+        }
     }
 }

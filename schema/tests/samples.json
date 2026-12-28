@@ -92,7 +92,7 @@
           "defaultWindow": 32,
           "maxSubs": 64
         },
-        "schema": "d66bf1b7012ad6b7479e814e3d4526d187c1dc22d383b24f84c2d081fe008453",
+        "schema": "4084769198eed19860049af801d6dbd4ccd84cb4dc26ba3532f0192ec66d0001",
         "resume": "r2"
       },
       {
@@ -369,6 +369,8 @@
         "reason": "empty",
         "retry": "",
         "free": {
+          "id": "model",
+          "value": "zen-free",
           "name": "free"
         }
       },

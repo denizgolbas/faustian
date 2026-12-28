@@ -136,6 +136,14 @@ pub enum AgentEvent {
     /// "Anthropic API key"). Nothing else of the login (no e-mail) is kept. An agent that cannot
     /// tell says nothing.
     Auth { kind: String, label: String },
+    /// The agent answered a message steered into `session`'s running turn ([`Agent::steer`],
+    /// by its `tag`): `injected` when it took it in. In the agent's order, so what it says after
+    /// taking the message comes after this.
+    Steered {
+        session: SessionId,
+        tag: u64,
+        injected: bool,
+    },
     /// The process ended. The last event: the receiver ends after it.
     Exited {
         code: Option<i32>,
@@ -281,6 +289,9 @@ struct Pending {
     tx: oneshot::Sender<Reply>,
     /// A `session/prompt` of this session: its answer is also an event.
     turn: Option<SessionId>,
+    /// A `_session/steering` into this session, by the caller's tag: its answer is also an
+    /// event ([`AgentEvent::Steered`]).
+    steer: Option<(SessionId, u64)>,
 }
 
 #[derive(Default)]
@@ -370,6 +381,16 @@ impl Shared {
     }
 
     async fn request(&self, method: &str, params: Value, turn: Option<SessionId>) -> Reply {
+        self.request_as(method, params, turn, None).await
+    }
+
+    async fn request_as(
+        &self,
+        method: &str,
+        params: Value,
+        turn: Option<SessionId>,
+        steer: Option<(SessionId, u64)>,
+    ) -> Reply {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         {
@@ -377,7 +398,7 @@ impl Shared {
             if let Some((code, stderr_tail)) = st.dead.clone() {
                 return Err(AgentError::Exited { code, stderr_tail });
             }
-            st.pending.insert(id, Pending { tx, turn });
+            st.pending.insert(id, Pending { tx, turn, steer });
         }
         self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         match rx.await {
@@ -443,6 +464,14 @@ impl Shared {
                             data,
                             sign_in: e.is_auth_required(),
                         },
+                    });
+                }
+                if let Some((session, tag)) = p.steer {
+                    let injected = matches!(&reply, Ok(r) if r["outcome"] == "injected");
+                    self.emit(AgentEvent::Steered {
+                        session,
+                        tag,
+                        injected,
                     });
                 }
                 let _ = p.tx.send(reply);
@@ -838,11 +867,17 @@ impl Agent {
 
     /// Puts `text` into `session`'s running turn (`_session/steering`). True when the agent
     /// took it in; false when it did not (no turn running, say), and then the message is
-    /// still the caller's to send. Check [`Agent::can_steer`] first.
-    pub async fn steer(&self, session: &SessionId, text: &str) -> Result<bool, AgentError> {
+    /// still the caller's to send. The answer is also an event, [`AgentEvent::Steered`] with
+    /// `tag`, in its place among the agent's updates. Check [`Agent::can_steer`] first.
+    pub async fn steer(
+        &self,
+        session: &SessionId,
+        text: &str,
+        tag: u64,
+    ) -> Result<bool, AgentError> {
         let r = self
             .shared
-            .request(
+            .request_as(
                 "_session/steering",
                 json!({
                     "sessionId": session.0,
@@ -850,6 +885,7 @@ impl Agent {
                     "_meta": {"steering": {"idleBehavior": "promptRequired"}},
                 }),
                 None,
+                Some((session.clone(), tag)),
             )
             .await?;
         Ok(r["outcome"] == "injected")

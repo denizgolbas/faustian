@@ -124,8 +124,16 @@ impl Hub {
             .clamp(1, limits::WAIT_MAX);
         // The chats before the team's state, as everywhere.
         let chats = self.chats.lock().unwrap();
-        chats.get(me).ok_or_else(team_off)?;
+        if !super::is_client(me) {
+            chats.get(me).ok_or_else(team_off)?;
+        }
         let mut st = self.team.lock().unwrap();
+        // An outside client's answer that came while no call waited (kept for it).
+        if super::is_client(me)
+            && let Some((answer, _)) = st.kept.remove(&id)
+        {
+            return Ok(Answer::Now(answer));
+        }
         let to = match st.pending.get(&id) {
             Some(p) if p.from == me => p.to.clone(),
             _ => return Err(unknown_message(&json!(id.to_string()))),
@@ -165,10 +173,7 @@ impl Hub {
         let seen = self.seen();
         let (key, running, by) = {
             let chats = self.chats.lock().unwrap();
-            let by = chats
-                .get(me)
-                .map(|e| e.chat.nickname.clone())
-                .ok_or_else(team_off)?;
+            let by = self.caller_name(&chats, me).ok_or_else(team_off)?;
             let target = target(&chats, me, &seen, name)?;
             if target.chat.key == me {
                 return Err(Notice::new(
@@ -193,13 +198,20 @@ impl Hub {
         })?;
         // The user sees who stopped it.
         if running {
-            self.with_chat(&key, |e| {
-                e.chat.notice(&Notice::new(
+            let notice = if super::is_client(me) {
+                Notice::new(
+                    "stopped_by_client",
+                    json!({"name": by}),
+                    format!("{by} stopped this turn: an MCP client outside Faustian."),
+                )
+            } else {
+                Notice::new(
                     "stopped_by",
                     json!({"name": by, "chat": me}),
                     format!("{by} stopped this turn: an agent of the team."),
-                ));
-            });
+                )
+            };
+            self.with_chat(&key, |e| e.chat.notice(&notice));
         }
         Ok(Answer::Now(answer))
     }
@@ -284,8 +296,8 @@ impl Hub {
     /// `team.createProject {folder, title, goal?, baseBranch?, personal?}` (`create_project`): a
     /// work-item project made by the calling chat's agent, as v2's `createForAgent` makes it
     /// ([`crate::projects::make::for_agent`]): only while the user lets agents make projects
-    /// (`mayCreateProjects`), in the caller's folder, one inside it, or the folder of a chat it may
-    /// reach ([`crate::reach`]). The answer is the project's snapshot; a refusal keeps its code
+    /// (`mayCreateProjects`), in the caller's folder, one inside it, or the folder of an open chat
+    /// it may reach ([`crate::reach`]). The answer is the project's snapshot; a refusal keeps its code
     /// (`project_create_off`, `project_create_outside {folder, cwd}`, `project_create_home`,
     /// `project_create_data {folder}`, `project_create_removed`, and the app's own
     /// `project_folder_missing {folder}`, `project_title_needed`, `project_exists {folder, id}`),
@@ -303,14 +315,15 @@ impl Hub {
                 .get(me)
                 .map(|e| (e.chat.nickname.clone(), e.chat.folder.clone()))
                 .unwrap_or_default();
-            // The folders of the chats the caller may reach (crate::reach, or a pair the user
-            // let through), not every chat's: a chat it cannot reach is not its work.
+            // The folders of the open chats the caller may reach (crate::reach, or a pair the
+            // user let through), not every chat's: a chat it cannot reach is not its work, and a
+            // closed one's folder is not open in Faustian (v2's words).
             let views: Vec<crate::reach::Chat> = chats.values().map(super::view).collect();
             let known: Vec<String> = match chats.get(me).map(super::view) {
                 None => Vec::new(),
                 Some(mine) => chats
                     .values()
-                    .filter(|e| e.chat.key != me)
+                    .filter(|e| e.chat.key != me && !e.chat.closed)
                     .filter(|e| {
                         let to = super::view(e);
                         crate::reach::can_message(seen.setting, &views, &mine, &to) == json!(true)
@@ -332,6 +345,19 @@ impl Hub {
         let made = tokio::task::block_in_place(|| {
             make::for_agent(home.as_deref(), args, &caller, &known, &self.root, may)
         });
+        if let Ok(snap) = &made {
+            // The user hears of it (v2's projectByAgent): the app only, never an agent.
+            let mut data = Map::new();
+            for k in ["title", "folder", "personal"] {
+                data.insert(k.into(), snap.get(k).cloned().unwrap_or(Value::Null));
+            }
+            data.insert(
+                "project".into(),
+                snap.get("id").cloned().unwrap_or(Value::Null),
+            );
+            data.insert("by".into(), json!({"chat": key, "nickname": nickname}));
+            self.events.lock().unwrap().created(data);
+        }
         made.map(Answer::Now).map_err(|e| {
             let detail = e.detail.unwrap_or_default();
             let code = match detail.get("code").and_then(Value::as_str) {

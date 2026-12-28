@@ -60,7 +60,7 @@
         },
         "sleeping": {
           "type": "boolean",
-          "description": "Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, or a process other than its agent and its MCP servers runs under its agent. Its next message starts an agent that takes the session up (session/load)."
+          "description": "Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, a process other than its agent and its MCP servers runs under its agent, or its agent's processes used more than chats.sleepCpuLimit percent of one core (2 by default) over the last 50 s. Its next message starts an agent that takes the session up (session/load)."
         },
         "lastActivity": {
           "type": "integer",
@@ -524,7 +524,7 @@
           },
           "queue": {
             "type": "boolean",
-            "description": "Wait for the running turn to end instead of joining it. Without it, a message with no attachments joins a running turn when the chat's agent can take it in (the meta's canSteer); otherwise, or when the agent does not take it, it waits for the turn.",
+            "description": "Wait for the running turn to end instead of joining it.",
             "x-cli": true
           },
           "attachments": {
@@ -1055,6 +1055,52 @@
         "required": [
           "chat",
           "options"
+        ]
+      }
+    },
+    {
+      "name": "chat.balanceFree",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's balance card only"
+      },
+      "description": "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The balance card's id.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "chat",
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "free": {
+            "type": "boolean",
+            "description": "Whether the agent took the free model."
+          }
+        },
+        "required": [
+          "chat",
+          "free"
         ]
       }
     },
@@ -1962,6 +2008,58 @@
           "chat",
           "outcome",
           "queued"
+        ]
+      }
+    },
+    {
+      "name": "chat.mcpRefresh",
+      "grant": "message",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's ↻ only"
+      },
+      "description": "Makes the chat's agent reconnect its MCP servers, as v2's ↻ does: a message of Faustian's own (its label MCP Refresh, or MCP Yenileme in Turkish) with the agent's command, /mcp reconnect all for Claude Code and /mcp reconnect for Codex. A server that gained tools shows them from the next message on. It waits for a running turn and never joins it (queued true); with no turn running it goes at once. An agent of another tool has no such command: REFUSED.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "sent"
+            ]
+          },
+          "queued": {
+            "type": "boolean",
+            "description": "It waits for the running turn (or for the agent to start)."
+          },
+          "text": {
+            "type": "string",
+            "description": "The command sent."
+          }
+        },
+        "required": [
+          "chat",
+          "status",
+          "queued",
+          "text"
         ]
       }
     },

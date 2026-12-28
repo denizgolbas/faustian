@@ -101,13 +101,75 @@ async fn stop(c: HubClient, root: &Root) {
     .expect("the hub ends within 10 s");
 }
 
+/// The ways the scratch folder `root` is written: as it was read (Windows' `canonicalize` gives
+/// `\\?\C:\…`, or `\\?\UNC\host\…`), and without the `\\?\`, as the hub writes a folder
+/// (`places::plain`) and v2 does. The longer first, so it goes before the one inside it.
+fn root_forms(root: &str) -> Vec<String> {
+    let plain = match root.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => Some(format!(r"\\{rest}")),
+        None => root.strip_prefix(r"\\?\").map(str::to_string),
+    };
+    let mut forms = vec![root.to_string()];
+    forms.extend(plain);
+    forms
+}
+
+/// `text` with each form of `root` ([`root_forms`]) as @ROOT@, as it is written there and
+/// within JSON's quotes.
+fn hide_root(text: &str, root: &str) -> String {
+    let mut text = text.to_string();
+    for form in root_forms(root) {
+        let quoted = serde_json::to_string(&form).unwrap();
+        text = text
+            .replace(&quoted[1..quoted.len() - 1], "@ROOT@")
+            .replace(&form, "@ROOT@");
+    }
+    text
+}
+
+/// The scratch folder is @ROOT@ in each form a Windows hub writes it, a path under it with `/`:
+/// the folder as `canonicalize` reads it (`\\?\C:\…`), as the hub and v2 write it (`C:\…`), on
+/// a share (`\\?\UNC\host\…`, written `\\host\…`); and a Mac's as it is. In JSON's quotes, and in
+/// a file's text.
+#[test]
+fn the_scratch_folder_is_hidden_in_each_form_windows_writes_it() {
+    let drive = r"\\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12";
+    let share = r"\\?\UNC\host\share\t";
+    for (root, folder) in [
+        (
+            drive,
+            r"C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12\repo",
+        ),
+        (
+            drive,
+            r"\\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12\repo",
+        ),
+        (share, r"\\host\share\t\repo"),
+        ("/private/tmp/fx", "/private/tmp/fx/repo"),
+    ] {
+        let v = normal(&json!({"folder": folder}), root, false, "9999");
+        assert_eq!(v, json!({"folder": "@ROOT@/repo"}), "{root} {folder}");
+        let file = serde_json::to_string(&json!({"folder": folder})).unwrap();
+        let hidden = hide_root(&file, root);
+        assert!(hidden.starts_with(r#"{"folder":"@ROOT@"#), "{hidden}");
+        assert!(
+            hidden.ends_with(r#"repo"}"#) && !hidden.contains(":\\"),
+            "{hidden}"
+        );
+    }
+    assert_eq!(
+        root_forms(drive),
+        [drive, r"C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12"]
+    );
+    assert_eq!(root_forms("/private/tmp/fx"), ["/private/tmp/fx"]);
+}
+
 /// As the golden file has it: the scratch folder as @ROOT@, a path under it with `/` between its
 /// parts (Windows says `\`), an `updated` from this run (`since` or later) as @NOW@, item lists
 /// in id order (`sorted`; not a batch just made, whose ids are random).
 fn normal(v: &Value, root: &str, sorted: bool, since: &str) -> Value {
     let text = serde_json::to_string(v).unwrap();
-    let quoted = serde_json::to_string(root).unwrap();
-    let text = text.replace(&quoted[1..quoted.len() - 1], "@ROOT@");
+    let text = hide_root(&text, root);
     let mut out: Value = serde_json::from_str(&text).unwrap();
     fn walk(v: &mut Value, sorted: bool, since: &str) {
         match v {
@@ -417,10 +479,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
             for (p, want) in paths.iter().zip(want) {
                 let at = hide_ids_back(p.as_str().unwrap(), &fresh);
                 let text = std::fs::read_to_string(base.join(&at)).unwrap_or_default();
-                let root_json = in_json(&base);
-                let text = at_now(&text)
-                    .replace(&root_json, "@ROOT@")
-                    .replace(&*base.to_string_lossy(), "@ROOT@");
+                let text = hide_root(&at_now(&text), &base.to_string_lossy());
                 // A runtime file's folder in JSON, its separators as v2's on a Mac.
                 let text = if cfg!(windows) {
                     text.replace("\\\\", "/")
@@ -2943,12 +3002,13 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
 
 /// A planner's drafts as v2 takes them: accepted (todo, the next `rev`, no `draft` line),
 /// discarded with everything under them (files, logs, runtime entries), each logged once on the
-/// item; the draft's versions kept beside the runtime file, the same one not twice; and a
-/// planner's or reviewer's chat started with v2's first message and label, a done item going
-/// to toReview when its review starts.
+/// item; the draft's versions kept beside the runtime file, the same one not twice, and kept
+/// when the draft itself is discarded (v2 deletes no versions file); and a planner's or
+/// reviewer's chat started with v2's first message and label, a done item going to toReview
+/// when its review starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_is_accepted_discarded_and_kept_as_v2_does_it() {
-    answers_as_v2(&fixture().join("plan"), 21).await;
+    answers_as_v2(&fixture().join("plan"), 22).await;
     // Only the app takes a plan, for now: the CLI is refused each op, and nothing is written.
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
@@ -3366,7 +3426,6 @@ async fn until_closed(c: &HubClient, key: &str) {
 
 /// Every burst of changes told, until a second passes with none: the hub has seen the files
 /// as they are now.
-#[cfg(unix)]
 async fn settled(events: &mut EventStream) {
     while told(events, Duration::from_secs(1)).await.is_some() {}
 }
@@ -3484,5 +3543,210 @@ async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
         open_chats(&c).await.contains(&b),
         "closed while the setting was off"
     );
+    stop(c, &root).await;
+}
+
+/// The hub started again: the chat of an item it started before is closed once the item is
+/// finished, as v2's window closes it after a reload. The hub's bindings went with it; the
+/// item's runtime names the chat, and the hub takes it up from there.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_chat_started_before_a_restart_is_closed_once_it_is_finished() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
+    let root = Root::from_flag(base.join("data"));
+    let connect = || async {
+        HubClient::connect(ui(opts(&root, &base.join("home"))))
+            .await
+            .unwrap()
+    };
+    let folders = json!({"folders": [repo.to_string_lossy()]});
+    let c = connect().await;
+    c.call_raw("project.list", folders.clone()).await.unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let a = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut chat_events) = c.subscribe_chat(&a).await.unwrap();
+    answered(&snap, &mut chat_events, "echo: You are working on item 3.2").await;
+    drop(chat_events);
+    stop(c, &root).await;
+
+    // A new hub: the chat is back, open; the item is finished, and its chat is closed.
+    let c = connect().await;
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", folders).await.unwrap();
+    assert!(open_chats(&c).await.contains(&a), "the chat came back");
+    settled(&mut events).await;
+    c.call_raw(
+        "item.setStatus",
+        json!({"item": "m0n1p2", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    until_closed(&c, &a).await;
+    let runtime: Value = serde_json::from_slice(&std::fs::read(&runtime_file).unwrap()).unwrap();
+    let row = runtime["items"]["m0n1p2"]["chats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["chat"] == json!(a))
+        .unwrap()
+        .clone();
+    assert!(row["closed"].is_u64(), "{row}");
+    stop(c, &root).await;
+}
+
+/// `project.delete`, as v2's `remove` deletes a project after the user said yes: only its own
+/// files go, its `.faustian/project` (and the `.faustian` around it when nothing else is in it),
+/// or a personal project's folder in the home, and its runtime folder there; the folder's other
+/// files stay, and the other projects. The app's only (`project_delete_ui_only`, v2's words);
+/// one that is not there is `project_missing`; a link where its folder should be is not
+/// followed. The list says it is gone (`projects.changed`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let (repo, home) = (base.join("repo"), base.join("home"));
+    std::fs::write(repo.join("README.md"), "kept").unwrap();
+    std::fs::create_dir_all(repo.join(".faustian/attachments")).unwrap();
+    std::fs::write(repo.join(".faustian/attachments/a.txt"), "kept").unwrap();
+    let runtimes = home.join(".faustian/projects");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    let mut kinds = serde_json::Map::new();
+    kinds.insert("kinds".into(), json!(["projects.changed"]));
+    let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    settled(&mut events).await;
+    let code = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub { detail, .. }) => detail.unwrap_or_default()["code"].clone(),
+        other => panic!("not refused: {other:?}"),
+    };
+
+    // Only the app deletes one: the CLI, an agent's connection and another client are refused,
+    // and nothing goes.
+    for role in [Role::Cli, Role::Mcp, Role::Client] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let r = other
+            .call_raw("project.delete", json!({"project": "fixt01"}))
+            .await;
+        assert_eq!(code(r), "project_delete_ui_only", "{role:?}");
+        other.close().await;
+    }
+    assert!(repo.join(".faustian/project/project.json").is_file());
+
+    // In the repository: its .faustian/project and its runtime folder go; the attachments, the
+    // folder's own file and another project's runtime stay.
+    let gone = c
+        .call_raw("project.delete", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        gone,
+        json!({"id": "fixt01", "folder": repo.to_string_lossy()})
+    );
+    assert!(!repo.join(".faustian/project").exists());
+    assert!(repo.join(".faustian/attachments/a.txt").is_file());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("README.md")).unwrap(),
+        "kept"
+    );
+    assert!(!runtimes.join("fixt01").exists());
+    assert!(runtimes.join("hid001/runtime.json").is_file());
+    let mut said = Vec::new();
+    while let Some(e) = told(&mut events, Duration::from_secs(10)).await {
+        said.push(e.clone());
+        if e["project"] == "fixt01" {
+            break;
+        }
+    }
+    assert!(
+        said.iter().any(|e| e["project"] == "fixt01"),
+        "the list hears of it: {said:?}"
+    );
+    let list = c
+        .call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    assert!(!list.to_string().contains("fixt01"), "{list}");
+    let r = c
+        .call_raw("project.delete", json!({"project": "fixt01"}))
+        .await;
+    assert_eq!(code(r), "project_missing");
+
+    // Its .faustian made by it alone goes with it; a personal one's folder in the home goes,
+    // the folder it is for stays.
+    let fresh = base.join("fresh");
+    let solo = base.join("solo");
+    for f in [&fresh, &solo] {
+        std::fs::create_dir_all(f).unwrap();
+        std::fs::write(f.join("notes.txt"), "kept").unwrap();
+    }
+    for (folder, personal) in [(&fresh, false), (&solo, true)] {
+        let made = c
+            .call_raw(
+                "project.create",
+                json!({"folder": folder.to_string_lossy(), "title": "Made", "personal": personal}),
+            )
+            .await
+            .unwrap();
+        let id = made["id"].as_str().unwrap().to_string();
+        let dir = std::path::PathBuf::from(made["dir"].as_str().unwrap());
+        assert!(dir.join("project.json").is_file());
+        c.call_raw("project.delete", json!({"project": id}))
+            .await
+            .unwrap();
+        assert!(!dir.exists(), "{dir:?}");
+        assert!(!runtimes.join(&id).exists());
+        assert!(!folder.join(".faustian").exists(), "{folder:?}");
+        assert_eq!(
+            std::fs::read_to_string(folder.join("notes.txt")).unwrap(),
+            "kept"
+        );
+    }
+
+    // A link where its .faustian/project, or its .faustian, should be: not a project, nothing
+    // where it points is deleted.
+    #[cfg(unix)]
+    {
+        let elsewhere = base.join("elsewhere/.faustian/project");
+        std::fs::create_dir_all(elsewhere.join("items")).unwrap();
+        std::fs::write(
+            elsewhere.join("project.json"),
+            r#"{"v":1,"id":"else01","title":"Else"}"#,
+        )
+        .unwrap();
+        let by_project = base.join("by-project");
+        std::fs::create_dir_all(by_project.join(".faustian")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, by_project.join(".faustian/project")).unwrap();
+        let by_faustian = base.join("by-faustian");
+        std::fs::create_dir_all(&by_faustian).unwrap();
+        std::os::unix::fs::symlink(
+            base.join("elsewhere/.faustian"),
+            by_faustian.join(".faustian"),
+        )
+        .unwrap();
+        for folder in [&by_project, &by_faustian] {
+            let f = folder.to_string_lossy();
+            let r = c
+                .call_raw("project.delete", json!({"project": f, "folders": [f]}))
+                .await;
+            assert_eq!(code(r), "project_missing", "{folder:?}");
+            assert!(elsewhere.join("project.json").is_file(), "{folder:?}");
+        }
+        assert!(by_project.join(".faustian/project").is_symlink());
+        assert!(by_faustian.join(".faustian").is_symlink());
+    }
     stop(c, &root).await;
 }

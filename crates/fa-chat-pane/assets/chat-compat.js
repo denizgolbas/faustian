@@ -16,6 +16,9 @@
 //   {type:"rendered" | "view" | "decide" | "unqueue" | "steerQueued" | "showSubagent"
 //         | "handover" | "restart" | "mcpRefresh" | "openHandedFrom" | "openFrom"}  the row of
 //                                    the same name
+//   {type:"balanceFree", item}       chat.balanceFree {item}: a balance card's free model
+//   {type:"balanceOther", item, account}  chat.balanceOther {item, account}: the account picked
+//                                    from a balance card's "Başka hesap seç"
 //   {type:"option", id, value}       chat.option {key: id, value}
 //   {type:"autoApprove"}             chat.autoApprove {on}, the opposite of what the page shows;
 //                                    on only after the page asked the user (a dialog of its own:
@@ -299,6 +302,8 @@
     mcpRefresh: () => ({}),
     openHandedFrom: () => ({}),
     openFrom: (m) => ({ item: String(m.item) }),
+    balanceFree: (m) => ({ item: String(m.item) }),
+    balanceOther: (m) => ({ item: String(m.item), account: String(m.account) }),
   };
   // The web view's own copy (a hidden text box selected, "copy" run within the click or key
   // that asked), the async clipboard as the fallback; the focus goes back where it was.

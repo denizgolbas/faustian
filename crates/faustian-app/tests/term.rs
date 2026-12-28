@@ -342,6 +342,14 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
             words,
             json!(["Terminali kapat (⌃`)", "Terminal çekmecesi", "tr"])
         );
+        // v2's terminal: a line cursor (VS Code's "line", xterm.js's "bar"), lines 1.25 high.
+        assert_eq!(
+            in_term(
+                d,
+                "const o = window.faustianTerm.term.options; return [o.cursorStyle, o.lineHeight];",
+            )?,
+            json!(["bar", 1.25])
+        );
         // The program's prompt, then what is typed runs. (The system's start file puts the
         // machine's and the user's names in the prompt: the picture gets a plain one, and the
         // screen is cleared of the first.)
@@ -355,6 +363,384 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
             "the picture would show the machine's user name"
         );
         look(d, &dir, "term-1-after.png", true)?;
+        Ok(())
+    });
+}
+
+/// The drawer's size, as the page and its program see it: the terminal's rows and columns,
+/// its page's height, and its Maximise/Restore button's label.
+const SIZE_JS: &str = "const t = window.faustianTerm.term; \
+     return [t.rows, t.cols, window.innerHeight, document.querySelector('#max').getAttribute('aria-label')];";
+
+/// ⇧Esc in the terminal (Shift+Esc on Windows and Linux), as a browser delivers it.
+const SHIFT_ESC_JS: &str = "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
+     { key: 'Escape', code: 'Escape', shiftKey: true, bubbles: true, cancelable: true })); return true;";
+
+/// Waits for the window's `drawer_max` event after `t`; whether it says maximised.
+fn drawer_max(d: &Driven, t: u64) -> Result<bool, String> {
+    let got = d.call(
+        "wait_for",
+        json!({"cond": {"event": "drawer_max", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    got["event"]["data"]["max"]
+        .as_bool()
+        .ok_or_else(|| format!("drawer_max says nothing: {got}"))
+}
+
+/// Waits until the terminal has `rows` rows (`more`: more than), and the program's terminal
+/// says so too (`stty size`, typed); its rows and columns.
+fn sized(d: &Driven, rows: u64, more: bool) -> Result<(u64, u64), String> {
+    let cmp = if more { ">" } else { "===" };
+    let until = format!(
+        "const t = window.faustianTerm.term; return t.rows {cmp} {rows} ? JSON.stringify([t.rows, t.cols]) : null;"
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let now = in_term(d, SIZE_JS).unwrap_or_default();
+            format!("waiting for rows {cmp} {rows}: {e}; it has {now}")
+        })?;
+    let (r, c): (u64, u64) =
+        serde_json::from_str(got["text"].as_str().unwrap_or("null")).map_err(|e| e.to_string())?;
+    run(d, "clear; stty size")?;
+    line(d, &format!("^{r} {c}$"))?;
+    Ok((r, c))
+}
+
+/// ⇧Esc maximises the drawer (KLAVYE.md, screen 16: "çekmeceyi büyüt"; Shift+Esc on Windows
+/// and Linux): it fills the window's page area, and the terminal fits it, its program's
+/// terminal too (more rows, as `stty size` says); the key does not reach the program, and the
+/// drawer's button says "Çekmeceyi küçült". Pressed again, the drawer and the terminal are as
+/// they were; the button does the same. Closed while maximised, it opens again at its height;
+/// and once the keyboard goes to a page (⌘I), the drawer gives the pages their room back.
+#[test]
+fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        let before = in_term(d, SIZE_JS)?;
+        assert_eq!(before[3], "Çekmeceyi büyüt (⇧Esc)", "{before}");
+        let rows = before[0].as_u64().ok_or("no rows")?;
+        let (rows, cols) = sized(d, rows, false)?;
+
+        // ⇧Esc: maximised, the terminal fits it; the program got no Escape.
+        let t = d.last_seq()?;
+        in_term(d, "window.__sent = []; return true;")?;
+        in_term(d, SHIFT_ESC_JS)?;
+        assert!(drawer_max(d, t)?, "maximised");
+        assert_eq!(in_term(d, "return window.__sent;")?, json!([]), "no Escape");
+        let (big, _) = sized(d, rows, true)?;
+        let max = in_term(d, SIZE_JS)?;
+        assert_eq!(max[3], "Çekmeceyi küçült (⇧Esc)", "{max}");
+        // The picture: the terminal page alone, as tall as the area under the top bar (a
+        // composed `look` would put the hidden shell page above it).
+        d.call(
+            "island.snapshot",
+            json!({"island": "term", "path": dir.join("term-16-max.png"), "timeout_ms": WAIT_MS}),
+        )?;
+        assert!(
+            max[2].as_f64() > before[2].as_f64(),
+            "the page is taller: {before} {max}"
+        );
+
+        // Pressed again: as it was.
+        let t = d.last_seq()?;
+        in_term(d, SHIFT_ESC_JS)?;
+        assert!(!drawer_max(d, t)?, "at its height again");
+        assert_eq!(sized(d, rows, false)?, (rows, cols));
+        assert_eq!(in_term(d, SIZE_JS)?, before, "as before");
+
+        // The button does the same.
+        let t = d.last_seq()?;
+        in_term(d, "document.querySelector('#max').click(); return true;")?;
+        assert!(drawer_max(d, t)?, "the button maximises it");
+        sized(d, big - 1, true)?;
+
+        // Closed while maximised: it opens again at its height.
+        let t = d.last_seq()?;
+        d.key("ctrl-`")?;
+        assert!(!drawer_max(d, t)?, "closed, at its height");
+        d.event("drawer", t)?;
+        let t = d.last_seq()?;
+        d.key("ctrl-`")?;
+        d.event("drawer", t)?;
+        d.owner(t, "term")?;
+        assert_eq!(sized(d, rows, false)?, (rows, cols), "opened at its height");
+
+        // Maximised, the keyboard to a page (⌘I, Bekleyenler): the pages have their room back.
+        let t = d.last_seq()?;
+        in_term(d, SHIFT_ESC_JS)?;
+        assert!(drawer_max(d, t)?);
+        let t = d.last_seq()?;
+        d.key("cmd-i")?;
+        assert!(!drawer_max(d, t)?, "a page has the keyboard");
+        d.there("shell", "#root .fa-wq")?;
+        Ok(())
+    });
+}
+
+/// The text of the shown terminal `i` (0 the first, 1 the one beside it), as [`TEXT_JS`].
+fn side_text_js(i: usize) -> String {
+    format!(
+        "const t = window.faustianTerm.terms()[{i}]; if (!t) return null; const b = t.buffer.active; \
+         const out = []; for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
+         return out.join('\\n');"
+    )
+}
+
+/// Waits until a line of the shown terminal `i` matches `re`; its text.
+fn on_side(d: &Driven, i: usize, re: &str) -> Result<String, String> {
+    let until = format!(
+        "const s = (() => {{ {} }})(); if (s === null) return null; const re = new RegExp({}); \
+         return s.split('\\n').some((l) => re.test(l)) ? s : null;",
+        side_text_js(i),
+        json!(re)
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let so_far = in_term(d, &side_text_js(i)).unwrap_or_default();
+            format!("waiting for a line {re:?} in terminal {i}: {e}; it shows {so_far}")
+        })?;
+    Ok(got["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// Types `line` and Enter where the keyboard is in the page (not a chosen terminal's text area).
+fn type_here(d: &Driven, line: &str) -> Result<(), String> {
+    let here = TYPE_JS.replacen(
+        "document.querySelector('.xterm-helper-textarea')",
+        "document.activeElement",
+        1,
+    );
+    in_term(
+        d,
+        &format!("{here} text({}); enter(); return true;", json!(line)),
+    )?;
+    Ok(())
+}
+
+/// Waits until the page says `js` (an expression) is true.
+fn page_says(d: &Driven, js: &str) -> Result<(), String> {
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "until": format!("return ({js}) ? 'yes' : null;"), "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| format!("waiting for {js}: {e}"))?;
+    Ok(())
+}
+
+/// The `tty` line a shown terminal printed.
+fn tty_of(text: &str) -> Option<String> {
+    text.lines()
+        .find(|l| l.starts_with("/dev/"))
+        .map(|l| l.trim().to_string())
+}
+
+/// ⌘\ in the terminal splits it (KLAVYE.md screen 16, VS Code's split; Ctrl+Shift+\ on Windows
+/// and Linux): a second terminal beside the first in the same tab, each with its own program on
+/// its own PTY (`tty` differs), each narrower than the one was, the keyboard in the new one, and
+/// one tab with both names. ⌥⌘← and ⌥⌘→ move the keyboard between them (KLAVYE.md's next and
+/// previous pane); ⌘\ on a split tab does nothing (two at most). The app closes and opens
+/// again: the tab comes back split, with what each printed. The × on the second's head asks
+/// first while a program runs in it, as a tab's × does, then closes it alone, and the first has
+/// the drawer's whole width again. Split again, the tab's × closes both.
+#[test]
+fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ttys = (String::new(), String::new());
+    let mut whole = 0;
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        whole = in_term(d, "return window.faustianTerm.term.cols;")?
+            .as_u64()
+            .ok_or("no columns")?;
+
+        // ⌘\: two, the keyboard in the second, its own program.
+        d.key("cmd-\\")?;
+        page_says(d, "window.faustianTerm.terms().length === 2")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        on_side(d, 1, "\\$")?;
+        type_here(d, "PS1='$ '; clear; tty")?;
+        let right = tty_of(&on_side(d, 1, "^/dev/")?).ok_or("no tty on the right")?;
+
+        // ⌥⌘←: the keyboard to the first.
+        d.key("alt-cmd-left")?;
+        page_says(d, "window.faustianTerm.active() === 0")?;
+        type_here(d, "tty")?;
+        let left = tty_of(&on_side(d, 0, "^/dev/")?).ok_or("no tty on the left")?;
+        assert_ne!(left, right, "each its own PTY");
+        assert!(
+            !in_term(d, &side_text_js(1))?
+                .as_str()
+                .unwrap_or_default()
+                .contains(&left),
+            "the left's typing stayed on the left"
+        );
+        // ⌥⌘→: back to the second.
+        d.key("alt-cmd-right")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        // ⌘\ on a split tab: nothing, no error (⌥⌘← after it is answered after it); the second
+        // keeps its terminal and its lines.
+        let ids = in_term(d, "return window.faustianTerm.ids();")?;
+        d.key("cmd-\\")?;
+        d.key("alt-cmd-left")?;
+        page_says(d, "window.faustianTerm.active() === 0")?;
+        assert_eq!(
+            in_term(
+                d,
+                "return [window.faustianTerm.terms().length, document.getElementById('err').hidden];"
+            )?,
+            json!([2, true]),
+            "two at most"
+        );
+        assert_eq!(in_term(d, "return window.faustianTerm.ids();")?, ids);
+        on_side(d, 1, &format!("^{}$", regex_escape(&right)))?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
+        d.key("alt-cmd-right")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+
+        let cols = in_term(d, "return window.faustianTerm.terms().map((t) => t.cols);")?;
+        let (a, b) = (cols[0].as_u64().unwrap_or(0), cols[1].as_u64().unwrap_or(0));
+        assert!(
+            a < whole && b < whole && a + b <= whole,
+            "side by side: {cols} of {whole}"
+        );
+        assert_eq!(
+            in_term(d, TABS_JS)?,
+            json!([["sh | sh", true]]),
+            "one tab for both"
+        );
+        d.call(
+            "island.snapshot",
+            json!({"island": "term", "path": dir.join("term-17-split.png"), "timeout_ms": WAIT_MS}),
+        )?;
+        ttys = (left, right);
+        Ok(())
+    });
+
+    // The app again: the tab comes back split, each with what it printed.
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        page_says(d, "window.faustianTerm.terms().length === 2")?;
+        on_side(d, 0, &format!("^{}$", regex_escape(&ttys.0)))?;
+        on_side(d, 1, &format!("^{}$", regex_escape(&ttys.1)))?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
+
+        // `cat` in the second: its × asks first, naming it; "Vazgeç" keeps it.
+        in_term(d, "window.faustianTerm.terms()[1].focus(); return true;")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        type_here(d, "cat")?;
+        type_here(d, "merhaba")?;
+        page_says(
+            d,
+            &format!(
+                "(() => {{ {} }})().split('\\n').filter((l) => l.trim() === 'merhaba').length >= 2",
+                side_text_js(1)
+            ),
+        )?;
+        let side_x =
+            "document.querySelectorAll('.side')[1].querySelector('.side-x').click(); return true;";
+        let asked = "return [document.getElementById('ask').hidden, \
+             document.getElementById('ask-text').textContent];";
+        in_term(d, side_x)?;
+        page_says(d, "!document.getElementById('ask').hidden")?;
+        assert_eq!(
+            in_term(d, asked)?,
+            json!([false, "sh terminalinde cat çalışıyor. Kapatılsın mı?"])
+        );
+        in_term(d, "document.getElementById('ask-no').click(); return true;")?;
+        assert_eq!(in_term(d, asked)?[0], json!(true));
+        assert_eq!(
+            in_term(d, "return window.faustianTerm.terms().length;")?,
+            json!(2)
+        );
+
+        // Again, "Kapat": it alone closes, and the first has the whole width.
+        in_term(d, side_x)?;
+        page_says(d, "!document.getElementById('ask').hidden")?;
+        in_term(
+            d,
+            "document.getElementById('ask-yes').click(); return true;",
+        )?;
+        page_says(d, "window.faustianTerm.terms().length === 1")?;
+        page_says(d, &format!("window.faustianTerm.term.cols === {whole}"))?;
+        tabs(d, 1, 0)?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+        on_side(d, 0, &format!("^{}$", regex_escape(&ttys.0)))?;
+
+        // Split again, then the tab's ×: both close (at their prompts, no question), and a new
+        // terminal is shown in their place, neither of the two: it printed no `tty` line (a PTY's
+        // number is given again once free, so not the number itself).
+        // The second side again starts empty (not with the closed one's lines), and what is
+        // typed into it at once, before the window says which terminal it is, is kept for it:
+        // its own program runs it, not the first's.
+        d.key("cmd-\\")?;
+        page_says(d, "window.faustianTerm.terms().length === 2")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        assert!(
+            !in_term(d, &side_text_js(1))?
+                .as_str()
+                .unwrap_or_default()
+                .contains("/dev/"),
+            "the closed one's lines are gone"
+        );
+        type_here(d, "PS1='$ '; clear; tty")?;
+        page_says(d, "!!window.faustianTerm.ids()[1]")?;
+        on_side(d, 1, "^/dev/")?;
+        assert!(
+            !in_term(d, TEXT_JS)?
+                .as_str()
+                .unwrap_or_default()
+                .contains("clear; tty"),
+            "not typed into the first"
+        );
+        in_term(
+            d,
+            "document.querySelectorAll('#tabs [data-close]')[0].click(); return true;",
+        )?;
+        page_says(
+            d,
+            &format!(
+                "window.faustianTerm.terms().length === 1 && (() => {{ const s = (() => {{ {TEXT_JS} }})(); \
+                 return s.includes('$') && !s.split('\\n').some((l) => l.startsWith('/dev/')); }})()"
+            ),
+        )?;
+        assert_eq!(
+            in_term(d, "return window.faustianTerm.terms().length;")?,
+            json!(1)
+        );
+        tabs(d, 1, 0)?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
         Ok(())
     });
 }
@@ -1257,6 +1643,8 @@ fn another_tools_card_signs_in_with_its_own_command_in_the_drawer() {
         d.event("ready", 0)?;
         let card = "#root .fa-ac .fa-ac-card[data-account=\"codex-work\"]";
         let sign = format!("{card} button.fa-ac-sign");
+        // The rail's use once the hub's accounts came (a click does not wait for its element).
+        d.there("shell", "#root .ajan .fa-rail-foot .fa-use")?;
         d.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
@@ -1370,6 +1758,8 @@ fn each_tools_card(english: bool) {
         d.event("hub_ready", 0)?;
         d.event("ready", 0)?;
         let say = |tr: &'static str, en: &'static str| if english { en } else { tr };
+        // The rail's use once the hub's accounts came (a click does not wait for its element).
+        d.there("shell", "#root .ajan .fa-rail-foot .fa-use")?;
         d.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
@@ -1583,6 +1973,8 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
         shows(d, "İşlem bitti. Yeni terminal için Enter'a bas.")?;
 
         // The accounts view's card.
+        // The rail's use once the hub's accounts came (a click does not wait for its element).
+        d.there("shell", "#root .ajan .fa-rail-foot .fa-use")?;
         d.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .ajan .fa-rail-foot .fa-use"}),
@@ -1628,8 +2020,9 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
 /// Bekleyenler's answer keys (Y allow once, A always, N reject; UI-1.21) answer a permission only
 /// while Bekleyenler's queue or card has the keyboard. A question open, they are pressed in the
 /// chat's composer, in the terminal, and in the shell page's search box with Bekleyenler open:
-/// none answers it (the composer and the terminal get the letters as text). Then Y on
-/// Bekleyenler's queue (⌘I, from the terminal) allows it once: the agent says it was allowed,
+/// none answers it (the composer and the terminal get the letters as text), and back in the
+/// chat its card is still open. Then Y on Bekleyenler's queue (⌘I) allows it once: the agent
+/// says it was allowed,
 /// so nothing before answered it (an N would have rejected it, and Bekleyenler would have had
 /// no question left).
 #[test]
@@ -1699,21 +2092,29 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
             .filter(|e| e["data"]["method"] == "permission.answer")
             .collect();
         assert!(answered.is_empty(), "{answered:?}");
-        let open =
-            d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
-        assert_eq!(open, json!(1), "the card is still open");
         assert_eq!(
             d.shell(
                 "return document.querySelectorAll('#root .fa-wq .fa-wq-lb [role=option]').length;"
             )?,
             json!(1)
         );
+        // Back in the chat (Escape, hidden under Bekleyenler): its card is still open.
+        let back = "document.querySelector('#root .fa-wq').dispatchEvent(new KeyboardEvent('keydown', \
+               { key: 'Escape', bubbles: true, cancelable: true })); return true;";
+        d.shell(back)?;
+        let open =
+            d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
+        assert_eq!(open, json!(1), "the card is still open");
 
-        // Y on the queue: allowed once.
+        // Y on the queue (⌘I again): allowed once.
+        d.key("cmd-i")?;
+        d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "document.querySelector('#root .fa-wq .fa-wq-lb').dispatchEvent(new KeyboardEvent('keydown', \
                { key: 'y', bubbles: true, cancelable: true })); return true;",
         )?;
+        d.there("shell", "#root .fa-wq .fa-wq-none")?;
+        d.shell(back)?;
         d.call(
             "island.wait_for",
             json!({"island": "chat", "selector": "#log", "text": "echo: permission one (allowed)",
@@ -1725,8 +2126,8 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
 
 /// Points at the cell (`col`, from 0) of the first buffer row whose text starts with `start`, as
 /// a mouse does (xterm.js looks for a link there), waits until xterm.js takes it for a link, and
-/// clicks it.
-fn click_link(d: &Driven, start: &str, col: usize) -> Result<(), String> {
+/// clicks it: with ⌘ held on macOS, Ctrl elsewhere, when `held`.
+fn click_link(d: &Driven, start: &str, col: usize, held: bool) -> Result<(), String> {
     let at = format!(
         "const t = window.faustianTerm.term; const b = t.buffer.active; let row = -1; \
          for (let i = 0; i < b.length; i++) if (b.getLine(i).translateToString(true).startsWith({start})) {{ row = i; break; }} \
@@ -1735,10 +2136,13 @@ fn click_link(d: &Driven, start: &str, col: usize) -> Result<(), String> {
          const x = r.left + ({col} + 0.5) * r.width / t.cols; \
          const y = r.top + (row - b.viewportY + 0.5) * r.height / t.rows; \
          const target = document.elementFromPoint(x, y) || screen; \
+         const mac = /Mac/.test(navigator.userAgent); \
          const fire = (type) => target.dispatchEvent(new MouseEvent(type, \
-           {{ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1 }})); \
+           {{ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1, \
+              metaKey: {held} && mac, ctrlKey: {held} && !mac }})); \
          window.__fire = fire;",
         start = json!(start),
+        held = held,
     );
     in_term(
         d,
@@ -1772,9 +2176,11 @@ fn link_menu(d: &Driven) -> Result<Value, String> {
     )
 }
 
-/// A web address the program prints, or an OSC 8 link to one, is a link: a click asks where it
-/// goes with v2's link menu ("Tarayıcıda aç", "Adresi kopyala"; no "Önizlemede aç", the app has
-/// no preview), and nothing opens by itself. Escape closes the menu; "Tarayıcıda aç" asks the
+/// A web address the program prints, or an OSC 8 link to one, is a link that follows as in v2's
+/// terminal (VS Code's): pointed at, it says "Bağlantıyı aç (⌘ + tıkla)" (Ctrl on Windows and
+/// Linux); a plain click opens nothing; a ⌘-click asks where it goes with v2's link menu
+/// ("Tarayıcıda aç", "Adresi kopyala"; no "Önizlemede aç", the app has no preview), and nothing
+/// opens by itself. Escape closes the menu; "Tarayıcıda aç" asks the
 /// window, which opens the browser (under the driver it only says so). A sentence's full stop
 /// and a bracket the address did not open are not the address's; an OSC 8 link to a file opens
 /// no menu. ("Adresi kopyala" is not pressed: the test does not touch the clipboard.)
@@ -1811,8 +2217,23 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
             "a link opened by itself"
         );
 
-        // The address, without the full stop and the bracket after it.
-        click_link(d, "bak:", "bak: (bkz. https://".len() + 3)?;
+        // A plain click on it: nothing (xterm.js calls the link at once, in the mouseup), with
+        // the hint on how it follows.
+        click_link(d, "bak:", "bak: (bkz. https://".len() + 3, false)?;
+        let plain = in_term(
+            d,
+            "return [document.querySelector('#menu').hidden, window.faustianTerm.term.element.title, \
+               /Mac/.test(navigator.userAgent)];",
+        )?;
+        let key = if plain[2] == true { "⌘" } else { "Ctrl" };
+        assert_eq!(
+            json!([plain[0], plain[1]]),
+            json!([true, format!("Bağlantıyı aç ({key} + tıkla)")]),
+            "a plain click opens no menu: {plain}"
+        );
+
+        // ⌘-click: the address, without the full stop and the bracket after it.
+        click_link(d, "bak:", "bak: (bkz. https://".len() + 3, true)?;
         let menu = link_menu(d)?;
         assert_eq!(
             menu,
@@ -1840,7 +2261,7 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
         );
 
         // An OSC 8 link: its address, from the words it is on; "Tarayıcıda aç" asks the window.
-        click_link(d, "burada", 2)?;
+        click_link(d, "burada", 2, true)?;
         let menu = link_menu(d)?;
         assert_eq!(menu[0], "https://example.com/osc", "{menu}");
         let after = d.last_seq()?;
@@ -1866,8 +2287,9 @@ fn a_web_address_in_the_terminal_asks_where_it_opens() {
         let none = in_term(
             d,
             "const h = window.faustianTerm.term.options.linkHandler; \
-             h.activate(new MouseEvent('click', { clientX: 20, clientY: 20 }), 'file:///etc/passwd'); \
-             h.activate(new MouseEvent('click', { clientX: 20, clientY: 20 }), 'javascript:alert(1)'); \
+             const held = { clientX: 20, clientY: 20, metaKey: true, ctrlKey: true }; \
+             h.activate(new MouseEvent('click', held), 'file:///etc/passwd'); \
+             h.activate(new MouseEvent('click', held), 'javascript:alert(1)'); \
              return document.querySelector('#menu').hidden;",
         )?;
         assert_eq!(none, true, "a file link opens no menu");
@@ -1932,13 +2354,21 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         open_drawer(d)?;
         shows(d, "$")?;
         plain_prompt(d)?;
-        // 6000 long lines (more than the 5000 the scrollback keeps); every 500th from 2000 on
-        // has a needle, so 8 stay in the buffer.
+        // 6000 long lines (more than the 5000 rows the scrollback keeps); every 500th from 2000
+        // on has a needle, so 8 stay in the buffer. Each is as long as the terminal is wide but
+        // a little (`satir 05500 IGNE-5500 ` and the pad), so none wraps onto a second row at
+        // whatever width the screen gives the window: a wrapped line takes two of the 5000.
+        let cols = in_term(d, "return window.faustianTerm.term.cols;")?
+            .as_u64()
+            .ok_or("no columns")?;
+        let pad = cols.saturating_sub(30).max(1);
         run(
             d,
-            "pad=$(printf '%0150d' 0); i=0; while [ $i -lt 6000 ]; do \
-               if [ $i -ge 2000 ] && [ $((i % 500)) -eq 0 ]; then n=IGNE-$i; else n=saman; fi; \
-               printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti",
+            &format!(
+                "pad=$(printf '%0{pad}d' 0); i=0; while [ $i -lt 6000 ]; do \
+                   if [ $i -ge 2000 ] && [ $((i % 500)) -eq 0 ]; then n=IGNE-$i; else n=saman; fi; \
+                   printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti"
+            ),
         )?;
         line(d, "^dolu-bitti")?;
         let rows = in_term(d, "return window.faustianTerm.term.buffer.active.length;")?;

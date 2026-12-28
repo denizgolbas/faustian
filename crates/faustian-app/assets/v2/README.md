@@ -243,8 +243,9 @@ again. v2 itself (`main`) is not touched.
   chat row also has a dot for its state (`.fa-rdot`, shown only in the narrow rail beside the
   avatar), and the rail gets `fa-wide` (the body `fa-railwide`) while its search has focus (or
   was pressed: a window without the system's focus gives no focus event) or a query, or a row's
-  menu is open, so the rail is wide again then. v2's rail went to a row above the
-  chat under 900 px.
+  menu is open, so the rail is wide again then; under 960 px the body has `fa-narrowrail` (from
+  `matchMedia`), which rail.css's rules hang on. v2's rail went to a row above the chat under
+  900 px.
 - `areas/ajanlar.js`, `columns`: the rail drawn anew (any chat's state changes its key) keeps its
   list where it was scrolled to; v2's new list started at its top, so with many agents the list
   jumped back up whenever one of them started or finished. Where only its list changed, the rail
@@ -252,7 +253,13 @@ again. v2 itself (`main`) is not touched.
   it was drawn as before a11y.js added to it) stays as it is, and the others go in their places;
   one row's change is one row put in, not the fifty drawn and laid out again (which, under load,
   took longer than a frame after the hub's word came). A kept row keeps focus; the app's
-  focus-start.js moves it on to the shown chat's row when another one is shown meanwhile.
+  focus-start.js moves it on to the shown chat's row when another one is shown meanwhile. The
+  list's scroll is read only when the rail goes in anew (the read lays the page out first).
+  A chat's row the same as one in the page is not even built (`inboxItem`, `drawnRows`): only a
+  stand-in with its key, which `railRows` matches to the row drawn, and which is built where it
+  would go in itself (`builtRows`). Building the fifty anew for one row's state took 10–37 ms on
+  Linux' CI, the page's own work. The narrow rail's words on a row (its title and label) are
+  made with the row now, not added to the rail after it.
 - `areas/ajanlar.js`, `chatPage`: the chat's column (and a pane in focus) is drawn again when what
   it draws changes, its time as said (`ago`), not the hub's `lastActivity`, which is new with each
   part of a streamed answer: v2 drew the column again every 150 ms then (726 nodes for 60 lines).

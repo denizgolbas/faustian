@@ -269,7 +269,7 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
         state.forget(&token);
         return unauthorized();
     }
-    match answer(&m, &mut conn, &token, &state.address).await {
+    match answer(&m, &mut conn, &token, &state.address, false).await {
         None => empty(StatusCode::ACCEPTED),
         Some((_, true)) => {
             drop(conn);

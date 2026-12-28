@@ -117,6 +117,8 @@ pub const MESSAGES: &[Message] = &[
     Message { t: "chat.mcpRefresh", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "chat.restart", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "chat.handover", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatHandover", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
+    Message { t: "chat.balanceFree", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A balance card's \"Ücretsiz modelle devam et\": the hub's chat.balanceFree for the card; refused, the page is told why in its words (chat.draft's note)." },
+    Message { t: "chat.balanceOther", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatBalanceOther", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The account picked from a balance card's \"Başka hesap seç\": the hub's chat.handover with it, which answers the card." },
     Message { t: "chat.openHandedFrom", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A handed-over chat's note: show the chat it took the work over from." },
     Message { t: "chat.openFrom", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A reach card's \"Sohbeti aç\": show the chat that asks to reach this one." },
     Message { t: "chat.showSubagent", area: "chat", dir: Dir::PageToHost, req: false, reply: None, body: "ChatItemRef", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
@@ -143,15 +145,21 @@ pub const MESSAGES: &[Message] = &[
     Message { t: "term.state", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermState", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The terminal's title and whether its program runs; the page says it in its language." },
     Message { t: "term.input", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermInput", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those." },
     Message { t: "term.resize", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermSize", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The page's emulator fits a new size (cells)." },
-    Message { t: "term.restart", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The program ended and the user asked for a new terminal." },
+    Message { t: "term.restart", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermWhich", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The program ended and the user asked for a new terminal (beside the other one, in a split)." },
     Message { t: "term.give", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "⌘L (agent.give) while the terminal has the keyboard: the page gives the error to an agent (term.toChat) when its error band shows; else nothing." },
     Message { t: "term.toChat", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermText", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "Give the error to an agent: the selected lines, or the last 100, as a fenced block with a heading. The host puts it in the message box of the chat in front (chat.insert), with no full home path and no secret-looking environment value; nothing is sent by itself." },
-    Message { t: "term.rerun", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab." },
-    Message { t: "term.tabs", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermTabs", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The drawer's tabs: the terminals it can show, in the hub's order, and the shown one." },
+    Message { t: "term.rerun", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermWhich", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab." },
+    Message { t: "term.tabs", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermTabs", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The drawer's tabs: the terminals it can show, in the hub's order (a group's together), and the shown one." },
+    Message { t: "term.layout", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermLayout", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The terminals the drawer shows: one, or two side by side (a tab's group, the hub's term.list group). Sent before what they print; each term.output, term.reset and term.state names its terminal." },
+    Message { t: "term.split", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "⌘\\ (pane.split; Ctrl+Shift+\\ in the terminal on Windows/Linux) while the terminal has the keyboard: the page makes room for a second terminal and asks for it (term.beside); nothing when it shows two." },
+    Message { t: "term.other", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "⌥⌘→ or ⌥⌘← (pane.focusNext/Prev; Alt+Shift+→/←) while the terminal has the keyboard and the drawer shows two: the keyboard goes to the other one." },
+    Message { t: "term.beside", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermSize", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A terminal beside the shown one, of this size (the second's room): the hub's term.open with beside; the drawer then shows both (term.layout)." },
     Message { t: "term.pick", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermPick", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The user picked a tab: the drawer shows that terminal." },
     Message { t: "term.close", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermClose", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first." },
     Message { t: "term.ask", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermAsk", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it." },
     Message { t: "term.new", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The user asked for a new terminal (\"+\", Ctrl+Shift+`): the drawer opens one and shows it." },
+    Message { t: "term.max", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "Empty", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "⇧Esc in the drawer (Shift+Esc on Windows and Linux), or its Maximise/Restore button: the drawer fills the window's page area, or goes back to its height when it was maximised. The terminal fits its new size (term.resize)." },
+    Message { t: "term.sized", area: "term", dir: Dir::HostToPage, req: false, reply: None, body: "TermSized", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "Whether the drawer is maximised (term.max), sent when that changes and when the page gets ready: the page's button says Maximise or Restore." },
     Message { t: "term.rename", area: "term", dir: Dir::PageToHost, req: false, reply: None, body: "TermRename", reply_body: None, max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "The user named a tab (its Rename: a double click, F2, or its menu): the hub's term.rename, and every window's tabs follow (term.list on events.subscribe). An empty title gives back the name it was opened with." },
     Message { t: "test.query", area: "test", dir: Dir::HostToPage, req: true, reply: None, body: "TestSelector", reply_body: Some("Any"), max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
     Message { t: "test.click", area: "test", dir: Dir::HostToPage, req: true, reply: None, body: "TestSelector", reply_body: Some("Any"), max_bytes: 1048576, v0: false, object_body: true, reply_object_body: false, description: "" },
@@ -223,6 +231,8 @@ pub mod t {
     pub const CHAT_MCP_REFRESH: &str = "chat.mcpRefresh";
     pub const CHAT_RESTART: &str = "chat.restart";
     pub const CHAT_HANDOVER: &str = "chat.handover";
+    pub const CHAT_BALANCE_FREE: &str = "chat.balanceFree";
+    pub const CHAT_BALANCE_OTHER: &str = "chat.balanceOther";
     pub const CHAT_OPEN_HANDED_FROM: &str = "chat.openHandedFrom";
     pub const CHAT_OPEN_FROM: &str = "chat.openFrom";
     pub const CHAT_SHOW_SUBAGENT: &str = "chat.showSubagent";
@@ -254,10 +264,16 @@ pub mod t {
     pub const TERM_TO_CHAT: &str = "term.toChat";
     pub const TERM_RERUN: &str = "term.rerun";
     pub const TERM_TABS: &str = "term.tabs";
+    pub const TERM_LAYOUT: &str = "term.layout";
+    pub const TERM_SPLIT: &str = "term.split";
+    pub const TERM_OTHER: &str = "term.other";
+    pub const TERM_BESIDE: &str = "term.beside";
     pub const TERM_PICK: &str = "term.pick";
     pub const TERM_CLOSE: &str = "term.close";
     pub const TERM_ASK: &str = "term.ask";
     pub const TERM_NEW: &str = "term.new";
+    pub const TERM_MAX: &str = "term.max";
+    pub const TERM_SIZED: &str = "term.sized";
     pub const TERM_RENAME: &str = "term.rename";
     pub const TEST_QUERY: &str = "test.query";
     pub const TEST_CLICK: &str = "test.click";
@@ -268,7 +284,7 @@ pub mod t {
 
 /// The validator tables of every body (`xtask/src/vir.rs`), read by
 /// `faustian_proto::validate::Checker`.
-pub const TABLES: &str = "{\"defs\":{\"Any\":{\"t\":\"any\"},\"Empty\":{\"t\":\"obj\",\"props\":[]},\"Hello\":{\"t\":\"obj\",\"props\":[[\"proto\",{\"t\":\"int\",\"min\":1,\"max\":255},true],[\"kind\",{\"t\":\"str\",\"max\":16},true],[\"page\",{\"t\":\"str\",\"max\":64},true],[\"caps\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":64},false]]},\"Theme\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":64},true],[\"mode\",{\"t\":\"str\"},true],[\"hc\",{\"t\":\"bool\"},true],[\"scale\",{\"t\":\"num\",\"min\":0.25,\"max\":8},true]]},\"Bind\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},false],[\"page\",{\"t\":\"str\",\"max\":64},false]]},\"Init\":{\"t\":\"obj\",\"props\":[[\"theme\",{\"t\":\"ref\",\"to\":\"Theme\"},true],[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true],[\"platform\",{\"t\":\"str\",\"enum\":[\"mac\",\"win\",\"linux\"]},true],[\"reserved\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true],[\"state\",{\"t\":\"any\"},false],[\"test\",{\"t\":\"bool\"},true],[\"bind\",{\"t\":\"ref\",\"to\":\"Bind\"},true],[\"visibility\",{\"t\":\"str\"},false]]},\"Ready\":{\"t\":\"obj\",\"props\":[[\"paintedMs\",{\"t\":\"num\",\"min\":0},true]]},\"Painted\":{\"t\":\"obj\",\"props\":[[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Ping\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Visibility\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true]]},\"StateSave\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"any\"},true]],\"maxJson\":65536},\"Log\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\",\"enum\":[\"debug\",\"info\",\"warn\",\"error\"]},true],[\"msg\",{\"t\":\"str\",\"max\":2000},true],[\"data\",{\"t\":\"any\"},false]],\"maxJson\":16384},\"PageError\":{\"t\":\"obj\",\"props\":[[\"message\",{\"t\":\"str\",\"max\":2000},true],[\"stack\",{\"t\":\"str\",\"max\":16000},false],[\"source\",{\"t\":\"str\",\"max\":2000},false]]},\"FocusEnter\":{\"t\":\"obj\",\"props\":[[\"entry\",{\"t\":\"str\",\"enum\":[\"first\",\"last\",\"restore\",\"composer\"]},true]]},\"FocusLeave\":{\"t\":\"obj\",\"props\":[[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\",\"escape\"]},true]]},\"FocusChanged\":{\"t\":\"obj\",\"props\":[[\"has\",{\"t\":\"bool\"},true],[\"editable\",{\"t\":\"bool\"},true],[\"role\",{\"t\":\"str\",\"max\":64},false],[\"label\",{\"t\":\"str\",\"max\":300},false]]},\"KeyChord\":{\"t\":\"obj\",\"props\":[[\"chord\",{\"t\":\"str\",\"max\":48},true],[\"repeat\",{\"t\":\"bool\"},true]]},\"KeyMod\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"bool\"},true],[\"ctrl\",{\"t\":\"bool\"},true]]},\"KeyHints\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true]]},\"KeyReserved\":{\"t\":\"obj\",\"props\":[[\"chords\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true]]},\"ClipWrite\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1048576},true],[\"html\",{\"t\":\"str\",\"max\":1048576},false],[\"gesture\",{\"t\":\"bool\"},true]]},\"ClipFile\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0},true],[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"ClipFiles\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true]]},\"AttachBegin\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0,\"max\":52428800},true]]},\"AttachAdded\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true],[\"refused\",{\"t\":\"str\",\"max\":64},false]]},\"AttachToken\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"AttachChunk\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true],[\"data\",{\"t\":\"str\",\"max\":699052},true]]},\"AttachPath\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true]]},\"LinkOpen\":{\"t\":\"obj\",\"props\":[[\"url\",{\"t\":\"str\",\"max\":8192},true],[\"where\",{\"t\":\"str\",\"enum\":[\"ask\",\"browser\",\"preview\"]},true]]},\"FileOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"line\",{\"t\":\"int\",\"min\":1},false],[\"col\",{\"t\":\"int\",\"min\":1},false]]},\"DiffOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"base\",{\"t\":\"str\",\"max\":256},false]]},\"UiAction\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"args\",{\"t\":\"any\"},false]],\"maxJson\":65536},\"UiToast\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\"},true],[\"text\",{\"t\":\"str\",\"max\":300},true]]},\"UiMenuItem\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"label\",{\"t\":\"str\",\"max\":200},true],[\"enabled\",{\"t\":\"bool\"},true],[\"sep\",{\"t\":\"bool\"},false]]},\"UiMenu\":{\"t\":\"obj\",\"props\":[[\"x\",{\"t\":\"num\"},true],[\"y\",{\"t\":\"num\"},true],[\"items\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"UiMenuItem\"},\"maxItems\":64},true]]},\"UiMenuChoice\":{\"t\":\"obj\",\"props\":[[\"chosen\",{\"t\":\"str\",\"max\":128},false]]},\"LocaleSet\":{\"t\":\"obj\",\"props\":[[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true]]},\"ChatUpdate\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"obj\",\"props\":[]},true],[\"order\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":128}},false],[\"items\",{\"t\":\"arr\"},true],[\"full\",{\"t\":\"bool\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},false],[\"view\",{\"t\":\"any\"},false]]},\"ChatText\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true]]},\"ChatDraft\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"prepend\",{\"t\":\"bool\"},false],[\"note\",{\"t\":\"str\",\"max\":2000},false]]},\"ChatSkin\":{\"t\":\"obj\",\"props\":[[\"lines\",{\"t\":\"any\"},true],[\"phones\",{\"t\":\"any\"},true]]},\"ChatSend\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"attachments\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":64},\"maxItems\":64},true],[\"mode\",{\"t\":\"str\",\"enum\":[\"queue\",\"steer\"]},true]]},\"ChatDecide\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true],[\"option\",{\"t\":\"str\",\"max\":128},true]]},\"ChatOption\":{\"t\":\"obj\",\"props\":[[\"key\",{\"t\":\"str\",\"max\":64},true],[\"value\",{\"t\":\"any\"},true]],\"maxJson\":4096},\"ChatIndex\":{\"t\":\"obj\",\"props\":[[\"index\",{\"t\":\"int\",\"min\":0,\"max\":10000},true]]},\"ChatOn\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true],[\"confirmed\",{\"t\":\"str\",\"max\":8},false]]},\"ChatHandover\":{\"t\":\"obj\",\"props\":[[\"account\",{\"t\":\"str\",\"max\":128},false]]},\"ChatItemRef\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true]]},\"ChatView\":{\"t\":\"obj\",\"props\":[[\"anchor\",{\"t\":\"str\",\"max\":128},true],[\"offset\",{\"t\":\"num\"},true],[\"atBottom\",{\"t\":\"bool\"},false],[\"scrollTop\",{\"t\":\"num\"},false],[\"opened\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":160},\"maxItems\":500},false],[\"sub\",{\"t\":\"str\",\"max\":128},false]]},\"ChatRendered\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"int\",\"min\":0},true],[\"drawn\",{\"t\":\"int\",\"min\":0},true],[\"ms\",{\"t\":\"num\",\"min\":0},true]]},\"ChatFetchEarlier\":{\"t\":\"obj\",\"props\":[[\"before\",{\"t\":\"str\",\"max\":128},true],[\"count\",{\"t\":\"int\",\"min\":1,\"max\":200},true]]},\"ChatEarlier\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"arr\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},true]]},\"ShellState\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"data\",{\"t\":\"any\"},true],[\"badges\",{\"t\":\"obj\",\"props\":[]},false]]},\"ShellPageMsg\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"msg\",{\"t\":\"any\"},true]]},\"ShellChat\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true]]},\"ShellNewChat\":{\"t\":\"obj\",\"props\":[[\"task\",{\"t\":\"str\",\"max\":128},false]]},\"ShellAnswer\":{\"t\":\"obj\",\"props\":[[\"project\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"ShellDecide\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"kind\",{\"t\":\"str\",\"max\":64},true]]},\"ShellFix\":{\"t\":\"obj\",\"props\":[[\"fix\",{\"t\":\"any\"},true]]},\"ShellPage\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true]]},\"ViewerLoad\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"kind\",{\"t\":\"str\"},true]]},\"ViewerFind\":{\"t\":\"obj\",\"props\":[[\"q\",{\"t\":\"str\",\"max\":1000},true],[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\"]},true]]},\"ViewerPage\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":1},true]]},\"TermBytes\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":699052},true]]},\"TermReset\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":4000000},true],[\"cols\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"rows\",{\"t\":\"int\",\"min\":1,\"max\":1000},true]]},\"TermState\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true],[\"title\",{\"t\":\"str\",\"max\":200},false],[\"code\",{\"t\":\"int\"},false],[\"signal\",{\"t\":\"str\",\"max\":64},false],[\"why\",{\"t\":\"str\"},false],[\"command\",{\"t\":\"str\",\"max\":1000},false],[\"tool\",{\"t\":\"str\",\"max\":64},false],[\"via\",{\"t\":\"str\",\"max\":64},false]]},\"TermTabs\":{\"t\":\"obj\",\"props\":[[\"tabs\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"TermTab\"},\"maxItems\":64},true],[\"shown\",{\"t\":\"str\",\"max\":64},false]]},\"TermTab\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"title\",{\"t\":\"str\",\"max\":200},true],[\"ended\",{\"t\":\"bool\"},true],[\"failed\",{\"t\":\"bool\"},false]]},\"TermText\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":131072},true]]},\"TermPick\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true]]},\"TermClose\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"sure\",{\"t\":\"bool\"},false]]},\"TermRename\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"title\",{\"t\":\"str\",\"max\":200},true]]},\"TermAsk\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"program\",{\"t\":\"str\",\"max\":64},false]]},\"TermInput\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":65536},true]]},\"TermSize\":{\"t\":\"obj\",\"props\":[[\"cols\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"rows\",{\"t\":\"int\",\"min\":1,\"max\":1000},true]]},\"TestSelector\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true]]},\"TestType\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"TestEval\":{\"t\":\"obj\",\"props\":[[\"js\",{\"t\":\"str\",\"max\":100000},true]]}}}";
+pub const TABLES: &str = "{\"defs\":{\"Any\":{\"t\":\"any\"},\"Empty\":{\"t\":\"obj\",\"props\":[]},\"Hello\":{\"t\":\"obj\",\"props\":[[\"proto\",{\"t\":\"int\",\"min\":1,\"max\":255},true],[\"kind\",{\"t\":\"str\",\"max\":16},true],[\"page\",{\"t\":\"str\",\"max\":64},true],[\"caps\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":64},false]]},\"Theme\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":64},true],[\"mode\",{\"t\":\"str\"},true],[\"hc\",{\"t\":\"bool\"},true],[\"scale\",{\"t\":\"num\",\"min\":0.25,\"max\":8},true]]},\"Bind\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},false],[\"page\",{\"t\":\"str\",\"max\":64},false]]},\"Init\":{\"t\":\"obj\",\"props\":[[\"theme\",{\"t\":\"ref\",\"to\":\"Theme\"},true],[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true],[\"platform\",{\"t\":\"str\",\"enum\":[\"mac\",\"win\",\"linux\"]},true],[\"reserved\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true],[\"state\",{\"t\":\"any\"},false],[\"test\",{\"t\":\"bool\"},true],[\"bind\",{\"t\":\"ref\",\"to\":\"Bind\"},true],[\"visibility\",{\"t\":\"str\"},false]]},\"Ready\":{\"t\":\"obj\",\"props\":[[\"paintedMs\",{\"t\":\"num\",\"min\":0},true]]},\"Painted\":{\"t\":\"obj\",\"props\":[[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Ping\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true]]},\"Visibility\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true]]},\"StateSave\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"any\"},true]],\"maxJson\":65536},\"Log\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\",\"enum\":[\"debug\",\"info\",\"warn\",\"error\"]},true],[\"msg\",{\"t\":\"str\",\"max\":2000},true],[\"data\",{\"t\":\"any\"},false]],\"maxJson\":16384},\"PageError\":{\"t\":\"obj\",\"props\":[[\"message\",{\"t\":\"str\",\"max\":2000},true],[\"stack\",{\"t\":\"str\",\"max\":16000},false],[\"source\",{\"t\":\"str\",\"max\":2000},false]]},\"FocusEnter\":{\"t\":\"obj\",\"props\":[[\"entry\",{\"t\":\"str\",\"enum\":[\"first\",\"last\",\"restore\",\"composer\"]},true]]},\"FocusLeave\":{\"t\":\"obj\",\"props\":[[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\",\"escape\"]},true]]},\"FocusChanged\":{\"t\":\"obj\",\"props\":[[\"has\",{\"t\":\"bool\"},true],[\"editable\",{\"t\":\"bool\"},true],[\"role\",{\"t\":\"str\",\"max\":64},false],[\"label\",{\"t\":\"str\",\"max\":300},false]]},\"KeyChord\":{\"t\":\"obj\",\"props\":[[\"chord\",{\"t\":\"str\",\"max\":48},true],[\"repeat\",{\"t\":\"bool\"},true]]},\"KeyMod\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"bool\"},true],[\"ctrl\",{\"t\":\"bool\"},true]]},\"KeyHints\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true]]},\"KeyReserved\":{\"t\":\"obj\",\"props\":[[\"chords\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":48},\"maxItems\":256},true]]},\"ClipWrite\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1048576},true],[\"html\",{\"t\":\"str\",\"max\":1048576},false],[\"gesture\",{\"t\":\"bool\"},true]]},\"ClipFile\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0},true],[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"ClipFiles\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true]]},\"AttachBegin\":{\"t\":\"obj\",\"props\":[[\"name\",{\"t\":\"str\",\"max\":255},true],[\"mime\",{\"t\":\"str\",\"max\":127},true],[\"size\",{\"t\":\"int\",\"min\":0,\"max\":52428800},true]]},\"AttachAdded\":{\"t\":\"obj\",\"props\":[[\"files\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"ClipFile\"},\"maxItems\":64},true],[\"refused\",{\"t\":\"str\",\"max\":64},false]]},\"AttachToken\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true]]},\"AttachChunk\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"seq\",{\"t\":\"int\",\"min\":0,\"max\":4294967295},true],[\"data\",{\"t\":\"str\",\"max\":699052},true]]},\"AttachPath\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true]]},\"LinkOpen\":{\"t\":\"obj\",\"props\":[[\"url\",{\"t\":\"str\",\"max\":8192},true],[\"where\",{\"t\":\"str\",\"enum\":[\"ask\",\"browser\",\"preview\"]},true]]},\"FileOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"line\",{\"t\":\"int\",\"min\":1},false],[\"col\",{\"t\":\"int\",\"min\":1},false]]},\"DiffOpen\":{\"t\":\"obj\",\"props\":[[\"path\",{\"t\":\"str\",\"max\":4096},true],[\"base\",{\"t\":\"str\",\"max\":256},false]]},\"UiAction\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"args\",{\"t\":\"any\"},false]],\"maxJson\":65536},\"UiToast\":{\"t\":\"obj\",\"props\":[[\"level\",{\"t\":\"str\"},true],[\"text\",{\"t\":\"str\",\"max\":300},true]]},\"UiMenuItem\":{\"t\":\"obj\",\"props\":[[\"id\",{\"t\":\"str\",\"max\":128},true],[\"label\",{\"t\":\"str\",\"max\":200},true],[\"enabled\",{\"t\":\"bool\"},true],[\"sep\",{\"t\":\"bool\"},false]]},\"UiMenu\":{\"t\":\"obj\",\"props\":[[\"x\",{\"t\":\"num\"},true],[\"y\",{\"t\":\"num\"},true],[\"items\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"UiMenuItem\"},\"maxItems\":64},true]]},\"UiMenuChoice\":{\"t\":\"obj\",\"props\":[[\"chosen\",{\"t\":\"str\",\"max\":128},false]]},\"LocaleSet\":{\"t\":\"obj\",\"props\":[[\"locale\",{\"t\":\"str\",\"max\":35},true],[\"strings\",{\"t\":\"obj\",\"props\":[]},true]]},\"ChatUpdate\":{\"t\":\"obj\",\"props\":[[\"meta\",{\"t\":\"obj\",\"props\":[]},true],[\"order\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":128}},false],[\"items\",{\"t\":\"arr\"},true],[\"full\",{\"t\":\"bool\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},false],[\"view\",{\"t\":\"any\"},false]]},\"ChatText\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true]]},\"ChatDraft\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"prepend\",{\"t\":\"bool\"},false],[\"note\",{\"t\":\"str\",\"max\":2000},false]]},\"ChatSkin\":{\"t\":\"obj\",\"props\":[[\"lines\",{\"t\":\"any\"},true],[\"phones\",{\"t\":\"any\"},true]]},\"ChatSend\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":1000000},true],[\"attachments\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":64},\"maxItems\":64},true],[\"mode\",{\"t\":\"str\",\"enum\":[\"queue\",\"steer\"]},true]]},\"ChatDecide\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true],[\"option\",{\"t\":\"str\",\"max\":128},true]]},\"ChatOption\":{\"t\":\"obj\",\"props\":[[\"key\",{\"t\":\"str\",\"max\":64},true],[\"value\",{\"t\":\"any\"},true]],\"maxJson\":4096},\"ChatIndex\":{\"t\":\"obj\",\"props\":[[\"index\",{\"t\":\"int\",\"min\":0,\"max\":10000},true]]},\"ChatOn\":{\"t\":\"obj\",\"props\":[[\"on\",{\"t\":\"bool\"},true],[\"confirmed\",{\"t\":\"str\",\"max\":8},false]]},\"ChatHandover\":{\"t\":\"obj\",\"props\":[[\"account\",{\"t\":\"str\",\"max\":128},false]]},\"ChatBalanceOther\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true],[\"account\",{\"t\":\"str\",\"max\":128},true]]},\"ChatItemRef\":{\"t\":\"obj\",\"props\":[[\"item\",{\"t\":\"str\",\"max\":128},true]]},\"ChatView\":{\"t\":\"obj\",\"props\":[[\"anchor\",{\"t\":\"str\",\"max\":128},true],[\"offset\",{\"t\":\"num\"},true],[\"atBottom\",{\"t\":\"bool\"},false],[\"scrollTop\",{\"t\":\"num\"},false],[\"opened\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":160},\"maxItems\":500},false],[\"sub\",{\"t\":\"str\",\"max\":128},false]]},\"ChatRendered\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"int\",\"min\":0},true],[\"drawn\",{\"t\":\"int\",\"min\":0},true],[\"ms\",{\"t\":\"num\",\"min\":0},true]]},\"ChatFetchEarlier\":{\"t\":\"obj\",\"props\":[[\"before\",{\"t\":\"str\",\"max\":128},true],[\"count\",{\"t\":\"int\",\"min\":1,\"max\":200},true]]},\"ChatEarlier\":{\"t\":\"obj\",\"props\":[[\"items\",{\"t\":\"arr\"},true],[\"earlier\",{\"t\":\"int\",\"min\":0},true]]},\"ShellState\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"data\",{\"t\":\"any\"},true],[\"badges\",{\"t\":\"obj\",\"props\":[]},false]]},\"ShellPageMsg\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true],[\"msg\",{\"t\":\"any\"},true]]},\"ShellChat\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true]]},\"ShellNewChat\":{\"t\":\"obj\",\"props\":[[\"task\",{\"t\":\"str\",\"max\":128},false]]},\"ShellAnswer\":{\"t\":\"obj\",\"props\":[[\"project\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"ShellDecide\":{\"t\":\"obj\",\"props\":[[\"chat\",{\"t\":\"str\",\"max\":128},true],[\"item\",{\"t\":\"str\",\"max\":128},true],[\"kind\",{\"t\":\"str\",\"max\":64},true]]},\"ShellFix\":{\"t\":\"obj\",\"props\":[[\"fix\",{\"t\":\"any\"},true]]},\"ShellPage\":{\"t\":\"obj\",\"props\":[[\"page\",{\"t\":\"str\",\"max\":64},true]]},\"ViewerLoad\":{\"t\":\"obj\",\"props\":[[\"token\",{\"t\":\"str\",\"max\":64},true],[\"kind\",{\"t\":\"str\"},true]]},\"ViewerFind\":{\"t\":\"obj\",\"props\":[[\"q\",{\"t\":\"str\",\"max\":1000},true],[\"dir\",{\"t\":\"str\",\"enum\":[\"next\",\"prev\"]},true]]},\"ViewerPage\":{\"t\":\"obj\",\"props\":[[\"n\",{\"t\":\"int\",\"min\":1},true]]},\"TermBytes\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":699052},true],[\"term\",{\"t\":\"str\",\"max\":64},false]]},\"TermReset\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":4000000},true],[\"cols\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"rows\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"term\",{\"t\":\"str\",\"max\":64},false]]},\"TermState\":{\"t\":\"obj\",\"props\":[[\"state\",{\"t\":\"str\"},true],[\"title\",{\"t\":\"str\",\"max\":200},false],[\"code\",{\"t\":\"int\"},false],[\"signal\",{\"t\":\"str\",\"max\":64},false],[\"why\",{\"t\":\"str\"},false],[\"command\",{\"t\":\"str\",\"max\":1000},false],[\"tool\",{\"t\":\"str\",\"max\":64},false],[\"via\",{\"t\":\"str\",\"max\":64},false],[\"term\",{\"t\":\"str\",\"max\":64},false]]},\"TermTabs\":{\"t\":\"obj\",\"props\":[[\"tabs\",{\"t\":\"arr\",\"items\":{\"t\":\"ref\",\"to\":\"TermTab\"},\"maxItems\":64},true],[\"shown\",{\"t\":\"str\",\"max\":64},false]]},\"TermTab\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"title\",{\"t\":\"str\",\"max\":200},true],[\"ended\",{\"t\":\"bool\"},true],[\"failed\",{\"t\":\"bool\"},false],[\"group\",{\"t\":\"str\",\"max\":64},false]]},\"TermText\":{\"t\":\"obj\",\"props\":[[\"text\",{\"t\":\"str\",\"max\":131072},true]]},\"TermPick\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true]]},\"TermClose\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"sure\",{\"t\":\"bool\"},false]]},\"TermSized\":{\"t\":\"obj\",\"props\":[[\"max\",{\"t\":\"bool\"},true]]},\"TermRename\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"title\",{\"t\":\"str\",\"max\":200},true]]},\"TermAsk\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},true],[\"program\",{\"t\":\"str\",\"max\":64},false]]},\"TermInput\":{\"t\":\"obj\",\"props\":[[\"data\",{\"t\":\"str\",\"max\":65536},true],[\"term\",{\"t\":\"str\",\"max\":64},false]]},\"TermSize\":{\"t\":\"obj\",\"props\":[[\"cols\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"rows\",{\"t\":\"int\",\"min\":1,\"max\":1000},true],[\"term\",{\"t\":\"str\",\"max\":64},false]]},\"TermWhich\":{\"t\":\"obj\",\"props\":[[\"term\",{\"t\":\"str\",\"max\":64},false]]},\"TermLayout\":{\"t\":\"obj\",\"props\":[[\"terms\",{\"t\":\"arr\",\"items\":{\"t\":\"str\",\"max\":64},\"maxItems\":2},true]]},\"TestSelector\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true]]},\"TestType\":{\"t\":\"obj\",\"props\":[[\"selector\",{\"t\":\"str\",\"max\":1000},true],[\"text\",{\"t\":\"str\",\"max\":100000},true]]},\"TestEval\":{\"t\":\"obj\",\"props\":[[\"js\",{\"t\":\"str\",\"max\":100000},true]]}}}";
 
 /// Every body as a type. Unknown fields are ignored when reading (changes inside v 1 are
 /// additive); an unknown enum value reads as `Unknown`.
@@ -870,6 +886,12 @@ pub mod body {
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct ChatBalanceOther {
+        pub item: String,
+        pub account: String,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct ChatItemRef {
         pub item: String,
     }
@@ -1035,6 +1057,9 @@ pub mod body {
     pub struct TermBytes {
         /// Base64 bytes.
         pub data: String,
+        /// Which of the shown terminals (the drawer's split): its id; the first one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub term: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1043,6 +1068,9 @@ pub mod body {
         pub data: String,
         pub cols: u64,
         pub rows: u64,
+        /// Which of the shown terminals (the drawer's split): its id; the first one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub term: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1068,6 +1096,9 @@ pub mod body {
         /// failed, sign_in_no_program: the tool whose program it runs on, when another one's (DeepSeek on OpenCode).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub via: Option<String>,
+        /// Which of the shown terminals (the drawer's split): its id; the first one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub term: Option<String>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1139,6 +1170,9 @@ pub mod body {
         /// Its program ended with an error: a code other than 0 or a signal, not closed by the user. Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub failed: Option<bool>,
+        /// The hub's group (term.list): the terminals of one group share a tab, side by side. Absent: its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub group: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1160,6 +1194,12 @@ pub mod body {
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermSized {
+        /// The drawer fills the window's page area.
+        pub max: bool,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct TermRename {
         pub term: String,
         /// The new name; empty for the one it was opened with.
@@ -1177,12 +1217,31 @@ pub mod body {
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct TermInput {
         pub data: String,
+        /// Which of the shown terminals (the drawer's split): its id; the first one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub term: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     pub struct TermSize {
         pub cols: u64,
         pub rows: u64,
+        /// Which of the shown terminals (the drawer's split): its id; the first one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub term: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermWhich {
+        /// Which of the shown terminals (the drawer's split): its id; the first one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub term: Option<String>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+    pub struct TermLayout {
+        /// The terminals the drawer shows, left to right: one, or two side by side (one tab's group).
+        pub terms: Vec<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1278,6 +1337,10 @@ pub enum PageToHost {
     ChatRestart(body::Empty),
     /// `chat.handover`.
     ChatHandover(body::ChatHandover),
+    /// `chat.balanceFree`.
+    ChatBalanceFree(body::ChatItemRef),
+    /// `chat.balanceOther`.
+    ChatBalanceOther(body::ChatBalanceOther),
     /// `chat.openHandedFrom`.
     ChatOpenHandedFrom(body::Empty),
     /// `chat.openFrom`.
@@ -1317,17 +1380,21 @@ pub enum PageToHost {
     /// `term.resize`.
     TermResize(body::TermSize),
     /// `term.restart`.
-    TermRestart(body::Empty),
+    TermRestart(body::TermWhich),
     /// `term.toChat`.
     TermToChat(body::TermText),
     /// `term.rerun`.
-    TermRerun(body::Empty),
+    TermRerun(body::TermWhich),
+    /// `term.beside`.
+    TermBeside(body::TermSize),
     /// `term.pick`.
     TermPick(body::TermPick),
     /// `term.close`.
     TermClose(body::TermClose),
     /// `term.new`.
     TermNew(body::Empty),
+    /// `term.max`.
+    TermMax(body::Empty),
     /// `term.rename`.
     TermRename(body::TermRename),
     /// `test.event`.
@@ -1375,6 +1442,8 @@ impl PageToHost {
             "chat.mcpRefresh" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatMcpRefresh),
             "chat.restart" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatRestart),
             "chat.handover" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatHandover),
+            "chat.balanceFree" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatBalanceFree),
+            "chat.balanceOther" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatBalanceOther),
             "chat.openHandedFrom" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatOpenHandedFrom),
             "chat.openFrom" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatOpenFrom),
             "chat.showSubagent" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::ChatShowSubagent),
@@ -1397,9 +1466,11 @@ impl PageToHost {
             "term.restart" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermRestart),
             "term.toChat" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermToChat),
             "term.rerun" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermRerun),
+            "term.beside" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermBeside),
             "term.pick" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermPick),
             "term.close" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermClose),
             "term.new" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermNew),
+            "term.max" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermMax),
             "term.rename" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermRename),
             "test.event" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Null)).map(Self::TestEvent),
             _ => return None,
@@ -1445,6 +1516,8 @@ impl PageToHost {
             Self::ChatMcpRefresh(_) => "chat.mcpRefresh",
             Self::ChatRestart(_) => "chat.restart",
             Self::ChatHandover(_) => "chat.handover",
+            Self::ChatBalanceFree(_) => "chat.balanceFree",
+            Self::ChatBalanceOther(_) => "chat.balanceOther",
             Self::ChatOpenHandedFrom(_) => "chat.openHandedFrom",
             Self::ChatOpenFrom(_) => "chat.openFrom",
             Self::ChatShowSubagent(_) => "chat.showSubagent",
@@ -1467,9 +1540,11 @@ impl PageToHost {
             Self::TermRestart(_) => "term.restart",
             Self::TermToChat(_) => "term.toChat",
             Self::TermRerun(_) => "term.rerun",
+            Self::TermBeside(_) => "term.beside",
             Self::TermPick(_) => "term.pick",
             Self::TermClose(_) => "term.close",
             Self::TermNew(_) => "term.new",
+            Self::TermMax(_) => "term.max",
             Self::TermRename(_) => "term.rename",
             Self::TestEvent(_) => "test.event",
         }
@@ -1514,6 +1589,8 @@ impl PageToHost {
             Self::ChatMcpRefresh(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatRestart(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatHandover(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::ChatBalanceFree(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::ChatBalanceOther(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatOpenHandedFrom(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatOpenFrom(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::ChatShowSubagent(b) => serde_json::to_value(b).expect("a body serializes"),
@@ -1536,9 +1613,11 @@ impl PageToHost {
             Self::TermRestart(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermToChat(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermRerun(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermBeside(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermPick(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermClose(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermNew(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermMax(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermRename(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestEvent(b) => serde_json::to_value(b).expect("a body serializes"),
         }
@@ -1595,8 +1674,16 @@ pub enum HostToPage {
     TermGive(body::Empty),
     /// `term.tabs`.
     TermTabs(body::TermTabs),
+    /// `term.layout`.
+    TermLayout(body::TermLayout),
+    /// `term.split`.
+    TermSplit(body::Empty),
+    /// `term.other`.
+    TermOther(body::Empty),
     /// `term.ask`.
     TermAsk(body::TermAsk),
+    /// `term.sized`.
+    TermSized(body::TermSized),
     /// `test.query`.
     TestQuery(body::TestSelector),
     /// `test.click`.
@@ -1635,7 +1722,11 @@ impl HostToPage {
             "term.state" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermState),
             "term.give" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermGive),
             "term.tabs" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermTabs),
+            "term.layout" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermLayout),
+            "term.split" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermSplit),
+            "term.other" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermOther),
             "term.ask" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermAsk),
+            "term.sized" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TermSized),
             "test.query" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestQuery),
             "test.click" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestClick),
             "test.type" => serde_json::from_value(b.unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()))).map(Self::TestType),
@@ -1670,7 +1761,11 @@ impl HostToPage {
             Self::TermState(_) => "term.state",
             Self::TermGive(_) => "term.give",
             Self::TermTabs(_) => "term.tabs",
+            Self::TermLayout(_) => "term.layout",
+            Self::TermSplit(_) => "term.split",
+            Self::TermOther(_) => "term.other",
             Self::TermAsk(_) => "term.ask",
+            Self::TermSized(_) => "term.sized",
             Self::TestQuery(_) => "test.query",
             Self::TestClick(_) => "test.click",
             Self::TestType(_) => "test.type",
@@ -1704,7 +1799,11 @@ impl HostToPage {
             Self::TermState(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermGive(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermTabs(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermLayout(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermSplit(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermOther(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TermAsk(b) => serde_json::to_value(b).expect("a body serializes"),
+            Self::TermSized(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestQuery(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestClick(b) => serde_json::to_value(b).expect("a body serializes"),
             Self::TestType(b) => serde_json::to_value(b).expect("a body serializes"),

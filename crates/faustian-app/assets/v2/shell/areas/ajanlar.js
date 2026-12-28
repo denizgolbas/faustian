@@ -13,9 +13,14 @@
   const redraw = () => FS.redraw();
   // The rail is a strip of icons under 960 px (the app's shell/rail.css): drawn again as the
   // window crosses that width, its items' words are their names and titles there.
+  // The body says so (`fa-narrowrail`) for rail.css, which has no media query for it: in the
+  // CI's hidden macOS window the page's grid kept a wider query's columns after a resize, while
+  // `matchMedia` had the new width.
   const narrowRail = window.matchMedia ? window.matchMedia('(max-width: 959.98px)') : null;
-  if (narrowRail) { narrowRail.addEventListener('change', () => redraw()); }
   const narrow = () => !!(narrowRail && narrowRail.matches);
+  const narrowBody = () => { if (document.body) { document.body.classList.toggle('fa-narrowrail', narrow()); } };
+  if (narrowRail) { narrowRail.addEventListener('change', () => { narrowBody(); redraw(); }); }
+  narrowBody();
   const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'continueTurn', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -326,10 +331,44 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     return b2;
   }
 
+  /**
+   * The chats' rows in the page's rail as the last draw left them, by what each is drawn from
+   * (`faRow`): a row the same as one of them is not built again (`inboxItem`). With fifty agents
+   * the rail is drawn anew many times a minute for one row's state, and building the fifty took
+   * longer than a frame on a slow machine (Linux' CI: 10–37 ms, the page's own work).
+   */
+  let drawnRows = new Set();
+  /** How many chats' rows were built since the page loaded: the tests read it (`FaustianRail`). */
+  let rowsBuilt = 0;
+  window.FaustianRail = { rowsBuilt: () => rowsBuilt };
+
+  /**
+   * A chat's row; one the same as a row in the page (`drawnRows`) is only a stand-in with its key:
+   * `railRows` keeps the row drawn, and the stand-in is built where it would go in itself
+   * (`builtRows`, `railRows`).
+   */
   function inboxItem(c, on, kid) {
+    const key = JSON.stringify(['it', c, on, !!kid, narrow(), ago(c.last || c.since)]);
+    if (!drawnRows.has(key)) { return chatRow(c, on, kid, key); }
+    const stand = document.createElement('div');
+    stand.faRow = key;
+    stand.faBuild = () => chatRow(c, on, kid, key);
+    return stand;
+  }
+
+  /** A stand-in row (`inboxItem`) built, where the rail goes in whole. */
+  function builtRows(col) {
+    const list = col.querySelector(':scope > .list');
+    if (!list) { return col; }
+    for (const x of [...list.children]) { if (x.faBuild) { x.replaceWith(x.faBuild()); } }
+    return col;
+  }
+
+  function chatRow(c, on, kid, key) {
+    rowsBuilt += 1;
     const it = el('div', `it${on ? ' on' : ''}${kid ? ' kid' : ''}`);
     // What it is drawn from (`railRows`): a row with the same is kept as it is.
-    it.faRow = JSON.stringify(['it', c, on, !!kid, narrow(), ago(c.last || c.since)]);
+    it.faRow = key;
     const g = el('div', 'grow');
     const l1 = el('div', 'l1');
     l1.append(el('span', 'nm ell', c.name), ...(c.important ? [flagMark()] : []), el('span', 'tm', ago(c.last || c.since)));
@@ -365,6 +404,12 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     it.append(avatar(c.name, c.color, c.logo || c.tool), g, starBtn(c, 'star'), close, rdot);
     if (c.starred) { it.classList.add('starred'); }
     it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
+    // The narrow rail shows icons: the words it had are its name and title.
+    if (narrow()) {
+      const text = ['.nm', '.l3'].map((q) => { const x = it.querySelector(q); return x ? x.textContent.trim() : ''; }).filter(Boolean).join(' · ');
+      it.title = text;
+      it.setAttribute('aria-label', text);
+    }
     it.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -464,6 +509,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // The search in use is also the one with the keyboard (`document.activeElement`) and one just
     // pressed: a window without the system's focus (Windows) gives the page no focus event.
     const wide = (on) => { col.classList.toggle('fa-wide', on); document.body.classList.toggle('fa-railwide', on); };
+    narrowBody();
+    drawnRows = new Set([...document.querySelectorAll('#root .ajan .inbox > .list > .it')].map((x) => x.faRow));
     const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
     wide(Boolean(inboxQuery || rowMenu || searching()));
     const head = el('div', 'fa-rail-top');
@@ -554,7 +601,6 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (narrow()) {
       const say = (x, text) => { x.title = text; x.setAttribute('aria-label', text); };
       col.querySelectorAll('.fa-place').forEach((p) => say(p, p.textContent.trim()));
-      col.querySelectorAll('.it').forEach((it) => say(it, ['.nm', '.l3'].map((q) => { const x = it.querySelector(q); return x ? x.textContent.trim() : ''; }).filter(Boolean).join(' · ')));
       col.querySelectorAll('.fold').forEach((f) => say(f, [...f.children].filter((x) => !x.classList.contains('chev')).map((x) => x.textContent).join(' ')));
     }
     // The row's right-click menu; Takipte's title in its words' own language (its capitals).
@@ -785,19 +831,22 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const p = pages[name];
     if (!p) {
       const main = el('div', `ajanlar ${cls}`);
-      main.append(...makers.map((f) => f()));
+      main.append(...makers.map((f) => builtRows(f())));
       pages[name] = { main, keys };
       return main;
     }
     keys.forEach((k, i) => {
       if (k === p.keys[i]) { return; }
       // The rail's list drawn anew (a row's state, with fifty agents many times a minute) stays
-      // where it was scrolled to: a new list starts at its top.
+      // where it was scrolled to: a new list starts at its top. Its scroll is read only when the
+      // rail goes in anew: the read lays out the page first, and a list kept keeps its scroll
+      // (all its changes since its last frame, before this one's).
       const old = p.main.children[i];
       const was = old.classList.contains('inbox') ? old.querySelector('.list') : null;
-      const top = was ? was.scrollTop : 0;
       const fresh = makers[i]();
       if (was && railRows(old, fresh)) { return; }
+      builtRows(fresh);
+      const top = was ? was.scrollTop : 0;
       old.replaceWith(fresh);
       const list = top ? fresh.querySelector('.list') : null;
       if (list) { list.scrollTop = top; }
@@ -826,7 +875,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const free = [...list.children];
     const want = [...next.children].map((b) => {
       const at = free.findIndex((a) => a && same(a, b));
-      if (at < 0) { return b; }
+      if (at < 0) { return b.faBuild ? b.faBuild() : b; }
       const a = free[at];
       free[at] = null;
       return a;

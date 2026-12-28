@@ -255,8 +255,11 @@
     el.tabIndex = 0;
     el.setAttribute("data-faustian-sentinel", "");
     el.setAttribute("aria-hidden", "true");
-    // Set through the CSSOM: the island CSP has no 'unsafe-inline' for style attributes.
-    Object.assign(el.style, { position: "fixed", width: "1px", height: "1px", opacity: "0", outline: "none", pointerEvents: "none" });
+    // Set through the CSSOM: the island CSP has no 'unsafe-inline' for style attributes. At the
+    // window's top left: with no place of its own a fixed box stays where it would be after the
+    // page, a pixel under a page as tall as the window, and the page could be scrolled by that
+    // pixel (a 15 px scrollbar on macOS and Windows with classic scrollbars, the page narrower).
+    Object.assign(el.style, { position: "fixed", top: "0", left: "0", width: "1px", height: "1px", opacity: "0", outline: "none", pointerEvents: "none" });
     el.addEventListener("focus", onSentinel);
     return el;
   }

@@ -111,7 +111,8 @@ fn fake_agent() {
                     json!({"jsonrpc": "2.0", "id": id, "result": {"configOptions": modes(value)}}),
                 );
             }
-            // Takes "in" into the turn; anything else finds no turn to go into.
+            // Takes "in" into the turn, and answers it at once; anything else finds no turn to
+            // go into.
             Some("_session/steering") => {
                 let text = params["prompt"][0]["text"].as_str().unwrap_or("");
                 let idle = params["_meta"]["steering"]["idleBehavior"] == "promptRequired";
@@ -124,6 +125,10 @@ fn fake_agent() {
                     &mut out,
                     json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}}),
                 );
+                if outcome == "injected" {
+                    let sid = params["sessionId"].as_str().unwrap_or("");
+                    send(&mut out, chunk(sid, "agent_message_chunk", "took in"));
+                }
             }
             Some("session/cancel") => {
                 if let Some(pid) = waiting.take() {
@@ -453,12 +458,28 @@ async fn the_sessions_settings_are_kept_and_set() {
     agent.shutdown().await;
 }
 
+/// A message steered in says whether the agent took it, and so does an event by its tag, in the
+/// agent's order: before what the agent said after taking it.
 #[tokio::test]
 async fn a_message_steered_in_says_whether_the_agent_took_it() {
-    let (agent, _events, s) = start(PermissionPolicy::Reject).await;
+    let (agent, mut events, s) = start(PermissionPolicy::Reject).await;
     assert!(agent.can_steer());
-    assert!(agent.steer(&s, "in").await.unwrap());
-    assert!(!agent.steer(&s, "out").await.unwrap());
+    assert!(agent.steer(&s, "in", 7).await.unwrap());
+    assert!(!agent.steer(&s, "out", 8).await.unwrap());
+    let ev = drain(&mut events);
+    let said: Vec<String> = ev
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Steered {
+                session,
+                tag,
+                injected,
+            } if *session == s => Some(format!("steered {tag} {injected}")),
+            AgentEvent::Text { session, text } if *session == s => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["steered 7 true", "took in", "steered 8 false"]);
     agent.shutdown().await;
 }
 
