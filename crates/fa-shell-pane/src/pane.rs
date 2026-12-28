@@ -181,6 +181,10 @@ enum Waiting {
         dialog: bool,
     },
     Close(String),
+    /// A made project's notice (its id): where its files are, for its "Sil"'s question.
+    MadeDir(String),
+    /// A made project's "Sil" (its id).
+    MadeDelete(String),
     /// An answer given in Bekleyenler: its chat and its question's item.
     Decide {
         chat: String,
@@ -1974,6 +1978,33 @@ impl ShellPane {
                 }
                 self.state().into_iter().collect()
             }
+            // The notice's "Sil", asked in the page first: the hub deletes the project's own
+            // files (never its folder); one at a time each.
+            Ask::MadeDelete(project) => {
+                let Some(m) = self
+                    .shell
+                    .made
+                    .iter_mut()
+                    .find(|m| m["project"] == project.as_str())
+                else {
+                    return vec![];
+                };
+                if m["deleting"] == true {
+                    return vec![];
+                }
+                if let Some(o) = m.as_object_mut() {
+                    o.insert("deleting".into(), json!(true));
+                    o.remove("error");
+                }
+                let folders = self.project_folders();
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "project.delete",
+                    json!({ "project": project, "folders": folders }),
+                    Waiting::MadeDelete(project),
+                ));
+                out
+            }
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();
                 if !known.clone().any(|p| p["id"] == project.as_str()) {
@@ -2479,7 +2510,16 @@ impl ShellPane {
                 list.push(made);
                 let over = list.len().saturating_sub(state::MADE_MAX);
                 list.drain(..over);
+                let project = list.last().map_or(String::new(), |m| {
+                    m["project"].as_str().unwrap_or_default().to_string()
+                });
                 let mut out: Vec<Out> = self.state().into_iter().collect();
+                let folders = self.project_folders();
+                out.push(self.call(
+                    "project.snapshot",
+                    json!({ "project": project, "folders": folders }),
+                    Waiting::MadeDir(project),
+                ));
                 if self.shell.route == Route::Projects {
                     let folders = self.project_folders();
                     out.push(self.call(
@@ -2606,6 +2646,10 @@ impl ShellPane {
                 let made = self.waiting.iter().any(|(t, w)| {
                     *t == tag && matches!(w, Waiting::ItemAdd(_) | Waiting::ItemDelete(_))
                 });
+                let deleted = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::MadeDelete(_)));
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -2643,6 +2687,11 @@ impl ShellPane {
                     why
                 } else if let Some(why) = project_made
                     .then(|| state::project_create_refusal(&detail, &text))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = deleted
+                    .then(|| state::project_delete_refusal(&detail))
                     .flatten()
                 {
                     why
@@ -3126,6 +3175,62 @@ impl ShellPane {
                         // The hub's error with no code (v2's English words): said here too.
                         let why = state::project_create_refusal(&Value::Null, &e).unwrap_or(e);
                         self.shell.projects.create_note = Some(why);
+                        self.state().into_iter().collect()
+                    }
+                    // Where a made project's files are, for its "Sil"'s question (v2 says it);
+                    // without it the question says its folder.
+                    (Waiting::MadeDir(project), Ok(v)) => {
+                        let Some(dir) = v["dir"].as_str().filter(|d| !d.is_empty()) else {
+                            return vec![];
+                        };
+                        let Some(m) = self
+                            .shell
+                            .made
+                            .iter_mut()
+                            .find(|m| m["project"] == project.as_str())
+                        else {
+                            return vec![];
+                        };
+                        m["dir"] = json!(dir);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::MadeDir(_), Err(_)) => vec![],
+                    // Deleted: its notice goes, and the projects view shows it no more (the hub's
+                    // `projects.changed` comes too; the list read again has it no more).
+                    (Waiting::MadeDelete(project), Ok(_)) => {
+                        self.shell.made.retain(|m| m["project"] != project.as_str());
+                        let pj = &mut self.shell.projects;
+                        if pj.pick.as_deref() == Some(project.as_str()) {
+                            pj.pick = None;
+                            pj.snapshot = None;
+                            pj.note = None;
+                            pj.created = None;
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        if self.shell.route == Route::Projects {
+                            let folders = self.project_folders();
+                            out.push(self.call(
+                                "project.list",
+                                json!({ "folders": folders }),
+                                Waiting::Projects,
+                            ));
+                        }
+                        out
+                    }
+                    // Not deleted: why, in its notice; "Sil" may be pressed again.
+                    (Waiting::MadeDelete(project), Err(why)) => {
+                        let Some(m) = self
+                            .shell
+                            .made
+                            .iter_mut()
+                            .find(|m| m["project"] == project.as_str())
+                        else {
+                            return vec![];
+                        };
+                        if let Some(o) = m.as_object_mut() {
+                            o.remove("deleting");
+                            o.insert("error".into(), json!(why));
+                        }
                         self.state().into_iter().collect()
                     }
                     (Waiting::Projects, Ok(v)) => {

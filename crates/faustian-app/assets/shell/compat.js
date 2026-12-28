@@ -22,7 +22,7 @@
 // native island, so its place is sent to the host whenever it may have moved:
 // shell.pageMsg {page: "layout", msg: {slot: {x, y, w, h} | null, slots: [{x, y, w, h} | null,
 // …] | null}} (CSS px of this page; `slot` null when no chat is shown there or the new agent
-// dialog covers it, with chats in panes the one at work's; `slots`, chats in panes
+// dialog or a question (`.st-scrim`) covers it, with chats in panes the one at work's; `slots`, chats in panes
 // (`areaData.panes`): each one's place in their order, null for one not shown, null otherwise).
 //
 // Messages posted before sys.init arrived wait and go out in order.
@@ -85,6 +85,8 @@
   const slotNow = () => {
     if (!drawn || drawn.area !== "ajanlar" || !drawn.areaData || !drawn.areaData.chat) return null;
     if (document.body.classList.contains("na-open")) return null;
+    // v2's question (`FaustianStates.confirm`, rowmenu's rename): the chat would lie over it.
+    if (document.querySelector("body > .st-scrim")) return null;
     return placeOf(document.querySelector("#root .ajan.fa-panes .fa-focus > .slot") || document.querySelector("#root .ajan .slot"));
   };
   // Chats in panes: each one's place in their order (`data-pane`), null for one not shown; or none.
