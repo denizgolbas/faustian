@@ -13,7 +13,9 @@
 //!   `cancelled`).
 //! - A row only the owner loosens ([`registry::Row::agent_tightens_only`]: `git.pushNeedsApproval`,
 //!   `docker.destroyNeedsApproval`, "ajan için kapatılamaz") made looser is refused at once, with
-//!   no card: `limit_refused {key, reason: "agent_cannot_loosen"}`, nothing written.
+//!   no card: `limit_refused {key, reason: "agent_cannot_loosen"}`, nothing written; its chat
+//!   gets a line for the user, a notice `limit_refused_for_agent {key, class, old, wanted,
+//!   oldParts, wantedParts, reason: agent_cannot_loosen}`.
 //! - A protective (K) or security (G) limit made looser (or changed where no way is tighter)
 //!   waits for the owner: a card in the agent's own chat,
 //!   a permission item (`kind: "permission"`, `code: "set_limit"`, `args: {key, class, old, new,
@@ -72,6 +74,27 @@ fn cannot_loosen(key: &str) -> Notice {
         format!(
             "An agent cannot loosen {key}: only the user does, in Faustian's settings or its CLI. \
              It is as it was; you may only make it tighter."
+        ),
+    )
+}
+
+/// The line that refusal leaves in the agent's chat, for the user to see: the limit, its value
+/// and what the agent wanted (in the hub's words and in parts), and why.
+fn refused_line(row: &registry::Row, old: &[i64], wanted: &[i64]) -> Notice {
+    let (was, would) = (
+        crate::limits::shown(row.key, old),
+        crate::limits::shown(row.key, wanted),
+    );
+    Notice::new(
+        "limit_refused_for_agent",
+        json!({"key": row.key, "class": row.class.word(), "old": was, "wanted": would,
+            "oldParts": crate::limits::shown_parts(row.key, old),
+            "wantedParts": crate::limits::shown_parts(row.key, wanted),
+            "reason": "agent_cannot_loosen"}),
+        format!(
+            "This chat's agent wanted to change {} from {was} to {would}: refused, an agent \
+             cannot loosen it; only you do, in the settings or the CLI.",
+            row.key
         ),
     )
 }
@@ -155,6 +178,7 @@ impl Hub {
         }
         // "Not for an agent to turn off" (plan/18 §2): refused at once, the owner not asked.
         if row.agent_tightens_only {
+            self.with_chat(me, |e| e.chat.notice(&refused_line(row, &old, &new)));
             return Err(cannot_loosen(row.key));
         }
         let (rx, id) = {
