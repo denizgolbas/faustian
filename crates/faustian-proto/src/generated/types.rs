@@ -1037,6 +1037,7 @@ pub struct ChatMeta {
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
+    /// Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.

@@ -389,6 +389,20 @@ impl Chat {
         }
     }
 
+    /// Asleep and idle: `sleeping` in its row and its meta.
+    pub fn sleeping(&self) -> bool {
+        self.asleep && self.state == "idle"
+    }
+
+    /// Its agent stopped (the sleep rule, or closed): asleep until its next message, with a
+    /// delta so a page that shows it marks it.
+    pub fn fall_asleep(&mut self) {
+        if !self.asleep {
+            self.asleep = true;
+            self.meta_changed();
+        }
+    }
+
     /// A turn runs or waits on the user's answer.
     fn at_work(&self) -> bool {
         matches!(self.state.as_str(), "running" | "permission")
@@ -413,6 +427,10 @@ impl Chat {
         // Said only while on: the page marks the chat ("Otomatik onay").
         if self.auto_approve {
             m["autoApprove"] = json!(true);
+        }
+        // Said only while it sleeps, as in its row: the page marks the chat ("☾ Uyuyor").
+        if self.sleeping() {
+            m["sleeping"] = json!(true);
         }
         if self.queued_attachments.iter().any(|a| !a.is_empty()) {
             let counts: Vec<usize> = (0..self.queued.len())
@@ -617,7 +635,7 @@ impl Chat {
             "state": self.state,
             "waitingPermission": self.state == "permission",
             "autoApprove": self.auto_approve,
-            "sleeping": self.asleep && self.state == "idle",
+            "sleeping": self.sleeping(),
             "starred": self.starred,
             "important": self.important,
             "options": self.options,
@@ -1782,10 +1800,22 @@ mod tests {
             (&c.summary()["state"], &c.summary()["sleeping"]),
             (&json!("idle"), &json!(true))
         );
+        // Its meta says so too, for the page's mark ("☾ Uyuyor").
+        assert_eq!(c.meta()["sleeping"], true);
         c.set_state("starting");
         assert_eq!(c.summary()["sleeping"], false, "woken by a message");
+        let (_, woke) = c.ring.back().unwrap();
+        assert!(woke["meta"].get("sleeping").is_none(), "{woke:?}");
         c.set_state("idle");
         assert_eq!(c.summary()["sleeping"], false);
+        assert!(c.meta().get("sleeping").is_none());
+        // Its agent stops again (the sleep rule, or closed): a delta carries the mark, once.
+        c.fall_asleep();
+        let (seq, slept) = c.ring.back().unwrap().clone();
+        assert_eq!(slept["meta"]["sleeping"], true);
+        assert_eq!(c.summary()["sleeping"], true);
+        c.fall_asleep();
+        assert_eq!(c.ring.back().unwrap().0, seq, "no second delta");
     }
 
     #[test]

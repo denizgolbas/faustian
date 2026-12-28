@@ -376,6 +376,7 @@ export interface ChatMeta {
   /** Whether the agent takes a message into the running turn (chat.steer, ACP _meta.steering.supported); false while no agent runs. */
   canSteer?: boolean;
   autoApprove?: boolean;
+  /** Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it. */
   sleeping?: boolean;
   /** How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says. */
   usage?: {

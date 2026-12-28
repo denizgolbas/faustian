@@ -861,7 +861,8 @@
           "type": "boolean"
         },
         "sleeping": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it."
         },
         "usage": {
           "type": "object",

@@ -3747,7 +3747,7 @@ impl Hub {
         e.chat.commands.clear();
         e.chat.can_steer = false;
         e.chat.set_state("idle");
-        e.chat.asleep = true;
+        e.chat.fall_asleep();
         e.chat.closed = true;
         e.chat.keep();
         let key = e.chat.key.clone();
