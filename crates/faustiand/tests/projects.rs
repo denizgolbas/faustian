@@ -2943,12 +2943,13 @@ async fn files_changed_by_hand_are_read_as_v2_reads_them() {
 
 /// A planner's drafts as v2 takes them: accepted (todo, the next `rev`, no `draft` line),
 /// discarded with everything under them (files, logs, runtime entries), each logged once on the
-/// item; the draft's versions kept beside the runtime file, the same one not twice; and a
-/// planner's or reviewer's chat started with v2's first message and label, a done item going
-/// to toReview when its review starts.
+/// item; the draft's versions kept beside the runtime file, the same one not twice, and kept
+/// when the draft itself is discarded (v2 deletes no versions file); and a planner's or
+/// reviewer's chat started with v2's first message and label, a done item going to toReview
+/// when its review starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_is_accepted_discarded_and_kept_as_v2_does_it() {
-    answers_as_v2(&fixture().join("plan"), 21).await;
+    answers_as_v2(&fixture().join("plan"), 22).await;
     // Only the app takes a plan, for now: the CLI is refused each op, and nothing is written.
     let dir = scratch();
     let base = std::fs::canonicalize(dir.path()).unwrap();
