@@ -899,6 +899,13 @@ impl ChatPane {
                 })],
                 _ => vec![],
             },
+            // The composer's ↻: the agent reconnects its MCP servers (a message of Faustian's
+            // own that waits for a running turn).
+            "chat.mcpRefresh" => vec![Out::Hub(Call {
+                op: "chat.mcpRefresh",
+                args: json!({ "chat": self.chat }),
+                tag: None,
+            })],
             // "Yeniden başlat" on a failed chat: its agent starts again, the chat goes on.
             "chat.restart" => vec![Out::Hub(Call {
                 op: "chat.restart",

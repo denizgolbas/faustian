@@ -83,7 +83,8 @@
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
-//! `available_commands_update`: review and compact, with login and logout among them.
+//! `available_commands_update`: review and compact, with login and logout among them. One
+//! containing "mcp?" sends one with Claude Code's `mcp` (the composer's ↻ is drawn for it).
 //!
 //! Subagents: a prompt containing "run-subagent" runs one, as Claude's adapter reports it when
 //! asked to: the Task tool call (`toolu_task`), the subagent starting (`subagent_update`, session
@@ -529,6 +530,14 @@ fn main() {
                             {"name": "login", "description": "Sign in"},
                             {"name": "compact"},
                             {"name": "Logout", "description": "Sign out"}]}}}),
+                    );
+                }
+                if cue.contains("mcp?") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "available_commands_update", "availableCommands": [
+                            {"name": "mcp", "description": "Manage MCP servers"},
+                            {"name": "compact"}]}}}),
                     );
                 }
                 if cue.contains("run-subagent") {

@@ -6835,8 +6835,8 @@ fn a_chat_the_hub_says_is_at_work_closes_after_durdur_ve_kapat() {
 }
 
 /// The chat page's right click is the web view's own (the system's menu): nothing here draws the
-/// editor's menu v2's chat-clip.js asks for. Its composer has no "↻" (MCP servers again): the
-/// hub has no op for it.
+/// editor's menu v2's chat-clip.js asks for. Its composer has no "↻" (MCP servers again) for an
+/// agent that named no `/mcp` command (v2's `canRefreshMcp`).
 #[test]
 fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
     let s = Scratch::new();
@@ -6850,15 +6850,90 @@ fn the_chat_pages_right_click_is_the_systems_and_its_mcp_refresh_is_left_out() {
                 document.getElementById('log').dispatchEvent(e); return e.defaultPrevented;"}),
         )?;
         assert_eq!(taken, false, "the right click is left to the system");
-        // As v2 draws it for an agent with the /mcp command.
         let shown = r.call(
             "island.eval",
-            json!({"js": "const b = document.createElement('button'); b.className = 'ic'; \
-                b.dataset.act = 'mcpRefresh'; b.textContent = '↻'; \
-                document.getElementById('bar').append(b); \
-                const d = getComputedStyle(b).display; b.remove(); return d;"}),
+            json!({"js": "return !!document.querySelector('#bar [data-act=\"mcpRefresh\"]');"}),
         )?;
-        assert_eq!(shown, "none", "no ↻");
+        assert_eq!(shown, false, "no ↻");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// The composer's "↻" for an agent that names the `/mcp` command (v2's `canRefreshMcp`): it
+/// reconnects the agent's MCP servers (faustiand's `chat.mcpRefresh`: Claude Code's
+/// `/mcp reconnect all`). While a turn runs it waits in the queue, with no ↑ (a message of
+/// Faustian's own goes as its own turn); after the turn it goes, its line labelled
+/// "MCP Yenileme", and the agent answers it.
+#[test]
+fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "mcp?")?;
+        let button = "#bar [data-act=\"mcpRefresh\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": button, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no ↻ for an agent with /mcp: {e}"))?;
+        let shown = r.call(
+            "island.eval",
+            json!({"js": format!("const b = document.querySelector('{button}'); \
+                return [getComputedStyle(b).display, b.title];")}),
+        )?;
+        assert_ne!(shown[0], "none", "the ↻ shows: {shown}");
+        assert!(
+            shown[1].as_str().unwrap_or("").contains("MCP"),
+            "it says what it does: {shown}"
+        );
+
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        r.call("island.click", json!({"selector": button}))?;
+        let waits = r
+            .call(
+                "island.wait_for",
+                json!({"until": "const q = [...document.querySelectorAll('#queue .q')]; \
+                    return q.length === 1 && q[0].textContent.includes('/mcp reconnect all') \
+                      ? (q[0].querySelector('[data-act=\"steerQueued\"]') ? 'up' : 'no up') : null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("it does not wait for the turn: {e}"))?;
+        assert_eq!(waits["text"], "no up", "no ↑ on it: {waits}");
+        if let Ok(dir) = std::env::var("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("mcp-refresh-waits.png")}),
+            )?;
+        }
+        assert!(
+            !drawn(&r, "slow line 1")?.contains("echo: /mcp reconnect all"),
+            "not before the turn is over"
+        );
+
+        r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#go[data-act=\"cancel\"]'); \
+                if (!b) return 'ended'; b.click(); return 'stopped';"}),
+        )?;
+        drawn(&r, "echo: /mcp reconnect all")?;
+        let line = r
+            .call(
+                "island.wait_for",
+                json!({"until": "const u = [...document.querySelectorAll('#log .user')] \
+                    .filter((n) => n.querySelector('.box').textContent === '/mcp reconnect all'); \
+                    return u.length ? u.map((n) => (n.querySelector('time b') || {}).textContent) : null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("its line: {e}"))?;
+        assert_eq!(
+            line["text"], r#"["MCP Yenileme"]"#,
+            "once, labelled: {line}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
