@@ -16694,7 +16694,8 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 /// The window crossing 960 px while the rail's search has the keyboard (the grid around the rail
 /// laid out anew, as macOS 15's WebKit needs: `ajanlar.js` `regrid`): the search keeps it, its
 /// words and their selection (the rail drawn anew: `columns`), and the rail's list stays where it
-/// was scrolled to, narrowed and widened again.
+/// was scrolled to, the same chat at its top (the narrow rail's rows are lower), narrowed and
+/// widened again.
 #[test]
 fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_line() {
     const N: usize = 14;
@@ -16725,6 +16726,12 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             json!({"island": "shell", "selector": format!("#root .ajan .inbox .list .it:nth-child({N} of .it)"),
                 "timeout_ms": 60000}),
         )?;
+        // Every agent done with its answer: the list's order (by the last word) stays as it is.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .list:not(:has(.dot.run))",
+                "timeout_ms": 60000}),
+        )?;
         let was = r.call("window.place", json!({}))?;
         // The window at `w` px, the page's width read again until it is the new one, and the
         // rail drawn for it (its places named only when narrow).
@@ -16739,17 +16746,19 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             )
             .map(|_| ())
         };
-        // Narrow, the list scrolled half way, then the search given the keyboard: the rail is wide
+        // Narrow, the list scrolled to its seventh chat, then the search given the keyboard: the rail is wide
         // again with no list drawn anew (`fa-railwide`, the grid laid out anew alone).
         at(900.0)?;
         let set = shell(
             "const l = document.querySelector('#root .ajan .inbox .list'); \
              if (l.scrollHeight <= l.clientHeight + 40) return { short: [l.scrollHeight, l.clientHeight] }; \
-             l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 2); \
-             const top = l.scrollTop; \
+             const seventh = l.querySelectorAll(':scope > .it')[6]; \
+             l.scrollTop += seventh.getBoundingClientRect().top - l.getBoundingClientRect().top; \
+             const atTop = (l) => { const t = l.getBoundingClientRect().top + 4; const r = [...l.children].find((x) => x.getBoundingClientRect().bottom > t); return r ? (r.querySelector('.nm') || r).textContent : null; }; \
+             const top = l.scrollTop; const first = atTop(l); \
              const i = document.querySelector('#root .ajan .search input'); \
              i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); \
-             return { top, same: l === document.querySelector('#root .ajan .inbox .list'), \
+             return { top, first, same: l === document.querySelector('#root .ajan .inbox .list'), \
                wide: document.body.classList.contains('fa-railwide') };",
         )?;
         assert_eq!(
@@ -16757,12 +16766,16 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             (&json!(true), &json!(true)),
             "{set}"
         );
-        let top = set["top"]
+        set["top"]
             .as_f64()
             .ok_or(format!("the list does not scroll: {set}"))?;
+        // The chat at the list's top (the narrow rail's rows are lower than the wide rail's: the
+        // same row, not the same pixels).
+        let first = set["first"].clone();
         let now = "const l = document.querySelector('#root .ajan .inbox .list'); \
+            const atTop = (l) => { const t = l.getBoundingClientRect().top + 4; const r = [...l.children].find((x) => x.getBoundingClientRect().bottom > t); return r ? (r.querySelector('.nm') || r).textContent : null; }; \
             const a = document.activeElement; \
-            return { top: l ? l.scrollTop : null, search: !!(a && a.matches('#root .ajan .search input')), \
+            return { top: l ? l.scrollTop : null, first: l ? atTop(l) : null, search: !!(a && a.matches('#root .ajan .search input')), \
               words: a && a.value, sel: a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null, \
               rail: Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width) };";
         let check = |at_w: &str, words: &str| -> Result<(), String> {
@@ -16780,9 +16793,12 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
                 );
             }
             assert_eq!(
-                seen["top"].as_f64(),
-                Some(top),
-                "the list keeps its scroll {at_w}: {seen}"
+                seen["first"], first,
+                "the list keeps its scroll, the same chat at its top {at_w}: {seen}"
+            );
+            assert!(
+                seen["top"].as_f64() > Some(0.0),
+                "and it is not at its top {at_w}: {seen}"
             );
             assert_eq!(
                 seen["rail"], 240,
@@ -17352,6 +17368,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
                  window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
                  window.__kept.focus({{ preventScroll: true }}); \
+                 const lt = document.querySelector('#root .ajan .inbox .list'); \
+                 window.__keptY = window.__kept.getBoundingClientRect().top - lt.getBoundingClientRect().top; \
                  return true;",
                 chat = json!(chat),
                 name = json!(name)
@@ -17366,7 +17384,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             let st = shell(
                 "const l = document.querySelector('#root .ajan .inbox .list'); \
                  return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
-                   focused: document.activeElement === window.__kept };",
+                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, \
+                   keptY: l && window.__kept ? window.__kept.getBoundingClientRect().top - l.getBoundingClientRect().top : null };",
             )?;
             eprintln!("state {k}: {st}");
             let (Some(word), Some(row)) = (st["word"].as_f64(), st["row"].as_f64()) else {
@@ -17382,9 +17401,17 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
                 "rows built for one row's change: {st}"
             );
-            assert_eq!(
-                st["top"], end,
-                "the list stays where it was scrolled to: {st}"
+            // The rows in view stay where they were: the kept row (the list's last) where it was in
+            // the list, within a few pixels. A row above that changed its height moves them that
+            // much in WebKit, which keeps the pixel; WebView2's scroll anchoring keeps the rows and
+            // moves the pixel (3 px on Windows' CI).
+            let moved = st["keptY"]
+                .as_f64()
+                .zip(st["keptWas"].as_f64())
+                .map(|(y, was)| (y - was).abs());
+            assert!(
+                moved.is_some_and(|d| d <= 4.0) && st["top"].as_f64() > Some(0.0),
+                "the list stays where it was scrolled to (at its end, {end}): {st}"
             );
             assert_eq!(
                 st["kept"], true,
