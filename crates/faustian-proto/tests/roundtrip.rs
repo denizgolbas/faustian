@@ -1089,6 +1089,19 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
                     .contains("Each may be at most the limit chat.dropMax (50 MB)")),
         "the limit of a pasted file is said"
     );
+    // Sent without queue, a message joins a running turn the agent can take it into.
+    let joins = serde_json::json!({"chat": "hub:1", "text": "also this", "queue": false});
+    same::<ChatSendArgs>(&joins, "chat.send that joins the turn");
+    assert!(
+        op("chat.send")
+            .unwrap()
+            .args
+            .iter()
+            .any(|a| a.name == "queue"
+                && a.description.contains("joins a running turn")
+                && a.description.contains("canSteer")),
+        "what queue changes is said"
+    );
     let eleven: Vec<serde_json::Value> = (0..11)
         .map(|_| serde_json::json!({"path": "/w/a.txt"}))
         .collect();

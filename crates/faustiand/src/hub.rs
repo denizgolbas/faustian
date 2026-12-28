@@ -3633,24 +3633,7 @@ impl Hub {
         let me = self.arc();
         let conn = conn.clone();
         tokio::spawn(async move {
-            let steered =
-                tokio::time::timeout(start_limit(), agent.steer(&sid, &waiting.text)).await;
-            let taken = matches!(steered, Ok(Ok(true)));
-            if taken {
-                // In the turn now: its user item, after what the agent said so far.
-                me.with_chat(&key, |e| {
-                    e.chat.close_open();
-                    show_waiting(e, &waiting);
-                });
-            } else if me.is_current(&key, &agent) {
-                me.with_chat(&key, |e| {
-                    let at = index.min(e.session.queue.len());
-                    e.session.queue.insert(at, waiting);
-                    set_waiting(e);
-                });
-                // The turn may have ended while the agent was asked.
-                me.next_turn(&key);
-            }
+            let taken = me.steer_in(&key, &agent, &sid, index, waiting).await;
             let queued = me
                 .with_chat(&key, |e| e.chat.queued.clone())
                 .unwrap_or_default();
@@ -3660,6 +3643,36 @@ impl Hub {
                 Ok(json!({"chat": key, "outcome": outcome, "queued": queued})),
             );
         });
+    }
+
+    /// A waiting message into the running turn (`_session/steering`): taken, its user item
+    /// follows what the agent said so far; not (the agent would not, or the turn ended
+    /// meanwhile), it waits at `index` again as before, and goes when the turn is over.
+    async fn steer_in(
+        self: &Arc<Self>,
+        key: &str,
+        agent: &Arc<Agent>,
+        sid: &SessionId,
+        index: usize,
+        waiting: Waiting,
+    ) -> bool {
+        let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &waiting.text)).await;
+        let taken = matches!(steered, Ok(Ok(true)));
+        if taken {
+            self.with_chat(key, |e| {
+                e.chat.close_open();
+                show_waiting(e, &waiting);
+            });
+        } else if self.is_current(key, agent) {
+            self.with_chat(key, |e| {
+                let at = index.min(e.session.queue.len());
+                e.session.queue.insert(at, waiting);
+                set_waiting(e);
+            });
+            // The turn may have ended while the agent was asked.
+            self.next_turn(key);
+        }
+        taken
     }
 
     /// `chat.flag`: a mark set or cleared; the list says so at once.
@@ -4219,7 +4232,7 @@ impl Hub {
         let attachments =
             crate::attach::take(Path::new(&folder), args.get("attachments"), self.drop_max())
                 .map_err(attach_refused)?;
-        let key = {
+        let (key, joins) = {
             let mut chats = self.chats.lock().unwrap();
             let e = Self::chat_of(&mut chats, name)?;
             // A message to a closed chat opens it again.
@@ -4234,14 +4247,33 @@ impl Hub {
                     .queue
                     .iter()
                     .any(|w| w.is_again(text, &attachments));
+            let waiting = Waiting::new(text, false).with(attachments).labelled(label);
+            // The user's own message joins the running turn when its agent can take it in (v2's
+            // `send`), unless the caller asked it to wait (`queue`); one with attachments or a
+            // label is a turn of its own.
+            let running =
+                e.session.busy && matches!(e.chat.state.as_str(), "running" | "permission");
+            let join = args.get("queue").and_then(Value::as_bool) != Some(true)
+                && label.is_none()
+                && waiting.steerable()
+                && running;
+            let into = match (&e.session.agent, &e.session.session_id) {
+                (Some(a), Some(sid)) if join && a.can_steer() => Some((a.clone(), sid.clone())),
+                _ => None,
+            };
+            let joins = !again && into.is_some();
             if again {
-                crate::attach::drop_kept(Path::new(&folder), &attachments);
+                crate::attach::drop_kept(Path::new(&folder), &waiting.attachments);
+            } else if let Some((agent, sid)) = into {
+                // It waits nowhere while the agent is asked; not taken, it goes after the turn.
+                let (me, key, at) = (self.arc(), e.chat.key.clone(), e.session.queue.len());
+                tokio::spawn(async move {
+                    me.steer_in(&key, &agent, &sid, at, waiting).await;
+                });
             } else {
                 // Its user item once it goes ([`Hub::next_turn`]): taken back before, it leaves
                 // none.
-                e.session
-                    .queue
-                    .push_back(Waiting::new(text, false).with(attachments).labelled(label));
+                e.session.queue.push_back(waiting);
             }
             // A chat loaded from disk, closed or failed has no agent: one starts now, and takes
             // up the saved session when it can (a failed chat tries again so).
@@ -4252,11 +4284,12 @@ impl Hub {
             if back {
                 team_ops::starter_closed(&mut chats, &key, false);
             }
-            key
+            (key, joins)
         };
-        let queued = self
-            .with_chat(&key, |e| e.session.busy || e.session.session_id.is_none())
-            .unwrap_or(false);
+        let queued = !joins
+            && self
+                .with_chat(&key, |e| e.session.busy || e.session.session_id.is_none())
+                .unwrap_or(false);
         self.next_turn(&key);
         // What still waits, once the chat's state says why (starting, or a turn running): a
         // message sent at once never shows as waiting.

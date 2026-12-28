@@ -831,7 +831,7 @@ impl ChatPane {
                 let mut args = json!({
                     "chat": self.chat,
                     "text": text,
-                    // queue: wait for the running turn; steer: v2 sends it at once.
+                    // queue: wait for the running turn; steer: join it when the agent can take it in.
                     "queue": b["mode"] != "steer",
                 });
                 // With images, a refusal (a type or a size the hub will not take) brings the

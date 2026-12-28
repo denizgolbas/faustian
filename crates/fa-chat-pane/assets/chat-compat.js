@@ -5,7 +5,9 @@
 // (schema/island-bridge.json):
 //
 //   page → host                      bridge v1
-//   {type:"send", text}              chat.send {text, attachments: [], mode: "queue"}
+//   {type:"send", text}              chat.send {text, attachments: [], mode: "steer"}: the
+//                                    user's own message joins a running turn when the agent
+//                                    can take it in (v2's send), else it waits for the turn
 //   {type:"cancel"}                  chat.cancel {}
 //   {type:"continueTurn"}            chat.send {text: "Devam et", …}: an interrupted chat's
 //                                    "Devam et" asks the agent to go on, as the shell's does
@@ -339,7 +341,7 @@
       case "send": {
         // With the images added to the message box (above), ready by now.
         const A = window.faustianAttach;
-        B.send("chat.send", { text: String(m.text || ""), attachments: A ? A.take() : [], mode: "queue" });
+        B.send("chat.send", { text: String(m.text || ""), attachments: A ? A.take() : [], mode: "steer" });
         // v2 empties the box before it posts: what is saved is empty again.
         keepDraft();
         return;

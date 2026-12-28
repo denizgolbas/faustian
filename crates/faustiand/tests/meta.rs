@@ -382,8 +382,9 @@ async fn a_waiting_message_can_go_into_the_running_turn() {
         m["state"] == "running" && m["canSteer"] == true
     })
     .await;
+    // Asked to wait (`queue`): they wait, though the agent could take them in.
     for t in ["steer me", "decline this", "later"] {
-        c.call_raw("chat.send", json!({"chat": chat, "text": t}))
+        c.call_raw("chat.send", json!({"chat": chat, "text": t, "queue": true}))
             .await
             .unwrap();
     }
@@ -488,6 +489,84 @@ async fn a_waiting_message_can_go_into_the_running_turn() {
             })
         ),
         "{r:?}"
+    );
+    c.call_raw("chat.stop", json!({"chat": other}))
+        .await
+        .unwrap();
+    stop(c, &root).await;
+}
+
+/// The user's own message, sent while a turn runs, joins that turn when the agent can take it in
+/// (v2's `send`): it never waits, and the agent answers it in the same turn. One the agent does
+/// not take waits for the turn and goes after it; to an agent that cannot take one, it waits.
+#[tokio::test]
+async fn the_users_message_joins_the_running_turn() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work-can-steer");
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&plain).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let start = |folder: &std::path::Path| {
+        c.call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+    };
+    let chat = start(&folder).await.unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    meta_until(&c, &chat, |m| {
+        m["state"] == "running" && m["canSteer"] == true
+    })
+    .await;
+    let r = c
+        .call_raw("chat.send", json!({"chat": chat, "text": "join me"}))
+        .await
+        .unwrap();
+    assert_eq!(r["queued"], false, "{r}");
+    let page = page_until(&c, &chat, |p| {
+        texts(p).iter().any(|t| t.contains("steered: join me"))
+    })
+    .await;
+    assert_eq!(page["meta"]["state"], "running", "the same turn goes on");
+    assert_eq!(page["meta"]["queued"], json!([]));
+    assert_eq!(users(&page).iter().filter(|u| *u == "join me").count(), 1);
+
+    // Not taken in: it waits for the turn.
+    c.call_raw("chat.send", json!({"chat": chat, "text": "decline this"}))
+        .await
+        .unwrap();
+    meta_until(&c, &chat, |m| m["queued"] == json!(["decline this"])).await;
+
+    // An agent that cannot take one in: it waits.
+    let other = start(&plain).await.unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let m = meta_until(&c, &other, |m| m["state"] == "running").await;
+    assert_eq!(m["canSteer"], false, "{m}");
+    let r = c
+        .call_raw("chat.send", json!({"chat": other, "text": "waits"}))
+        .await
+        .unwrap();
+    assert_eq!(r["queued"], true, "{r}");
+    meta_until(&c, &other, |m| m["queued"] == json!(["waits"])).await;
+
+    // The turn stopped: what waited goes in its own; what joined is not sent again.
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p).contains(&"echo: decline this".to_string())
+    })
+    .await;
+    assert!(
+        !texts(&page).iter().any(|t| t == "echo: join me"),
+        "{:?}",
+        texts(&page)
     );
     c.call_raw("chat.stop", json!({"chat": other}))
         .await
