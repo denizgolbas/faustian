@@ -441,13 +441,17 @@
     ['effort', 'Efor', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['mode', 'Mod', ['default', 'acceptEdits', 'plan']],
     ['account', 'Hesap', null],
+    // Its reviewer's (`review.start`): the tool is the same.
+    ['reviewModel', 'İnceleme modeli', ['fable', 'opus', 'sonnet', 'haiku']],
+    ['reviewAccount', 'İnceleme hesabı', null],
   ];
+  const isAccount = (k) => k === 'account' || k === 'reviewAccount';
   /** One of the item's settings as its file writes it ('' when it writes none). */
   const settingOf = (it, k) => {
     const v = it.settings && typeof it.settings === 'object' ? it.settings[k] : undefined;
     return v === undefined || v === null ? '' : String(v);
   };
-  /** "Ajan ayarları": the five settings its agent starts with, "Varsayılan" where the item
+  /** "Ajan ayarları": the settings its agent and its reviewer start with, "Varsayılan" where the item
    * writes none; by its pencil or a click, each written (an empty one takes it out) and saved
    * with "Kaydet" (`itemSet`, only the ones changed). Refused, the editor stays open with the
    * hub's words, each next to its field. */
@@ -468,7 +472,7 @@
         const label = el('label', null, words);
         label.htmlFor = id;
         let input;
-        if (k === 'account') {
+        if (isAccount(k)) {
           input = el('select', 'fa-pj-acct');
           const now = editing.value[k];
           const opts = [['', 'Varsayılan'], ...accounts.map((a) => [a.id, `${a.label || a.id}${a.signedIn === false ? ' (oturum kapalı)' : ''}`])];
@@ -548,7 +552,7 @@
     const grid = el('dl', 'fa-pj-setgrid');
     for (const [k, words] of SETTINGS) {
       const v = settingOf(it, k);
-      const dd = el('dd', `fa-pj-set-${k}${v ? ' mono' : ' meta'}`, v ? (k === 'account' ? accountName(v) : v) : 'Varsayılan');
+      const dd = el('dd', `fa-pj-set-${k}${v ? ' mono' : ' meta'}`, v ? (isAccount(k) ? accountName(v) : v) : 'Varsayılan');
       grid.append(el('dt', 'meta', words), dd);
     }
     shown.append(grid);
@@ -1134,7 +1138,8 @@
 
   /** v2's question before a planner or a reviewer starts on `it`: which account ("Hangi hesap
    * planlasın?" / "Hangi hesap incelesin? (çalışandan başka biri)": the signed-in ones first,
-   * the item's worker's last for a reviewer) and, for a reviewer, whether it may accept or
+   * the item's worker's last for a reviewer, the item's own reviewAccount first when it writes
+   * one) and, for a reviewer, whether it may accept or
    * reopen ("Hayır" first, as v2's). "Başlat" sends it (`planStart` / `reviewStart`); "İptal"
    * or Esc starts nothing. */
   function helper(it, sh, pj, post) {
@@ -1148,14 +1153,20 @@
     const worker = h.review && it.runtime && typeof it.runtime.account === 'string' ? it.runtime.account : '';
     const rank = (a) => (out(a) ? 2 : 0) + (a.id === worker ? 1 : 0);
     const accounts = all.slice().sort((a, b) => rank(a) - rank(b));
-    if (!accounts.some((a) => a.id === h.account)) { h.account = accounts.length ? accounts[0].id : ''; }
+    // A reviewer on the item's own reviewAccount ("Ajan ayarları"), first: none is sent, the hub
+    // takes the item's (`review.start`).
+    const own = h.review ? settingOf(it, 'reviewAccount').trim() : '';
+    const ownName = own ? ((all.find((a) => a.id === own) || {}).label || own) : '';
+    // Until the user picks one, the item's own goes first whenever it writes one.
+    if (own && !h.picked) { h.account = ''; } else if (!(own && h.account === '') && !accounts.some((a) => a.id === h.account)) { h.account = accounts.length ? accounts[0].id : ''; }
     const id = 'fa-pj-helper-acct';
     const label = el('label', null, h.review ? 'Hangi hesap incelesin? (çalışandan başka biri)' : 'Hangi hesap planlasın?');
     label.htmlFor = id;
     box.append(label);
-    if (accounts.length) {
+    if (accounts.length || own) {
       const sel = el('select', 'fa-pj-acct');
       sel.id = id;
+      if (own) { const o = el('option', null, `Maddenin inceleme hesabı: ${ownName}`); o.value = ''; o.selected = h.account === ''; sel.append(o); }
       for (const a of accounts) {
         const said = [out(a) ? 'oturum kapalı' : '', a.id === worker ? 'çalışan' : ''].filter(Boolean).join(', ');
         const o = el('option', null, `${a.label || a.id}${said ? ` (${said})` : ''}`);
@@ -1164,7 +1175,7 @@
         sel.append(o);
       }
       sel.disabled = busy;
-      sel.addEventListener('change', () => { h.account = sel.value; });
+      sel.addEventListener('change', () => { h.account = sel.value; h.picked = true; });
       box.append(sel);
     } else {
       box.append(el('p', 'meta', 'Hesap yok: Hesaplar\'da bir hesap ekle.'));
@@ -1188,16 +1199,17 @@
       box.append(set);
     }
     const go = button('fa-pj-btn primary fa-pj-go', h.sent ? 'Başlatılıyor…' : 'Başlat', () => {
-      if (pj.writing || h.sent || !h.account) { return; }
+      if (pj.writing || h.sent || !(h.account || own)) { return; }
       h.sent = 'posted';
       h.answers = pj.startAnswers || 0;
-      const msg = { op: h.review ? 'reviewStart' : 'planStart', item: it.id, account: h.account };
+      const msg = { op: h.review ? 'reviewStart' : 'planStart', item: it.id };
+      if (h.account) { msg.account = h.account; }
       if (h.review) { msg.mayAccept = h.may; }
       post(msg);
       FS.redraw();
     });
     const no = button('fa-pj-btn fa-pj-no', 'İptal', () => { helping = null; FS.redraw(); });
-    go.disabled = busy || !h.account;
+    go.disabled = busy || !(h.account || own);
     no.disabled = !!h.sent;
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !h.sent) { e.preventDefault(); e.stopPropagation(); helping = null; FS.redraw(); }

@@ -2017,9 +2017,12 @@ impl ShellPane {
                 let mut args = json!({
                     "project": project,
                     "item": item,
-                    "account": account,
                     "folders": self.project_folders(),
                 });
+                // None for a reviewer: the item's own reviewAccount.
+                if !account.is_empty() {
+                    args["account"] = json!(account);
+                }
                 if review {
                     args["mayAccept"] = json!(may_accept);
                 }

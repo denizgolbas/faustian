@@ -5574,23 +5574,26 @@ fn the_projects_view_writes_an_items_title_description_and_criteria() {
 }
 
 /// The projects view's detail writes an item's agent settings ("Ajan ayarları", `itemSet`):
-/// only the five (`tool`, `model`, `effort`, `mode`, `account`), each text trimmed and cut where
-/// the hub cuts it, an empty one kept (it takes the setting out), go to `item.set` with the
-/// project's folders and the revision shown; then the project is read again. Refused for a
-/// setting that is not right: why in Turkish, and each one by its field (`note.fields`), the
-/// page says it next to the field; nothing to set: said so; the next answer says no field.
+/// only the seven (`tool`, `model`, `effort`, `mode`, `account`, `reviewModel`,
+/// `reviewAccount`), each text trimmed and cut where the hub cuts it, an empty one kept (it
+/// takes the setting out), go to `item.set` with the project's folders and the revision shown;
+/// then the project is read again. Refused for a setting that is not right: why in Turkish, and
+/// each one by its field (`note.fields`), the page says it next to the field; nothing to set:
+/// said so; the next answer says no field.
 #[test]
 fn the_projects_view_sets_an_items_agent_settings() {
     let a = |m: Value| ask(&area_msg(m));
     let long = "c".repeat(250);
     match a(json!({"op": "itemSet", "item": "k1", "rev": 4, "fields": {
-        "model": " opus ", "effort": "", "account": long, "title": "x", "mode": 3}}))
+        "model": " opus ", "effort": "", "account": long, "title": "x", "mode": 3,
+        "reviewModel": " haiku ", "reviewAccount": ""}}))
     {
         Ask::ItemSet { item, fields, rev } => {
             assert_eq!((item.as_str(), rev), ("k1", Some(4)));
             assert_eq!(
                 Value::Object(fields),
-                json!({"model": "opus", "effort": "", "account": "c".repeat(200)})
+                json!({"model": "opus", "effort": "", "account": "c".repeat(200),
+                    "reviewModel": "haiku", "reviewAccount": ""})
             );
         }
         other => panic!("{other:?}"),
@@ -7053,8 +7056,9 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts() {
 
 /// The detail's "Bir ajanla planla" / "Parçala" (`planStart`) and "Bir ajana incelet"
 /// (`reviewStart`) with the account picked: the hub's `plan.start` or `review.start` (a
-/// reviewer's `mayAccept` said either way); never with no account, for an item the project has
-/// not, nor while another write is under way. Started: its chat is shown and the project read
+/// reviewer's `mayAccept` said either way); a planner never with no account, a reviewer with
+/// none for the item's own `reviewAccount` (the hub's); never for an item the project has not,
+/// nor while another write is under way. Started: its chat is shown and the project read
 /// again; refused: why, by the item. Each answer is counted (`startAnswers`).
 #[test]
 fn the_projects_view_starts_an_items_planner_or_reviewer() {
@@ -7077,7 +7081,7 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
             may_accept: true
         }
     );
-    // A planner never decides; no account, nothing.
+    // A planner never decides; with no account, nothing; a reviewer, the item's own.
     assert_eq!(
         a(json!({"op": "planStart", "item": "r", "account": "w", "mayAccept": true})),
         Ask::HelperStart {
@@ -7090,7 +7094,12 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
     assert_eq!(a(json!({"op": "planStart", "item": "r"})), Ask::Nothing);
     assert_eq!(
         a(json!({"op": "reviewStart", "item": "r", "account": " "})),
-        Ask::Nothing
+        Ask::HelperStart {
+            item: "r".into(),
+            review: true,
+            account: String::new(),
+            may_accept: false
+        }
     );
 
     let mut p = showing();
@@ -7196,6 +7205,16 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
     assert_eq!(pj["note"], json!({"item": "k1", "text": text}));
     assert_eq!(pj["startAnswers"], 2);
     assert_eq!(pj["writing"], Value::Null);
+    // A reviewer on the item's own reviewAccount: no account goes.
+    let out = p.on_page(&area(json!({"op": "reviewStart", "item": "k1"})));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "review.start",
+            &json!({"project": "p2", "item": "k1", "mayAccept": false, "folders": ["/w"]})
+        )
+    );
 }
 
 /// A planner's draft versions on the projects view (v2's Planla): an item's versions read once
