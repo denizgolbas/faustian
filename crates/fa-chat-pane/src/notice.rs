@@ -904,6 +904,20 @@ pub fn words_at(
             "Faustian yeniden başladı; kart cevapsız kapandı. {} bu sohbete ulaşamadı.",
             s("fromName")?
         ),
+        // A HEIC picture the hub kept as it came, sent as a file (the agents read none): turned
+        // into a JPEG on macOS only, or `sips` could not read it. The system's words stay out.
+        "attachment_not_converted" => match s("reason")? {
+            "no_converter" => format!(
+                "\"{}\" bir HEIC resmi; ajanlar bunu okuyamıyor. Faustian HEIC'i yalnızca \
+                 macOS'ta JPEG'e çeviriyor, bu yüzden dosya olarak gidiyor.",
+                s("name")?
+            ),
+            _ => format!(
+                "\"{}\" bir HEIC resmi; ajanlar bunu okuyamıyor ve JPEG'e çevrilemedi, bu \
+                 yüzden dosya olarak gidiyor.",
+                s("name")?
+            ),
+        },
         // A balance card's free model (`chat.balanceFree`): on, and the message goes again; or
         // the agent did not take it. In v2's words (`balanceFreeOn`, `balanceFreeRefused`).
         "balance_free_on" => format!(
@@ -1693,6 +1707,46 @@ mod tests {
         assert_eq!(words_in(Lang::En, "started_by", &args), None);
         assert_eq!(
             words_in(Lang::Tr, "started_by", &json!({"chat": "hub:1"})),
+            None
+        );
+    }
+
+    #[test]
+    fn a_heic_picture_that_went_as_it_came_is_said_in_turkish() {
+        let say = |reason: &str| {
+            let args = json!({"name": "photo.HEIC", "reason": reason, "error": "sips could not read it (exit status: 13)"});
+            words_in(Lang::Tr, "attachment_not_converted", &args)
+        };
+        assert_eq!(
+            say("no_converter").as_deref(),
+            Some(
+                "\"photo.HEIC\" bir HEIC resmi; ajanlar bunu okuyamıyor. Faustian HEIC'i yalnızca \
+                 macOS'ta JPEG'e çeviriyor, bu yüzden dosya olarak gidiyor."
+            )
+        );
+        // The system's words are not said.
+        assert_eq!(
+            say("failed").as_deref(),
+            Some(
+                "\"photo.HEIC\" bir HEIC resmi; ajanlar bunu okuyamıyor ve JPEG'e çevrilemedi, bu \
+                 yüzden dosya olarak gidiyor."
+            )
+        );
+        // English is the hub's own line; a notice with no name keeps the hub's too.
+        assert_eq!(
+            words_in(
+                Lang::En,
+                "attachment_not_converted",
+                &json!({"name": "a", "reason": "failed"})
+            ),
+            None
+        );
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "attachment_not_converted",
+                &json!({"reason": "failed"})
+            ),
             None
         );
     }

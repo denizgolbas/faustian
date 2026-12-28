@@ -1261,6 +1261,20 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "{code}"
         );
     }
+    // A HEIC picture the hub copies: a JPEG on macOS, else kept as it came with a notice.
+    for name in ["chat.send", "agent.start"] {
+        let attachments = op(name)
+            .unwrap()
+            .args
+            .iter()
+            .find(|a| a.name == "attachments")
+            .unwrap();
+        assert!(
+            attachments.description.contains("HEIC")
+                && attachments.description.contains("attachment_not_converted"),
+            "{name}"
+        );
+    }
 
     // A handover with a summary; a way it does not know is refused.
     let summary = serde_json::json!({"chat": "hub:1", "account": "other", "way": "summary"});

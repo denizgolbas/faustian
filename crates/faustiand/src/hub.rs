@@ -2692,8 +2692,8 @@ impl Hub {
             .as_ref()
             .map_or_else(|| folder.to_string(), |m| m.folder.to_string_lossy().into());
         // What comes with the first message, copied into the chat's folder (v2's saveDropped).
-        let attachments = attachments
-            .keep(Path::new(&folder))
+        let (attachments, notes) = attachments
+            .keep_noting(Path::new(&folder))
             .map_err(attach_refused)?;
         let key = format!("hub:{n}");
         let nickname = nickname.map_or_else(|| format!("{} {n}", self.chat_word), str::to_string);
@@ -2716,6 +2716,10 @@ impl Hub {
                 }
             }
             queue.push_back(Waiting::new(p, true).with(attachments).labelled(label));
+        }
+        // A HEIC picture that went as it came ([`crate::attach::heic`]).
+        for n in &notes {
+            chat.notice(n);
         }
         chat.queued = queue.iter().map(|w| w.text.clone()).collect();
         chat.queued_attachments = queue.iter().map(|w| w.attachments.clone()).collect();
@@ -4482,8 +4486,10 @@ impl Hub {
             .chat
             .folder
             .clone();
-        let attachments =
-            crate::attach::take(Path::new(&folder), args.get("attachments"), self.drop_max())
+        // (A HEIC picture that went as it came is said in the chat once the message is in.)
+        let (attachments, mut notes) =
+            crate::attach::check(args.get("attachments"), self.drop_max())
+                .and_then(|a| a.keep_noting(Path::new(&folder)))
                 .map_err(attach_refused)?;
         let (key, joins) = {
             let mut chats = self.chats.lock().unwrap();
@@ -4517,6 +4523,7 @@ impl Hub {
             let joins = !again && into.is_some();
             if again {
                 crate::attach::drop_kept(Path::new(&folder), &waiting.attachments);
+                notes.clear();
             } else if let Some((agent, sid)) = into {
                 // It waits nowhere while the agent is asked; not taken, it goes after the turn.
                 let (me, key, at) = (self.arc(), e.chat.key.clone(), e.session.queue.len());
@@ -4547,6 +4554,10 @@ impl Hub {
         // What still waits, once the chat's state says why (starting, or a turn running): a
         // message sent at once never shows as waiting.
         self.with_chat(&key, |e| {
+            for n in &notes {
+                e.chat.close_open();
+                e.chat.notice(n);
+            }
             set_waiting(e);
         });
         Ok(json!({"chat": key, "status": "sent", "queued": queued}))
