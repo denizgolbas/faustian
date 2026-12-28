@@ -426,7 +426,8 @@ pub enum Route {
     /// its changes line by line, its test commands and the notes left on its lines.
     Review,
     /// Bekleyenler (design/'s `bekleyenler`, ⌘I), beside the rail: the permission questions the
-    /// open chats wait on, oldest first, each answered there as on its card in the chat.
+    /// open chats wait on and the questions work items' agents asked (`ITEM: ask`), oldest
+    /// first, each answered there (a permission as on its card in the chat).
     Pending,
 }
 
@@ -434,20 +435,38 @@ pub enum Route {
 /// only what the page cannot read from them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PendingView {
-    /// The questions (their item ids) whose answer is on its way: each one's row says so and
-    /// waits, until the hub's chats list no longer has it open.
+    /// The questions whose answer is on its way, by their row's key ([`pending_key`]): each
+    /// one's row says so and waits, a permission until the hub's chats list no longer has it
+    /// open, an item's question until `item.answer` answered.
     pub writing: Vec<String>,
-    /// The last refused answer: `{item, error}`.
+    /// The last refused answer: `{item, error}`, `item` the row's key.
     pub note: Option<Value>,
 }
 
-/// The permission questions the open chats wait on, as Bekleyenler lists them, oldest first:
-/// each one's chat (`chat`, `name`, `project`), the question (`item`, `title`, `detail`,
-/// `toolKind`, `askedAt`, `options`; a hub card's `code` too, its title and option names in the
-/// user's words), whether its answer is on its way (`writing`) and why the
-/// last answer to it was refused (`error`). A row whose question has no option to answer with
-/// is not listed.
-pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
+/// A Bekleyenler row's key: a permission question's `item`, an item's question
+/// `q:<project>:<item>` (pending.js's `keyOf`; an item's id may be a permission's).
+pub fn pending_key(project: &str, item: &str) -> String {
+    format!("q:{project}:{item}")
+}
+
+/// The most an answer to an item's question may be, in UTF-16 units as v2's page counts
+/// (`m.text.length <= 4000`): a longer one is not sent.
+pub const ITEM_ANSWER_MAX: usize = 4000;
+
+/// What waits on the user, as Bekleyenler lists it, oldest first (`askedAt`).
+///
+/// The permission questions the open chats wait on: each one's chat (`chat`, `name`,
+/// `project`), the question (`item`, `title`, `detail`, `toolKind`, `askedAt`, `options`; a hub
+/// card's `code` too, its title and option names in the user's words), whether its answer is on
+/// its way (`writing`) and why the last answer to it was refused (`error`). A row whose question
+/// has no option to answer with is not listed.
+///
+/// The questions work items' agents asked (`ITEM: ask`, the item's `runtime.question` in its
+/// project's `project.snapshot`, `projects`), as v2's `questions` has them: `kind: "question"`,
+/// the project (`project`, `projectTitle`), the item (`item`, `title`), the question (`text`,
+/// `askedAt`, none unless a number, as v2's `Number(q.at) || null`), the chat of the item's last worker (`chat` when it is open, else none; `name`),
+/// `writing` and `error`. An item that could not be read (`error`) is not listed.
+pub fn pending_of(rows: &[Value], view: &PendingView, projects: &[(String, Value)]) -> Vec<Value> {
     let mut list: Vec<Value> = rows
         .iter()
         .filter_map(|c| {
@@ -496,6 +515,47 @@ pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
             Some(row)
         })
         .collect();
+    let cut =
+        |v: &Value, n: usize| -> String { v.as_str().unwrap_or("").chars().take(n).collect() };
+    for (id, snap) in projects {
+        let project_title = cut(snap.get("title").unwrap_or(&json!(id)), 40);
+        for it in snap["items"].as_array().into_iter().flatten() {
+            let q = &it["runtime"]["question"];
+            let (Some(item), Some(text)) = (
+                it["id"].as_str(),
+                q["text"].as_str().filter(|t| !t.is_empty()),
+            ) else {
+                continue;
+            };
+            // v2: `if (… || it.error) continue`.
+            let e = &it["error"];
+            if !(e.is_null() || *e == false || *e == "" || *e == 0) {
+                continue;
+            }
+            let mut ran = it["runtime"]["chats"].as_array().into_iter().flatten();
+            let worker = ran.rfind(|c| c["role"] == "worker");
+            let open = worker
+                .and_then(|w| w["chat"].as_str())
+                .and_then(|k| rows.iter().find(|c| c["key"] == k));
+            let name = match open {
+                Some(c) => c["nickname"].clone(),
+                None => json!(cut(worker.map_or(&Value::Null, |w| &w["nickname"]), 40)),
+            };
+            let key = pending_key(id, item);
+            let error = view
+                .note
+                .as_ref()
+                .filter(|n| n["item"] == key.as_str())
+                .map_or(Value::Null, |n| n["error"].clone());
+            list.push(json!({
+                "kind": "question", "chat": open.map_or(Value::Null, |c| c["key"].clone()),
+                "name": name, "project": id, "projectTitle": project_title, "item": item,
+                "title": cut(&it["title"], 120), "text": text.chars().take(400).collect::<String>(),
+                "askedAt": q["at"].as_u64().map_or(Value::Null, Value::from),
+                "writing": view.writing.contains(&key), "error": error,
+            }));
+        }
+    }
     list.sort_by_key(|q| q["askedAt"].as_u64().unwrap_or(u64::MAX));
     list
 }
@@ -1154,10 +1214,11 @@ impl Shell {
                 // Bekleyenler's list while it is shown; its count beside it in the rail, on
                 // every page.
                 "pending": match self.route {
-                    Route::Pending => Value::Array(pending_of(&self.chats, &self.pending)),
+                    Route::Pending => Value::Array(pending_of(&self.chats, &self.pending,
+                        &self.review.projects)),
                     _ => Value::Null,
                 },
-                "pendingCount": pending_of(&self.chats, &self.pending).len(),
+                "pendingCount": pending_of(&self.chats, &self.pending, &self.review.projects).len(),
                 // The page lays the chats in panes out, each under its own head.
                 "panes": match (&self.route, &self.panes) {
                     (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused,
@@ -1918,6 +1979,13 @@ pub enum Ask {
         item: String,
         option: String,
     },
+    /// Answer the question a work item's agent asked (Bekleyenler's `pendingAnswer {project,
+    /// item, text}`; the hub's `item.answer`): the text trimmed, as v2's page sends it.
+    Answer {
+        project: String,
+        item: String,
+        text: String,
+    },
     /// The review, with this chat picked in its queue (`route: "review", chat?`).
     ReviewPick(Option<String>),
     /// The review's notes on a chat's lines, sent to its agent as one message (`reviewSend`).
@@ -2275,6 +2343,23 @@ pub fn ask(m: &Value) -> Ask {
                     match (text(&a["chat"]), text(&a["item"]), text(&a["option"])) {
                         (Some(chat), Some(item), Some(option)) => {
                             Ask::Decide { chat, item, option }
+                        }
+                        _ => Ask::Nothing,
+                    }
+                }
+                // An item's question answered in Bekleyenler, as v2's page sends it (`answer`):
+                // trimmed; none when empty or longer than [`ITEM_ANSWER_MAX`].
+                Some("pendingAnswer") => {
+                    match (text(&a["project"]), text(&a["item"]), a["text"].as_str()) {
+                        (Some(project), Some(item), Some(t))
+                            if !t.trim().is_empty()
+                                && t.encode_utf16().count() <= ITEM_ANSWER_MAX =>
+                        {
+                            Ask::Answer {
+                                project,
+                                item,
+                                text: t.trim().to_string(),
+                            }
                         }
                         _ => Ask::Nothing,
                     }

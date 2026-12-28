@@ -1141,7 +1141,11 @@ fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
         (&json!(2), &Value::Null)
     );
     let out = pane.on_page(&area(json!({"op": "route", "route": "pending"})));
-    assert!(calls(&out).is_empty(), "nothing to read: the rows have it");
+    assert_eq!(
+        calls(&out).iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["project.list"],
+        "the rows have the permissions; only the work items' questions are read"
+    );
     let s = state_of(&out);
     assert_eq!(s["areaData"]["route"], "pending");
     let list = s["areaData"]["pending"].as_array().unwrap().clone();
@@ -1220,6 +1224,176 @@ fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
         m["op"] = json!("pendingDecide");
         assert!(pane.on_page(&area(m)).is_empty(), "{bad}");
     }
+}
+
+/// A question a work item's agent asked (`ITEM: ask`, its `runtime.question`) is in Bekleyenler
+/// with the permissions, oldest first, read from the item's project as it opens; its answer
+/// (`pendingAnswer`, trimmed; none when empty or over 4000) is the hub's `item.answer`, once,
+/// and the row goes with its answer. Refused, the row says why and can be answered again.
+#[test]
+fn bekleyenler_lists_a_work_items_question_and_answers_it_with_item_answer() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let mut worker = summary();
+    worker["key"] = json!("hub:4");
+    worker["nickname"] = json!("Uşak 4");
+    worker["state"] = json!("idle");
+    pane.on_hub(HubIn::List(vec![
+        summary(),
+        worker,
+        asking("hub:5", "perm-1", 2_000),
+    ]));
+    let snapshot = |question: Value| {
+        json!({"id": "p1", "title": "Uygulama", "folder": "/w", "items": [
+            {"id": "ab12cd", "title": "Topla", "status": "running",
+                "runtime": {"question": question, "chats": [
+                    {"chat": "hub:9", "nickname": "Eski", "role": "worker", "started": 1},
+                    {"chat": "hub:2", "nickname": "Planlayan", "role": "planner", "started": 3},
+                    {"chat": "hub:4", "nickname": "Uşak 4", "role": "worker", "started": 2}]}},
+            {"id": "ef34gh", "title": "Çarp", "status": "running", "runtime": {"question":
+                {"text": "Hangisi?", "by": "x", "at": 3_000}, "chats": [
+                    {"chat": "hub:8", "nickname": "Kapalı sohbet", "role": "worker", "started": 1}]}},
+            {"id": "tt", "title": "Tarihli", "runtime": {"question":
+                {"text": "Ne zaman?", "at": "2026-12-25T09:00:00Z"}, "chats": []}},
+            {"id": "zz", "title": "Bozuk", "error": "no front matter",
+                "runtime": {"question": {"text": "Görünmez", "by": "x", "at": 1}, "chats": []}},
+        ]})
+    };
+    let asked = json!({"text": "Hangi dosyayı\nokusun?", "by": "hub:4", "at": 1_000});
+    let out = pane.on_page(&area(json!({"op": "route", "route": "pending"})));
+    let list = calls(&out)[0].clone();
+    assert_eq!(
+        (list.op, &list.args),
+        ("project.list", &json!({"folders": ["/w"]}))
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: list.tag.unwrap(),
+        result: Ok(json!([{"id": "p1", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].clone();
+    assert_eq!(snap.op, "project.snapshot");
+    let out = pane.on_hub(HubIn::Reply {
+        tag: snap.tag.unwrap(),
+        result: Ok(snapshot(asked.clone())),
+    });
+    let s = state_of(&out);
+    let list = s["areaData"]["pending"].as_array().unwrap().clone();
+    assert_eq!(
+        list.iter()
+            .map(|q| q["item"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["ab12cd", "perm-1", "ef34gh", "tt"],
+        "oldest first, both kinds (a time that is no number last); an item not read is not \
+         listed"
+    );
+    assert_eq!(list[3]["askedAt"], Value::Null, "v2: Number(q.at) || null");
+    assert_eq!(
+        list[0],
+        json!({"kind": "question", "chat": "hub:4", "name": "Uşak 4", "project": "p1",
+            "projectTitle": "Uygulama", "item": "ab12cd", "title": "Topla",
+            "text": "Hangi dosyayı\nokusun?", "askedAt": 1_000, "writing": false, "error": null})
+    );
+    assert!(list[1].get("kind").is_none(), "a permission has no kind");
+    // Its last worker's chat is not open: none, with the name the item has for it.
+    assert_eq!(
+        (&list[2]["chat"], &list[2]["name"]),
+        (&Value::Null, &json!("Kapalı sohbet"))
+    );
+    assert_eq!(s["areaData"]["pendingCount"], 4);
+
+    // Not an answer: empty, spaces, over 4000 (UTF-16, as v2's page counts), no item.
+    for bad in [
+        json!({"project": "p1", "item": "ab12cd", "text": ""}),
+        json!({"project": "p1", "item": "ab12cd", "text": "  \n "}),
+        json!({"project": "p1", "item": "ab12cd", "text": "x".repeat(4001)}),
+        json!({"project": "p1", "item": "ab12cd", "text": "😀".repeat(2001)}),
+        json!({"project": "p1", "text": "Evet"}),
+        json!({"item": "ab12cd", "text": "Evet"}),
+        json!({"project": "p1", "item": "ab12cd"}),
+    ] {
+        let mut m = bad.clone();
+        m["op"] = json!("pendingAnswer");
+        assert!(pane.on_page(&area(m)).is_empty(), "{bad}");
+    }
+
+    // Answered: item.answer, trimmed; the row waits, saying so; pressed again, nothing.
+    let answer = |text: &str| {
+        area(json!({"op": "pendingAnswer", "project": "p1", "item": "ab12cd", "text": text}))
+    };
+    let out = pane.on_page(&answer(&format!("  {}  ", "x".repeat(3996))));
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "item.answer"));
+    assert_eq!(c[0].args["answer"], "x".repeat(3996));
+    assert_eq!(state_of(&out)["areaData"]["pending"][0]["writing"], true);
+    assert!(pane.on_page(&answer("Evet")).is_empty(), "not sent twice");
+    // Refused: why, under the row; it can be answered again.
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Err("no such item".into()),
+    });
+    let q = state_of(&out)["areaData"]["pending"][0].clone();
+    assert_eq!(
+        (&q["item"], &q["writing"], &q["error"]),
+        (&json!("ab12cd"), &json!(false), &json!("no such item"))
+    );
+    // The project is read again either way.
+    let c = calls(&out);
+    assert_eq!(c[0].op, "project.snapshot");
+    pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(snapshot(asked.clone())),
+    });
+    let out = pane.on_page(&answer(" Evet "));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "item.answer",
+            &json!({"project": "p1", "item": "ab12cd", "answer": "Evet", "folders": ["/w"]})
+        )
+    );
+    assert_eq!(
+        state_of(&out)["areaData"]["pending"][0]["error"],
+        Value::Null
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"sent": {"chat": "hub:4", "resumed": "open"}})),
+    });
+    // The row goes at once; the project is read again.
+    assert_eq!(apps(&out), [&done("item.answer", "hub:4")]);
+    let s = state_of(&out);
+    let left: Vec<&str> = s["areaData"]["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["item"].as_str().unwrap())
+        .collect();
+    assert_eq!(left, ["perm-1", "ef34gh", "tt"]);
+    let again = calls(&out);
+    assert_eq!(
+        (again[0].op, &again[0].args),
+        (
+            "project.snapshot",
+            &json!({"project": "p1", "folders": ["/w"]})
+        )
+    );
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(snapshot(Value::Null)),
+    });
+    // The project changed, Bekleyenler shown: read again, a new question listed.
+    let out = pane.on_hub(HubIn::ProjectChanged("p1".into()));
+    let c = calls(&out);
+    assert_eq!(c[0].op, "project.snapshot");
+    let s = state_of(&pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(snapshot(
+            json!({"text": "Bir daha?", "by": "hub:4", "at": 5_000}),
+        )),
+    }));
+    let list = s["areaData"]["pending"].as_array().unwrap();
+    assert_eq!((list.len(), &list[2]["text"]), (4, &json!("Bir daha?")));
 }
 
 #[test]
