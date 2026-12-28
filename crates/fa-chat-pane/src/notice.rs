@@ -904,9 +904,78 @@ pub fn words_at(
             "Faustian yeniden başladı; kart cevapsız kapandı. {} bu sohbete ulaşamadı.",
             s("fromName")?
         ),
+        // A balance card's free model (`chat.balanceFree`): on, and the message goes again; or
+        // the agent did not take it. In v2's words (`balanceFreeOn`, `balanceFreeRefused`).
+        "balance_free_on" => format!(
+            "Ücretsiz model {} seçildi; son mesaj yeniden gönderiliyor.",
+            s("name")?
+        ),
+        "balance_free_refused" => "Ajan ücretsiz modele geçmedi; başka bir hesap seç.".to_string(),
         // `agent_note` is the adapter's own line; a code that came after this table.
         _ => return None,
     })
+}
+
+/// A balance card as the page draws it: with v2's line of what happened and the way on in the
+/// user's language (`text`, v2's `balanceFailed` and `balanceFailedHint`, or
+/// `balanceFailedNoFree` when the card has no free model), which faustiand's card does not carry
+/// (the agent's own words are its `reason`, under it). One with a `text` keeps it.
+pub fn balance_card(item: &Value) -> Value {
+    let mut out = item.clone();
+    if item["text"].as_str().is_some_and(|t| !t.is_empty()) {
+        return out;
+    }
+    let free = item["free"].is_object();
+    let text = match (language(), free) {
+        (Lang::Tr, true) => {
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Lang::Tr, false) => {
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model \
+             sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Lang::En, true) => {
+            "The account has no balance or credit left for this model. Continue on a free \
+             model, or hand the chat to another account."
+        }
+        (Lang::En, false) => {
+            "The account has no balance or credit left for this model. This agent offers no \
+             free model: hand the chat to another account."
+        }
+    };
+    out["text"] = Value::String(text.into());
+    out
+}
+
+/// Why `chat.balanceFree` did not put a balance card's free model on, by the hub's error `code`,
+/// in `lang` (said beside the message box; the card still asks): the card is gone (NOT_FOUND),
+/// answered already (CONFLICT), offers no free model (REFUSED), or its chat's agent is not
+/// running (FAILED). Any other, or none, says only that it could not.
+pub fn balance_free_failed(lang: Lang, code: Option<&str>) -> String {
+    let tr = lang == Lang::Tr;
+    match (code, tr) {
+        (Some("NOT_FOUND"), true) => "Bu bakiye kartı artık yok.",
+        (Some("NOT_FOUND"), false) => "This balance card is gone.",
+        (Some("CONFLICT"), true) => "Bu kart zaten cevaplandı.",
+        (Some("CONFLICT"), false) => "This card was answered already.",
+        (Some("REFUSED"), true) => {
+            "Bu ajan ücretsiz model sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        }
+        (Some("REFUSED"), false) => {
+            "This agent offers no free model: hand the chat to another account."
+        }
+        (Some("FAILED"), true) => {
+            "Ajan çalışmıyor, ücretsiz modele geçilemedi. Sohbet yeniden çalışınca tekrar dene."
+        }
+        (Some("FAILED"), false) => {
+            "The agent is not running, so the free model could not be put on. Try again once \
+             the chat runs."
+        }
+        (_, true) => "Ücretsiz modele geçilemedi.",
+        (_, false) => "The free model could not be put on.",
+    }
+    .to_string()
 }
 
 /// A `reach_ask` card's question in `lang`, by its `op`: `read`, `message`, `stop`, `flag`
@@ -1625,6 +1694,99 @@ mod tests {
         assert_eq!(
             words_in(Lang::Tr, "started_by", &json!({"chat": "hub:1"})),
             None
+        );
+    }
+
+    #[test]
+    fn a_balance_card_says_what_happened_and_the_way_on_in_v2s_words() {
+        crate::outcome::set_language(Lang::Tr);
+        let card = json!({"kind": "balance", "state": "ask", "reason": "402", "retry": "x"});
+        assert_eq!(
+            balance_card(&card)["text"],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Bu ajan ücretsiz model \
+             sunmuyor: sohbeti başka bir hesaba devredebilirsin."
+        );
+        let mut free = card.clone();
+        free["free"] = json!({"id": "model", "value": "zen-free", "name": "Zen (free)"});
+        let out = balance_card(&free);
+        assert_eq!(
+            out["text"],
+            "Hesabın bu model için bakiyesi ya da kredisi kalmadı. Ücretsiz bir modelle devam \
+             edebilir ya da sohbeti başka bir hesaba devredebilirsin."
+        );
+        assert_eq!(
+            (&out["reason"], &out["free"]),
+            (&free["reason"], &free["free"])
+        );
+        // One that says it already keeps it.
+        let mut said = card.clone();
+        said["text"] = json!("as it came");
+        assert_eq!(balance_card(&said)["text"], "as it came");
+    }
+
+    #[test]
+    fn a_balance_cards_free_model_is_said_in_turkish_and_why_it_could_not_be_put_on() {
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "balance_free_on",
+                &json!({"model": "zen-free", "name": "Zen (free)"})
+            )
+            .as_deref(),
+            Some("Ücretsiz model Zen (free) seçildi; son mesaj yeniden gönderiliyor.")
+        );
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "balance_free_refused",
+                &json!({"model": "zen-free"})
+            )
+            .as_deref(),
+            Some("Ajan ücretsiz modele geçmedi; başka bir hesap seç.")
+        );
+        // English is the hub's own line; a notice with no name keeps the hub's too.
+        assert_eq!(
+            words_in(Lang::En, "balance_free_on", &json!({"name": "Zen"})),
+            None
+        );
+        assert_eq!(
+            words_in(Lang::Tr, "balance_free_on", &json!({"model": "z"})),
+            None
+        );
+        // Each of chat.balanceFree's refusals by its code, never the hub's raw message.
+        for (code, tr, en) in [
+            (
+                "NOT_FOUND",
+                "Bu bakiye kartı artık yok.",
+                "This balance card is gone.",
+            ),
+            (
+                "CONFLICT",
+                "Bu kart zaten cevaplandı.",
+                "This card was answered already.",
+            ),
+            (
+                "REFUSED",
+                "Bu ajan ücretsiz model sunmuyor: sohbeti başka bir hesaba devredebilirsin.",
+                "This agent offers no free model: hand the chat to another account.",
+            ),
+            (
+                "FAILED",
+                "Ajan çalışmıyor, ücretsiz modele geçilemedi. Sohbet yeniden çalışınca tekrar dene.",
+                "The agent is not running, so the free model could not be put on. Try again once \
+                 the chat runs.",
+            ),
+        ] {
+            assert_eq!(balance_free_failed(Lang::Tr, Some(code)), tr, "{code}");
+            assert_eq!(balance_free_failed(Lang::En, Some(code)), en, "{code}");
+        }
+        assert_eq!(
+            balance_free_failed(Lang::Tr, None),
+            "Ücretsiz modele geçilemedi."
+        );
+        assert_eq!(
+            balance_free_failed(Lang::Tr, Some("TIMEOUT")),
+            "Ücretsiz modele geçilemedi."
         );
     }
 

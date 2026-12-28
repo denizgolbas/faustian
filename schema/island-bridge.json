@@ -94,6 +94,8 @@
     { "t": "chat.mcpRefresh", "dir": "p2h", "body": "Empty" },
     { "t": "chat.restart", "dir": "p2h", "body": "Empty" },
     { "t": "chat.handover", "dir": "p2h", "body": "ChatHandover" },
+    { "t": "chat.balanceFree", "dir": "p2h", "body": "ChatItemRef", "description": "A balance card's \"Ücretsiz modelle devam et\": the hub's chat.balanceFree for the card; refused, the page is told why in its words (chat.draft's note)." },
+    { "t": "chat.balanceOther", "dir": "p2h", "body": "ChatBalanceOther", "description": "The account picked from a balance card's \"Başka hesap seç\": the hub's chat.handover with it, which answers the card." },
     { "t": "chat.openHandedFrom", "dir": "p2h", "body": "Empty", "description": "A handed-over chat's note: show the chat it took the work over from." },
     { "t": "chat.openFrom", "dir": "p2h", "body": "ChatItemRef", "description": "A reach card's \"Sohbeti aç\": show the chat that asks to reach this one." },
     { "t": "chat.showSubagent", "dir": "p2h", "body": "ChatItemRef" },
@@ -468,6 +470,11 @@
     "ChatHandover": {
       "type": "object",
       "properties": { "account": { "type": "string", "maxLength": 128 } }
+    },
+    "ChatBalanceOther": {
+      "type": "object",
+      "required": ["item", "account"],
+      "properties": { "item": { "type": "string", "maxLength": 128 }, "account": { "type": "string", "maxLength": 128 } }
     },
     "ChatItemRef": {
       "type": "object",

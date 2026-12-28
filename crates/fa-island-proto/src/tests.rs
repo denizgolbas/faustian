@@ -339,6 +339,26 @@ fn the_catalogue_checks_what_the_session_lets_through() {
         now,
     );
     assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_OPEN_FROM));
+    // A balance card's buttons: the free model, the card it is on; another account, the card and
+    // the account picked (without one: refused).
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.balanceFree","b":{"item":"b1"}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_BALANCE_FREE));
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.balanceOther","b":{"item":"b1","account":"claude-2"}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_BALANCE_OTHER));
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.balanceOther","b":{"item":"b1"}}"#,
+        now,
+    );
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::BadBody));
     // Where the page is (chat.view): with what it opened; an id longer than an item's is refused.
     let view = |opened: &str| {
         format!(
