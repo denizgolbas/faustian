@@ -9087,19 +9087,28 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
         // Out of the chat's place (the chat lies over the page there): right of it where there
         // is room for it (240 px and a margin), else left of it, over the rail (a window as
         // small as a macos-15 runner's screen gives, 1024 wide).
-        let clear = r.call(
-            "island.eval",
-            json!({"island": "shell", "js": "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
-                const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
-                const right = innerWidth - s.right - 24 >= 240; \
-                return [right ? n.left >= s.right : n.right <= s.left, n.left >= 0 && n.right <= innerWidth, \
-                  n.width >= (right ? 240 : 200)];"}),
-        )?;
-        assert_eq!(
-            clear,
-            json!([true, true, true]),
-            "the notices over the chat"
-        );
+        const CLEAR: &str = "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
+            const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
+            const right = innerWidth - s.right - 24 >= 240; \
+            return [right ? n.left >= s.right : n.right <= s.left, n.left >= 0 && n.right <= innerWidth, \
+              n.width >= (right ? 240 : 200)];";
+        // Waited for: the notices fit themselves when the page's state or size changes (made.js
+        // `fit`), and on a slow page the chat's place may be laid out just after they were drawn
+        // (a macos-15 arm64 runner: read at once, they were still where the chat now is).
+        let clear = || -> Result<(), String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body > .fa-made",
+                    "until": format!("return JSON.stringify((() => {{ {CLEAR} }})()) === '[true,true,true]' || null;"),
+                    "timeout_ms": 20000}),
+            )
+            .map(drop)
+            .map_err(|e| {
+                let seen = r.call("island.eval", json!({"island": "shell", "js": CLEAR}));
+                format!("the notices over the chat: {seen:?}: {e}")
+            })
+        };
+        clear()?;
         if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
