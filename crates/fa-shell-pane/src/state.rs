@@ -708,8 +708,12 @@ pub struct Projects {
     /// The item whose status is being written (the detail's buttons wait).
     pub writing: Option<String>,
     /// Why the last status written was refused: `{item, text}` (the item changed meanwhile, or
-    /// the hub's words), until another is written or another project is shown.
+    /// the hub's words), until another is written or another project is shown. An item's
+    /// settings refused (`item.set`) say each one by its field too (`fields {model: …}`).
     pub note: Option<Value>,
+    /// The settings `item.set` refused, by field ([`item_set_fields_refused`]), until its
+    /// answer makes them [`Projects::note`]'s `fields`.
+    pub refused_fields: Option<Value>,
     /// The id of the item made last (`items.create`'s answer): the page picks it once the
     /// project read again has it.
     pub made: Option<String>,
@@ -2160,6 +2164,16 @@ pub enum Ask {
         fields: Map<String, Value>,
         rev: Option<u64>,
     },
+    /// The projects view's detail: the item's agent settings written ("Ajan ayarları",
+    /// `itemSet {item, fields, rev}`): the hub's `item.set` with those fields, each of
+    /// [`ITEM_SETTINGS`] given as text (trimmed, at most [`ITEM_SETTING_MAX`] characters; an
+    /// empty one takes it out: the agent starts on the default). `rev`: the revision the page
+    /// showed; another one is refused by the hub.
+    ItemSet {
+        item: String,
+        fields: Map<String, Value>,
+        rev: Option<u64>,
+    },
     /// The projects view's detail: "Sürdür" or "Sohbete git" (`itemContinue {item}`): the hub's
     /// `item.continue` gives the chat that worked on the item last, opened again when closed, or
     /// a new one taking its session up; that chat is shown.
@@ -2532,6 +2546,14 @@ pub fn ask(m: &Value) -> Ask {
                     },
                     _ => Ask::Nothing,
                 },
+                Some("itemSet") => match (text(&a["item"]), item_settings(&a["fields"])) {
+                    (Some(item), Some(fields)) => Ask::ItemSet {
+                        item,
+                        fields,
+                        rev: a["rev"].as_u64(),
+                    },
+                    _ => Ask::Nothing,
+                },
                 Some("itemContinue") => match text(&a["item"]) {
                     Some(item) => Ask::ItemContinue { item },
                     None => Ask::Nothing,
@@ -2885,51 +2907,10 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
         // The item's own settings (its front matter's tool, model, effort, mode, account): each
         // one not right, what it may be.
         "item_run_invalid" => {
-            let said: Vec<String> = args["errors"]
-                .as_array()?
-                .iter()
-                .map(|e| {
-                    let value = e["value"].as_str().unwrap_or("").trim();
-                    let allowed: Vec<&str> = e["allowed"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .collect();
-                    let name = match e["field"].as_str().unwrap_or("") {
-                        "tool" => "araç",
-                        "effort" => "efor",
-                        "mode" => "mod",
-                        "account" => "hesap",
-                        _ => "model",
-                    };
-                    match (e["field"].as_str(), value) {
-                        (_, "") => format!("{name} yazı olmalı"),
-                        (Some("tool"), v) => format!(
-                            "araç \"{v}\": maddenin ajanı şimdilik yalnız Claude Code ile çalışır"
-                        ),
-                        (Some("account"), v) if allowed.is_empty() => {
-                            format!("hesap \"{v}\" kullanılamaz")
-                        }
-                        (Some("account"), v) => format!(
-                            "hesap \"{v}\" kullanılamaz; olabilecekler: {}",
-                            allowed.join(", ")
-                        ),
-                        (Some("model"), v) => format!(
-                            "model \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
-                             adı (claude-opus-5-5 gibi)",
-                            allowed.join(", ")
-                        ),
-                        (_, v) => format!(
-                            "{name} \"{v}\" bu araçta yok; olabilecekler: {}",
-                            allowed.join(", ")
-                        ),
-                    }
-                })
+            let said: Vec<String> = run_errors_in(lang, args)?
+                .into_iter()
+                .map(|(_, words)| words)
                 .collect();
-            if said.is_empty() {
-                return None;
-            }
             format!(
                 "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: {}. Maddenin dosyasında \
                  düzelt ya da sil.",
@@ -2946,6 +2927,63 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
         }
         _ => return None,
     })
+}
+
+/// Each of an item's agent settings `item_run_invalid` names (its `args`' `errors`), in the
+/// page's words: the field, and what is wrong with it and what it may be. In English, the
+/// hub's own words for each. `None` when it names none.
+fn run_errors_in(lang: Lang, args: &Value) -> Option<Vec<(String, String)>> {
+    let said: Vec<(String, String)> = args["errors"]
+        .as_array()?
+        .iter()
+        .map(|e| {
+            let field = e["field"].as_str().unwrap_or("").to_string();
+            if lang == Lang::En {
+                let words = e["message"].as_str().unwrap_or("").trim().to_string();
+                return (field, words);
+            }
+            let words = {
+                let value = e["value"].as_str().unwrap_or("").trim();
+                let allowed: Vec<&str> = e["allowed"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                let name = match e["field"].as_str().unwrap_or("") {
+                    "tool" => "araç",
+                    "effort" => "efor",
+                    "mode" => "mod",
+                    "account" => "hesap",
+                    _ => "model",
+                };
+                match (e["field"].as_str(), value) {
+                    (_, "") => format!("{name} yazı olmalı"),
+                    (Some("tool"), v) => format!(
+                        "araç \"{v}\": maddenin ajanı şimdilik yalnız Claude Code ile çalışır"
+                    ),
+                    (Some("account"), v) if allowed.is_empty() => {
+                        format!("hesap \"{v}\" kullanılamaz")
+                    }
+                    (Some("account"), v) => format!(
+                        "hesap \"{v}\" kullanılamaz; olabilecekler: {}",
+                        allowed.join(", ")
+                    ),
+                    (Some("model"), v) => format!(
+                        "model \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
+                         adı (claude-opus-5-5 gibi)",
+                        allowed.join(", ")
+                    ),
+                    (_, v) => format!(
+                        "{name} \"{v}\" bu araçta yok; olabilecekler: {}",
+                        allowed.join(", ")
+                    ),
+                }
+            };
+            (field, words)
+        })
+        .collect();
+    (!said.is_empty()).then_some(said)
 }
 
 /// Why `items.create` or `item.delete` was refused, in the user's language: no title, no
@@ -3012,6 +3050,10 @@ pub const ITEM_CRITERIA_MAX: usize = 50;
 pub const ITEM_CRITERION_MAX: usize = 1000;
 /// The most flags of an item, as the hub keeps them.
 pub const ITEM_FLAGS_MAX: usize = 20;
+/// An item's agent settings the page writes (`item.set`'s): what its agent starts with.
+pub const ITEM_SETTINGS: [&str; 5] = ["tool", "model", "effort", "mode", "account"];
+/// The most characters of one of an item's agent settings, as the hub takes it.
+pub const ITEM_SETTING_MAX: usize = 200;
 /// The most characters of a project's title, as the hub keeps it.
 pub const PROJECT_TITLE_MAX: usize = 200;
 /// The most characters of the branch a project's items start from, as the hub keeps it.
@@ -3136,6 +3178,68 @@ fn item_fields(f: &Value) -> Option<Map<String, Value>> {
         out.insert("blockedBy".into(), json!(ids));
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// The settings of an item the page writes (`itemSet`'s `fields`), as `item.set` takes them:
+/// each of [`ITEM_SETTINGS`] given as text, trimmed and cut where the hub cuts it; an empty one
+/// takes it out. `None` when it holds none of them.
+fn item_settings(f: &Value) -> Option<Map<String, Value>> {
+    let mut out = Map::new();
+    for k in ITEM_SETTINGS {
+        if let Some(v) = f[k].as_str() {
+            let v: String = v.trim().chars().take(ITEM_SETTING_MAX).collect();
+            out.insert(k.into(), json!(v));
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Why `item.set` was refused, in the user's language: the settings not right, each with what
+/// it may be (as "Ajan başlat" says them), or nothing to set. `None` for the rest ([`refusal`]
+/// then, else the hub's words).
+pub fn item_set_refusal(detail: &Value) -> Option<String> {
+    item_set_refusal_in(language(), detail)
+}
+
+/// [`item_set_refusal`] in `lang`.
+pub fn item_set_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(match detail["code"].as_str()? {
+        "item_run_invalid" => {
+            let said: Vec<String> = run_errors_in(lang, &detail["args"])?
+                .into_iter()
+                .map(|(_, words)| words)
+                .collect();
+            format!("Ayarlar kaydedilmedi: {}.", said.join("; "))
+        }
+        "item_set_nothing" => "Değişen bir ayar yok.".to_string(),
+        _ => return None,
+    })
+}
+
+/// Each setting `item.set` refused (`item_run_invalid`), by field, in the user's language: the
+/// page says it next to the field. `None` for another refusal.
+pub fn item_set_fields_refused(detail: &Value) -> Option<Value> {
+    item_set_fields_refused_in(language(), detail)
+}
+
+/// [`item_set_fields_refused`] in `lang`.
+pub fn item_set_fields_refused_in(lang: Lang, detail: &Value) -> Option<Value> {
+    if detail["code"] != "item_run_invalid" {
+        return None;
+    }
+    let mut out = Map::new();
+    for (field, words) in run_errors_in(lang, &detail["args"])? {
+        match out.get_mut(&field) {
+            Some(Value::String(w)) => *w = format!("{w}; {words}"),
+            _ => {
+                out.insert(field, json!(words));
+            }
+        }
+    }
+    Some(Value::Object(out))
 }
 
 /// Why `item.edit` was refused, in the user's language: no title, or the item would wait for

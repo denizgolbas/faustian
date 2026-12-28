@@ -264,7 +264,9 @@ fn hide_ids(text: String, fresh: &[(String, String)]) -> String {
 }
 
 /// What v3 adds to v2's snapshot, on purpose: an unreadable item's `path`, `line`, `code` and
-/// `args` (a page says why in the user's language); each must be there, then is left out.
+/// `args` (a page says why in the user's language); each must be there, then is left out. And
+/// a readable item's `settings` (what its agent starts with, for the page to set): its file's
+/// `tool`, `model`, `effort`, `mode` and `account` lines, then left out.
 const V3_ADDS: [&str; 4] = ["path", "line", "code", "args"];
 
 /// v2 shows a project it has just made from the goal item it holds, not from its file: that copy
@@ -303,6 +305,14 @@ fn v3_adds_off(snapshot: &mut Value) {
             }
             for k in V3_ADDS {
                 m.remove(k);
+            }
+        } else if let Some(Value::Object(set)) = it.as_object_mut().unwrap().remove("settings") {
+            assert!(!set.is_empty(), "{set:?}");
+            for k in set.keys() {
+                assert!(
+                    ["tool", "model", "effort", "mode", "account"].contains(&k.as_str()),
+                    "{k}"
+                );
             }
         }
     }
@@ -1572,7 +1582,8 @@ async fn an_item_starts_its_agent_on_its_own_settings() {
 /// in the log); the same again writes nothing. One that is not right is refused naming it
 /// (`item_run_invalid`), with the item's others too (a model written by hand is checked when
 /// the effort is set), and so is no setting (`item_set_nothing`), a stale revision (CONFLICT)
-/// and any connection but the app's (`item_set_ui_only`): none of them writes anything.
+/// and any connection but the app's (`item_set_ui_only`): none of them writes anything. The
+/// project's snapshot shows an item's settings (`settings`, v3's) for the page to set them.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_settings_are_set_as_its_start_checks_them() {
     let dir = scratch();
@@ -1603,6 +1614,10 @@ async fn an_items_settings_are_set_as_its_start_checks_them() {
     let after_same = (read("m0n1p2"), log("m0n1p2"));
     let out = set(json!({"item": "m0n1p2", "effort": ""})).await.unwrap();
     let after_out = (read("m0n1p2"), log("m0n1p2"));
+    let shown = c
+        .call_raw("project.snapshot", json!({"project": "fixt01"}))
+        .await
+        .unwrap();
 
     // Refused: nothing written.
     let wrong = set(json!({"item": "m0n1p2", "model": "gpt-9", "account": "nobody"})).await;
@@ -1681,6 +1696,18 @@ async fn an_items_settings_are_set_as_its_start_checks_them() {
         last,
         json!({"by": "user", "kind": "settings", "effort": null})
     );
+    // The page's snapshot shows them (v3's `settings`), only on an item that writes some.
+    let item = |id: &str| {
+        shown["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(item("m0n1p2")["settings"], out["settings"]);
+    assert!(item("h7j8k9").get("settings").is_none(), "{shown}");
 
     let errors = |r: &Result<Value, LinkError>| -> Vec<Value> {
         match r {

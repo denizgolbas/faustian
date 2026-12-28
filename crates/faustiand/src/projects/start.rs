@@ -427,7 +427,7 @@ pub struct Run {
 }
 
 /// A front matter value as the contract reads it: text, or what is not text (refused).
-fn scalar(v: &Scalar) -> Value {
+pub(super) fn scalar(v: &Scalar) -> Value {
     match v {
         Scalar::Null => Value::Null,
         Scalar::Bool(b) => json!(b),
