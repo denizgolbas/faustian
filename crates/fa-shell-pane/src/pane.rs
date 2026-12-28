@@ -2047,7 +2047,7 @@ impl ShellPane {
                     json!({"project": project, "item": item, "folders": self.project_folders()});
                 vec![self.call("plan.versions", args, Waiting::PlanVersions(project, item))]
             }
-            Ask::PlanUndo { item, confirmed } => {
+            Ask::PlanUndo { item } => {
                 let pj = &self.shell.projects;
                 let (Some(project), Some(snap), None) =
                     (pj.pick.clone(), pj.snapshot.as_ref(), pj.writing.as_ref())
@@ -2059,10 +2059,6 @@ impl ShellPane {
                 else {
                     return vec![];
                 };
-                // Never an item that is no draft deleted unasked.
-                if !confirmed && crate::plans::kept_under_drafts(snap, &item) > 0 {
-                    return vec![];
-                }
                 let cur = crate::plans::draft_tree(snap, &item);
                 let Some((back, drop)) = crate::plans::undo(versions, &cur) else {
                     return vec![];

@@ -211,7 +211,8 @@ fn made_ids(list: &Value, out: &mut Vec<String>) {
 /// An item's file as the golden file has it: the first line of each of `keys` as `<key>: @NOW@`
 /// (v2's moment is another), and each id a batch made as the name it was given.
 fn golden_text(file: &Path, keys: &[&str], fresh: &[(String, String)]) -> String {
-    let text = std::fs::read_to_string(file).unwrap();
+    let text = std::fs::read_to_string(file)
+        .unwrap_or_else(|e| panic!("{} v2 has, v3 not: {e}", file.display()));
     let mut seen = Vec::new();
     let text: Vec<String> = text
         .split('\n')

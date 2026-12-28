@@ -349,7 +349,7 @@ fn edit(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
 /// default), never under itself. Its order key goes between its new neighbours'; when there is no
 /// room between them (keys written by hand), the siblings are numbered again (v2's `spread`), and
 /// each whose key changes is written too.
-fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
+pub(super) fn move_item(p: &Project, args: &Map<String, Value>) -> Result<Value, HubError> {
     let root = p.root_id();
     let it = p.item_of(args.get("item").and_then(Value::as_str))?;
     if it.id == root {

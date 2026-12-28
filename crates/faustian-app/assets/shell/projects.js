@@ -102,8 +102,6 @@
    * karşılaştır"); the versions asked of the pane, once per project and item; and the marks of
    * the drafts over the list (v2's YENİ, TAŞINDI, DEĞİŞTİ, "+N ÖLÇÜT"), by title in lower case. */
   let comparing = null;
-  /** The item whose "Geri al" asks first: it would delete items that are no drafts. */
-  let undoAsk = null;
   const versionsAsked = new Set();
   let rowMarks = {};
   const markWord = (m) => (m === 'new' ? 'YENİ' : m === 'moved' ? 'TAŞINDI' : m === 'changed' ? 'DEĞİŞTİ' : `${m} ÖLÇÜT`);
@@ -630,15 +628,13 @@
     } else if (pv.version) {
       head.append(el('span', 'fa-pj-ver', `${pv.version}. sürüm`));
     }
-    if (pv && pv.canUndo && !(mine && mine.ask) && undoAsk !== it.id) {
+    if (pv && pv.canUndo && !(mine && mine.ask)) {
       head.append(el('span', 'grow'));
       const undoing = pj.writing === it.id && !(mine && mine.sent);
-      // Not v2's: "Geri al" deletes the drafts with what is under them, so where an item that is
-      // no draft sits under one it asks first; only drafts go back unasked.
+      // As v2's, unasked: only drafts are deleted (an item that is no draft under one moves up).
       const undo = button('fa-pj-btn ghost fa-pj-undo', undoing ? 'Geri alınıyor…' : 'Geri al', () => {
         if (pj.writing) { return; }
-        if (keptUnderDrafts(sh, it.id)) { undoAsk = it.id; planning = null; FS.redraw(); return; }
-        post({ op: 'planUndo', item: it.id, confirmed: false });
+        post({ op: 'planUndo', item: it.id });
       });
       undo.title = 'Taslak bir önceki sürümüne döner';
       // Not while its drafts are being kept as a version.
@@ -649,32 +645,6 @@
       head.append(undo, cmp);
     }
     box.append(head);
-    if (undoAsk === it.id && !(pv && pv.canUndo)) { undoAsk = null; }
-    if (undoAsk === it.id) {
-      const n = keptUnderDrafts(sh, it.id);
-      const q = el('p', 'fa-pj-q', `Geri al, altındaki taslak olmayan ${n} işi de siler. Devam edilsin mi?`);
-      q.id = 'fa-pj-undo-q';
-      box.setAttribute('role', 'alertdialog');
-      box.setAttribute('aria-describedby', q.id);
-      const close = () => { undoAsk = null; FS.redraw(); };
-      const no = button('fa-pj-btn fa-pj-no', 'İptal', close);
-      const go = button('fa-pj-btn danger fa-pj-go', 'Geri al', () => {
-        if (pj.writing) { return; }
-        undoAsk = null;
-        post({ op: 'planUndo', item: it.id, confirmed: true });
-        FS.redraw();
-      });
-      go.disabled = busy;
-      box.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      });
-      const qa = el('div', 'row wrap fa-pj-askacts');
-      qa.append(no, go);
-      box.append(q, qa);
-      // "İptal" takes the keyboard (not the button that deletes).
-      setTimeout(() => { if (undoAsk === it.id && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); no.focus({ preventScroll: true }); } }, 0);
-      return box;
-    }
     if (pv && pv.canUndo && comparing === it.id && !(mine && mine.ask)) { box.append(changes(it, sh, pv)); }
     const note = pj.note && pj.note.item === it.id && !(mine && mine.sent) ? pj.note.text : '';
     if (note) { const t = el('p', 'fa-pj-note', note); t.setAttribute('role', 'alert'); box.append(t); }
@@ -717,23 +687,6 @@
     box.append(acts);
     return box;
   }
-  /** How many items under `id` that are no drafts sit under a draft under it (the hub's
-   * `plan.discard` deletes them with it). */
-  const keptUnderDrafts = (sh, id) => {
-    let n = 0;
-    for (const x of sh.byId.values()) {
-      if (x.draft || x.id === id) { continue; }
-      let draft = false;
-      for (let p = x.parent, hops = 0; p && hops < 64; hops++) {
-        if (p === id) { if (draft) { n++; } break; }
-        const up = sh.byId.get(p);
-        if (!up) { break; }
-        draft = draft || !!up.draft;
-        p = up.parent;
-      }
-    }
-    return n;
-  };
   /** What changed from the version before (v2's marks, the criteria taken out, and "Önceki
    * sürümde vardı" with what was taken out). */
   function changes(it, sh, pv) {
@@ -1413,7 +1366,7 @@
   const key = () => JSON.stringify([view, picked, asking, editing && [editing.item, editing.field, editing.sent],
     adding && [adding.parent, adding.where, adding.sent], deleting, moving && [moving.item, moving.sent],
     making && making.sent, planning && [planning.item, planning.ask, planning.sent],
-    helping && [helping.item, helping.where, helping.review, helping.sent], comparing, undoAsk]);
+    helping && [helping.item, helping.where, helping.review, helping.sent], comparing]);
 
   window.FaustianProjects = { screen, key };
 })();

@@ -314,7 +314,7 @@ fn not_found(what: &str, msg: impl Into<String>) -> HubError {
 
 /// Every `*.md` in `dir`, by id; a link, or what is not a plain file, is left out. With them,
 /// their texts in one number ([`Project::texts`]).
-fn read_items(dir: &Path) -> (Items, u64) {
+pub(super) fn read_items(dir: &Path) -> (Items, u64) {
     use std::hash::{Hash, Hasher};
     let mut items = Items::new();
     let mut texts = std::collections::BTreeMap::new();

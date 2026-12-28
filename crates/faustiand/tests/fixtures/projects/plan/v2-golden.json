@@ -896,18 +896,34 @@
     "args": {
       "item": "pa0001"
     },
+    "v3": {
+      "why": "kullanıcının işi taslakla silinmez: pk0003, not a draft, moves up out of the draft pd0001 to pa0001",
+      "before": [
+        {
+          "op": "item.move",
+          "args": {
+            "item": "pk0003",
+            "parent": "pa0001"
+          }
+        }
+      ]
+    },
     "data": {
       "items": 3
     },
+    "file": "pk0003",
+    "text": "---\nid: pk0003\nparent: pa0001\norder: \"y\"\ntitle: Kept under a draft\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-20T10:00:00Z\nupdated: @NOW@\nrev: 2\n---\n",
     "paths": [
       "home/.faustian/projects/plid01/runtime.json",
       "repo/.faustian/project/items/pa0001.log.jsonl",
-      "home/.faustian/projects/plid01/plans/pd0001.json"
+      "home/.faustian/projects/plid01/plans/pd0001.json",
+      "repo/.faustian/project/items/pk0003.log.jsonl"
     ],
     "saved": [
       "{\n  \"folder\": \"@ROOT@/repo\",\n  \"items\": {\n    \"pn0005\": {\n      \"machine\": \"local\",\n      \"account\": \"\",\n      \"worktree\": \"\",\n      \"base\": \"\",\n      \"chats\": [],\n      \"question\": null,\n      \"queued\": false,\n      \"auto\": false\n    }\n  }\n}",
       "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":3}\n",
-      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"x\",\"title\":\"Kept\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]"
+      "[{\"at\":\"@NOW@\",\"items\":[{\"key\":\"x\",\"title\":\"Kept\",\"description\":\"\",\"size\":\"\",\"criteria\":[],\"after\":[],\"children\":[]}]}]",
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"move\",\"from\":\"pd0001\",\"to\":\"pa0001\"}\n"
     ]
   },
   {
@@ -972,14 +988,14 @@
           "progress": {
             "complete": false,
             "done": 0,
-            "total": 1,
+            "total": 2,
             "bar": {
               "accepted": 0,
               "review": 0,
               "running": 0,
-              "todo": 1
+              "todo": 2
             },
-            "leaves": 1,
+            "leaves": 2,
             "needYou": 0,
             "toReview": 0
           },
@@ -1157,6 +1173,46 @@
           "runtime": null
         },
         {
+          "id": "pk0003",
+          "parent": "pa0001",
+          "order": "y",
+          "title": "Kept under a draft",
+          "status": "todo",
+          "flags": [],
+          "owner": "user",
+          "folder": "",
+          "branch": "",
+          "blockedBy": [],
+          "pr": "",
+          "size": "",
+          "createdBy": "user",
+          "draft": false,
+          "created": "2026-12-20T10:00:00Z",
+          "updated": "@NOW@",
+          "rev": 2,
+          "description": "",
+          "criteria": [],
+          "result": "",
+          "number": "1.2",
+          "progress": {
+            "complete": false,
+            "done": 0,
+            "total": 0,
+            "bar": {
+              "accepted": 0,
+              "review": 0,
+              "running": 0,
+              "todo": 1
+            },
+            "leaves": 1,
+            "needYou": 0,
+            "toReview": 0
+          },
+          "blocked": [],
+          "needsYou": false,
+          "runtime": null
+        },
+        {
           "id": "pl0000",
           "parent": null,
           "order": "n",
@@ -1186,9 +1242,9 @@
               "accepted": 0,
               "review": 1,
               "running": 0,
-              "todo": 3
+              "todo": 4
             },
-            "leaves": 4,
+            "leaves": 5,
             "needYou": 0,
             "toReview": 1
           },

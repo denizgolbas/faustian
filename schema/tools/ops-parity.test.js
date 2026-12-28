@@ -50,6 +50,7 @@ const V3_ADDS = {
 };
 // Ops whose meaning for a v2 caller v3 changed on purpose, each with why (a decision, not drift).
 const V3_CHANGES = {
+  'plan.discard': 'v3 decided (coordinator, 28 Dec): kullanıcının işi taslakla silinmez. An item that is not a draft but sits under a discarded draft moves up to the nearest parent that stays, where v2 deleted it with the draft.',
   'item.answer': 'v3 decided (coordinator, 28 Dec): an empty answer is refused and the question stays open, where v2 cleared it and sent nothing.',
   'chat.close': 'v3 decided (coordinator, 26 Dec): a closed chat leaves the open list and comes back with chat.resume, and closing one at work needs stop: true (the window asks the same), else NEEDS_CONFIRM.',
 };
