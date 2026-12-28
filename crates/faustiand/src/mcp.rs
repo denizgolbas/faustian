@@ -119,6 +119,7 @@ pub fn tools() -> Value {
         from_ops("project.create"),
         from_ops("items.create"),
         from_ops("items.update"),
+        from_ops("limits.list"),
     ])
 }
 
@@ -189,6 +190,7 @@ const TABLE_OPS: &[&str] = &[
     "permission.answer",
     "items.create",
     "items.update",
+    "limits.list",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -282,6 +284,15 @@ fn team_words(name: &str, words: &str) -> Value {
 /// sign-in command, `auth` or `setup` ([`crate::hub`]'s team tools), so its words do not name
 /// them.
 fn agents_words(op: &str) -> Option<&'static str> {
+    if op == "limits.list" {
+        return Some(
+            "The limits Faustian applies (its limit registry): each one's key, class (neutral; \
+             protective: spending, quotas, rate limits; security: approvals, file access), its \
+             parts with their unit, default, safe range (min, max) or choices, and the value that \
+             applies now, and whether the user set it; or only the one named (key). Only the user \
+             changes them, in Faustian's settings.",
+        );
+    }
     (op == "accounts.list").then_some(
         "The agent accounts set up in Faustian, with each one's group, plan and usage limits \
          (percent used, when the limit resets) where its tool reports them. Its label is its \
@@ -391,6 +402,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "answer_permission" => Some("team.permission"),
         "create_items" => Some("team.createItems"),
         "update_items" => Some("team.updateItems"),
+        "get_limits" => Some("team.limits"),
         _ => None,
     }
 }
@@ -678,6 +690,7 @@ mod tests {
     /// | list_accounts, list_projects, list_machines | accounts.list, projects.list, machines.list | read | yes |
     /// | create_project | project.create | projects, `agentGrant` items | yes (while `agentsIf` lets it) |
     /// | create_items, update_items | items.create, items.update | items | yes (as its item lets it) |
+    /// | get_limits | limits.list | read | yes (v3's own, plan/18: reading only) |
     /// | list_jobs, run_job, job_history, get_run, cancel_run | jobs.* , runs.* | jobs | yes |
     /// | create_job, update_job | jobs.create, jobs.update | jobsAdmin, `agents: false` | no |
     /// | the 8 browser tools | browser.* | browser | yes (while `agentsIf` lets it) |
@@ -700,6 +713,7 @@ mod tests {
             "create_project",
             "create_items",
             "update_items",
+            "get_limits",
             "list_machines",
             "list_jobs",
             "run_job",
@@ -880,6 +894,7 @@ mod tests {
                 "create_project",
                 "create_items",
                 "update_items",
+                "get_limits",
             ]
             .contains(&name)
             {
@@ -925,7 +940,8 @@ mod tests {
                 "set_chat_option",
                 "create_project",
                 "create_items",
-                "update_items"
+                "update_items",
+                "get_limits"
             ]
         );
         // A page is v2's, and the hub reads it within the same bounds.

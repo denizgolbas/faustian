@@ -205,7 +205,7 @@ async fn a_team_chat_sees_the_team_and_no_more_and_its_token_goes_nowhere() {
     let tools = said(&c, &mine, Some("team-tools"), "team-tools").await;
     assert!(
         tools.ends_with(
-            " [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_project,create_items,update_items]"
+            " [tools list_chats,read_chat,send_message,start_agent,wait_reply,stop,set_chat_flag,list_accounts,list_projects,set_chat_option,create_project,create_items,update_items,get_limits]"
         ),
         "{tools}"
     );

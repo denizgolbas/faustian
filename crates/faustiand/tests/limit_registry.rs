@@ -81,14 +81,20 @@ async fn every_limit_is_listed_with_its_value_and_a_value_set_shows_at_once() {
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 
+/// An agent reads the limits with its chat's token through MCP get_limits (plan/18), reading
+/// only: no tool of an agent's changes one.
 #[test]
 fn an_agent_cannot_list_the_limits_with_its_chats_token() {
     let op = faustian_proto::op("limits.list").unwrap();
-    assert!(!op.agents);
-    assert_eq!(
-        faustiand::mcp::agent_refusal(op).as_deref(),
-        Some(
-            "limits.list: agents cannot do this; only the user can (in the chat tab or on the phone)"
-        )
-    );
+    assert!(op.agents);
+    assert_eq!(op.tool, Some("get_limits"));
+    assert_eq!(faustiand::mcp::agent_refusal(op), None);
+    for o in faustian_proto::OPS
+        .iter()
+        .filter(|o| o.name.starts_with("limits."))
+    {
+        if o.name != "limits.list" {
+            assert!(o.tool.is_none(), "{} is a tool", o.name);
+        }
+    }
 }

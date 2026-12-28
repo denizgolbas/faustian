@@ -18,7 +18,7 @@ use std::time::Duration;
 const DESK: &str = "5d1e6f0a9c2b4e7d8a3f1c6b0e9d2a7f4c8b1e5d0a6f3c9b2e7d4a1f8c5b0e3d";
 const BLIND: &str = "a3c8e1f6b9d2a5c0e7f4b1d8a3c6e9f2b5d0a7c4e1f8b3d6a9c2e5f0b7d4a1c8";
 /// The tools a client with v2's default grants (read, message) lists.
-const READ_AND_MESSAGE: [&str; 9] = [
+const READ_AND_MESSAGE: [&str; 10] = [
     "list_chats",
     "read_chat",
     "send_message",
@@ -28,6 +28,7 @@ const READ_AND_MESSAGE: [&str; 9] = [
     "list_accounts",
     "list_projects",
     "set_chat_option",
+    "get_limits",
 ];
 const UNKNOWN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -850,7 +851,13 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
     .unwrap();
     assert_eq!(
         names(&r[0]),
-        ["list_chats", "read_chat", "list_accounts", "list_projects"]
+        [
+            "list_chats",
+            "read_chat",
+            "list_accounts",
+            "list_projects",
+            "get_limits"
+        ]
     );
     assert_ne!(r[1]["isError"], true, "{}", text(&r[1]));
     for (n, op) in [
@@ -1224,6 +1231,7 @@ async fn an_outside_client_answers_a_permission_question_as_its_grants_allow() {
             "read_chat",
             "list_accounts",
             "list_projects",
+            "get_limits",
             "answer_permission"
         ]
     );
@@ -1460,4 +1468,94 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
     ] {
         assert!(!said.contains(t), "a token in the hub's log");
     }
+}
+
+/// plan/18: an agent reads the limit registry with get_limits, with its chat's own token, and
+/// so does an outside client with the read grant: the rows `limits.list` gives the app, or the
+/// one named; one that is not there is said so. One without the read grant has no such tool.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_and_an_outside_client_read_the_limits_with_get_limits() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    v2_clients(&root);
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(),
+                "prompt": "hello", "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    page_until(&c, &chat, |p| p["meta"]["state"] == "idle").await;
+    let given: Value =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap()).unwrap();
+    let env_of = |name: &str| {
+        given[0]["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .and_then(|e| e["value"].as_str())
+            .unwrap()
+            .to_string()
+    };
+    let (token, address) = (
+        env_of("FAUSTIAN_TEAM_TOKEN"),
+        env_of("FAUSTIAN_TEAM_ADDRESS"),
+    );
+    let all = c.call_raw("limits.list", json!({})).await.unwrap();
+    let key = all["limits"][0]["key"].as_str().unwrap().to_string();
+
+    let calls = [
+        ("tools/list", json!({})),
+        ("get_limits", json!({})),
+        ("get_limits", json!({"key": key})),
+        ("get_limits", json!({"key": "nope.nothing"})),
+    ];
+    let (agent, desk, blind) = tokio::task::spawn_blocking({
+        let root = root.clone();
+        move || {
+            (
+                outside(
+                    &root,
+                    &[
+                        ("FAUSTIAN_TEAM_TOKEN", &token),
+                        ("FAUSTIAN_TEAM_ADDRESS", &address),
+                    ],
+                    &calls,
+                ),
+                outside(&root, &[("FAUSTIAN_MCP_TOKEN", DESK)], &calls),
+                outside(
+                    &root,
+                    &[("FAUSTIAN_MCP_TOKEN", BLIND)],
+                    &[("tools/list", json!({})), ("get_limits", json!({}))],
+                ),
+            )
+        }
+    })
+    .await
+    .unwrap();
+    for (who, r) in [("the agent", &agent), ("Desk", &desk)] {
+        assert!(names(&r[0]).contains(&"get_limits".to_string()), "{who}");
+        assert_eq!(r[1]["structuredContent"], all, "{who}: every limit");
+        let one = r[2]["structuredContent"]["limits"].as_array().unwrap();
+        assert_eq!(one.len(), 1, "{who}");
+        assert_eq!(one[0]["key"], json!(key), "{who}");
+        assert_eq!(r[3]["isError"], true, "{who}");
+        assert!(
+            text(&r[3]).starts_with("team_no_limit: There is no limit \"nope.nothing\""),
+            "{who}: {}",
+            text(&r[3])
+        );
+    }
+    assert!(!names(&blind[0]).contains(&"get_limits".to_string()));
+    assert_eq!(
+        text(&blind[1]),
+        "team_not_allowed: not allowed: limits.list needs the read grant"
+    );
+    c.call_raw("hub.stop", json!({})).await.unwrap();
 }
