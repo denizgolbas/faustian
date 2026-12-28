@@ -815,7 +815,7 @@ impl Hub {
             .ok()
             .and_then(|v| v["token"].as_str().map(str::to_string))
             .unwrap_or_default();
-        if caller(&self.chats.lock().unwrap(), &token).is_none() {
+        if self.who(&token).is_none() {
             let _ = write_line(&mut w, &json!({"error": error_of(&team_off())})).await;
             return;
         }
@@ -855,7 +855,10 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
-        let me = caller(&self.chats.lock().unwrap(), token).ok_or_else(team_off)?;
+        let me = match self.who(token).ok_or_else(team_off)? {
+            Caller::Chat(key) => key,
+            Caller::Client(c) => return self.client_call(&c, op, args),
+        };
         // The token still opens its chat (the HTTP endpoint asks so at each request it answers
         // itself, `mcp::still_open`); nothing else, nothing said.
         if op == "team.check" {
@@ -906,6 +909,91 @@ impl Hub {
                 self.ask_user(token, &me, op, args, &to)
             }
             r => r,
+        }
+    }
+}
+
+/// Who calls with a token: a chat's agent (the chat's key) or an MCP client outside Faustian
+/// ([`crate::mcp::clients`]). A chat's token wins, as in v2.
+enum Caller {
+    Chat(String),
+    Client(crate::mcp::clients::Client),
+}
+
+impl Hub {
+    fn who(&self, token: &str) -> Option<Caller> {
+        if let Some(key) = caller(&self.chats.lock().unwrap(), token) {
+            return Some(Caller::Chat(key));
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        self.clients.who(token, now).map(Caller::Client)
+    }
+
+    /// A team op called by an outside client `c`: its grants as v2's hub checked them, and no
+    /// reach rule (v2 had none for clients); only [`crate::mcp::clients::CLIENT_OPS`] for now.
+    fn client_call(
+        &self,
+        c: &crate::mcp::clients::Client,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Answer, Notice> {
+        match op {
+            "team.check" => return Ok(Answer::Now(json!({}))),
+            // What its `faustiand mcp` lists: the tools of its grants.
+            "team.whoami" => {
+                return Ok(Answer::Now(json!({"role": "client", "grants": c.grants})));
+            }
+            _ => {}
+        }
+        let Some(row) = crate::mcp::table_op(op) else {
+            return Err(Notice::new(
+                "team_unknown_op",
+                json!({"op": op}),
+                format!("The team has no op {op:?}."),
+            ));
+        };
+        if let Some(why) = c.refusal(row.name, row.grant) {
+            return Err(Notice::new(
+                "team_not_allowed",
+                json!({"op": row.name, "grant": row.grant}),
+                why,
+            ));
+        }
+        if !crate::mcp::clients::CLIENT_OPS.contains(&op) {
+            return Err(Notice::new(
+                "team_client_not_yet",
+                json!({"op": row.name}),
+                format!(
+                    "{}: not open to MCP clients outside Faustian in this version yet; agents in \
+                     Faustian's chats have it.",
+                    row.name
+                ),
+            ));
+        }
+        if let Some(why) = crate::mcp::bad_args(op, args) {
+            return Err(Notice::new("team_bad_args", json!({"op": op}), why));
+        }
+        let to = args.get("chat").and_then(Value::as_str).unwrap_or("");
+        (self.say)("team.call", json!({"op": op, "client": c.id, "to": to}));
+        let seen = self.seen();
+        let chats = self.chats.lock().unwrap();
+        match op {
+            "team.list" => {
+                // No chat of its own: no `you`, and every chat is one it may read (v2).
+                let mut all = list(&chats, "", &seen, args);
+                for row in all["chats"].as_array_mut().into_iter().flatten() {
+                    if let Some(o) = row.as_object_mut() {
+                        o.remove("you");
+                    }
+                }
+                Ok(Answer::Now(all))
+            }
+            _ => {
+                let name = args.get("chat").and_then(Value::as_str).unwrap_or("");
+                find(&chats, name).map(|e| Answer::Now(page(e, args)))
+            }
         }
     }
 }
