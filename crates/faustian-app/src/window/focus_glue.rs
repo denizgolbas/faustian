@@ -101,15 +101,9 @@ pub(super) struct FocusState {
     /// stop of the top bar (as a page's `:focus-visible`). The window starts on the title, and
     /// a ring there before any key was pressed is only noise.
     pub(super) keyed: bool,
-    /// Windows: a web view has the OS focus (given by the handover or taken by a click), so a
-    /// stop of the top bar takes it back first.
+    /// Windows: where the OS focus is and what move is owed (`fa_island_host::os_focus`).
     #[cfg(windows)]
-    os_in_island: bool,
-    /// Windows: the keyboard moved while the window was not the active one; the OS focus is
-    /// moved when it becomes it. (Moving it before would make the window the active one: a
-    /// hidden test window, too.)
-    #[cfg(windows)]
-    os_owed: bool,
+    os: fa_island_host::os_focus::OsFocus,
 }
 
 impl FocusState {
@@ -138,9 +132,7 @@ impl FocusState {
             reported,
             keyed: false,
             #[cfg(windows)]
-            os_in_island: false,
-            #[cfg(windows)]
-            os_owed: false,
+            os: Default::default(),
         }
     }
 
@@ -362,50 +354,51 @@ impl AppWindow {
         self.focus_apply(effects, window, cx);
     }
 
-    /// Windows: the OS focus to `island`'s web view, or (none) back to the window, while the
-    /// window is the active one; else owed until it becomes it ([`Self::os_focus_owed`]).
-    /// Typed keys go where the OS focus is, so a page the handover gives the keyboard must
-    /// have it; a page without it also fires no focus events (its sentinels).
+    /// Windows: the keyboard went to `island`'s page (none: to a stop): the OS focus follows
+    /// it while the window is the active one, else the move is owed (`OsFocus`). Typed keys go
+    /// where the OS focus is, so a page the handover gives the keyboard must have it; a page
+    /// without it also fires no focus events (its sentinels).
     #[cfg(windows)]
     fn os_focus(&mut self, island: Option<&str>, window: &Window) {
-        if !window.is_window_active() {
-            self.focus_state.os_owed = island.is_some() || self.focus_state.os_in_island;
-            return;
-        }
-        self.focus_state.os_owed = false;
-        match island {
-            Some(name) => {
-                if let Some(view) = self.focus_island(name) {
-                    view.focus();
-                    self.focus_state.os_in_island = true;
-                    report("os_focus", json!({"to": name}));
-                }
-            }
-            None => {
-                if std::mem::take(&mut self.focus_state.os_in_island) {
-                    // Every island's child window has the same parent: any of them gives the
-                    // GPUI window the keyboard back.
-                    if let Some(view) = self.focus_island(focus::SHELL) {
-                        let took = view.unfocus();
-                        report("os_focus", json!({"to": "window", "took": took}));
-                    }
-                }
-            }
-        }
+        let to = self
+            .focus_state
+            .os
+            .keyboard_to(island, window.is_window_active());
+        self.os_move(to);
     }
 
     /// Windows: the window became the active one; the OS focus the keyboard's owner was owed
     /// meanwhile is moved now.
     #[cfg(windows)]
-    pub(super) fn os_focus_owed(&mut self, window: &Window) {
-        if !self.focus_state.os_owed {
-            return;
-        }
-        let island = match self.focus_state.focus.owner() {
+    pub(super) fn os_focus_owed(&mut self) {
+        let owner = match self.focus_state.focus.owner() {
             Owner::Island { island, .. } => Some(island.clone()),
             Owner::Native(_) => None,
         };
-        self.os_focus(island.as_deref(), window);
+        let to = self.focus_state.os.activated(owner.as_deref());
+        self.os_move(to);
+    }
+
+    #[cfg(windows)]
+    fn os_move(&self, to: Option<fa_island_host::os_focus::Move>) {
+        use fa_island_host::os_focus::Move;
+        match to {
+            Some(Move::Island(name)) => {
+                if let Some(view) = self.focus_island(&name) {
+                    view.focus();
+                    report("os_focus", json!({"to": name}));
+                }
+            }
+            // Every island's child window has the same parent: any of them gives the GPUI
+            // window the keyboard back.
+            Some(Move::Window) => {
+                if let Some(view) = self.focus_island(focus::SHELL) {
+                    let took = view.unfocus();
+                    report("os_focus", json!({"to": "window", "took": took}));
+                }
+            }
+            None => {}
+        }
     }
 
     fn focus_apply(&mut self, effects: Vec<Effect>, window: &mut Window, cx: &mut Context<Self>) {
@@ -446,10 +439,7 @@ impl AppWindow {
                         report("focus_host", json!({"call": "root"}));
                     }
                     #[cfg(windows)]
-                    {
-                        self.focus_state.os_in_island = true;
-                        self.focus_state.os_owed = false;
-                    }
+                    self.focus_state.os.clicked_in_island();
                 }
                 Effect::Run {
                     action,

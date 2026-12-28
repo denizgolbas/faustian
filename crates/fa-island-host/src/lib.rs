@@ -97,6 +97,7 @@ mod child;
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod mac;
+pub mod os_focus;
 #[cfg(windows)]
 pub mod win;
 
