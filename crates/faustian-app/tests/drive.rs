@@ -16919,6 +16919,212 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
     r.end(steps, "quit");
 }
 
+/// A question a work item's agent asked (`ITEM: ask`, the item's `runtime.question`, as the hub
+/// writes it) is in Bekleyenler (⌘I) against the real hub: "Bir soru soruyor", the item's title
+/// and the question with its lines. Y answers it "Evet": the row goes, the hub's `item.answer`
+/// gives the answer to the item's chat under the item's title ("▣ …"), and its agent answers.
+/// A second question is answered in its box: "Gönder" stays off while the answer is empty or
+/// over 4000, and ⌘↵ sends it. The item's log has the two answers, no more. A picture goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`pending-question.png`).
+#[test]
+fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        item.replace("draft: true\n", "")
+            .replace("status: todo", "status: running"),
+    )
+    .unwrap();
+    let log = s.work().join(".faustian/project/items/h7j8k9.log.jsonl");
+    let answers = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains("\"kind\":\"answer\""))
+            .count()
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from);
+    let open = if cfg!(target_os = "macos") {
+        "cmd-i"
+    } else {
+        "ctrl-i"
+    };
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let chat = open_chat(&r)?;
+        send(&r, "first")?;
+        drawn(&r, "echo: first")?;
+        // The item's agent works in this chat and asked (as `item.start` and `ITEM: ask` write it).
+        let ask = |text: &str| {
+            let mut rt: Value =
+                serde_json::from_str(&std::fs::read_to_string(&runtime).unwrap()).unwrap();
+            rt["items"]["h7j8k9"] = json!({"machine": "local", "account": "", "worktree": "",
+                "base": "", "chats": [{"sessionId": "", "account": "", "nickname": "Eski ad",
+                "role": "worker", "started": 1, "ended": null, "chat": chat}],
+                "question": {"text": text, "by": chat, "at": 1_700_000_000_000u64},
+                "queued": false, "auto": false});
+            std::fs::write(&runtime, rt.to_string()).unwrap();
+        };
+        ask("Hangi dosyayı okusun?\nİkisi de olur mu?");
+
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let wait = |selector: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "text": text, "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{selector} with {text:?}: {e}"))
+        };
+        const ROW: &str = "#root .ajan.fa-wqpage .fa-wq-lb .fa-wq-it";
+        const CARD: &str = "#root .fa-wq .fa-wq-card";
+        let gone = || -> Result<(), String> {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let mut rows = Value::Null;
+            while std::time::Instant::now() < until {
+                rows = shell(&format!(
+                    "return [...document.querySelectorAll('{ROW} .sub')].map(s => s.textContent);"
+                ))?;
+                if rows == json!(["▣ Write the status"]) {
+                    return Ok(());
+                }
+                r.call(
+                    "island.wait_for",
+                    json!({"island": "shell", "selector": "#root .fa-wq", "timeout_ms": 20000}),
+                )?;
+            }
+            Err(format!("the rows left: {rows}"))
+        };
+        r.call("key", json!({"keys": open}))?;
+        wait(ROW, "Bir soru soruyor")?;
+        // Its chat is open: "Sohbeti aç" opens it.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .fa-wq [data-k=\"open\"]:not(:disabled)",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let seen = shell(
+                "return [...document.querySelectorAll('#root .fa-wq [data-k]')].map(b => [b.dataset.k, b.disabled, b.textContent]);",
+            );
+            format!("the chat's button: {e}; {seen:?}")
+        })?;
+        let seen = shell(&format!(
+            "const t = (s) => {{ const e = document.querySelector(s); return e ? e.textContent : null; }}; \
+             const b = (k) => {{ const e = document.querySelector(`{CARD} [data-k=\"${{k}}\"]`); return e ? [e.textContent, e.disabled] : null; }}; \
+             return {{ sub: t('{ROW} .sub'), what: t('{CARD} .fa-wq-what'), why: t('{CARD} .fa-wq-why'), \
+               q: t('{CARD} .fa-wq-q'), qp: document.querySelector('{CARD} .fa-wq-q').tagName, \
+               y: b('y'), n: b('n'), send: b('send'), box: document.querySelector('{CARD} textarea').placeholder, \
+               count: t('#root .ajan .fa-place[data-route=\"pending\"] .fa-count'), \
+               open: document.querySelector('#root .fa-wq [data-k=\"open\"]').disabled, \
+               who: t('#root .fa-wq-who h2') }};"
+        ))?;
+        assert_eq!(
+            seen,
+            json!({"sub": "Sohbet 1 · ▣ Read only: list, overview, item", "open": false,
+                "who": "Sohbet 1",
+                "what": "Bir soru soruyor", "why": "▣ Read only: list, overview, item",
+                "q": "Hangi dosyayı okusun?\nİkisi de olur mu?", "qp": "P",
+                "y": ["EvetY", false], "n": ["HayırN", false],
+                "send": [if cfg!(target_os = "macos") { "Gönder⌘↵" } else { "GönderCtrl↵" }, true],
+                "box": "Cevap yaz…", "count": "2"}),
+            "{seen}"
+        );
+        if let Some(l) = look.as_ref() {
+            std::fs::create_dir_all(l).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": l.join("pending-question.png"), "timeout_ms": 20000}),
+            )?;
+        }
+
+        // Y on the list: "Evet". The row goes; the item's chat gets it under the item's title.
+        let after = r.seq()?;
+        shell(
+            "const lb = document.querySelector('#root .fa-wq .fa-wq-lb'); lb.focus(); \
+             lb.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', bubbles: true, cancelable: true })); \
+             return true;",
+        )?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["chat"], &call["error"]),
+            (&json!("item.answer"), &json!(chat), &Value::Null),
+            "{call}"
+        );
+        // Its row went; the fixture's own question ("Which branch?", m0n1p2) is left.
+        gone()?;
+        go_to(&r, "chat")?;
+        drawn(&r, "echo: Evet")?;
+        drawn(&r, "▣ Read only: list, overview, item")?;
+        assert_eq!(answers(), 1);
+
+        // A second question, answered in its box: not empty, not over 4000; ⌘↵ sends it.
+        ask("Testi de yazsın mı?");
+        r.call("key", json!({"keys": open}))?;
+        // The picked one stays the fixture's; this one is picked from the list.
+        wait(ROW, "▣ Read only: list, overview, item")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#fa-wq-q_fixt01_h7j8k9"}),
+        )?;
+        wait(&format!("{CARD} .fa-wq-q"), "Testi de yazsın mı?")?;
+        let send_off = |value: &str| {
+            shell(&format!(
+                "const t = document.querySelector('{CARD} textarea'); t.value = {value}; \
+                 t.dispatchEvent(new Event('input', {{ bubbles: true }})); \
+                 return [document.querySelector('{CARD} [data-k=\"send\"]').disabled, \
+                   (document.querySelector('{CARD} .fa-wq-long') || {{}}).textContent || ''];"
+            ))
+        };
+        assert_eq!(send_off("'   '")?, json!([true, ""]), "empty");
+        assert_eq!(
+            send_off("'x'.repeat(4001)")?,
+            json!([true, "En çok 4000 karakter"]),
+            "too long"
+        );
+        // ⌘↵ with it too long sends nothing (the pane would not either).
+        shell(&format!(
+            "document.querySelector('{CARD} textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }})); return true;"
+        ))?;
+        assert_eq!(send_off("'  Evet, testiyle.  '")?, json!([false, ""]));
+        let after = r.seq()?;
+        shell(&format!(
+            "document.querySelector('{CARD} textarea').dispatchEvent(new KeyboardEvent('keydown', \
+               {{ key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }})); return true;"
+        ))?;
+        let call = r.event("chat_call", after)?;
+        assert_eq!(
+            (&call["method"], &call["error"]),
+            (&json!("item.answer"), &Value::Null),
+            "{call}"
+        );
+        // Its row went; the fixture's own question ("Which branch?", m0n1p2) is left.
+        gone()?;
+        go_to(&r, "chat")?;
+        drawn(&r, "echo: Evet, testiyle.")?;
+        assert_eq!(answers(), 2, "the two answers, no more");
+        let text = drawn(&r, "echo: Evet, testiyle.")?;
+        assert!(!text.contains("xxxx"), "the long one was not sent");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// F-PERM (UI-1.21): a permission question is in its chat as a card and in Bekleyenler (⌘I) at
 /// once, and answering it in either one closes the other. ⌘I opens Bekleyenler with the keyboard
 /// on its list, the question there in design/'s words ("Dosya yazmak istiyor") with its chat,
