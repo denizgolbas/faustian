@@ -245,6 +245,32 @@ async fn a_chat_wakes_as_it_slept_its_record_settings_and_automatic_approval_the
         "the history session/load replays is not added again"
     );
     assert_eq!(row(&c, &chat).await["autoApprove"], true);
+
+    // A mode that acts without asking, chosen by the user (confirming): in this hub it comes
+    // back after a sleep too.
+    c.call_raw(
+        "chat.option",
+        json!({"chat": chat, "option": "mode", "value": "bypassPermissions", "confirmed": "yes"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(round(&c).await[&chat], "slept");
+    c.call_raw("chat.send", json!({"chat": chat, "text": "options? again"}))
+        .await
+        .unwrap();
+    answered(&c, &chat, "options? again").await;
+    let p = page(&c, &chat).await;
+    let echo = p["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|i| i["kind"] == "agent")
+        .unwrap();
+    assert_eq!(
+        echo["text"],
+        "echo: options? again [mode=bypassPermissions model=opus]"
+    );
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 
@@ -321,8 +347,20 @@ async fn a_chat_opened_again_or_taken_up_by_a_new_hub_has_its_settings_but_no_au
     };
     assert_eq!(settings(&page(&c, &chat).await), chosen("plan"));
 
-    // A mode that acts without asking, chosen by the user; then the hub ends and starts again.
+    // A mode that acts without asking, chosen by the user (confirming): closed and opened
+    // again in this hub, it comes back.
     set(&c, "mode", "bypassPermissions").await;
+    c.call_raw("chat.close", json!({"chat": chat}))
+        .await
+        .unwrap();
+    c.call_raw("chat.resume", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        told(&c, &chat).await,
+        "echo: options? [mode=bypassPermissions model=opus]"
+    );
+    // The hub ends and starts again: not that mode (as automatic approval is off then).
     stop_hub(c, &root).await;
     let c = HubClient::connect(app()).await.unwrap();
     // Its model and effort again; not that mode: only the user, confirming, chooses one.
