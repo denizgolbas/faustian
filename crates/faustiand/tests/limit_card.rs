@@ -408,3 +408,64 @@ async fn an_agents_change_no_one_answers_in_time_is_refused_and_writes_nothing()
     assert_eq!(changed_lines(&c, &chat).await, Vec::<Value>::new());
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
+
+/// Plan/18 §2 "ajan için kapatılamaz": an agent that would turn off git.pushNeedsApproval or
+/// docker.destroyNeedsApproval is refused at once, with the reason, and the owner is not asked;
+/// turning it on again (tighter) it may.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_cannot_turn_off_what_only_the_owner_does_and_may_turn_it_on() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(ui(opts(&root, 60))).await.unwrap();
+    let agent = start(&c, &root, &dir.path().join("w")).await;
+    let chat = agent.chat.clone();
+    for key in ["git.pushNeedsApproval", "docker.destroyNeedsApproval"] {
+        let err = tokio::time::timeout(
+            Duration::from_secs(10),
+            agent_sets(&agent, json!({"key": key, "choice": "off"})),
+        )
+        .await
+        .expect("refused at once, no card")
+        .unwrap_err();
+        assert!(
+            err.contains(&format!("An agent cannot loosen {key}: only the user does")),
+            "{err}"
+        );
+        assert_eq!(value(&c, key).await, 1, "{key}: as it was");
+    }
+    assert!(
+        !c.call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+            .await
+            .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["code"] == "set_limit"),
+        "no card"
+    );
+    assert_eq!(lines(&c).await, Vec::<Value>::new());
+    assert_eq!(changed_lines(&c, &chat).await, Vec::<Value>::new());
+
+    // The owner turns it off; the agent turns it on again, at once.
+    c.call_raw(
+        "limits.set",
+        json!({"key": "git.pushNeedsApproval", "choice": "off"}),
+    )
+    .await
+    .unwrap();
+    let r = agent_sets(
+        &agent,
+        json!({"key": "git.pushNeedsApproval", "choice": "on"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["limit"]["parts"][0]["value"], 1, "{r}");
+    assert_eq!(
+        changed_lines(&c, &chat).await,
+        [
+            json!({"key": "git.pushNeedsApproval", "class": "security", "old": "off", "new": "on",
+            "oldParts": [{"unit": "off"}], "newParts": [{"unit": "on"}], "approval": "none"})
+        ]
+    );
+    let _ = c.call_raw("hub.stop", json!({})).await;
+}

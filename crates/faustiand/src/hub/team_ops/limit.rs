@@ -11,6 +11,9 @@
 //!   notice `limit_set_by_agent {key, class, old, new, oldParts, newParts, approval: none |
 //!   card}`; a refused one leaves its card as it was decided (`reject_once`, `expired`,
 //!   `cancelled`).
+//! - A row only the owner loosens ([`registry::Row::agent_tightens_only`]: `git.pushNeedsApproval`,
+//!   `docker.destroyNeedsApproval`, "ajan için kapatılamaz") made looser is refused at once, with
+//!   no card: `limit_refused {key, reason: "agent_cannot_loosen"}`, nothing written.
 //! - A protective (K) or security (G) limit made looser (or changed where no way is tighter)
 //!   waits for the owner: a card in the agent's own chat,
 //!   a permission item (`kind: "permission"`, `code: "set_limit"`, `args: {key, class, old, new,
@@ -59,6 +62,18 @@ fn notice(key: &str, e: HubError) -> Notice {
         "limit_refused"
     };
     Notice::new(code, json!({"key": key}), e.message)
+}
+
+/// A row an agent may only make tighter ([`registry::Row::agent_tightens_only`]), made looser.
+fn cannot_loosen(key: &str) -> Notice {
+    Notice::new(
+        "limit_refused",
+        json!({"key": key, "reason": "agent_cannot_loosen"}),
+        format!(
+            "An agent cannot loosen {key}: only the user does, in Faustian's settings or its CLI. \
+             It is as it was; you may only make it tighter."
+        ),
+    )
 }
 
 fn not_allowed(key: &str) -> Notice {
@@ -137,6 +152,10 @@ impl Hub {
         };
         if old == new || row.class == Class::Neutral || registry::tighter(row.key, &old, &new) {
             return self.agent_changes(me, row, args, "none").map(Answer::Now);
+        }
+        // "Not for an agent to turn off" (plan/18 §2): refused at once, the owner not asked.
+        if row.agent_tightens_only {
+            return Err(cannot_loosen(row.key));
         }
         let (rx, id) = {
             let mut chats = self.chats.lock().unwrap();
