@@ -2611,13 +2611,6 @@ impl Hub {
     /// answer is empty (v2 delivers none).
     fn tell_answered(self: &Arc<Self>, args: &Map<String, Value>, answer: Value) -> Value {
         let text = crate::projects::edit::text(args.get("answer"), 10000);
-        if text.is_empty() {
-            let mut answer = answer;
-            if let Some(o) = answer.as_object_mut() {
-                o.insert("sent".into(), Value::Null);
-            }
-            return answer;
-        }
         self.tell_worker(args, &text, |last| format!("▣ {}", last.title), answer)
     }
 

@@ -1001,7 +1001,7 @@
           "answer"
         ]
       },
-      "description": "Answer the question an item's agent asked; the answer goes to its chat.",
+      "description": "Answer the question an item's agent asked; the answer goes to its chat. Only the user answers (an agent has no way to), and an empty answer is refused: the question stays open.",
       "args": {
         "type": "object",
         "properties": {
