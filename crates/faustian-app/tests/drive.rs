@@ -140,17 +140,27 @@ impl Run {
     /// A driver call; one to a chat's page (named, or the one in front) or a pane's once the
     /// window draws it ([`shown`]): the driver answers a call to one not drawn at once
     /// ("hidden"), and the window draws a chat just started, or shown again after another
-    /// place of the rail, a moment later. [`Run::raw`] asks at once.
+    /// place of the rail, a moment later. Answered "hidden" all the same (the shell's next
+    /// layout took its place away for a moment, seen on Windows' CI right after a chat
+    /// started), it is asked again once the island is drawn: the driver ran nothing then.
+    /// [`Run::raw`] asks at once.
     fn call(&self, m: &str, p: Value) -> Result<Value, String> {
         let page = matches!(
             m,
             "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
         );
         let island = p["island"].as_str().unwrap_or("chat");
-        if page && (island == "chat" || island.starts_with("side")) {
-            shown(self, island)?;
+        if !(page && (island == "chat" || island.starts_with("side"))) {
+            return self.raw(m, p);
         }
-        self.raw(m, p)
+        let island = island.to_string();
+        loop {
+            shown(self, &island)?;
+            match self.c.call(m, p.clone(), CALL) {
+                Err(Fail { code, .. }) if code == "hidden" => {}
+                done => return done.map_err(|Fail { code, msg }| format!("{m}: {code}: {msg}")),
+            }
+        }
     }
 
     /// A driver call as it is.
@@ -330,14 +340,15 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
 
 /// Once the island `island` is drawn: the driver answers a call to one that is not at once
 /// ("hidden"), and the window draws it a moment later (a chat just started, with the shell's
-/// next layout; a pane put in its place). An error when it stays hidden.
+/// next layout; a pane put in its place). An error when it stays hidden for 20 s.
 fn shown(r: &Run, island: &str) -> Result<(), String> {
-    for _ in 0..2000 {
+    let until = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < until {
         if r.raw("island.hidden", json!({"island": island}))? != true {
             return Ok(());
         }
     }
-    Err(format!("the {island} island stays hidden"))
+    Err(format!("the {island} island stays hidden (20 s)"))
 }
 
 /// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has

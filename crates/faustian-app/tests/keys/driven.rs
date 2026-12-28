@@ -33,31 +33,44 @@ impl Driven<'_> {
             "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
         );
         let name = p["island"].as_str().unwrap_or("chat");
-        if page && (name == "chat" || name.starts_with("side")) {
-            self.shown(name)?;
+        if !(page && (name == "chat" || name.starts_with("side"))) {
+            return self.raw(m, p);
         }
-        self.raw(m, p)
+        // Answered "hidden" all the same (the shell's next layout took its place away for a
+        // moment), it is asked again once the island is drawn: the driver ran nothing then.
+        let name = name.to_string();
+        loop {
+            self.shown(&name)?;
+            match self.c.call(m, p.clone(), CALL) {
+                Err(f) if f.code == "hidden" => {}
+                done => return done.map_err(|f| self.said(m, &p, &f)),
+            }
+        }
     }
 
     /// A driver call as it is.
     pub fn raw(&self, m: &str, p: Value) -> Result<Value, String> {
-        let island = p["island"].clone();
-        self.c.call(m, p, CALL).map_err(|f| {
-            // A click or typing that waited for its element to come into view and timed out:
-            // where the element was, and the page's size, when it was last seen out of view.
-            let unseen = if matches!(m, "island.click" | "island.type") {
-                self.c
-                    .call(
-                        "island.eval",
-                        json!({"island": island, "js": "return window.__faUnseen || null;"}),
-                        CALL,
-                    )
-                    .map_or_else(|_| String::new(), |v| format!(" (last out of view: {v})"))
-            } else {
-                String::new()
-            };
-            format!("{m}: {f:?}{unseen}")
-        })
+        self.c
+            .call(m, p.clone(), CALL)
+            .map_err(|f| self.said(m, &p, &f))
+    }
+
+    /// The failure of call `m` with `p`, in words.
+    fn said(&self, m: &str, p: &Value, f: &t01_driver::proto::Fail) -> String {
+        // A click or typing that waited for its element to come into view and timed out:
+        // where the element was, and the page's size, when it was last seen out of view.
+        let unseen = if matches!(m, "island.click" | "island.type") {
+            self.c
+                .call(
+                    "island.eval",
+                    json!({"island": p["island"], "js": "return window.__faUnseen || null;"}),
+                    CALL,
+                )
+                .map_or_else(|_| String::new(), |v| format!(" (last out of view: {v})"))
+        } else {
+            String::new()
+        };
+        format!("{m}: {f:?}{unseen}")
     }
 
     pub fn last_seq(&self) -> Result<u64, String> {
@@ -83,12 +96,13 @@ impl Driven<'_> {
     /// and the window draws it a moment later (a chat shown again after another place of the
     /// rail, or just started). An error when it stays hidden.
     pub fn shown(&self, island: &str) -> Result<(), String> {
-        for _ in 0..2000 {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < until {
             if self.raw("island.hidden", json!({"island": island}))? != true {
                 return Ok(());
             }
         }
-        Err(format!("the {island} island stays hidden"))
+        Err(format!("the {island} island stays hidden (20 s)"))
     }
 
     /// Waits for an element of `island`'s page.

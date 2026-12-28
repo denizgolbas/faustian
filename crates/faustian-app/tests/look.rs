@@ -184,15 +184,24 @@ impl Look {
             m,
             "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
         );
-        if page && matches!(p["island"].as_str(), None | Some("chat")) {
-            self.shown()?;
+        if !(page && matches!(p["island"].as_str(), None | Some("chat"))) {
+            return self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"));
         }
-        self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"))
+        // Answered "hidden" all the same (the shell's next layout took its place away for a
+        // moment), it is asked again once the chat is drawn: the driver ran nothing then.
+        loop {
+            self.shown()?;
+            match self.c.call(m, p.clone(), CALL) {
+                Err(f) if f.code == "hidden" => {}
+                done => return done.map_err(|f| format!("{m}: {f:?}")),
+            }
+        }
     }
 
     /// Once the chat island is drawn; an error when it stays hidden.
     fn shown(&self) -> Result<(), String> {
-        for _ in 0..2000 {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < until {
             let hidden = self
                 .c
                 .call("island.hidden", json!({"island": "chat"}), CALL)
@@ -201,7 +210,7 @@ impl Look {
                 return Ok(());
             }
         }
-        Err("the chat island stays hidden".into())
+        Err("the chat island stays hidden (20 s)".into())
     }
 
     /// Waits for app event `event` after event seq `after`; its data.
