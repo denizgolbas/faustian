@@ -11000,7 +11000,9 @@ fn a_hub_that_dies_under_the_open_app_comes_back_with_its_chats() {
 /// app (by its pid) and the next one reads the chat back from the disk with no agent behind it.
 /// The page then has the same items as before, in their order, none twice, one to one with the
 /// hub's `chat.page`, and its half-written message back; the next message wakes it (its agent
-/// takes up the session, `session/load`), and what that replays is not drawn again.
+/// takes up the session, `session/load`) with the settings the chat had (mode, model), and what
+/// that replays is not drawn again. (The sleep rule's own sleep:
+/// `a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was`.)
 #[test]
 fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
     let s = Scratch::new();
@@ -11063,6 +11065,8 @@ fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
             hub_ids(&chat_key)?,
             "the page is the hub's"
         );
+        // Its settings, as the user picks them.
+        set_options(&s, &rt, &chat_key, &[("mode", "plan"), ("model", "opus")])?;
         // A half-written message.
         let draft = "yarım kalan mesaj";
         r.call("island.type", json!({"selector": "#input", "text": draft}))?;
@@ -11072,10 +11076,10 @@ fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
         assert!(
             holds_within(
                 &s.home().join("chats").join("1.json"),
-                "echo: think run-tools sonra",
+                "\"opus\"",
                 Duration::from_secs(10)
             ),
-            "the hub wrote the chat"
+            "the hub wrote the chat with its settings"
         );
         // Asleep: its hub ends (as a crash would) and the next one has it from the disk.
         let old = s.hub_pid().ok_or("no hub runs")?;
@@ -11115,10 +11119,12 @@ fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
             json!({"until": until, "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the draft is not back: {e}"))?;
-        // Woken by the next message: the items before, then the new ones, none twice, and
-        // nothing the agent replayed.
-        send(&r, "uyan")?;
-        drawn(&r, "echo: uyan")?;
+        // Woken by the next message, its agent set as the chat was: the items before, then the
+        // new ones, none twice, and nothing the agent replayed.
+        r.call("island.type", json!({"selector": "#input", "text": ""}))?;
+        send(&r, "options? uyan")?;
+        drawn(&r, "echo: options? uyan [mode=plan model=opus]")
+            .map_err(|e| format!("woken without its settings: {e}"))?;
         turn_over()?;
         let woke = items()?;
         once(&woke);
@@ -11132,6 +11138,187 @@ fn a_chat_that_slept_and_woke_keeps_its_log_with_no_item_twice() {
             woke.iter().all(|(_, text)| !text.contains("replayed")),
             "the replayed history is drawn again: {woke:?}"
         );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Sets the chat's `options` (`chat.option`, as the page's menus do) through the hub.
+fn set_options(
+    s: &Scratch,
+    rt: &tokio::runtime::Runtime,
+    chat: &str,
+    options: &[(&str, &str)],
+) -> Result<(), String> {
+    let hub = s.client(rt);
+    for (option, value) in options {
+        rt.block_on(hub.call_raw(
+            "chat.option",
+            json!({"chat": chat, "option": option, "value": value}),
+        ))
+        .map_err(|e| format!("chat.option {option}: {e}"))?;
+    }
+    rt.block_on(hub.close());
+    Ok(())
+}
+
+/// The hub's `chats.list` row of `chat`, once `done` holds of it (within 20 s).
+fn listed_until(
+    s: &Scratch,
+    rt: &tokio::runtime::Runtime,
+    chat: &str,
+    what: &str,
+    done: impl Fn(&Value) -> bool,
+) -> Result<Value, String> {
+    let hub = s.client(rt);
+    let found = rt.block_on(async {
+        let mut check = tokio::time::interval(Duration::from_millis(50));
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check.tick().await;
+                let list = hub.call_raw("chats.list", json!({})).await.ok()?;
+                let row = list
+                    .as_array()
+                    .and_then(|a| a.iter().find(|r| r["key"] == chat).cloned());
+                if let Some(row) = row.filter(|r| done(r)) {
+                    return Some(row);
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten()
+    });
+    rt.block_on(hub.close());
+    found.ok_or_else(|| format!("{chat} is not {what} in time"))
+}
+
+/// The sleep rule itself (srgfc4, #906) under the open app (F-CHAT-4, its timed case): a shown
+/// chat left idle as long as `chats.sleepAfterMinutes` says (a minute made 100 ms here) goes to
+/// sleep, its agent ended, the shell's list saying so (v2's "Uyuyor"); the page keeps its log as it was,
+/// each item once and one to one with the hub's `chat.page`, and its half-written message. The
+/// next message wakes it: its agent takes up the session with the settings the chat had (mode,
+/// model), and what that replays is not drawn again.
+#[test]
+fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let r = Run::start_with(
+        &s,
+        &drv,
+        &[
+            ("FAUSTIAN_TEST_OPS", "1"),
+            ("FAUSTIAN_SLEEP_MINUTE_MS", "100"),
+        ],
+    );
+    let steps = (|| {
+        let limit = |minutes: i64| -> Result<(), String> {
+            let hub = s.client(&rt);
+            let set = rt.block_on(hub.call_raw(
+                "test.limit",
+                json!({"key": "chats.sleepAfterMinutes", "value": minutes}),
+            ));
+            rt.block_on(hub.close());
+            set.map(|_| ()).map_err(|e| format!("test.limit: {e}"))
+        };
+        let items = || -> Result<Vec<(String, String)>, String> {
+            let got = r.call(
+                "island.eval",
+                json!({"js": "return JSON.stringify([...document.querySelectorAll('#log > [data-id]')]\
+                    .map((n) => [n.dataset.id, n.textContent]));"}),
+            )?;
+            serde_json::from_str(got.as_str().unwrap_or("[]")).map_err(|e| e.to_string())
+        };
+        let hub_ids = |chat: &str| -> Result<Vec<String>, String> {
+            let hub = s.client(&rt);
+            let page = rt.block_on(hub.call_raw("chat.page", json!({"chat": chat})));
+            rt.block_on(hub.close());
+            let page = page.map_err(|e| e.to_string())?;
+            Ok(page["items"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|i| i["id"].as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default())
+        };
+        let ids = |list: &[(String, String)]| -> Vec<String> {
+            list.iter().map(|(id, _)| id.clone()).collect()
+        };
+        let turn_over = || {
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#go[data-act=\"send\"]", "timeout_ms": 20000}),
+            )
+        };
+        r.event("hub_ready", 0)?;
+        // Awake while the log is made (the default 15 minutes are 1.5 s here).
+        limit(0)?;
+        let key = chat(&r, "önce")?;
+        send(&r, "think run-tools sonra")?;
+        drawn(&r, "echo: think run-tools sonra")?;
+        turn_over()?;
+        set_options(&s, &rt, &key, &[("mode", "plan"), ("model", "opus")])?;
+        let before = items()?;
+        assert!(before.len() >= 6, "{before:?}");
+        assert_eq!(ids(&before), hub_ids(&key)?, "the page is the hub's");
+        let agent = s.stub_pid().ok_or("the stand-in wrote no pid")?;
+        let draft = "yarım kalan mesaj";
+        r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+
+        // One minute (100 ms) idle, and the rule, by itself, puts it to sleep.
+        limit(1)?;
+        let row = listed_until(&s, &rt, &key, "asleep", |r| r["sleeping"] == true)?;
+        assert_eq!(row["state"], "idle", "{row}");
+        if !ends_within(agent, Duration::from_secs(10)) {
+            return Err(format!("its agent {agent} did not end"));
+        }
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "text": "Uyuyor", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list does not show it asleep: {e}"))?;
+        // Asleep, the page is as it was.
+        assert_eq!(items()?, before, "the log while it sleeps");
+        assert_eq!(ids(&before), hub_ids(&key)?, "the hub's are the same");
+        let kept = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('input').value;"}),
+        )?;
+        assert_eq!(kept, draft, "the half-written message");
+
+        // Woken by the next message, its agent set as the chat was; awake from here on.
+        limit(0)?;
+        r.call("island.type", json!({"selector": "#input", "text": ""}))?;
+        send(&r, "options? uyan")?;
+        drawn(&r, "echo: options? uyan [mode=plan model=opus]")
+            .map_err(|e| format!("woken without its settings: {e}"))?;
+        turn_over()?;
+        let woke = items()?;
+        let mut seen: Vec<&String> = woke.iter().map(|(id, _)| id).collect();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), woke.len(), "an item twice: {woke:?}");
+        assert_eq!(&woke[..before.len()], &before[..], "{woke:?}");
+        assert_eq!(ids(&woke), hub_ids(&key)?, "the page is the hub's");
+        assert!(
+            woke.iter().all(|(_, text)| !text.contains("replayed")),
+            "the replayed history is drawn again: {woke:?}"
+        );
+        let row = listed_until(&s, &rt, &key, "awake", |r| r["sleeping"] == false)?;
+        assert_eq!(row["state"], "idle", "{row}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body",
+                "until": "return !document.body.textContent.includes('Uyuyor') || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list still shows it asleep: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
