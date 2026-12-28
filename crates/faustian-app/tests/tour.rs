@@ -1969,13 +1969,16 @@ fn team_tour(w: &Words) {
             "#fa-live",
             sh(w.lang, "Ekip durduruldu: 2 sohbet."),
         )?;
+        // Its chip is no longer the team's: the chats it may write to are still open.
         d.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "#root .ajan .chead",
-                "until": "return document.querySelector('#root .ajan .chead .fa-team') ? null : true;",
+                "until": "const c = document.querySelector('#root .ajan .chead .fa-team'); \
+                    return !c || !/^(Bu ajan ekipteki|This agent talks with every agent on the team)/.test(c.title) \
+                    ? true : null;",
                 "timeout_ms": WAIT_MS}),
         )
-        .map_err(|e| format!("the team chip is still there: {e}"))?;
+        .map_err(|e| format!("the chip is still the team's: {e}"))?;
         Ok(())
     });
 }

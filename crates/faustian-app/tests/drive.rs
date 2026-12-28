@@ -6491,10 +6491,12 @@ fn the_dialogs_team_switch_is_off_until_turned_on_and_then_gives_the_agent_its_t
     r.end(steps, "quit");
 }
 
-/// A team chat's header says its team is on: "Ekip açık" alone, "Konuşabilir: 1 ajan" once another
-/// team chat is open; its menu turns it off or stops it. "Ekibi kapat": the chip goes, the header says the team is off, and the agent's team tools
-/// open nothing (the stand-in's `team-call` is refused, `team_off`). "Ekibi durdur" on a chat
-/// whose agent started another: the header says how many chats stopped (both).
+/// A team chat's header says its team is on: "Ekip açık" alone, "Konuşabilir: N ajan" once others
+/// it may write to are open (the team's, and as v2 says it, the chats in its folder); its menu
+/// turns it off or stops it. "Ekibi kapat": the chip goes, the header says the team is off, and
+/// the agent's team tools open nothing (the stand-in's `team-call` is refused, `team_off`).
+/// "Ekibi durdur" on a chat whose agent started another: the header says how many chats stopped
+/// (both), and its chip is no longer the team's (the chats it may write to are still open).
 #[test]
 fn a_team_chats_header_turns_its_team_off_or_stops_it() {
     let s = Scratch::new();
@@ -6567,13 +6569,21 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
 
         start(r#"team-call start_agent {"account": "claude", "folder": ".", "prompt": "yardım"}"#)?;
         drawn(&r, "[team start_agent: ")?;
-        // The helper its agent started is on the team: it may write to that one.
-        pick("Konuşabilir: 1 ajan", "Ekibi durdur")?;
+        // The helper its agent started is on the team, and the first chat in its folder: it may
+        // write to both.
+        pick("Konuşabilir: 2 ajan", "Ekibi durdur")?;
         in_shell(
             "#root .ajan .chead .fa-team-note[role=status]",
             "Ekip durduruldu: 2 sohbet.",
         )?;
-        chip_gone()?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead",
+                "until": "const c = document.querySelector('#root .ajan .chead .fa-team'); \
+                    return c && !c.title.startsWith('Bu ajan ekipteki') ? true : null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the chip is still the team's: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");

@@ -753,6 +753,23 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let team =
         serde_json::json!({"key": "hub:4", "nickname": "Helper", "state": "idle", "team": true});
     same::<ChatSummary>(&team, "a team row");
+    // Whom its agent may write to: nicknames, and whether the user is asked first; nothing more.
+    let peers = serde_json::json!({"key": "hub:4", "nickname": "Helper", "state": "idle",
+        "peers": [{"nick": "Uşak 2", "ask": false}, {"nick": "Uzak", "ask": true}]});
+    same::<ChatSummary>(&peers, "a row with its peers");
+    let typed: ChatSummary = serde_json::from_value(peers).unwrap();
+    assert_eq!(typed.peers.map(|p| p.len()), Some(2));
+    assert_ne!(
+        check_data(
+            "chats.list",
+            Some(
+                &serde_json::json!([{"key": "hub:4", "nickname": "Helper", "state": "idle",
+                "peers": [{"nick": "Uşak 2", "ask": false, "folder": "/x"}]}])
+            )
+        ),
+        "",
+        "a peer says nothing but its nickname and ask"
+    );
     same::<ChatMeta>(
         &serde_json::json!({"nickname": "Helper", "state": "idle", "team": true}),
         "a team meta",
