@@ -85,7 +85,7 @@ fn as_named<'a>(number: &'a str, i: &'a Item) -> prompt::Named<'a> {
 }
 
 /// The planner's first message, as v2's `plan.start` asks for it.
-fn planner_prompt(p: &Project, it: &Item) -> (String, String) {
+fn planner_prompt(p: &Project, it: &Item, context: usize) -> (String, String) {
     let root = p.root_id();
     let idx = model::index(&p.items, &root);
     let number = |id: &str| idx.numbers.get(id).cloned().unwrap_or_default();
@@ -109,7 +109,7 @@ fn planner_prompt(p: &Project, it: &Item) -> (String, String) {
         is_root: it.id == root,
         ancestors: ancestors.iter().map(|a| as_named("", a)).collect(),
         children: children.iter().map(|(n, c)| as_named(n, c)).collect(),
-        limit: prompt::LIMIT,
+        limit: context,
     });
     let label = if item_number.is_empty() {
         format!("▣ {}", it.title)
@@ -131,7 +131,12 @@ fn last_claims(p: &Project, id: &str) -> Vec<Value> {
 }
 
 /// The reviewer's first message, and where it works: the item's worktree when it is there.
-fn reviewer_prompt(p: &Project, it: &Item, may_accept: bool) -> (String, String, PathBuf) {
+fn reviewer_prompt(
+    p: &Project,
+    it: &Item,
+    may_accept: bool,
+    context: usize,
+) -> (String, String, PathBuf) {
     let root = p.root_id();
     let idx = model::index(&p.items, &root);
     let number = idx.numbers.get(&it.id).cloned().unwrap_or_default();
@@ -184,7 +189,7 @@ fn reviewer_prompt(p: &Project, it: &Item, may_accept: bool) -> (String, String,
             })
             .collect(),
         may_accept,
-        limit: prompt::LIMIT,
+        limit: context,
     });
     let label = format!("▣ Review {number} {}", it.title)
         .split_whitespace()
@@ -206,6 +211,7 @@ pub fn check<'a>(
     op: &str,
     args: &Map<String, Value>,
     account_ok: impl Fn(&str) -> Result<(), HubError>,
+    context: usize,
 ) -> Result<Asked<'a>, HubError> {
     let p = all.project_for_item(args)?;
     let it = p.item_of(args.get("item").and_then(Value::as_str))?.clone();
@@ -225,10 +231,10 @@ pub fn check<'a>(
     let may_accept = args.get("mayAccept").is_some_and(super::truthy);
     let runtime_file = all.base.join(&p.id).join("runtime.json");
     let (role, (prompt, label, cwd)) = if op == "plan.start" {
-        let (t, l) = planner_prompt(p, &it);
+        let (t, l) = planner_prompt(p, &it, context);
         ("planner", (t, l, p.folder.clone()))
     } else {
-        ("reviewer", reviewer_prompt(p, &it, may_accept))
+        ("reviewer", reviewer_prompt(p, &it, may_accept, context))
     };
     Ok(Asked {
         all,
