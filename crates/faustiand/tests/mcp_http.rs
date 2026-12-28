@@ -480,3 +480,93 @@ async fn a_chats_token_is_made_for_each_session_and_dropped_when_it_sleeps_or_cl
     assert_eq!(list_status(port, &second), 401, "dropped when it closes");
     stop(c, &root).await;
 }
+
+/// The processes under `top` (its children, theirs, and so on): pid, and the command line.
+fn under(top: u32) -> Vec<(u32, Vec<String>)> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        ProcessRefreshKind::new().with_cmd(UpdateKind::Always),
+    );
+    // Linux lists a process's threads as processes under it: they are the process itself.
+    let all: Vec<(u32, u32, Vec<String>)> = sys
+        .processes()
+        .values()
+        .filter(|p| p.thread_kind().is_none())
+        .map(|p| {
+            let cmd = p
+                .cmd()
+                .iter()
+                .map(|a| a.to_string_lossy().to_string())
+                .collect();
+            (
+                p.pid().as_u32(),
+                p.parent().map_or(0, |pp| pp.as_u32()),
+                cmd,
+            )
+        })
+        .collect();
+    let mut found = vec![top];
+    let mut out = Vec::new();
+    while let Some(parent) = found.pop() {
+        for (pid, ppid, cmd) in &all {
+            if *ppid == parent && *pid != parent {
+                found.push(*pid);
+                out.push((*pid, cmd.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// HUB-31: 20 team chats whose agents take HTTP cost one `faustiand mcp serve`: each agent is
+/// given the same address, reaches it, and no chat has a `faustiand mcp` of its own (v2 kept
+/// a Node server for each chat).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn twenty_chats_that_take_http_cost_one_endpoint_process() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (serve, port) = kept(&c, &root, None).await;
+    let url = json!(format!("http://127.0.0.1:{port}/mcp"));
+    let mut chats = Vec::new();
+    for n in 0..20 {
+        let web = dir.path().join(format!("w{n}-mcp-http"));
+        let chat = start(&c, &web).await;
+        let r = said(&c, &chat, "team-call list_chats {}").await;
+        assert!(r.contains("[team list_chats: "), "{n}: {r}");
+        let s = &given(&web)[0];
+        // Not the whole entry: a stdio one carries its token.
+        assert_eq!(s["type"], "http", "{n}: given {}", s["args"]);
+        assert_eq!(s["url"], url, "{n}: the one endpoint");
+        chats.push(chat);
+    }
+
+    let hub = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    let tree = under(hub);
+    let mcp: Vec<&(u32, Vec<String>)> = tree
+        .iter()
+        .filter(|(_, cmd)| cmd.get(1).map(String::as_str) == Some("mcp"))
+        .collect();
+    assert_eq!(mcp.len(), 1, "one MCP process for 20 chats: {mcp:?}");
+    assert_eq!(
+        u64::from(mcp[0].0),
+        serve,
+        "the hub's endpoint, the same all along"
+    );
+    assert_eq!(
+        mcp[0].1.get(2).map(String::as_str),
+        Some("serve"),
+        "{mcp:?}"
+    );
+    let agents = tree
+        .iter()
+        .filter(|(_, cmd)| cmd.first().is_some_and(|a| a.contains("faustian-acp-stub")))
+        .count();
+    assert_eq!(agents, 20, "the 20 agents are up meanwhile: {tree:?}");
+    stop(c, &root).await;
+}
