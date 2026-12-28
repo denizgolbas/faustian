@@ -505,7 +505,11 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
         )?;
         assert_eq!(
             words,
-            json!(["Terminali kapat (⌃`)", "Terminal çekmecesi", "tr"])
+            json!([
+                on_os("Terminali kapat (⌃`)", "Terminali kapat (Ctrl+`)"),
+                "Terminal çekmecesi",
+                "tr"
+            ])
         );
         // v2's terminal: a line cursor (VS Code's "line", xterm.js's "bar"), lines 1.25 high.
         assert_eq!(
@@ -617,7 +621,11 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
         first_prompt(d)?;
         plain_prompt(d)?;
         let before = in_term(d, SIZE_JS)?;
-        assert_eq!(before[3], "Çekmeceyi büyüt (⇧Esc)", "{before}");
+        assert_eq!(
+            before[3],
+            on_os("Çekmeceyi büyüt (⇧Esc)", "Çekmeceyi büyüt (Shift+Esc)"),
+            "{before}"
+        );
         let rows = before[0].as_u64().ok_or("no rows")?;
         let (rows, cols) = sized(d, rows, false)?;
 
@@ -629,7 +637,11 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
         assert_eq!(in_term(d, "return window.__sent;")?, json!([]), "no Escape");
         let (big, _) = sized(d, rows, true)?;
         let max = in_term(d, SIZE_JS)?;
-        assert_eq!(max[3], "Çekmeceyi küçült (⇧Esc)", "{max}");
+        assert_eq!(
+            max[3],
+            on_os("Çekmeceyi küçült (⇧Esc)", "Çekmeceyi küçült (Shift+Esc)"),
+            "{max}"
+        );
         // The picture: the terminal page alone, as tall as the area under the top bar (a
         // composed `look` would put the hidden shell page above it).
         d.call(
@@ -1705,7 +1717,13 @@ fn the_drawers_tabs_open_terminals_and_switch_between_them() {
             "return [document.querySelector('#new').getAttribute('aria-label'), \
               document.querySelector('#tabs').getAttribute('aria-label')];",
         )?;
-        assert_eq!(words, json!(["Yeni terminal (⌃⇧`)", "Terminaller"]));
+        assert_eq!(
+            words,
+            json!([
+                on_os("Yeni terminal (⌃⇧`)", "Yeni terminal (Ctrl+Shift+`)"),
+                "Terminaller"
+            ])
+        );
         first_prompt(d)?;
         plain_prompt(d)?;
         run(d, "echo bir")?;
@@ -2964,11 +2982,17 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         let opened = in_term(
             d,
             "const q = document.querySelector('#find-q'); \
-             return [document.querySelector('#find').hidden, document.activeElement === q, q.placeholder];",
+             return [document.querySelector('#find').hidden, document.activeElement === q, q.placeholder, \
+                     document.querySelector('#find-down').title];",
         )?;
         assert_eq!(
             opened,
-            json!([false, true, "Ara: metin ya da /düzenli ifade/"])
+            json!([
+                false,
+                true,
+                "Ara: metin ya da /düzenli ifade/",
+                on_os("Sonraki eşleşme (⇧Enter)", "Sonraki eşleşme (Shift+Enter)")
+            ])
         );
         in_term(
             d,
