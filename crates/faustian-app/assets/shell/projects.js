@@ -10,7 +10,8 @@
 // another) shows the chat that worked on it last (`itemContinue`: the hub's `item.continue`
 // opens it again when closed, or starts a new one taking its session up).
 // The item's title, description and acceptance criteria are written in the detail too
-// (`itemEdit`: the hub's `item.edit`), each by its pencil or a click on it.
+// (`itemEdit`: the hub's `item.edit`), each by its pencil or a click on it; so are the agent
+// settings it starts with ("Ajan ayarları": `itemSet`, the hub's `item.set`).
 // Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
@@ -431,6 +432,138 @@
     return wrap;
   }
 
+  /** The item's agent settings (`item.set`): what its agent starts with, each by its words, and
+   * the suggestions offered for it (the hub's contract, schema/hub/item-run.json, decides; a
+   * full model name such as claude-opus-5-5 is taken too). */
+  const SETTINGS = [
+    ['tool', 'Araç', ['claude']],
+    ['model', 'Model', ['fable', 'opus', 'sonnet', 'haiku']],
+    ['effort', 'Efor', ['low', 'medium', 'high', 'xhigh', 'max']],
+    ['mode', 'Mod', ['default', 'acceptEdits', 'plan']],
+    ['account', 'Hesap', null],
+  ];
+  /** One of the item's settings as its file writes it ('' when it writes none). */
+  const settingOf = (it, k) => {
+    const v = it.settings && typeof it.settings === 'object' ? it.settings[k] : undefined;
+    return v === undefined || v === null ? '' : String(v);
+  };
+  /** "Ajan ayarları": the five settings its agent starts with, "Varsayılan" where the item
+   * writes none; by its pencil or a click, each written (an empty one takes it out) and saved
+   * with "Kaydet" (`itemSet`, only the ones changed). Refused, the editor stays open with the
+   * hub's words, each next to its field. */
+  function settingsPart(it, pj, post) {
+    const busy = !!pj.writing;
+    const accounts = (Array.isArray(pj.accounts) ? pj.accounts : []).filter((a) => a && a.id);
+    const accountName = (id) => { const a = accounts.find((x) => x.id === id); return (a && a.label) || id; };
+    if (editing && editing.item === it.id && editing.field === 'settings') {
+      const box = el('div', 'fa-pj-ask fa-pj-editor fa-pj-setting');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', 'Ajan ayarlarını düzenle');
+      const refused = pj.note && pj.note.item === it.id && !editing.sent ? pj.note : null;
+      const help = el('span', 'meta', 'Boş bırakılan, ajan başlarken varsayılanını alır.');
+      box.append(el('span', 'fa-pj-label', 'Ajan ayarları'), help);
+      let first = null;
+      for (const [k, words, offer] of SETTINGS) {
+        const id = `fa-pj-set-${k}`;
+        const label = el('label', null, words);
+        label.htmlFor = id;
+        let input;
+        if (k === 'account') {
+          input = el('select', 'fa-pj-acct');
+          const now = editing.value[k];
+          const opts = [['', 'Varsayılan'], ...accounts.map((a) => [a.id, `${a.label || a.id}${a.signedIn === false ? ' (oturum kapalı)' : ''}`])];
+          if (now && !accounts.some((a) => a.id === now)) { opts.push([now, `${now} (listede yok)`]); }
+          for (const [v, w] of opts) { const o = el('option', null, w); o.value = v; if (v === now) { o.selected = true; } input.append(o); }
+          input.addEventListener('change', () => { editing.value[k] = input.value; save.disabled = !ok(); });
+        } else {
+          input = el('input');
+          input.maxLength = 200;
+          input.value = editing.value[k];
+          input.placeholder = 'Varsayılan';
+          input.autocomplete = 'off';
+          input.spellcheck = false;
+          const list = el('datalist');
+          list.id = `${id}-offer`;
+          for (const v of offer) { const o = el('option'); o.value = v; list.append(o); }
+          input.setAttribute('list', list.id);
+          box.append(list);
+          input.addEventListener('input', () => { editing.value[k] = input.value; save.disabled = !ok(); });
+        }
+        input.id = id;
+        input.disabled = !!editing.sent;
+        const row = el('div', `col fa-pj-setrow fa-pj-set-${k}`);
+        row.append(label, input);
+        const why = refused && refused.fields && typeof refused.fields[k] === 'string' ? refused.fields[k] : '';
+        if (why) {
+          const n = el('p', 'fa-pj-note fa-pj-fieldnote', why);
+          n.id = `${id}-why`;
+          input.setAttribute('aria-invalid', 'true');
+          input.setAttribute('aria-describedby', n.id);
+          row.append(n);
+        }
+        box.append(row);
+        if (!first || why && !first.why) { first = { input, why: !!why }; }
+      }
+      const changed = () => {
+        const out = {};
+        for (const [k] of SETTINGS) { if (editing.value[k].trim() !== settingOf(it, k).trim()) { out[k] = editing.value[k].trim(); } }
+        return out;
+      };
+      const save = button('fa-pj-btn primary fa-pj-save', editing.sent ? 'Kaydediliyor…' : 'Kaydet', () => {
+        if (!ok()) { return; }
+        editing.sent = 'posted';
+        post({ op: 'itemSet', item: it.id, fields: changed(), rev: Number.isInteger(it.rev) ? it.rev : null });
+        FS.redraw();
+      });
+      const cancel = button('fa-pj-btn fa-pj-no', 'İptal', () => { editing = null; FS.redraw(); });
+      function ok() { return !busy && !editing.sent && Object.keys(changed()).length > 0; }
+      save.disabled = !ok();
+      cancel.disabled = !!editing.sent;
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !editing.sent) { e.preventDefault(); e.stopPropagation(); editing = null; FS.redraw(); }
+        else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); if (ok()) { save.click(); } }
+      });
+      // Refused: said under the fields; each one by its field when the hub named them.
+      const named = refused && refused.fields && Object.keys(refused.fields).length;
+      const said = !refused ? '' : named ? 'Ayarlar kaydedilmedi: uygun olmayanlar alanlarının altında yazıyor.' : refused.text;
+      if (said) { const n = el('p', 'fa-pj-note', said); n.setAttribute('role', 'alert'); box.append(n); }
+      const acts = el('div', 'row fa-pj-askacts');
+      acts.append(cancel, save);
+      box.append(acts);
+      if (editing.sent) { box.setAttribute('aria-busy', 'true'); }
+      setTimeout(() => { if (editing && editing.item === it.id && editing.field === 'settings' && !editing.sent && !box.contains(document.activeElement)) { box.scrollIntoView({ block: 'nearest' }); if (first) { first.input.focus({ preventScroll: true }); } } }, 0);
+      return box;
+    }
+    const open = () => {
+      if (pj.writing) { return; }
+      const value = {};
+      for (const [k] of SETTINGS) { value[k] = settingOf(it, k); }
+      editing = { item: it.id, field: 'settings', value, sent: '' };
+      asking = null;
+      FS.redraw();
+    };
+    const shown = el('div', 'col fa-pj-settings');
+    shown.title = 'Düzenlemek için tıkla';
+    shown.append(el('span', 'fa-pj-label', 'Ajan ayarları'));
+    const grid = el('dl', 'fa-pj-setgrid');
+    for (const [k, words] of SETTINGS) {
+      const v = settingOf(it, k);
+      const dd = el('dd', `fa-pj-set-${k}${v ? ' mono' : ' meta'}`, v ? (k === 'account' ? accountName(v) : v) : 'Varsayılan');
+      grid.append(el('dt', 'meta', words), dd);
+    }
+    shown.append(grid);
+    shown.addEventListener('click', (e) => { if (!e.target.closest('a, button') && !String(getSelection())) { open(); } });
+    const wrap = el('div', 'fa-pj-editable fa-pj-ed-settings');
+    wrap.dataset.field = 'settings';
+    const pen = button('fa-pj-pen', '', open);
+    pen.setAttribute('aria-label', 'Ajan ayarlarını düzenle');
+    pen.title = 'Ajan ayarlarını düzenle';
+    pen.append(icon('pencil', 13));
+    pen.disabled = busy;
+    wrap.append(shown, pen);
+    return wrap;
+  }
+
   /** `fn` once this draw is in the page and what else it queued has run (a scroll it keeps put
    *  back first): two microtasks on, so before any timer, even in a window that is hidden. */
   const afterDraw = (fn) => { Promise.resolve().then(() => Promise.resolve()).then(fn); };
@@ -486,6 +619,7 @@
     }
     inner.append(editable(it, 'criteria', crits, pj, post));
     if (it.result) { const col = el('div', 'col'); col.append(el('span', 'fa-pj-label', 'Sonuç'), el('p', 'desc', it.result)); inner.append(col); }
+    inner.append(settingsPart(it, pj, post));
     const w = worker(it);
     const had = lastWorker(it);
     if (w || had) {
