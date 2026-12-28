@@ -719,6 +719,26 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "chat.restart needs chat"
     );
+    // The composer's ↻: the agent's command, sent or waiting for the running turn.
+    let refreshed = serde_json::json!({"chat": "hub:1", "status": "sent", "queued": true,
+        "text": "/mcp reconnect all"});
+    same::<faustian_proto::generated::ops::ChatMcpRefreshData>(&refreshed, "chat.mcpRefresh");
+    assert_eq!(check_data("chat.mcpRefresh", Some(&refreshed)), "");
+    assert_eq!(
+        check_args(
+            "chat.mcpRefresh",
+            Some(&serde_json::json!({"chat": "hub:1"}))
+        ),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "chat.mcpRefresh",
+            Some(&serde_json::json!({"chat": "hub:1", "text": "/mcp"}))
+        ),
+        "",
+        "the hub picks the command"
+    );
     // A waiting message taken back.
     let unqueued = serde_json::json!({"chat": "hub:1", "text": "second", "queued": ["third"]});
     same::<faustian_proto::generated::ops::ChatUnqueueData>(&unqueued, "chat.unqueue");

@@ -83,7 +83,8 @@
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
-//! `available_commands_update`: review and compact, with login and logout among them.
+//! `available_commands_update`: review and compact, with login and logout among them. One
+//! containing "mcp?" sends one with Claude Code's `mcp` (the composer's ↻ is drawn for it).
 //!
 //! Subagents: a prompt containing "run-subagent" runs one, as Claude's adapter reports it when
 //! asked to: the Task tool call (`toolu_task`), the subagent starting (`subagent_update`, session
@@ -114,7 +115,9 @@
 //! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
 //! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
 //! with a summary of two lines); one containing "compact-fail" sends one that fails ("cmp-2",
-//! in progress, then failed with an error).
+//! in progress, then failed with an error). One containing "compact-slow" is a slow answer (as
+//! "slow") during a compaction ("cmp-3"), in progress until the turn ends: then cancelled when
+//! the turn was, else completed.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -531,6 +534,14 @@ fn main() {
                             {"name": "Logout", "description": "Sign out"}]}}}),
                     );
                 }
+                if cue.contains("mcp?") {
+                    send(
+                        &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                        "update": {"sessionUpdate": "available_commands_update", "availableCommands": [
+                            {"name": "mcp", "description": "Manage MCP servers"},
+                            {"name": "compact"}]}}}),
+                    );
+                }
                 if cue.contains("run-subagent") {
                     let leave = cue.contains("leave-running");
                     let child = if leave { "sub-2" } else { "sub-1" };
@@ -746,7 +757,24 @@ fn main() {
                     continue;
                 }
                 if cue.contains("slow") {
+                    let compacting = cue.contains("compact-slow");
+                    let compaction = |status: &str| {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                            "update": {"sessionUpdate": "compaction_update", "compactionId": "cmp-3", "status": status}}}),
+                        );
+                    };
+                    if compacting {
+                        compaction("in_progress");
+                    }
                     let stop = slow(&sid, &lines, &mut held);
+                    if compacting {
+                        compaction(if stop == "cancelled" {
+                            "cancelled"
+                        } else {
+                            "completed"
+                        });
+                    }
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
                 }

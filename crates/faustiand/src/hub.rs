@@ -240,9 +240,10 @@ impl Waiting {
     }
 
     /// Whether `chat.steer` takes it into a running turn: text only, and the user's (one with
-    /// attachments, or another agent's, goes as its own turn).
+    /// attachments, another agent's, or Faustian's own with a label, goes as its own turn, as in
+    /// v2).
     fn steerable(&self) -> bool {
-        self.attachments.is_empty() && self.from.is_none()
+        self.attachments.is_empty() && self.from.is_none() && self.label.is_none()
     }
 
     fn with(mut self, attachments: Vec<Value>) -> Self {
@@ -668,13 +669,33 @@ pub const TEST_SIGN_IN_ENV: &str = "FAUSTIAN_TEST_SIGN_IN";
 /// in it, once, as it is kept (a chat named before keeps its name).
 pub const LANG_ENV: &str = "FAUSTIAN_LANG";
 
+/// Whether `lang` ([`LANG_ENV`], as the app gives it or as a locale names it) is Turkish.
+fn turkish(lang: Option<&str>) -> bool {
+    lang.is_some_and(|l| l.trim().to_ascii_lowercase().starts_with("tr"))
+}
+
 /// A new chat's name before its number in `lang` ([`LANG_ENV`]): `Sohbet` in Turkish, else
 /// `Chat`.
 fn chat_word(lang: Option<&str>) -> &'static str {
-    if lang.is_some_and(|l| l.trim().to_ascii_lowercase().starts_with("tr")) {
-        "Sohbet"
+    if turkish(lang) { "Sohbet" } else { "Chat" }
+}
+
+/// The command that makes an agent of `tool` reconnect its MCP servers, as v2 sends it: Codex's
+/// `/mcp reconnect`, Claude Code's `/mcp reconnect all`; another tool has none.
+fn mcp_refresh_text(tool: &str) -> Option<&'static str> {
+    match tool {
+        "claude" => Some("/mcp reconnect all"),
+        "codex" => Some("/mcp reconnect"),
+        _ => None,
+    }
+}
+
+/// The MCP refresh message's label in `lang` ([`LANG_ENV`]), v2's `mcpRefreshLabel`.
+fn mcp_refresh_label(lang: Option<&str>) -> &'static str {
+    if turkish(lang) {
+        "MCP Yenileme"
     } else {
-        "Chat"
+        "MCP Refresh"
     }
 }
 
@@ -4212,6 +4233,42 @@ impl Hub {
         self.chat_send_as(args, None)
     }
 
+    /// `chat.mcpRefresh`: the composer's ↻, as v2's `mcpRefresh` sends it. The agent reconnects
+    /// its MCP servers by its own command (a server that gained tools shows them from the next
+    /// message on), a message of Faustian's own: it says so ("MCP Yenileme") and waits for a
+    /// running turn, never joining it.
+    fn mcp_refresh(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.mcpRefresh needs chat"))?;
+        let account = Self::chat_of(&mut self.chats.lock().unwrap(), name)?
+            .chat
+            .account
+            .clone();
+        let tool = agent::list_accounts(&self.root)
+            .iter()
+            .find(|r| r["id"] == account.as_str())
+            .and_then(|r| r["tool"].as_str().map(str::to_string))
+            .unwrap_or_else(|| agent::CLAUDE.id.to_string());
+        let text = mcp_refresh_text(&tool).ok_or_else(|| {
+            HubError::new(
+                ErrorCode::Refused,
+                format!("the chat's agent ({tool}) has no command to reconnect its MCP servers"),
+            )
+        })?;
+        let label = mcp_refresh_label(std::env::var(LANG_ENV).ok().as_deref());
+        let sent = self.chat_send_as(
+            json!({"chat": name, "text": text, "queue": true})
+                .as_object()
+                .expect("an object"),
+            Some(label),
+        )?;
+        let mut sent = sent;
+        sent["text"] = json!(text);
+        Ok(sent)
+    }
+
     /// `chat.send`, the message Faustian's own when `label` says so (v2's
     /// `session.send(text, {label})`): a review sent back to an item's agent.
     fn chat_send_as(
@@ -4665,6 +4722,7 @@ impl Handler for Hub {
             "chat.option" => return me.set_option(conn, call.id, &args),
             "chat.setOption" => return me.chat_set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
+            "chat.mcpRefresh" => me.mcp_refresh(&args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),
@@ -6037,6 +6095,18 @@ mod tests {
         ] {
             assert_eq!(chat_word(lang), word, "{lang:?}");
         }
+    }
+
+    /// The composer's ↻ sends the agent's own command, as v2 does (Claude Code's reconnects every
+    /// server), labelled in the hub's language; a tool with no such command has none.
+    #[test]
+    fn the_mcp_refresh_is_each_agents_own_command_labelled_in_the_hubs_language() {
+        assert_eq!(mcp_refresh_text("claude"), Some("/mcp reconnect all"));
+        assert_eq!(mcp_refresh_text("codex"), Some("/mcp reconnect"));
+        assert_eq!(mcp_refresh_text("gemini"), None);
+        assert_eq!(mcp_refresh_label(Some("tr_TR.UTF-8")), "MCP Yenileme");
+        assert_eq!(mcp_refresh_label(Some("en")), "MCP Refresh");
+        assert_eq!(mcp_refresh_label(None), "MCP Refresh");
     }
 
     /// An agent that did not start: what kind of failure, beside its raw error.

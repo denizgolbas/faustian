@@ -206,6 +206,16 @@ fn what_the_page_sends_becomes_hub_calls() {
     assert!(pane.on_page(&blank).is_empty());
     let out = pane.on_page(&Envelope::event("chat.cancel", Some(json!({}))));
     assert_eq!(calls(&out)[0].op, "chat.stop");
+    // The composer's ↻: the hub picks the agent's command.
+    let out = pane.on_page(&Envelope::event("chat.mcpRefresh", Some(json!({}))));
+    assert_eq!(
+        calls(&out),
+        vec![&Call {
+            op: "chat.mcpRefresh",
+            args: json!({ "chat": CHAT }),
+            tag: None
+        }]
+    );
 }
 
 /// The page's chat.draft is kept on disk, and the next pane of the chat (the app started

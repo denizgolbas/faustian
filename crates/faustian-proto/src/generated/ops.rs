@@ -1062,6 +1062,44 @@ impl ChatSteerDataOutcome {
     }
 }
 
+/// `chat.mcpRefresh` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpRefreshArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.mcpRefresh` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpRefreshData {
+    pub chat: String,
+    pub status: ChatMcpRefreshDataStatus,
+    /// It waits for the running turn (or for the agent to start).
+    pub queued: bool,
+    /// The command sent.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatMcpRefreshDataStatus {
+    #[serde(rename = "sent")]
+    Sent,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatMcpRefreshDataStatus {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatMcpRefreshDataStatus::Sent => "sent",
+            ChatMcpRefreshDataStatus::Unknown => "",
+        }
+    }
+}
+
 /// `chat.restart` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatRestartArgs {
@@ -4392,6 +4430,27 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "index", kind: "integer", required: true, cli: false, description: "Its place in queued." },
             ArgInfo { name: "text", kind: "string", required: false, cli: false, description: "The message, as queued says it." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.mcpRefresh",
+        area: "chats",
+        grant: "message",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's ↻ only"),
+        description: "Makes the chat's agent reconnect its MCP servers, as v2's ↻ does: a message of Faustian's own (its label MCP Refresh, or MCP Yenileme in Turkish) with the agent's command, /mcp reconnect all for Claude Code and /mcp reconnect for Codex. A server that gained tools shows them from the next message on. It waits for a running turn and never joins it (queued true); with no turn running it goes at once. An agent of another tool has no such command: REFUSED.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
         ],
         has_data: true,
     },

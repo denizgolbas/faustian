@@ -573,3 +573,87 @@ async fn the_users_message_joins_the_running_turn() {
         .unwrap();
     stop(c, &root).await;
 }
+
+/// The composer's ↻ (`chat.mcpRefresh`, v2's `mcpRefresh`): Claude Code's agent is sent
+/// `/mcp reconnect all`, a message of Faustian's own with its label. While a turn runs it waits,
+/// though the agent could take a message in: it goes as its own turn (no ↑, `chat.steer`
+/// refuses it), after the running one; with no turn running it goes at once.
+#[tokio::test]
+async fn the_mcp_refresh_waits_for_the_running_turn_and_goes_with_its_label() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work-can-steer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let chat = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "slow"}),
+        )
+        .await
+        .unwrap()["chat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    meta_until(&c, &chat, |m| {
+        m["state"] == "running" && m["canSteer"] == true
+    })
+    .await;
+    let r = c
+        .call_raw("chat.mcpRefresh", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        r,
+        json!({"chat": chat, "status": "sent", "queued": true, "text": "/mcp reconnect all"})
+    );
+    serde_json::from_value::<faustian_proto::generated::ops::ChatMcpRefreshData>(r).unwrap();
+    let m = meta_until(&c, &chat, |m| m["queued"] == json!(["/mcp reconnect all"])).await;
+    assert_eq!(m["queuedSteerable"], json!([false]), "{m}");
+    let r = c
+        .call_raw("chat.steer", json!({"chat": chat, "index": 0}))
+        .await;
+    assert!(
+        matches!(
+            r,
+            Err(faustian_link::LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::Refused),
+                ..
+            })
+        ),
+        "{r:?}"
+    );
+
+    // The turn over, it goes in its own, saying whose it is.
+    c.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let page = page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle" && texts(p).contains(&"echo: /mcp reconnect all".to_string())
+    })
+    .await;
+    let sent: Vec<&Value> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "user" && i["text"] == "/mcp reconnect all")
+        .collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["label"], "MCP Refresh", "{:?}", sent[0]);
+
+    // No turn running: at once.
+    let r = c
+        .call_raw("chat.mcpRefresh", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(r["queued"], false, "{r}");
+    page_until(&c, &chat, |p| {
+        texts(p)
+            .iter()
+            .filter(|t| *t == "echo: /mcp reconnect all")
+            .count()
+            == 2
+    })
+    .await;
+    stop(c, &root).await;
+}
