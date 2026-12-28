@@ -105,9 +105,10 @@ mod on {
     /// sheet of the driver's takes the body out of the layout for a moment and gives it back:
     /// a style change alone is not taken there, nor a new `100vh`; a sheet is no change to the
     /// page's elements, which a page's own observer would see), with the focus, the caret and
-    /// every scrolled box where they were, then `resize` comes as it would.
+    /// every scrolled box where they were, then `resize` comes as it would. A page still loading
+    /// does it once it has loaded.
     #[cfg(target_os = "macos")]
-    const RESIZED_JS: &str = "(() => { const b = document.body; if (!b) return; \
+    const RESIZED_JS: &str = "(() => { const run = () => { const b = document.body; if (!b) return; \
         const focused = document.activeElement; \
         let caret = null; try { if (focused && typeof focused.selectionStart === 'number') \
           caret = [focused.selectionStart, focused.selectionEnd, focused.selectionDirection]; } catch (e) {} \
@@ -123,16 +124,23 @@ mod on {
         if (focused && focused !== document.activeElement && focused.focus) { \
           focused.focus({ preventScroll: true }); \
           if (caret) try { focused.setSelectionRange(caret[0], caret[1], caret[2]); } catch (e) {} } \
-        window.dispatchEvent(new Event('resize')); })();";
+        window.dispatchEvent(new Event('resize')); }; \
+        if (document.readyState === 'complete') run(); \
+        else window.addEventListener('load', run, { once: true }); })();";
 
     /// After a hand-drawn frame: each web view the frame gave another size than the last runs
-    /// [`RESIZED_JS`] (one seen the first time only has its size kept).
+    /// [`RESIZED_JS`], and so does one seen the first time: a new web view (a chat shown again
+    /// gets one) may have laid its page out at the size it was made with, before this frame.
+    /// A web view gone has its size dropped, so a new one at its address is seen the first time.
     #[cfg(target_os = "macos")]
     fn resized(w: &AppWindow) {
-        for island in w.islands_for_driver() {
+        let islands = w.islands_for_driver();
+        let live: Vec<usize> = islands.iter().map(|i| i.view_id()).collect();
+        with(|d| d.sizes.retain(|id, _| live.contains(id)));
+        for island in islands {
             let size = island.size();
             let before = with(|d| d.sizes.insert(island.view_id(), size)).flatten();
-            if before.is_some_and(|b| b != size) {
+            if before != Some(size) {
                 island.post(RESIZED_JS);
             }
         }
