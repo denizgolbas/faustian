@@ -541,7 +541,8 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
             "chat.list",
             "chat.gone",
             "projects.changed",
-            "reach.changed"
+            "reach.changed",
+            "projects.created"
         ])
     );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
@@ -6015,6 +6016,95 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
     // The rail's count stays on the other pages.
     let out = p.on_page(&area(json!({"op": "route", "route": "projects"})));
     assert_eq!(state_of(&out)["areaData"]["reviewFiles"], 3);
+}
+
+/// A project an agent made (`projects.created`, to the app only): the page is told
+/// (`made`: v2's notice), the same project once, the newest few, an event without the project
+/// or its folder not. "Aç" (`madeOpen`) shows the projects view on it, read from the hub, and
+/// the notice goes; "Kapat" (`madeClose`) only takes it away. The projects view shown reads its
+/// list again when one is made.
+#[test]
+fn a_project_an_agent_made_is_told_until_opened_or_closed() {
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    let made = |n: u32| {
+        json!({"project": format!("p{n}"), "title": format!("İş {n}"), "folder": format!("/w/f{n}"),
+            "personal": false, "by": {"chat": format!("hub:{n}"), "nickname": format!("Ajan {n}")}})
+    };
+    let out = p.on_hub(HubIn::ProjectCreated(made(1)));
+    assert_eq!(
+        state_of(&out)["made"],
+        json!([{"project": "p1", "title": "İş 1", "folder": "/w/f1", "by": "Ajan 1"}])
+    );
+    assert!(calls(&out).is_empty(), "nothing read on the chats' view");
+    // No nickname: the chat's key; no title: the id. Without the project or the folder: none.
+    let mut bare = made(2);
+    bare["by"] = json!({"chat": "hub:2"});
+    bare["title"] = json!("  ");
+    let out = p.on_hub(HubIn::ProjectCreated(bare));
+    assert_eq!(
+        state_of(&out)["made"][1],
+        json!({"project": "p2", "title": "p2", "folder": "/w/f2", "by": "hub:2"})
+    );
+    for bad in [
+        json!({"folder": "/x"}),
+        json!({"project": "p9"}),
+        json!(null),
+    ] {
+        assert!(p.on_hub(HubIn::ProjectCreated(bad)).is_empty());
+    }
+    // The same project again: once, the newest; more than five: the newest five.
+    let out = p.on_hub(HubIn::ProjectCreated(made(1)));
+    let ids = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["project"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&state_of(&out)["made"]), ["p2", "p1"]);
+    let mut out = vec![];
+    for n in 3..=7 {
+        out = p.on_hub(HubIn::ProjectCreated(made(n)));
+    }
+    assert_eq!(ids(&state_of(&out)["made"]), ["p3", "p4", "p5", "p6", "p7"]);
+
+    // "Kapat": that one goes, nothing read; a project not told of: nothing.
+    let out = p.on_page(&area(json!({"op": "madeClose", "project": "p3"})));
+    assert!(calls(&out).is_empty());
+    assert_eq!(ids(&state_of(&out)["made"]), ["p4", "p5", "p6", "p7"]);
+    assert!(
+        p.on_page(&area(json!({"op": "madeClose", "project": "p3"})))
+            .is_empty()
+    );
+    assert!(
+        p.on_page(&area(json!({"op": "madeOpen", "project": "p1"})))
+            .is_empty()
+    );
+
+    // "Aç": the projects view, its list read, that project picked once it is in it.
+    let out = p.on_page(&area(json!({"op": "madeOpen", "project": "p5"})));
+    let st = state_of(&out);
+    assert_eq!(st["areaData"]["route"], "projects");
+    assert_eq!(ids(&st["made"]), ["p4", "p6", "p7"]);
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].op, "project.list");
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p0", "title": "Burada", "folder": "/w"},
+            {"id": "p5", "title": "İş 5", "folder": "/w/f5"}])),
+    });
+    assert_eq!(state_of(&out)["areaData"]["projects"]["pick"], "p5");
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args["project"]),
+        ("project.snapshot", &json!("p5"))
+    );
+
+    // Made while the projects view shows: its list read again.
+    let out = p.on_hub(HubIn::ProjectCreated(made(8)));
+    assert_eq!(calls(&out)[0].op, "project.list");
 }
 
 /// The projects view adds an item ("Yeni madde", "Alt iş ekle": `itemAdd`) under one of the

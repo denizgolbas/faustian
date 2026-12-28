@@ -63,6 +63,8 @@
       },
       accounts: () => (drawn && Array.isArray(drawn.accounts) ? drawn.accounts : []),
       setup: () => (drawn && Array.isArray(drawn.setup) ? drawn.setup : []),
+      // The projects agents made, told until opened or closed (the shell pane's `made`).
+      made: () => (drawn && Array.isArray(drawn.made) ? drawn.made : []),
     }),
   });
   let taken = false;

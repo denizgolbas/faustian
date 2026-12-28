@@ -199,6 +199,9 @@ pub async fn run(
                         outs = pane.on_hub(HubIn::ProjectChanged(p.to_string()));
                     }
                 }
+                StreamItem::Event(ev) if ev.event == "projects.created" => {
+                    outs = pane.on_hub(HubIn::ProjectCreated(Value::Object(ev.data)));
+                }
                 StreamItem::Event(ev) if ev.event == "reach.changed" => {
                     outs = pane.on_hub(HubIn::ReachChanged);
                 }

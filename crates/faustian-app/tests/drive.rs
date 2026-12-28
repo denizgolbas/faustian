@@ -7924,7 +7924,19 @@ fn the_settings_switch_lets_agents_create_projects() {
         assert!(refused(&answer, "project_create_outside"), "{answer}");
         assert!(!outside.join(".faustian").exists());
 
-        // Off again: refused again.
+        // Off again: refused again. The project made is told over the page's foot, over the
+        // switch: closed first, as a user would.
+        wait("body > .fa-made .fa-made-close")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "body > .fa-made .fa-made-close"}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-made') ? null : true;"}),
+        )
+        .map_err(|e| format!("the notice stays after Kapat: {e}"))?;
         r.call(
             "island.click",
             json!({"island": "shell", "selector": switch}),
@@ -7934,6 +7946,197 @@ fn the_settings_switch_lets_agents_create_projects() {
         std::fs::create_dir_all(&other).map_err(|e| e.to_string())?;
         let answer = create(&other)?;
         assert!(refused(&answer, "project_create_off"), "{answer}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A project an agent made, told as v2 tells it (`projects.created`, with the settings'
+/// "Ajanlar proje açabilsin" on): "{agent}, {folder} klasöründe {title} projesini oluşturdu."
+/// at the page's foot, on any page, with "Aç" and "Kapat". "Kapat" takes one away and nothing
+/// else; "Aç" shows the projects view on the other, picked. (None for a project
+/// the user makes: the hub sends no event then, `faustiand/tests/agent_projects.rs`.) A picture
+/// goes to `FAUSTIAN_LOOK_DIR` when it is set (`projects-made-notice.png`).
+#[test]
+fn a_project_an_agent_made_is_told_with_open_and_close() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        // The settings' "Ajanlar proje açabilsin" on (only the app may), then the chats.
+        let switch = "#root .fa-sx .fa-sx-create button[role=switch]";
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{switch}[aria-checked=false]:not(:disabled)"),
+                "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{switch}[aria-checked=true]:not(:disabled)"),
+                "timeout_ms": 20000}),
+        )?;
+        go_to(&r, "chat")?;
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let listed = rt
+            .block_on(hub.call_raw("chats.list", json!({})))
+            .map_err(|e| format!("chats.list: {e}"))?;
+        let nickname = listed
+            .as_array()
+            .and_then(|l| l.iter().find(|c| c["key"] == json!(a)))
+            .and_then(|c| c["nickname"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        assert!(!nickname.is_empty(), "{listed}");
+        let create = |folder: &std::path::Path, title: &str| -> Result<String, String> {
+            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+            let ask = format!(
+                "team-call create_project {}",
+                json!({"folder": folder.display().to_string(), "title": title})
+            );
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            let answer = hub_turn_answer(&rt, &hub, &a, &ask)?;
+            assert!(
+                answer.contains("[team create_project: ") && !answer.contains("refused"),
+                "{answer}"
+            );
+            let key = "[team create_project: ";
+            let at = answer.find(key).unwrap() + key.len();
+            let made: Value = serde_json::Deserializer::from_str(&answer[at..])
+                .into_iter::<Value>()
+                .next()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            Ok(made["id"].as_str().unwrap_or_default().to_string())
+        };
+        let first_dir = s.dir.path().join("team/birinci");
+        let second_dir = s.dir.path().join("team/ikinci");
+        let first = create(&first_dir, "Birinci iş")?;
+        let second = create(&second_dir, "İkinci iş")?;
+        assert!(!first.is_empty() && !second.is_empty() && first != second);
+
+        // Both told, in the order made, in v2's words, on the chats' view.
+        let notice = |id: &str| format!("body > .fa-made .fa-made-it[data-project=\"{id}\"]");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": notice(&second), "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("no notice of the project made: {e}"))?;
+        let said = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return [...document.querySelectorAll('body > .fa-made .fa-made-it')].map(n => [n.dataset.project, n.querySelector('.fa-made-said').textContent, [...n.querySelectorAll('button')].map(b => b.textContent)]);"}),
+        )?;
+        let folder = |d: &std::path::Path| {
+            std::fs::canonicalize(d)
+                .unwrap_or_else(|_| d.to_path_buf())
+                .display()
+                .to_string()
+        };
+        let words = |d: &std::path::Path, title: &str| {
+            [
+                format!(
+                    "{nickname}, {} klasöründe {title} projesini oluşturdu.",
+                    d.display()
+                ),
+                format!(
+                    "{nickname}, {} klasöründe {title} projesini oluşturdu.",
+                    folder(d)
+                ),
+            ]
+        };
+        let rows = said.as_array().cloned().unwrap_or_default();
+        assert_eq!(rows.len(), 2, "{said}");
+        for (row, (id, d, title)) in rows.iter().zip([
+            (&first, &first_dir, "Birinci iş"),
+            (&second, &second_dir, "İkinci iş"),
+        ]) {
+            assert_eq!(row[0], json!(id), "{said}");
+            let text = row[1].as_str().unwrap_or_default();
+            assert!(words(d, title).iter().any(|w| w == text), "{text}");
+            assert_eq!(row[2], json!(["Aç", "Kapat"]), "{said}");
+        }
+        // Out of the chat's place (the chat lies over the page there): right of it.
+        let clear = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
+                const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
+                return [n.left >= s.right, n.right <= innerWidth, n.width >= 240];"}),
+        )?;
+        assert_eq!(
+            clear,
+            json!([true, true, true]),
+            "the notices over the chat"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("projects-made-notice.png")}),
+            )?;
+        }
+
+        // "Kapat": that one goes; the view stays the chats'.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{} .fa-made-close", notice(&second))}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelector({}) ? null : true;", json!(notice(&second)))}),
+        )
+        .map_err(|e| format!("the closed notice stays: {e}"))?;
+        let left = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return [document.querySelectorAll('body > .fa-made .fa-made-it').length, !!document.querySelector('#root .ajan.fa-pjpage')];"}),
+        )?;
+        assert_eq!(left, json!([1, false]));
+
+        // "Aç": the projects view on it (picked; only its goal yet: "0 madde"); the notice goes.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{} .fa-made-open", notice(&first))}),
+        )?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{pj} .fa-pj-bar .meta"),
+                "text": "Birinci iş · 0 madde", "timeout_ms": 20000}),
+        )
+        .map_err(|e| {
+            let page = r
+                .call("island.eval", json!({"island": "shell", "js": "const p = document.querySelector('#root .fa-pj'); return p ? p.innerText.slice(0, 400) : document.querySelector('#root').className;"}))
+                .unwrap_or_default();
+            format!("the project made was not shown: {e}; the view: {page}")
+        })?;
+        let picked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return document.querySelector('{pj} .fa-pj-pick').value;")}),
+        )?;
+        assert_eq!(picked, json!(first));
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": "return document.querySelector('body > .fa-made') ? null : true;"}),
+        )
+        .map_err(|e| format!("the opened notice stays: {e}"))?;
         rt.block_on(hub.close());
         Ok(())
     })();
