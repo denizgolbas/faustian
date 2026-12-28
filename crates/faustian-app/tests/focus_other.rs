@@ -359,9 +359,11 @@ mod os_keys {
 /// does not get it (`OsFocus`, UI-S1.7).
 ///
 /// Only on a CI runner that allows the window to come to the front (`CI=true`,
-/// `FAUSTIAN_TEST_MAY_ACTIVATE=1`: faustian-app.yml's Windows and Linux jobs); elsewhere it
-/// says so and does nothing, and the app refuses `window.activate`. On Linux the letters are
-/// Latin ones only: Xvfb's keyboard map has no Turkish letter on a key.
+/// `FAUSTIAN_TEST_MAY_ACTIVATE=1`: faustian-app.yml's Windows job); elsewhere it says so and
+/// does nothing, and the app refuses `window.activate`. On Linux (Xvfb, with the variable) it
+/// is red for now: nothing gives a page's web view the X input focus, so the keys stay with
+/// the GPUI window; its CI step comes with that move. There the letters are Latin ones only:
+/// Xvfb's keyboard map has no Turkish letter on a key.
 #[test]
 fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
     #[cfg(windows)]
