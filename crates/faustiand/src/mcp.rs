@@ -7,6 +7,7 @@
 
 pub mod clients;
 pub mod keep;
+pub mod launcher;
 pub mod serve;
 
 use crate::team::{self, LINE_MAX};
@@ -20,8 +21,8 @@ const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or starte
 
 /// An outside client's words when the hub is not there, and when its token opens nothing (v2's
 /// mcp-server/server.js).
-const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
-const OUTSIDE_NOT_CONNECTED: &str = "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.";
+pub const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
+pub const OUTSIDE_NOT_CONNECTED: &str = "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.";
 
 /// Runs the server on stdin and stdout until stdin ends; the exit code. A chat's token wins
 /// (v2): an agent whose tool also reads a `faustian` server set up with a client token acts as
