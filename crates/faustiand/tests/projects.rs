@@ -3612,7 +3612,8 @@ async fn agent_answers(c: &HubClient, chat: &str, text: &str) -> String {
 /// `create_items` and `update_items`, the team tools of a chat's agent, as its item lets it: the
 /// chat `item.start` bound to its item makes items under it (no owner, made by `agent`, its
 /// name in their logs); a team chat no item's runtime names is refused (`items_not_allowed`)
-/// and writes nothing. A list of changes with one the agent may not make writes none of them
+/// and writes nothing. Its item settings (`tool`, `model`, `effort`, `mode`, `account`) are
+/// not read in either and never written. A list of changes with one the agent may not make writes none of them
 /// (v2 wrote those before it); a chat's items past 200, and more than 50 in one call, are
 /// refused when the user does not answer the card asking (`items_chat_limit`,
 /// `items_call_limit`, v2's words), with nothing made.
@@ -3672,7 +3673,19 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         &worker,
         &call(
             "create_items",
-            json!({"items": [{"title": "From the agent"}]}),
+            json!({"items": [{"title": "From the agent", "tool": "deepseek", "model": "opus",
+                "effort": "max", "mode": "bypassPermissions", "account": "other"}]}),
+        ),
+    )
+    .await;
+    let noted = agent_says(
+        &c,
+        &worker,
+        &call(
+            "update_items",
+            json!({"items": [{"item": "m0n1p2", "appendDescription": "Noted by the agent.",
+                "tool": "deepseek", "model": "opus", "effort": "max",
+                "mode": "bypassPermissions", "account": "other"}]}),
         ),
     )
     .await;
@@ -3732,6 +3745,19 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         assert!(text.lines().any(|l| l == line), "{line}: {text}");
     }
     assert!(!text.lines().any(|l| l.starts_with("owner:")), "{text}");
+    // An agent never sets an item's agent settings (`item.set` is the user's): the keys
+    // are not read, as v2 read none it did not know, and no line of them is written.
+    let settings = ["tool:", "model:", "effort:", "mode:", "account:"];
+    for (name, text) in [("made", &text), ("its own", &mine.0)] {
+        assert!(
+            !text
+                .lines()
+                .any(|l| settings.iter().any(|k| l.starts_with(k))),
+            "{name}: {text}"
+        );
+    }
+    assert!(noted.contains("[team update_items: "), "{noted}");
+    assert!(mine.0.contains("Noted by the agent."), "{}", mine.0);
     let log = std::fs::read_to_string(items.join(format!("{id}.log.jsonl"))).unwrap();
     let nickname = started["nickname"].as_str().unwrap();
     let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
