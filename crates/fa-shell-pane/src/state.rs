@@ -122,6 +122,8 @@ fn signed_in_as(auth: &Value) -> Option<String> {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .map(str::to_string);
+    // An e-mail never goes to the page (v2's rule): a label with one is not said.
+    let label = label.filter(|l| !l.contains('@'));
     match auth["kind"].as_str()? {
         "api_key" => Some(say("API anahtarı", "API key").into()),
         "account" | "gateway" | "external" => label,
