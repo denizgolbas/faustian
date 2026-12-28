@@ -342,7 +342,14 @@ pub fn driven_on_machine(
         }
         Ok(())
     };
-    let result = all();
+    // A failed assertion of `run` is told with what the app said too, as an error is.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(all)).unwrap_or_else(|p| {
+        Err(p
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| "a panic".into()))
+    });
     if result.is_err() {
         let _ = app.kill();
     }
@@ -359,4 +366,106 @@ pub fn press(key: &str, code: &str, mods: &str) -> String {
          bubbles: true, cancelable: true }}); \
          (document.activeElement || document.body).dispatchEvent(e); return e.defaultPrevented;"
     )
+}
+
+/// The keyboard's next owner after event `after`: its name and its focus event's seq.
+pub fn next_owner(d: &Driven, after: u64) -> Result<(String, u64), String> {
+    let e = d
+        .call(
+            "wait_for",
+            json!({"cond": {"event": "focus", "after": after}, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| format!("waiting for the keyboard to move: {e}"))?;
+    let owner = e["event"]["data"]["owner"].as_str().unwrap_or_default();
+    let seq = e["event"]["seq"]
+        .as_u64()
+        .ok_or("a focus event with no seq")?;
+    Ok((owner.to_string(), seq))
+}
+
+/// Whether an owner of the keyboard is a page (an island or a part of one), not a stop of the
+/// window's own.
+pub fn on_a_page(owner: &str) -> bool {
+    owner == "chat" || owner == "term" || owner.starts_with("shell")
+}
+
+/// UI-S1.7 in the app, the same on every system: Tab goes from the window's own stops into a
+/// page and back out of it, both ways, a chat open.
+/// - Tab from the title along the top bar's stops (the account's button, the gear) goes on into
+///   the shell page's chat list; Shift+Tab on the list's first stop leaves the page for the
+///   gear.
+/// - Shift+Tab from the title goes round to the ring's last stop, a page (the shell's side
+///   panel, or the chat when the panel has nothing to focus), entered at its last element;
+///   Tab there leaves the page and comes round to the title.
+///
+/// The top bar's keys are typed as GPUI dispatches them; a page's in the page ([`press`]). Tab
+/// past a page's last element is the browser's own move onto the page's end sentinel, done
+/// here by focusing it from that element (`focus.js`: a sentinel focused from inside the page
+/// leaves it); Tab on a part's last element is the page's, pressed there.
+pub fn tab_round(d: &Driven) -> Result<(), String> {
+    d.start_chat()?;
+    let t = d.last_seq()?;
+    d.call("click", json!({"test_id": "app.label.title"}))?;
+    let mut t = d.owner(t, "title")?;
+    // Native → page, forward.
+    let mut bar = Vec::new();
+    let page = loop {
+        if bar.len() > 8 {
+            return Err(format!("Tab did not reach a page: {bar:?}"));
+        }
+        d.key("tab")?;
+        let (owner, seq) = next_owner(d, t)?;
+        t = seq;
+        if on_a_page(&owner) {
+            break owner;
+        }
+        bar.push(owner);
+    };
+    assert_eq!(page, "shell:inbox", "Tab from the bar's last stop: {bar:?}");
+    assert_eq!(
+        bar.last().map(String::as_str),
+        Some("settings"),
+        "the bar's stops in Tab order: {bar:?}"
+    );
+    // Page → native, backward.
+    assert_eq!(
+        d.shell(&press("Tab", "Tab", "shiftKey: true,"))?,
+        true,
+        "Shift+Tab on the list's first stop was not the window's"
+    );
+    let (back, seq) = next_owner(d, t)?;
+    assert_eq!(back, "settings", "Shift+Tab out of the list");
+    // Native → page, backward round the ring's end.
+    d.call("click", json!({"test_id": "app.label.title"}))?;
+    let t = d.owner(seq, "title")?;
+    d.key("shift-tab")?;
+    let (last, t) = next_owner(d, t)?;
+    match last.as_str() {
+        "chat" => {
+            // Tab past the page's last stop lands on its last sentinel. A hidden window on
+            // Windows is never the active one, so its web view has no OS focus and the engine
+            // fires no focus event for `focus()`: there the event Tab brings is sent by hand.
+            let sentinels = d.chat(
+                "const s = document.querySelectorAll('[data-faustian-sentinel]'); \
+                 const at = document.activeElement; \
+                 if (!at || at === document.body || at.hasAttribute('data-faustian-sentinel')) return 'nothing focused'; \
+                 const end = s[s.length - 1]; let fired = false; \
+                 end.addEventListener('focus', () => { fired = true; }, { once: true }); \
+                 end.focus(); \
+                 if (!fired) end.dispatchEvent(new FocusEvent('focus', { relatedTarget: at })); \
+                 return s.length;",
+            )?;
+            assert_eq!(sentinels, 2, "the chat page's sentinels");
+        }
+        "shell:ctx" => assert_eq!(
+            d.shell(&press("Tab", "Tab", ""))?,
+            true,
+            "Tab on the side panel's last stop was not the window's"
+        ),
+        other => return Err(format!("Shift+Tab from the title went to {other}")),
+    }
+    // Page → native, forward round the ring's end.
+    let (out, _) = next_owner(d, t)?;
+    assert_eq!(out, "title", "Tab out of the ring's last stop ({last})");
+    Ok(())
 }

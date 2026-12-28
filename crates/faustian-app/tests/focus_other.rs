@@ -154,3 +154,10 @@ fn a_chord_while_a_page_has_the_keyboard_reaches_the_window() {
         Ok(())
     });
 }
+
+/// Tab from the window's own stops into a page and back out, both ways and round the ring's
+/// end (UI-S1.7 in the app: [`driven::tab_round`]).
+#[test]
+fn tab_goes_from_the_top_bar_into_a_page_and_back_out_both_ways() {
+    driven(driven::tab_round);
+}

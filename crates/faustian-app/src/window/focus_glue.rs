@@ -20,10 +20,16 @@
 //! event): left on the stop, the next tick reads it as a click on that stop and hands the
 //! keyboard back. It goes to the window's root, not nowhere: with no focus GPUI dispatches a
 //! key to its own root view alone, outside the window's key context and key handler, so a
-//! key GPUI did get then did nothing (the menu's Ctrl+N and Ctrl+\, ⌥⇧→). Focusing an island still only tells the page where. Moving the OS focus
-//! into the child window and back is not done: on Windows the host has the calls
-//! (`Island::focus`, `Island::unfocus`), but with them the driver's scenarios broke in ways
-//! not yet understood (pull request #538), and on Linux the host has none.
+//! key GPUI did get then did nothing (the menu's Ctrl+N and Ctrl+\, ⌥⇧→).
+//!
+//! On Windows the OS focus follows too (`AppWindow::os_focus`): the island's web view gets it
+//! (`Island::focus`, WebView2's `MoveFocus`) when its page gets the keyboard, and a stop of the
+//! top bar takes it back (`Island::unfocus`, from the window's own thread), each said as an
+//! `os_focus` event. Only while the window is the active one: moving it into a child of a
+//! window that is not makes that window the active one, and a hidden test window then came to
+//! the front and went back, its pages blurred and the accounts read again (UI-S1.7, round 2).
+//! Meanwhile it is owed, and moved when the window becomes active. On Linux the page is only
+//! told where; the host has no such calls.
 
 use std::collections::HashMap;
 
@@ -70,8 +76,9 @@ fn focus_view(island: &Island, _root: &FocusHandle, window: &mut Window, cx: &mu
 /// A child window's island: GPUI's focus leaves the stop it was on for the window's root, as
 /// it leaves it on macOS when the island's view takes it. Left on the stop, the next tick took
 /// it for a click on that stop and handed the keyboard straight back (seen on Linux: `focus`
-/// chat, then the account button again). The OS focus is not moved yet (see the module
-/// comment); the page is told where.
+/// chat, then the account button again). On Windows the web view also gets the OS focus, while
+/// the window is the active one (`AppWindow::os_focus`); Linux: the page is told where (see the
+/// module comment).
 #[cfg(not(target_os = "macos"))]
 fn focus_view(_: &Island, root: &FocusHandle, window: &mut Window, cx: &mut App) {
     window.focus(root, cx);
@@ -94,6 +101,9 @@ pub(super) struct FocusState {
     /// stop of the top bar (as a page's `:focus-visible`). The window starts on the title, and
     /// a ring there before any key was pressed is only noise.
     pub(super) keyed: bool,
+    /// Windows: where the OS focus is and what move is owed (`fa_island_host::os_focus`).
+    #[cfg(windows)]
+    os: fa_island_host::os_focus::OsFocus,
 }
 
 impl FocusState {
@@ -121,6 +131,8 @@ impl FocusState {
             entered: false,
             reported,
             keyed: false,
+            #[cfg(windows)]
+            os: Default::default(),
         }
     }
 
@@ -140,6 +152,12 @@ impl FocusState {
         }
         // A key in the page moved the keyboard (Tab or F6 out of it).
         self.keyed |= env.t.starts_with("key.");
+        // Windows: what each page says of its focus, since the OS focus moves between the web
+        // views (read in a failed run's events).
+        #[cfg(windows)]
+        if env.t == s1_focus::msg::CHANGED {
+            report("page_focus", json!({"island": island, "said": env.b}));
+        }
         let effects = self.focus.page(island, env);
         self.pending.extend(effects);
         true
@@ -336,11 +354,60 @@ impl AppWindow {
         self.focus_apply(effects, window, cx);
     }
 
+    /// Windows: the keyboard went to `island`'s page (none: to a stop): the OS focus follows
+    /// it while the window is the active one, else the move is owed (`OsFocus`). Typed keys go
+    /// where the OS focus is, so a page the handover gives the keyboard must have it; a page
+    /// without it also fires no focus events (its sentinels).
+    #[cfg(windows)]
+    fn os_focus(&mut self, island: Option<&str>, window: &Window) {
+        let to = self
+            .focus_state
+            .os
+            .keyboard_to(island, window.is_window_active());
+        self.os_move(to);
+    }
+
+    /// Windows: the window became the active one; the OS focus the keyboard's owner was owed
+    /// meanwhile is moved now.
+    #[cfg(windows)]
+    pub(super) fn os_focus_owed(&mut self) {
+        let owner = match self.focus_state.focus.owner() {
+            Owner::Island { island, .. } => Some(island.clone()),
+            Owner::Native(_) => None,
+        };
+        let to = self.focus_state.os.activated(owner.as_deref());
+        self.os_move(to);
+    }
+
+    #[cfg(windows)]
+    fn os_move(&self, to: Option<fa_island_host::os_focus::Move>) {
+        use fa_island_host::os_focus::Move;
+        match to {
+            Some(Move::Island(name)) => {
+                if let Some(view) = self.focus_island(&name) {
+                    view.focus();
+                    report("os_focus", json!({"to": name}));
+                }
+            }
+            // Every island's child window has the same parent: any of them gives the GPUI
+            // window the keyboard back.
+            Some(Move::Window) => {
+                if let Some(view) = self.focus_island(focus::SHELL) {
+                    let took = view.unfocus();
+                    report("os_focus", json!({"to": "window", "took": took}));
+                }
+            }
+            None => {}
+        }
+    }
+
     fn focus_apply(&mut self, effects: Vec<Effect>, window: &mut Window, cx: &mut Context<Self>) {
         let mut actions = Vec::new();
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
+                    #[cfg(windows)]
+                    self.os_focus(None, window);
                     let handle = self.focus_state.handle(&stop, cx);
                     window.focus(&handle, cx);
                     self.say_stop(&stop);
@@ -351,10 +418,12 @@ impl AppWindow {
                     part,
                     entry,
                 } => {
-                    if let Some(island) = self.focus_island(&island) {
+                    if let Some(view) = self.focus_island(&island) {
                         // The web view becomes first responder; then the page is told where.
-                        focus_view(island, &self.focus_state.root, window, cx);
-                        island.post(&Focus::enter(entry, part.as_deref()).to_page_script());
+                        focus_view(view, &self.focus_state.root, window, cx);
+                        view.post(&Focus::enter(entry, part.as_deref()).to_page_script());
+                        #[cfg(windows)]
+                        self.os_focus(Some(&island), window);
                     }
                     self.focus_state.native = None;
                 }
@@ -369,6 +438,8 @@ impl AppWindow {
                         window.focus(&self.focus_state.root, cx);
                         report("focus_host", json!({"call": "root"}));
                     }
+                    #[cfg(windows)]
+                    self.focus_state.os.clicked_in_island();
                 }
                 Effect::Run {
                     action,

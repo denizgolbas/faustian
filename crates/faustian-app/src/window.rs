@@ -706,6 +706,8 @@ impl AppWindow {
             faustian_app::wake::wake();
             if window.is_window_active() {
                 this.activated();
+                #[cfg(windows)]
+                this.os_focus_owed();
             }
         })
         .detach();

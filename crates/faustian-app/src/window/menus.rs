@@ -247,8 +247,21 @@ pub(crate) fn run(name: &str, cx: &mut App) -> bool {
     });
     match action {
         // After the update the driver runs this in (the item updates the window itself).
+        // Into the app's window, as a click on the item reaches it: on Windows a web view
+        // with the OS focus leaves GPUI no active window, and `App::dispatch_action` then
+        // reached no handler of the window (pull request #538's menu test).
         Some(action) => {
-            cx.defer(move |cx| cx.dispatch_action(action.as_ref()));
+            cx.defer(move |cx| {
+                let Some(win) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
+                    return cx.dispatch_action(action.as_ref());
+                };
+                let sent = win.update(cx, |_, window, cx| {
+                    window.dispatch_action(action.boxed_clone(), cx);
+                });
+                if sent.is_err() {
+                    cx.dispatch_action(action.as_ref());
+                }
+            });
             true
         }
         None => false,

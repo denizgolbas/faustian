@@ -55,6 +55,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Threading",
+  # `Web::unfocus`: SetFocus on the window's thread.
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }
 gpui_platform = { workspace = true, optional = true }
