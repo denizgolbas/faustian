@@ -240,6 +240,16 @@ fn hide_quoted_ids(text: String, fresh: &[(String, String)]) -> String {
     hide_ids(text, fresh)
 }
 
+/// A file the golden file names (a case's `paths`), its text with each fresh id as its name: an
+/// item's file (`.md`) as [`golden_text`] names them, in quotes too; JSON keeps its quotes.
+fn golden_path_text(at: &str, text: String, fresh: &[(String, String)]) -> String {
+    if at.ends_with(".md") {
+        hide_quoted_ids(text, fresh)
+    } else {
+        hide_ids(text, fresh)
+    }
+}
+
 /// A path the golden file names, each fresh id's name back as the id it stands for.
 fn hide_ids_back(path: &str, fresh: &[(String, String)]) -> String {
     fresh.iter().fold(path.to_string(), |t, (id, name)| {
@@ -592,7 +602,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                 } else {
                     text
                 };
-                let text = hide_ids(text, &fresh);
+                let text = golden_path_text(&at, text, &fresh);
                 if text != want.as_str().unwrap() {
                     wrong.push(format!("{said}: {at} is\n{text}\nv2 wrote\n{want}"));
                 }
@@ -657,7 +667,9 @@ fn without_lines_read(text: &str) -> String {
 
 /// An item file whose fresh id needs quotes (a random id may read as a number: `12e345`) is
 /// named as the golden file names it, so the golden cases do not fail now and then on such an
-/// id (an_agent_makes_and_changes_items_as_v2_lets_it, seen once in a full run).
+/// id (an_agent_makes_and_changes_items_as_v2_lets_it, seen once in a full run): read by a
+/// batch's `texts` and by a case's `paths` alike (projects_are_made_as_v2_makes_them, a
+/// project's goal `e12345`, seen once); a JSON file keeps its quotes.
 #[test]
 fn a_fresh_id_written_in_quotes_is_named_as_the_golden_file_names_it() {
     let dir = scratch();
@@ -675,6 +687,17 @@ fn a_fresh_id_written_in_quotes_is_named_as_the_golden_file_names_it() {
     assert_eq!(
         golden_text(&file, &["updated"], &fresh),
         "---\nid: @ID5@\nparent: @ID4@\nblockedBy: [@ID6@, @ID4@]\nupdated: @NOW@\n---\n"
+    );
+    let goal = "---\nid: \"e12345\"\ntitle: Goal\n---\n".to_string();
+    let named = [("e12345".to_string(), "@ID2@".to_string())];
+    assert_eq!(
+        golden_path_text("repo/.faustian/project/items/e12345.md", goal, &named),
+        "---\nid: @ID2@\ntitle: Goal\n---\n"
+    );
+    let json = r#"{"root": "e12345"}"#.to_string();
+    assert_eq!(
+        golden_path_text("repo/.faustian/project/project.json", json, &named),
+        r#"{"root": "@ID2@"}"#
     );
 }
 
