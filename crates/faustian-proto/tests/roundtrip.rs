@@ -362,7 +362,9 @@ fn limits_history_says_each_change_and_undo_takes_its_id() {
         {"id": 1, "at": 1_800_000_000_000_u64, "key": "phone.outbox", "who": "owner",
             "from": "cli", "approval": "owner", "old": [], "new": [1024, 14]},
         {"id": 2, "at": 1_800_000_000_100_u64, "key": "phone.outbox", "who": "owner",
-            "from": "ui", "approval": "owner", "old": [1024, 14], "new": [], "undoes": 1}]});
+            "from": "ui", "approval": "owner", "old": [1024, 14], "new": [], "undoes": 1},
+        {"id": 3, "at": 1_800_000_000_200_u64, "key": "crash.send", "who": "agent",
+            "from": "mcp", "approval": "card", "old": [], "new": [1]}]});
     same::<LimitsHistoryData>(&lines, "limits.history");
     assert_eq!(check_data("limits.history", Some(&lines)), "");
     let mut other = lines.clone();

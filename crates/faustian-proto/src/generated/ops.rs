@@ -197,6 +197,8 @@ pub struct LimitsHistoryData {
 pub enum LimitsHistoryDataChangesWho {
     #[serde(rename = "owner")]
     Owner,
+    #[serde(rename = "agent")]
+    Agent,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -208,6 +210,7 @@ impl LimitsHistoryDataChangesWho {
     pub fn as_str(&self) -> &'static str {
         match self {
             LimitsHistoryDataChangesWho::Owner => "owner",
+            LimitsHistoryDataChangesWho::Agent => "agent",
             LimitsHistoryDataChangesWho::Unknown => "",
         }
     }
@@ -252,6 +255,10 @@ impl LimitsHistoryDataChangesFrom {
 pub enum LimitsHistoryDataChangesApproval {
     #[serde(rename = "owner")]
     Owner,
+    #[serde(rename = "card")]
+    Card,
+    #[serde(rename = "none")]
+    None,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -263,6 +270,8 @@ impl LimitsHistoryDataChangesApproval {
     pub fn as_str(&self) -> &'static str {
         match self {
             LimitsHistoryDataChangesApproval::Owner => "owner",
+            LimitsHistoryDataChangesApproval::Card => "card",
+            LimitsHistoryDataChangesApproval::None => "none",
             LimitsHistoryDataChangesApproval::Unknown => "",
         }
     }
@@ -275,11 +284,11 @@ pub struct LimitsHistoryDataChanges {
     /// When, in ms since 1970.
     pub at: i64,
     pub key: String,
-    /// Who changed it (an agent's change waits for the owner's card).
+    /// Who changed it: the owner, or an agent (MCP set_limit).
     pub who: LimitsHistoryDataChangesWho,
-    /// From where: the connection's role.
+    /// From where: the connection's role (mcp: an agent's MCP tool).
     pub from: LimitsHistoryDataChangesFrom,
-    /// How it was approved: owner, the owner changed it.
+    /// How it was approved: owner, the owner changed it; card, the owner allowed an agent's change on its card; none, an agent's change of a neutral limit (it applies at once).
     pub approval: LimitsHistoryDataChangesApproval,
     /// The value before: its one value, its parts or its list in order (a choice: its index); empty, the default.
     pub old: Vec<i64>,
@@ -4381,7 +4390,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
-        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
             ArgInfo { name: "value", kind: "integer", required: false, cli: false, description: "A row of one value." },
