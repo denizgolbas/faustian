@@ -16322,8 +16322,9 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 }
 
 /// The window crossing 960 px while the rail's search has the keyboard (the grid around the rail
-/// laid out anew, as macOS 15's WebKit needs: `ajanlar.js` `regrid`): the search keeps it and its
-/// words, and the rail's list stays where it was scrolled to, narrowed and widened again.
+/// laid out anew, as macOS 15's WebKit needs: `ajanlar.js` `regrid`): the search keeps it, its
+/// words and their selection (the rail drawn anew: `columns`), and the rail's list stays where it
+/// was scrolled to, narrowed and widened again.
 #[test]
 fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_line() {
     const N: usize = 14;
@@ -16392,7 +16393,7 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
         let now = "const l = document.querySelector('#root .ajan .inbox .list'); \
             const a = document.activeElement; \
             return { top: l ? l.scrollTop : null, search: !!(a && a.matches('#root .ajan .search input')), \
-              words: a && a.value, \
+              words: a && a.value, sel: a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null, \
               rail: Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width) };";
         let check = |at_w: &str, words: &str| -> Result<(), String> {
             let seen = shell(now)?;
@@ -16401,6 +16402,13 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
                 "the search keeps the keyboard {at_w}: {seen}"
             );
             assert_eq!(seen["words"], words, "and its words {at_w}: {seen}");
+            if !words.is_empty() {
+                assert_eq!(
+                    seen["sel"],
+                    json!([0, 1]),
+                    "and its selection {at_w}: {seen}"
+                );
+            }
             assert_eq!(
                 seen["top"].as_f64(),
                 Some(top),
@@ -16413,12 +16421,13 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             Ok(())
         };
         check("as it is given the keyboard", "")?;
-        // Words typed in the search (every chat still found), the list where it was.
+        // Words typed in the search (every chat still found) and selected, the list where it was.
         shell(
             "const top = document.querySelector('#root .ajan .inbox .list').scrollTop; \
              const i = document.querySelector('#root .ajan .search input'); \
              i.value = 'a'; i.dispatchEvent(new Event('input', { bubbles: true })); \
-             document.querySelector('#root .ajan .inbox .list').scrollTop = top;",
+             document.querySelector('#root .ajan .inbox .list').scrollTop = top; \
+             document.activeElement.setSelectionRange(0, 1);",
         )?;
         check("with words typed", "a")?;
         for w in [1000.0, 900.0] {

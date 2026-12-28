@@ -890,9 +890,16 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       if (was && railRows(old, fresh)) { return; }
       builtRows(fresh);
       const top = was ? was.scrollTop : 0;
+      // The rail's search with the keyboard (the window crossing 960 px draws the rail anew)
+      // keeps it in the new rail, with its selection: focus-start.js would put focus back on it,
+      // with the caret at its end.
+      const a = document.activeElement;
+      const typing = a && a.matches('.search input') && old.contains(a) ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : null;
       old.replaceWith(fresh);
       const list = top ? fresh.querySelector('.list') : null;
       if (list) { list.scrollTop = top; }
+      const box = typing ? fresh.querySelector('.search input') : null;
+      if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(typing[0], typing[1], typing[2] || 'none'); }
     });
     p.keys = keys;
     return p.main;
