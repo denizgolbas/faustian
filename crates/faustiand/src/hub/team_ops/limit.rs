@@ -6,6 +6,9 @@
 //!   registry's words). A change that leaves the value as it is answers at once and is no line.
 //! - A neutral limit (N) changes at once: a line of the limit history with `who: agent`, `from:
 //!   mcp`, `approval: none`.
+//! - Every change an agent made (one that changed the value) leaves a line in its own chat, a
+//!   notice `limit_set_by_agent {key, class, old, new, approval: none | card}`; a refused one
+//!   leaves its card as it was decided (`reject_once`, `expired`, `cancelled`).
 //! - A protective (K) or security (G) limit waits for the owner: a card in the agent's own chat,
 //!   a permission item (`kind: "permission"`, `code: "set_limit"`, `args: {key, class, old, new,
 //!   fromName}`, its `title` the warning line: the class, the key, the value before and after in
@@ -64,6 +67,28 @@ fn not_allowed(key: &str) -> Notice {
     )
 }
 
+/// The line an agent's change leaves in its chat.
+fn changed(row: &registry::Row, old: &[i64], new: &[i64], approval: &str) -> Notice {
+    let (was, will) = (
+        crate::limits::shown(row.key, old),
+        crate::limits::shown(row.key, new),
+    );
+    let how = if approval == "card" {
+        "the user allowed it on its card"
+    } else {
+        "a neutral limit, changed at once"
+    };
+    Notice::new(
+        "limit_set_by_agent",
+        json!({"key": row.key, "class": row.class.word(), "old": was, "new": will,
+            "approval": approval}),
+        format!(
+            "This chat's agent changed {} from {was} to {will}: {how}.",
+            row.key
+        ),
+    )
+}
+
 /// The card's warning line: the class, the key, the value before and after.
 pub fn title(name: &str, class: Class, key: &str, old: &str, new: &str) -> String {
     match class {
@@ -103,14 +128,8 @@ impl Hub {
                 .map_err(|e| notice(row.key, e))?;
             (limits.kept(row.key), next.kept(row.key))
         };
-        let apply = |hub: &Hub, approval: &'static str| {
-            hub.limits_change(LimitBy::agent(approval), row.key, None, |next| {
-                limit_args(next, row.key, args)
-            })
-            .map_err(|e| notice(row.key, e))
-        };
         if old == new || row.class == Class::Neutral {
-            return apply(self, "none").map(Answer::Now);
+            return self.agent_changes(me, row, args, "none").map(Answer::Now);
         }
         let (rx, id) = {
             let mut chats = self.chats.lock().unwrap();
@@ -179,11 +198,46 @@ impl Hub {
             if !allow {
                 return Err(not_allowed(row.key));
             }
-            hub.limits_change(LimitBy::agent("card"), row.key, None, |next| {
-                limit_args(next, row.key, &args)
-            })
-            .map_err(|e| notice(row.key, e))
+            hub.agent_changes(&me, row, &args, "card")
         })))
+    }
+
+    /// The change, as the agent of `me` asked it and `approval` let it; one that changed the
+    /// value leaves a line in its chat (`limit_set_by_agent {key, class, old, new, approval}`).
+    fn agent_changes(
+        &self,
+        me: &str,
+        row: &'static registry::Row,
+        args: &Map<String, Value>,
+        approval: &'static str,
+    ) -> Result<Value, Notice> {
+        let last = |hub: &Hub| {
+            hub.limits
+                .lock()
+                .unwrap()
+                .history(None)
+                .last()
+                .map(|c| c.id)
+        };
+        let before = last(self);
+        let done = self
+            .limits_change(LimitBy::agent(approval), row.key, None, |next| {
+                limit_args(next, row.key, args)
+            })
+            .map_err(|e| notice(row.key, e))?;
+        // Its line of the history, when it changed the value (none when it was as asked).
+        let line = {
+            let limits = self.limits.lock().unwrap();
+            limits
+                .history(Some(row.key))
+                .filter(|c| Some(c.id) > before && c.who == "agent")
+                .last()
+                .map(|c| (c.old.clone(), c.new.clone()))
+        };
+        if let Some((old, new)) = line {
+            self.with_chat(me, |e| e.chat.notice(&changed(row, &old, &new, approval)));
+        }
+        Ok(done)
     }
 
     /// Card `id` waited its time unanswered: refused. False when it was answered meanwhile.
