@@ -11558,7 +11558,9 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             json!({"js": "window.faGot = []; window.addEventListener('message', (e) => { \
                 if (e.data && e.data.type === 'update') window.faGot.push(performance.now()); }); return true;"}),
         )?;
-        send(&r, "slow")?;
+        // Five seconds of answer (the stand-in's plain "slow" runs 30 s, as long as one driver
+        // call may wait: on Windows its end came after it, run 52300296578), ended by itself.
+        send(&r, "slow 5s")?;
         drawn(&r, "slow line 3")?;
         // The bar as drawn now, marked; still the same elements some pieces later.
         r.call(
@@ -11577,7 +11579,7 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
         // The turn's end: the last line is there.
         r.call(
             "island.wait_for",
-            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 60000}),
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the turn did not end: {e}"))?;
         let got = r.call(
