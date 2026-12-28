@@ -18,8 +18,13 @@
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
 //! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
 //! (`term-15-find.png`).
+//!
+//! macOS and Linux (dash is Linux's `/bin/sh`). Not Windows: its terminal runs `ComSpec`
+//! (cmd.exe), and these tests type a POSIX shell's lines (`PS1`, `tty`, `printf`, `stty`) and
+//! sign in with `#!/bin/sh` stand-ins; there the hub's `faustiand::term` and `faustian-term`'s
+//! pty tests try the terminal.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod common;
 // The helpers this file does not use are other tests'.
@@ -80,9 +85,22 @@ const TYPE_JS: &str = "const ta = document.querySelector('.xterm-helper-textarea
        ta.dispatchEvent(new CompositionEvent('compositionend', { data: result })); };";
 
 /// The environment of a terminal whose program reads no start file of the machine's.
+///
+/// The hub gives a terminal the program folders it searches as its `PATH`, and a test makes
+/// those one empty folder of its own (no agent of the machine's is found). On macOS the login
+/// shell's `/etc/profile` adds the system's folders (`path_helper`); Linux's does not, so there
+/// the test's own home has a `.profile` that adds them, as a login shell reads it.
 fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
     let zdot = s.dir.path().join("zdot");
     std::fs::create_dir_all(&zdot).unwrap();
+    if cfg!(target_os = "linux") {
+        std::fs::create_dir_all(s.user()).unwrap();
+        std::fs::write(
+            s.user().join(".profile"),
+            "PATH=\"$PATH:/usr/local/bin:/usr/bin:/bin\"; export PATH\n",
+        )
+        .unwrap();
+    }
     vec![
         ("SHELL", "/bin/sh".into()),
         ("ZDOTDIR", zdot.display().to_string()),
@@ -90,6 +108,16 @@ fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
         ("BASH_ENV", String::new()),
         ("TERM_PROGRAM", String::new()),
     ]
+}
+
+/// The app's chord from the terminal: `mac`'s ⌘ on macOS, `other` on Windows and Linux, where
+/// a Ctrl+letter the program reads is the app's with Shift (KLAVYE.md, "Terminal odaktayken").
+fn on_os<'a>(mac: &'a str, other: &'a str) -> &'a str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    }
 }
 
 /// Runs a function body in the terminal's page.
@@ -276,17 +304,26 @@ fn look_in(
     } else {
         None
     };
-    let frame = pic(None, format!("{stem}-frame.png"))?;
+    // The window's own frame: GPUI draws it offscreen on macOS only (`render_to_image`);
+    // elsewhere the picture is the pages without the top bar.
+    let frame = if cfg!(target_os = "macos") {
+        Some(pic(None, format!("{stem}-frame.png"))?)
+    } else {
+        None
+    };
     if std::env::var_os("FAUSTIAN_LOOK_DIR").is_none() {
         return Ok(());
     }
     let w = shell.width();
-    let bar = frame
-        .height()
-        .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()));
+    let bar = frame.as_ref().map_or(0, |f| {
+        f.height()
+            .saturating_sub(shell.height() + term.as_ref().map_or(0, |t| t.height()))
+    });
     let height = bar + shell.height() + term.as_ref().map_or(0, |t| t.height());
     let mut out = RgbaImage::from_pixel(w, height, Rgba([0, 0, 0, 255]));
-    imageops::overlay(&mut out, &frame, 0, 0);
+    if let Some(frame) = &frame {
+        imageops::overlay(&mut out, frame, 0, 0);
+    }
     imageops::overlay(&mut out, &shell, 0, i64::from(bar));
     if let Some(t) = &term {
         imageops::overlay(&mut out, t, 0, i64::from(bar + shell.height()));
@@ -487,7 +524,7 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
         in_term(d, SHIFT_ESC_JS)?;
         assert!(drawer_max(d, t)?);
         let t = d.last_seq()?;
-        d.key("cmd-i")?;
+        d.key(on_os("cmd-i", "ctrl-shift-i"))?;
         assert!(!drawer_max(d, t)?, "a page has the keyboard");
         d.there("shell", "#root .fa-wq")?;
         Ok(())
@@ -543,9 +580,25 @@ fn page_says(d: &Driven, js: &str) -> Result<(), String> {
         "island.wait_for",
         json!({"island": "term", "until": format!("return ({js}) ? 'yes' : null;"), "timeout_ms": WAIT_MS}),
     )
-    .map_err(|e| format!("waiting for {js}: {e}"))?;
+    .map_err(|e| {
+        let now = in_term(d, DRAWER_JS).unwrap_or_default();
+        format!("waiting for {js}: {e}; the drawer is {now}")
+    })?;
     Ok(())
 }
+
+/// What the drawer shows, for a failure's message: its terminals (each one's id and last lines),
+/// which has the keyboard, its question if one is open, its error and its tabs.
+const DRAWER_JS: &str = "const f = window.faustianTerm; const ask = document.getElementById('ask'); \
+     const err = document.getElementById('err'); \
+     const last = (t) => { const b = t.buffer.active; const out = []; \
+       for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
+       return out.filter((l) => l.trim()).slice(-6); }; \
+     return { ids: f.ids(), active: f.active(), lines: f.terms().map(last), \
+       ask: ask.hidden ? null : document.getElementById('ask-text').textContent, \
+       err: err.hidden ? null : err.textContent, \
+       tabs: [...document.querySelectorAll('#tabs [role=tab][data-term]')].map((b) => \
+         [b.dataset.term, b.querySelector('.ell').textContent, b.getAttribute('aria-selected')]) };";
 
 /// The `tty` line a shown terminal printed.
 fn tty_of(text: &str) -> Option<String> {
@@ -585,7 +638,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             .ok_or("no columns")?;
 
         // ⌘\: two, the keyboard in the second, its own program.
-        d.key("cmd-\\")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         on_side(d, 1, "\\$")?;
@@ -593,7 +646,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         let right = tty_of(&on_side(d, 1, "^/dev/")?).ok_or("no tty on the right")?;
 
         // ⌥⌘←: the keyboard to the first.
-        d.key("alt-cmd-left")?;
+        d.key(on_os("alt-cmd-left", "alt-shift-left"))?;
         page_says(d, "window.faustianTerm.active() === 0")?;
         type_here(d, "tty")?;
         let left = tty_of(&on_side(d, 0, "^/dev/")?).ok_or("no tty on the left")?;
@@ -606,13 +659,13 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             "the left's typing stayed on the left"
         );
         // ⌥⌘→: back to the second.
-        d.key("alt-cmd-right")?;
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         // ⌘\ on a split tab: nothing, no error (⌥⌘← after it is answered after it); the second
         // keeps its terminal and its lines.
         let ids = in_term(d, "return window.faustianTerm.ids();")?;
-        d.key("cmd-\\")?;
-        d.key("alt-cmd-left")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
+        d.key(on_os("alt-cmd-left", "alt-shift-left"))?;
         page_says(d, "window.faustianTerm.active() === 0")?;
         assert_eq!(
             in_term(
@@ -625,7 +678,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         assert_eq!(in_term(d, "return window.faustianTerm.ids();")?, ids);
         on_side(d, 1, &format!("^{}$", regex_escape(&right)))?;
         assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
-        d.key("alt-cmd-right")?;
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
 
         let cols = in_term(d, "return window.faustianTerm.terms().map((t) => t.cols);")?;
@@ -704,7 +757,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         // The second side again starts empty (not with the closed one's lines), and what is
         // typed into it at once, before the window says which terminal it is, is kept for it:
         // its own program runs it, not the first's.
-        d.key("cmd-\\")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         assert!(
@@ -717,6 +770,17 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         type_here(d, "PS1='$ '; clear; tty")?;
         page_says(d, "!!window.faustianTerm.ids()[1]")?;
         on_side(d, 1, "^/dev/")?;
+        // Its prompt again after the `tty` line: `tty` has ended and the shell has its terminal
+        // back, so the tab's × asks nothing (before, on a loaded machine, `tty` may still be in
+        // its foreground, and the window rightly asks).
+        page_says(
+            d,
+            &format!(
+                "(() => {{ const l = (() => {{ {} }})().split('\\n').map((x) => x.trim()).filter((x) => x); \
+                 return l.length >= 2 && l[l.length - 2].startsWith('/dev/') && l[l.length - 1] === '$'; }})()",
+                side_text_js(1)
+            ),
+        )?;
         assert!(
             !in_term(d, TEXT_JS)?
                 .as_str()
@@ -741,6 +805,25 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         );
         tabs(d, 1, 0)?;
         assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+
+        // The window's `term.reset` (a terminal shown in a side's place) clears what was written
+        // before it, also what the emulator has not drawn yet: on a slow machine the closed one's
+        // last output, which is not drawn after it over the new one. (Its lines, then the reset
+        // and a line after it, at once: the emulator draws them later, in order.)
+        in_term(
+            d,
+            "const f = window.faustianTerm; const t = f.term; t.write('eski\\r\\n'.repeat(300)); \
+             window.__faustian.receive({ v: 1, t: 'term.reset', b: { term: f.ids()[0], \
+               data: btoa('yeni\\r\\n'), cols: t.cols, rows: t.rows } }); \
+             t.write('son\\r\\n'); return true;",
+        )?;
+        shows(d, "son")?;
+        let now = in_term(d, TEXT_JS)?;
+        let now = now.as_str().unwrap_or_default();
+        assert!(
+            now.contains("yeni") && !now.contains("eski"),
+            "the reset cleared what was written before it: {now}"
+        );
         Ok(())
     });
 }
@@ -987,12 +1070,16 @@ fn only_the_hub_answers_the_programs_queries() {
         // another one (`read -t 1`: time inside the program, not the test's). Echo is off
         // before it asks, as a program that asks the terminal does: else an answer that comes
         // before `read` turns echo off is echoed on the screen, before the line it prints.
-        run(
-            d,
-            "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a; \
-             printf 'one:%s:\\n' \"${a#*[}\"; \
-             IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"",
-        )?;
+        // bash's `read` (dash, Linux's sh, has no -s, -t or -d), from a file of the test's.
+        let ask = s.dir.path().join("ask.sh");
+        std::fs::write(
+            &ask,
+            "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a\n\
+             printf 'one:%s:\\n' \"${a#*[}\"\n\
+             IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        run(d, &format!("bash '{}'", ask.display()))?;
         let text = line(d, "^two:\\d+:$")?;
         let one = text
             .lines()
@@ -2066,7 +2153,7 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
         assert_eq!(in_term(d, "return window.__sent.join('');")?, json!("yan"));
 
         // ⌘I from the terminal: Bekleyenler with the question; the shell's search box first.
-        d.key("cmd-i")?;
+        d.key(on_os("cmd-i", "ctrl-shift-i"))?;
         d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "const i = document.querySelector('#root .ajan .search input'); i.focus(); return true;",
@@ -2106,8 +2193,9 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
             d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
         assert_eq!(open, json!(1), "the card is still open");
 
-        // Y on the queue (⌘I again): allowed once.
-        d.key("cmd-i")?;
+        // Y on the queue (⌘I again, from the chat: Ctrl+I there on Windows and Linux,
+        // outside the terminal): allowed once.
+        d.key(on_os("cmd-i", "ctrl-i"))?;
         d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "document.querySelector('#root .fa-wq .fa-wq-lb').dispatchEvent(new KeyboardEvent('keydown', \
@@ -2387,11 +2475,17 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         assert!(n >= 5000, "a match on each line: {timed}");
         assert!(ms < 300.0, "searching {n} lines took {ms} ms");
 
-        // ⌘F opens the search, its box has the keyboard.
+        // ⌘F (Ctrl+Shift+F on Windows and Linux) opens the search, its box has the keyboard.
         in_term(
             d,
-            "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
-               { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true })); return true;",
+            &format!(
+                "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
+                   {{ {}, code: 'KeyF', bubbles: true, cancelable: true }})); return true;",
+                on_os(
+                    "key: 'f', metaKey: true",
+                    "key: 'F', ctrlKey: true, shiftKey: true"
+                )
+            ),
         )?;
         let opened = in_term(
             d,
