@@ -705,6 +705,16 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "askedAt": 1_700_000_000_000_u64, "detail": "ls -la", "toolKind": "execute",
             "options": [{"id": "y", "name": "Allow", "kind": "allow_once"}]}});
     same::<ChatSummary>(&asking, "a row that asks");
+    // A card of the hub's own says its code and args too.
+    let mut card = asking.clone();
+    card["permission"]["code"] = serde_json::json!("more_items");
+    card["permission"]["args"] =
+        serde_json::json!({"what": "chat", "count": 200, "most": 200, "fromName": "Docs"});
+    same::<ChatSummary>(&card, "a hub card's row");
+    assert_eq!(
+        check_data("chats.list", Some(&serde_json::json!([card]))),
+        ""
+    );
     assert_eq!(
         check_data("chats.list", Some(&serde_json::json!([asking]))),
         ""

@@ -2024,7 +2024,7 @@ pub struct ChatSummary {
     /// Started with the team on (agent.start team); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
-    /// The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); absent when none is open.
+    /// The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); for a card of the hub's own (reach_ask, more_items) its code and args, as the chat's item has them, so a list of the questions says it in the user's words; absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<ChatSummaryPermission>,
 }
@@ -2048,6 +2048,12 @@ pub struct ChatSummaryPermissionOptions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatSummaryPermission {
     pub title: String,
+    /// The hub's card code (reach_ask, more_items); absent for an agent's own question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The card's args, as its item has them (more_items: what, count, most, fromName).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Map<String, serde_json::Value>>,
     pub item: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
