@@ -89,3 +89,13 @@ body .ajanlar.ajan.fa-sxpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-sx-snip-h .ell { flex: 1; }
 .fa-sx-cmd { margin: 0; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; font: 12px var(--mono); color: var(--tx); background: var(--bg1); user-select: text; }
 .fa-sx-ok { align-self: flex-end; }
+
+/* Görünüm's "Yazı boyutu" (settings.js): design/'s slider from 12 to 18 px, its ticks under it. */
+.fa-sx-range { display: flex; flex-direction: column; gap: 4px; width: 220px; }
+.fa-sx-range input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 16px; margin: 0; background: transparent; cursor: pointer; }
+.fa-sx-range input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ember) var(--fill, 0%), var(--bg4) var(--fill, 0%)); }
+.fa-sx-range input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--tx); border: 0; }
+.fa-sx-range input[type="range"]:focus-visible { outline: 2px solid var(--ember); outline-offset: 4px; border-radius: 4px; }
+.fa-sx-range input[type="range"]:disabled { cursor: default; opacity: 0.6; }
+.fa-sx-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--tx2); }
+.fa-sx-font .fa-sx-row { gap: 16px; }

@@ -30,6 +30,8 @@ const PICKED_MAX: usize = 8;
 /// The limit registry's key of "Biten maddenin sohbeti kapansın" (v2's
 /// `faustian.projects.closeFinishedChats`).
 const CLOSE_FINISHED: &str = "projects.closeFinishedChats";
+/// The limit registry's "Yazı boyutu" (px; design/'s `faustian ui font-size`).
+const FONT_SIZE: &str = "ui.fontSize";
 
 pub const BUSY: &str = "Başka bir ajan başlıyor; biraz sonra yeniden dene.";
 
@@ -105,6 +107,10 @@ pub enum App {
     /// The shown chat closed or was deleted and no other chat is open: its island goes (nothing
     /// is shown over the slot). With another open, that one is shown instead ([`App::Show`]).
     Hide(String),
+    /// "Yazı boyutu" (the limit registry's `ui.fontSize`, px) as the hub keeps it, read at the
+    /// start or when the settings open, or just set from them; said when it changes. The window
+    /// draws every page at it over 13 (the registry's default), the shell page with them.
+    FontSize(i64),
     /// A call on a chat was answered (`method`: `chat.close`, `chat.forget`, `chat.rename`,
     /// `chat.flag`, `chat.resume`, `chat.send` for "Devam et", `chat.handover` with the chat
     /// handed over; the new one is shown, an [`App::Show`] follows): `error` as the hub said, none
@@ -175,6 +181,10 @@ enum Waiting {
         dialog: bool,
     },
     Close(String),
+    /// A made project's notice (its id): where its files are, for its "Sil"'s question.
+    MadeDir(String),
+    /// A made project's "Sil" (its id).
+    MadeDelete(String),
     /// An answer given in Bekleyenler: its chat and its question's item.
     Decide {
         chat: String,
@@ -227,6 +237,12 @@ enum Waiting {
     ProjectCreate,
     /// `project.commit` of this project ("Proje değişikliklerini işle").
     ProjectCommit(String),
+    /// `project.forget` (`files` false) or `project.delete` (true) of this project ("Projeyi
+    /// kaldır").
+    ProjectRemove {
+        project: String,
+        files: bool,
+    },
     /// `plan.accept` or `plan.discard` of the drafts under an item of this project.
     Plan(String),
     /// `plan.versions` of an item (project, item).
@@ -248,6 +264,10 @@ enum Waiting {
     CloseFinished,
     /// `limits.set` of it from the settings.
     CloseFinishedSet,
+    /// `limits.list {key: "ui.fontSize"}`: at the start and when the settings open.
+    FontSize,
+    /// `limits.set` of it from the settings.
+    FontSizeSet,
     /// `reach.set` from the settings.
     ReachSet,
     /// `reach.unlink` of this pair from the settings.
@@ -550,6 +570,12 @@ impl ShellPane {
                 tag: None,
             }),
             accounts,
+            // "Yazı boyutu": every page is drawn at it from the start.
+            self.call(
+                "limits.list",
+                json!({ "key": FONT_SIZE }),
+                Waiting::FontSize,
+            ),
         ]
     }
 
@@ -986,6 +1012,7 @@ impl ShellPane {
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
             out.extend(self.read_close_finished());
+            out.extend(self.read_font_size());
             out.extend(self.read_accounts_again());
             out.extend(self.read_clients());
         }
@@ -1205,6 +1232,20 @@ impl ShellPane {
         }
         let args = json!({ "key": CLOSE_FINISHED });
         Some(self.call("limits.list", args, Waiting::CloseFinished))
+    }
+
+    /// `limits.list` of "Yazı boyutu" (another window or the CLI may have set it), unless one is
+    /// already out.
+    fn read_font_size(&mut self) -> Option<Out> {
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::FontSize | Waiting::FontSizeSet))
+        {
+            return None;
+        }
+        let args = json!({ "key": FONT_SIZE });
+        Some(self.call("limits.list", args, Waiting::FontSize))
     }
 
     /// `reach.get` for the settings, unless one is already out (its answer is the newest).
@@ -1752,6 +1793,23 @@ impl ShellPane {
                 ));
                 out
             }
+            // "Yazı boyutu": one change at a time, as the other settings; the pages follow it
+            // once the hub kept it.
+            Ask::FontSize(px) => {
+                let settings = &mut self.shell.settings;
+                if settings.busy.is_some() || settings.font_size == Some(px) {
+                    return vec![];
+                }
+                settings.busy = Some(json!({ "fontSize": px }));
+                settings.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "limits.set",
+                    json!({ "key": FONT_SIZE, "value": px }),
+                    Waiting::FontSizeSet,
+                ));
+                out
+            }
             Ask::AccountModel(id, model) => {
                 if self.shell.settings.busy.is_some() {
                     return vec![];
@@ -1868,6 +1926,30 @@ impl ShellPane {
                 out.push(self.call("project.commit", args, Waiting::ProjectCommit(project)));
                 out
             }
+            // "Projeyi kaldır": one at a time, of a project on the list; off the list only, or its
+            // files deleted too. The answer says it under the bar.
+            Ask::ProjectRemove { project, files } => {
+                let pj = &self.shell.projects;
+                let known = pj
+                    .list
+                    .iter()
+                    .flatten()
+                    .any(|p| p["id"] == project.as_str());
+                if pj.removing.is_some() || !known {
+                    return vec![];
+                }
+                self.shell.projects.removing = Some(project.clone());
+                self.shell.projects.remove_note = None;
+                let args = json!({"project": project, "folders": self.project_folders()});
+                let op = if files {
+                    "project.delete"
+                } else {
+                    "project.forget"
+                };
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(op, args, Waiting::ProjectRemove { project, files }));
+                out
+            }
             Ask::ProjectFolder => {
                 self.folder_for_project = true;
                 vec![Out::App(App::PickFolder)]
@@ -1926,6 +2008,33 @@ impl ShellPane {
                 }
                 self.state().into_iter().collect()
             }
+            // The notice's "Sil", asked in the page first: the hub deletes the project's own
+            // files (never its folder); one at a time each.
+            Ask::MadeDelete(project) => {
+                let Some(m) = self
+                    .shell
+                    .made
+                    .iter_mut()
+                    .find(|m| m["project"] == project.as_str())
+                else {
+                    return vec![];
+                };
+                if m["deleting"] == true {
+                    return vec![];
+                }
+                if let Some(o) = m.as_object_mut() {
+                    o.insert("deleting".into(), json!(true));
+                    o.remove("error");
+                }
+                let folders = self.project_folders();
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "project.delete",
+                    json!({ "project": project, "folders": folders }),
+                    Waiting::MadeDelete(project),
+                ));
+                out
+            }
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();
                 if !known.clone().any(|p| p["id"] == project.as_str()) {
@@ -1935,6 +2044,7 @@ impl ShellPane {
                 self.shell.projects.snapshot = None;
                 self.shell.projects.note = None;
                 self.shell.projects.created = None;
+                self.shell.projects.remove_note = None;
                 let mut out: Vec<Out> = self.state().into_iter().collect();
                 out.push(self.read_snapshot(project));
                 out
@@ -2431,7 +2541,16 @@ impl ShellPane {
                 list.push(made);
                 let over = list.len().saturating_sub(state::MADE_MAX);
                 list.drain(..over);
+                let project = list.last().map_or(String::new(), |m| {
+                    m["project"].as_str().unwrap_or_default().to_string()
+                });
                 let mut out: Vec<Out> = self.state().into_iter().collect();
+                let folders = self.project_folders();
+                out.push(self.call(
+                    "project.snapshot",
+                    json!({ "project": project, "folders": folders }),
+                    Waiting::MadeDir(project),
+                ));
                 if self.shell.route == Route::Projects {
                     let folders = self.project_folders();
                     out.push(self.call(
@@ -2558,6 +2677,16 @@ impl ShellPane {
                 let made = self.waiting.iter().any(|(t, w)| {
                     *t == tag && matches!(w, Waiting::ItemAdd(_) | Waiting::ItemDelete(_))
                 });
+                let deleted = self.waiting.iter().any(|(t, w)| {
+                    *t == tag
+                        && matches!(
+                            w,
+                            Waiting::MadeDelete(_) | Waiting::ProjectRemove { files: true, .. }
+                        )
+                });
+                let forgot = self.waiting.iter().any(|(t, w)| {
+                    *t == tag && matches!(w, Waiting::ProjectRemove { files: false, .. })
+                });
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -2595,6 +2724,16 @@ impl ShellPane {
                     why
                 } else if let Some(why) = project_made
                     .then(|| state::project_create_refusal(&detail, &text))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = deleted
+                    .then(|| state::project_delete_refusal(&detail))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = forgot
+                    .then(|| state::project_forget_refusal(&detail))
                     .flatten()
                 {
                     why
@@ -2893,6 +3032,43 @@ impl ShellPane {
                         }
                         self.state().into_iter().collect()
                     }
+                    // "Yazı boyutu" as the hub keeps it, read or just set; a hub that could not
+                    // say leaves the pages at the size they are; a refused change says why under
+                    // the slider.
+                    (Waiting::FontSize, Ok(v)) => {
+                        let Some(px) = state::font_size_of(&v["limits"][0]) else {
+                            return vec![];
+                        };
+                        if Some(px) == self.shell.settings.font_size {
+                            return vec![];
+                        }
+                        self.shell.settings.font_size = Some(px);
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.push(Out::App(App::FontSize(px)));
+                        out
+                    }
+                    (Waiting::FontSize, Err(_)) => vec![],
+                    (Waiting::FontSizeSet, Ok(v)) => {
+                        let settings = &mut self.shell.settings;
+                        settings.busy = None;
+                        let now = state::font_size_of(&v["limit"]);
+                        let changed = now.is_some() && now != settings.font_size;
+                        if let Some(px) = now {
+                            settings.font_size = Some(px);
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(
+                            now.filter(|_| changed)
+                                .map(|px| Out::App(App::FontSize(px))),
+                        );
+                        out
+                    }
+                    (Waiting::FontSizeSet, Err(e)) => {
+                        self.shell.settings.busy = None;
+                        let note = json!({ "error": e, "fontSize": true });
+                        self.shell.settings.note = Some(note);
+                        self.state().into_iter().collect()
+                    }
                     (Waiting::CloseFinishedSet, Err(e)) => {
                         self.shell.settings.busy = None;
                         let note = json!({ "error": e, "closeFinished": true });
@@ -3024,6 +3200,54 @@ impl ShellPane {
                         ));
                         out
                     }
+                    // Off the list (or deleted): said under the bar; it is shown no more, nor told
+                    // as made, and the list is read again (the hub's `projects.changed` comes
+                    // too, for a project no longer there).
+                    (Waiting::ProjectRemove { project, files }, Ok(_)) => {
+                        self.shell.made.retain(|m| m["project"] != project.as_str());
+                        let pj = &mut self.shell.projects;
+                        let title = pj
+                            .list
+                            .iter()
+                            .flatten()
+                            .find(|p| p["id"] == project.as_str())
+                            .and_then(|p| p["title"].as_str())
+                            .filter(|t| !t.is_empty())
+                            .unwrap_or(&project)
+                            .to_string();
+                        pj.removing = None;
+                        let text = state::project_removed(&title, files);
+                        pj.remove_note =
+                            Some(json!({"project": project, "ok": true, "text": text}));
+                        if let Some(list) = pj.list.as_mut() {
+                            list.retain(|p| p["id"] != project.as_str());
+                        }
+                        if pj.pick.as_deref() == Some(project.as_str()) {
+                            pj.pick = None;
+                            pj.snapshot = None;
+                            pj.note = None;
+                            pj.created = None;
+                            pj.commit_note = None;
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        if self.shell.route == Route::Projects {
+                            let folders = self.project_folders();
+                            out.push(self.call(
+                                "project.list",
+                                json!({ "folders": folders }),
+                                Waiting::Projects,
+                            ));
+                        }
+                        out
+                    }
+                    // Not removed: why, under the bar; the project stays.
+                    (Waiting::ProjectRemove { project, .. }, Err(why)) => {
+                        let pj = &mut self.shell.projects;
+                        pj.removing = None;
+                        pj.remove_note =
+                            Some(json!({"project": project, "ok": false, "text": why}));
+                        self.state().into_iter().collect()
+                    }
                     // Committed or not: said, for the project it was asked for.
                     (Waiting::ProjectCommit(project), result) => {
                         let pj = &mut self.shell.projects;
@@ -3041,6 +3265,62 @@ impl ShellPane {
                         // The hub's error with no code (v2's English words): said here too.
                         let why = state::project_create_refusal(&Value::Null, &e).unwrap_or(e);
                         self.shell.projects.create_note = Some(why);
+                        self.state().into_iter().collect()
+                    }
+                    // Where a made project's files are, for its "Sil"'s question (v2 says it);
+                    // without it the question says its folder.
+                    (Waiting::MadeDir(project), Ok(v)) => {
+                        let Some(dir) = v["dir"].as_str().filter(|d| !d.is_empty()) else {
+                            return vec![];
+                        };
+                        let Some(m) = self
+                            .shell
+                            .made
+                            .iter_mut()
+                            .find(|m| m["project"] == project.as_str())
+                        else {
+                            return vec![];
+                        };
+                        m["dir"] = json!(dir);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::MadeDir(_), Err(_)) => vec![],
+                    // Deleted: its notice goes, and the projects view shows it no more (the hub's
+                    // `projects.changed` comes too; the list read again has it no more).
+                    (Waiting::MadeDelete(project), Ok(_)) => {
+                        self.shell.made.retain(|m| m["project"] != project.as_str());
+                        let pj = &mut self.shell.projects;
+                        if pj.pick.as_deref() == Some(project.as_str()) {
+                            pj.pick = None;
+                            pj.snapshot = None;
+                            pj.note = None;
+                            pj.created = None;
+                        }
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        if self.shell.route == Route::Projects {
+                            let folders = self.project_folders();
+                            out.push(self.call(
+                                "project.list",
+                                json!({ "folders": folders }),
+                                Waiting::Projects,
+                            ));
+                        }
+                        out
+                    }
+                    // Not deleted: why, in its notice; "Sil" may be pressed again.
+                    (Waiting::MadeDelete(project), Err(why)) => {
+                        let Some(m) = self
+                            .shell
+                            .made
+                            .iter_mut()
+                            .find(|m| m["project"] == project.as_str())
+                        else {
+                            return vec![];
+                        };
+                        if let Some(o) = m.as_object_mut() {
+                            o.remove("deleting");
+                            o.insert("error".into(), json!(why));
+                        }
                         self.state().into_iter().collect()
                     }
                     (Waiting::Projects, Ok(v)) => {

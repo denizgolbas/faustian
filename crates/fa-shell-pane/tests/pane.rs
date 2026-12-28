@@ -1410,7 +1410,7 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         s["areaData"]["settings"],
         json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": [],
             "clients": null, "clientsError": null, "clientsBusy": null, "clientsNote": null,
-            "connected": null, "closeFinished": null, "closeError": null})
+            "connected": null, "closeFinished": null, "closeError": null, "fontSize": null})
     );
     let c = calls(&out);
     assert_eq!(
@@ -1418,11 +1418,12 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         [
             "reach.get",
             "limits.list",
+            "limits.list",
             "accounts.list",
             "mcpClients.list"
         ],
-        "the setting, closing a finished item's chat, the accounts for their models, and the \
-         MCP clients: {out:?}"
+        "the setting, closing a finished item's chat, the text size, the accounts for their \
+         models, and the MCP clients: {out:?}"
     );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.
@@ -2741,9 +2742,10 @@ fn a_chat_that_left_before_the_new_list_does_not_take_the_place_of_another() {
 fn a_deleted_chat_leaves_the_history_and_its_island() {
     let mut p = showing();
     p.route(Route::History);
-    let tag = 4; // accounts.list is 1, chats.history 2, usage.history 3.
+    // accounts.list is 1, limits.list ("Yazı boyutu") 2, chats.history 3, usage.history 4.
+    let tag = 5;
     p.on_hub(HubIn::Reply {
-        tag: 2,
+        tag: 3,
         result: Ok(json!([closed()])),
     });
     p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"})));
@@ -6589,9 +6591,10 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 
 /// A project an agent made (`projects.created`, to the app only): the page is told
 /// (`made`: v2's notice), the same project once, the newest few, an event without the project
-/// or its folder not. "Aç" (`madeOpen`) shows the projects view on it, read from the hub, and
-/// the notice goes; "Kapat" (`madeClose`) only takes it away. The projects view shown reads its
-/// list again when one is made.
+/// or its folder not; where its files are is read (`project.snapshot`'s `dir`, for its "Sil").
+/// "Aç" (`madeOpen`) shows the projects view on it, read from the hub, and the notice goes;
+/// "Kapat" (`madeClose`) only takes it away. The projects view shown reads its list again when
+/// one is made.
 #[test]
 fn a_project_an_agent_made_is_told_until_opened_or_closed() {
     let mut p = ShellPane::new("/w", "/v2/tools/");
@@ -6605,7 +6608,18 @@ fn a_project_an_agent_made_is_told_until_opened_or_closed() {
         state_of(&out)["made"],
         json!([{"project": "p1", "title": "İş 1", "folder": "/w/f1", "by": "Ajan 1"}])
     );
-    assert!(calls(&out).is_empty(), "nothing read on the chats' view");
+    // Where its files are: read, kept with it; a project unread keeps none.
+    let c = calls(&out);
+    assert_eq!(c.len(), 1, "only its files' place read on the chats' view");
+    assert_eq!(
+        (c[0].op, &c[0].args["project"]),
+        ("project.snapshot", &json!("p1"))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"id": "p1", "dir": "/w/f1/.faustian/project", "items": []})),
+    });
+    assert_eq!(state_of(&out)["made"][0]["dir"], "/w/f1/.faustian/project");
     // No nickname: the chat's key; no title: the id. Without the project or the folder: none.
     let mut bare = made(2);
     bare["by"] = json!({"chat": "hub:2"});
@@ -6614,6 +6628,15 @@ fn a_project_an_agent_made_is_told_until_opened_or_closed() {
     assert_eq!(
         state_of(&out)["made"][1],
         json!({"project": "p2", "title": "p2", "folder": "/w/f2", "by": "hub:2"})
+    );
+    // Its place not read (the hub refused): none, nothing else.
+    let tag = calls(&out)[0].tag.unwrap();
+    assert!(
+        p.on_hub(HubIn::Reply {
+            tag,
+            result: Err("no such project".into())
+        })
+        .is_empty()
     );
     for bad in [
         json!({"folder": "/x"}),
@@ -6673,7 +6696,121 @@ fn a_project_an_agent_made_is_told_until_opened_or_closed() {
 
     // Made while the projects view shows: its list read again.
     let out = p.on_hub(HubIn::ProjectCreated(made(8)));
+    let ops: Vec<_> = calls(&out).iter().map(|c| c.op).collect();
+    assert_eq!(ops, ["project.snapshot", "project.list"]);
+}
+
+/// A made project's "Sil", once the user said yes in the page (`madeDelete`): the hub's
+/// `project.delete`, one at a time; deleted, its notice goes and the projects view shows it no
+/// more (its pick too); refused, why in its notice, in the user's language, and "Sil" again.
+#[test]
+fn a_made_projects_delete_goes_to_the_hub_and_says_a_refusal() {
+    assert_eq!(
+        ask(&area_msg(json!({"op": "madeDelete", "project": "p1"}))),
+        Ask::MadeDelete("p1".into())
+    );
+    assert_eq!(ask(&area_msg(json!({"op": "madeDelete"}))), Ask::Nothing);
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    for n in 1..=2 {
+        p.on_hub(HubIn::ProjectCreated(json!({"project": format!("p{n}"),
+            "title": format!("İş {n}"), "folder": format!("/w/f{n}"),
+            "by": {"chat": "hub:1", "nickname": "Ajan"}})));
+    }
+    assert!(
+        p.on_page(&area(json!({"op": "madeDelete", "project": "p9"})))
+            .is_empty()
+    );
+    let out = p.on_page(&area(json!({"op": "madeDelete", "project": "p1"})));
+    assert_eq!(state_of(&out)["made"][0]["deleting"], true);
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(
+        (c[0].op, &c[0].args["project"]),
+        ("project.delete", &json!("p1"))
+    );
+    // Once: pressed again while it waits, nothing.
+    assert!(
+        p.on_page(&area(json!({"op": "madeDelete", "project": "p1"})))
+            .is_empty()
+    );
+    // Refused: why, in its notice; it waits no more.
+    let out = p.on_hub(HubIn::Refused {
+        tag: c[0].tag.unwrap(),
+        text: "project p1: its files are not where Faustian keeps a project's".into(),
+        detail: json!({"code": "project_delete_outside", "args": {"project": "p1"}}),
+    });
+    let m = &state_of(&out)["made"][0];
+    let tr = fa_shell_pane::state::language() == fa_shell_pane::state::Lang::Tr;
+    let why = if tr {
+        "Projenin dosyaları Faustian'ın bir projeyi tuttuğu yerde değil; hiçbir şey silinmedi."
+    } else {
+        "project p1: its files are not where Faustian keeps a project's"
+    };
+    assert_eq!((&m["deleting"], &m["error"]), (&Value::Null, &json!(why)));
+    for (code, words) in [
+        (
+            "project_delete_ui_only",
+            "İzin yok: projeleri yalnız kullanıcı siler.",
+        ),
+        ("project_missing", "Bu proje artık yok."),
+    ] {
+        let detail = json!({"code": code, "args": {"project": "p1"}});
+        assert_eq!(
+            fa_shell_pane::state::project_delete_refusal_in(
+                fa_shell_pane::state::Lang::Tr,
+                &detail
+            )
+            .as_deref(),
+            Some(words)
+        );
+        assert_eq!(
+            fa_shell_pane::state::project_delete_refusal_in(
+                fa_shell_pane::state::Lang::En,
+                &detail
+            ),
+            None
+        );
+    }
+
+    // Again, on the projects view with it picked: deleted, the notice goes, the pick too, the
+    // list read again.
+    let out = p.on_page(&area(json!({"op": "madeOpen", "project": "p2"})));
+    let list = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag: list,
+        result: Ok(json!([{"id": "p2", "title": "İş 2", "folder": "/w/f2"},
+            {"id": "p1", "title": "İş 1", "folder": "/w/f1"}])),
+    });
+    p.on_hub(HubIn::ProjectCreated(
+        json!({"project": "p2", "title": "İş 2",
+        "folder": "/w/f2", "by": {"nickname": "Ajan"}}),
+    ));
+    let out = p.on_page(&area(json!({"op": "madeDelete", "project": "p2"})));
+    let c = calls(&out);
+    assert_eq!(c[0].op, "project.delete");
+    assert!(
+        state_of(&out)["made"][0]["error"].is_string(),
+        "p1's why stays"
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "folder": "/w/f2"})),
+    });
+    let st = state_of(&out);
+    assert_eq!(
+        st["made"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["project"].clone())
+            .collect::<Vec<_>>(),
+        [json!("p1")]
+    );
+    assert_eq!(st["areaData"]["projects"]["pick"], Value::Null);
     assert_eq!(calls(&out)[0].op, "project.list");
+    // Its `projects.changed` after: nothing read for a project not shown.
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
 }
 
 /// The projects view adds an item ("Yeni madde", "Alt iş ekle": `itemAdd`) under one of the
@@ -7764,4 +7901,263 @@ fn the_settings_connect_change_and_remove_an_mcp_client() {
         state_of(&out)["areaData"]["settings"]["clientsNote"]["error"],
         "no such client"
     );
+}
+
+/// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize`, read at the start (the window
+/// is told, `App::FontSize`, and draws every page at it; nothing until the hub said it) and
+/// again when the settings open (the CLI or another window may have set it); set from the
+/// settings' slider (`fontSizeSet {px}`, 12 to 18), one change at a time; a refusal said under
+/// it, the size kept.
+#[test]
+fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
+    for (px, ok) in [
+        (json!(12), true),
+        (json!(18), true),
+        (json!(11), false),
+        (json!(19), false),
+        (json!("14"), false),
+        (json!(14.5), false),
+        (Value::Null, false),
+    ] {
+        let got = ask(&area_msg(json!({"op": "fontSizeSet", "px": px})));
+        match ok {
+            true => assert_eq!(got, Ask::FontSize(px.as_i64().unwrap())),
+            false => assert_eq!(got, Ask::Nothing, "{px}"),
+        }
+    }
+    let row = |px: i64| json!({"key": "ui.fontSize", "class": "neutral", "parts": [{"value": px}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let first = p.start();
+    let read = calls(&first)
+        .into_iter()
+        .find(|c| c.op == "limits.list")
+        .expect("read at the start");
+    assert_eq!(read.args, json!({"key": "ui.fontSize"}));
+    let told = |out: &[Out]| {
+        apps(out)
+            .into_iter()
+            .filter_map(|a| match a {
+                App::FontSize(px) => Some(*px),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let out = p.on_page_ready();
+    assert_eq!(told(&out), Vec::<i64>::new(), "the default until it came");
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["fontSize"],
+        Value::Null
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"limits": [row(15)]})),
+    });
+    assert_eq!(told(&out), [15]);
+
+    // The settings opened: read again; set elsewhere meanwhile (the CLI, another window), the
+    // pages follow; the same size, no state.
+    let reread = |p: &mut ShellPane, px: i64| {
+        let out = p.on_page(&area(json!({"op": "route", "route": "settings"})));
+        let again = calls(&out)
+            .into_iter()
+            .find(|c| c.op == "limits.list" && c.args == json!({"key": "ui.fontSize"}))
+            .expect("read again")
+            .tag
+            .unwrap();
+        p.on_hub(HubIn::Reply {
+            tag: again,
+            result: Ok(json!({"limits": [row(px)]})),
+        })
+    };
+    assert!(reread(&mut p, 15).is_empty());
+    p.on_page(&area(json!({"op": "route", "route": "chat"})));
+    let out = reread(&mut p, 14);
+    assert_eq!(told(&out), [14]);
+    assert_eq!(state_of(&out)["areaData"]["settings"]["fontSize"], 14);
+
+    // Set: one change at a time; the same size, nothing.
+    assert!(
+        p.on_page(&area(json!({"op": "fontSizeSet", "px": 14})))
+            .is_empty()
+    );
+    let out = p.on_page(&area(json!({"op": "fontSizeSet", "px": 16})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"fontSize": 16})
+    );
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("limits.set", &json!({"key": "ui.fontSize", "value": 16}))
+    );
+    assert!(
+        p.on_page(&area(json!({"op": "fontSizeSet", "px": 17})))
+            .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"limit": row(16)})),
+    });
+    assert_eq!(told(&out), [16]);
+    let st = state_of(&out);
+    assert_eq!(st["areaData"]["settings"]["fontSize"], 16);
+    assert_eq!(st["areaData"]["settings"]["busy"], Value::Null);
+
+    // Refused: why, under it; the size stays.
+    let out = p.on_page(&area(json!({"op": "fontSizeSet", "px": 12})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("ui.fontSize: no".into()),
+    });
+    assert_eq!(told(&out), Vec::<i64>::new(), "the pages stay at 16");
+    let st = state_of(&out);
+    assert_eq!(st["areaData"]["settings"]["fontSize"], 16);
+    assert_eq!(
+        st["areaData"]["settings"]["note"],
+        json!({"error": "ui.fontSize: no", "fontSize": true})
+    );
+}
+
+/// The bar's "Projeyi kaldır", once asked: off the list only (`project.forget`), or its items
+/// and records deleted too (`project.delete`, "Dosyaları da sil" ticked: `files` exactly true),
+/// its folders given as every projects call gives them; one at a time, of a project on the
+/// list. Done: said in v2's words, the project shown no more and the list read again. Refused:
+/// why, in the user's language, the project kept.
+#[test]
+fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
+    for (files, want) in [
+        (json!(true), true),
+        (json!(false), false),
+        (json!("true"), false),
+        (Value::Null, false),
+    ] {
+        assert_eq!(
+            ask(&area_msg(
+                json!({"op": "projectRemove", "project": "p2", "files": files})
+            )),
+            Ask::ProjectRemove {
+                project: "p2".into(),
+                files: want
+            }
+        );
+    }
+    assert_eq!(ask(&area_msg(json!({"op": "projectRemove"}))), Ask::Nothing);
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([
+            {"id": "p2", "title": "Ödeme", "folder": "/w"},
+            {"id": "p3", "title": "Kargo", "folder": "/k"}])),
+    });
+    let read = calls(&out)[0];
+    assert_eq!(read.op, "project.snapshot");
+    let shown = read.args["project"].as_str().unwrap().to_string();
+    let other = if shown == "p2" { "p3" } else { "p2" };
+    p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"id": shown, "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1}]})),
+    });
+    // Not on the list: nothing.
+    assert!(
+        p.on_page(&area(
+            json!({"op": "projectRemove", "project": "p9", "files": false})
+        ))
+        .is_empty()
+    );
+    let remove = |p: &mut ShellPane, project: &str, files: bool| {
+        let out = p.on_page(&area(
+            json!({"op": "projectRemove", "project": project, "files": files}),
+        ));
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["removing"], &pj["removeNote"]),
+            (&json!(project), &Value::Null)
+        );
+        let c = calls(&out)[0];
+        let op = if files {
+            "project.delete"
+        } else {
+            "project.forget"
+        };
+        assert_eq!((c.op, &c.args["project"]), (op, &json!(project)));
+        assert!(c.args["folders"].is_array(), "{}", c.args);
+        // While one is out, not another.
+        assert!(
+            p.on_page(&area(
+                json!({"op": "projectRemove", "project": project, "files": files})
+            ))
+            .is_empty()
+        );
+        c.tag.unwrap()
+    };
+    let projects = |out: &[Out]| state_of(out)["areaData"]["projects"].clone();
+    let ids = |pj: &Value| {
+        pj["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    // Off the list, refused: why; it stays.
+    let tag = remove(&mut p, other, false);
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "only the app may take a project off the list".into(),
+        detail: json!({"code": "project_forget_ui_only", "args": {}}),
+    });
+    let pj = projects(&out);
+    assert_eq!(pj["removing"], Value::Null);
+    assert_eq!(
+        pj["removeNote"],
+        json!({"project": other, "ok": false,
+            "text": "İzin yok: projeleri listeden yalnız kullanıcı kaldırır."})
+    );
+    assert_eq!(ids(&pj), ["p2", "p3"]);
+
+    // Off the list: said; gone from it, the one shown still shown; the list read again.
+    let tag = remove(&mut p, other, false);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"id": other, "folder": "/x", "kept": true})),
+    });
+    let pj = projects(&out);
+    let title = if other == "p2" { "Ödeme" } else { "Kargo" };
+    assert_eq!(
+        pj["removeNote"],
+        json!({"project": other, "ok": true, "text": format!(
+            "{title} listeden kaldırıldı. Dosyaları yerinde; aynı klasörde yeni proje açarsan geri gelir.")})
+    );
+    assert_eq!(ids(&pj), std::slice::from_ref(&shown));
+    assert_eq!(pj["pick"], json!(shown));
+    assert!(calls(&out).iter().any(|c| c.op == "project.list"));
+
+    // Deleted with its files, refused: the delete's words.
+    let tag = remove(&mut p, &shown, true);
+    let out = p.on_hub(HubIn::Refused {
+        tag,
+        text: "no project".into(),
+        detail: json!({"code": "project_missing", "args": {"project": shown}}),
+    });
+    assert_eq!(projects(&out)["removeNote"]["text"], "Bu proje artık yok.");
+
+    // Deleted: said; the one shown is shown no more.
+    let tag = remove(&mut p, &shown, true);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"id": shown, "deleted": true})),
+    });
+    let pj = projects(&out);
+    let title = if shown == "p2" { "Ödeme" } else { "Kargo" };
+    assert_eq!(
+        pj["removeNote"]["text"],
+        format!("{title} kaldırıldı ve iş dosyaları silindi. Klasördeki kod yerinde.")
+    );
+    assert_eq!((&pj["pick"], &pj["snap"]), (&Value::Null, &Value::Null));
+    assert!(ids(&pj).is_empty());
+    assert!(calls(&out).iter().any(|c| c.op == "project.list"));
 }

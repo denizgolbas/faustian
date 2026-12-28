@@ -37,6 +37,8 @@
 //! | `reach.set {reach}`, `{mayStart}`, `{mayCreateProjects}` | the settings' choice (`reachSet {reach}`), its switches (`reachMayStart {on}`, `reachMayCreate {on}`) | `areaData.settings`: the setting now, or `note.error`; `busy` while it is out |
 //! | `limits.list {key: "projects.closeFinishedChats"}` | `route: "settings"` | "Biten maddenin sohbeti kapansın" (`areaData.settings.closeFinished`: on or off), or `closeError` |
 //! | `limits.set {key: "projects.closeFinishedChats", choice: "on" \| "off"}` | its switch (`closeFinishedSet {on}`) | `areaData.settings.closeFinished` now, or `note {error, closeFinished}`; `busy` while it is out |
+//! | `limits.list {key: "ui.fontSize"}` | the start, `route: "settings"` | "Yazı boyutu" (`areaData.settings.fontSize`, px), and the window told when it changed (`App::FontSize`: every page drawn at it over 13) |
+//! | `limits.set {key: "ui.fontSize", value}` | Görünüm's slider let go (`fontSizeSet {px}`, 12 to 18) | `areaData.settings.fontSize` now and `App::FontSize`, or `note {error, fontSize}`; `busy` while it is out |
 //! | `reach.unlink {chats: [a, b]}` | a pair's "Kaldır" (`reachUnlink {chats}`) | `areaData.settings`: `note.removed` (the pair), or `note.error`; `busy` while it is out |
 //! | `chat.page {chat, limit: 200, before?}`, page by page to the chat's start | [`ShellPane::background`], which the host calls after each step: a chat just shown, and again once its turn is over and it changed | the right panel's changed files (`areaData.detail.changes`, [`state::changes`]) |
 
