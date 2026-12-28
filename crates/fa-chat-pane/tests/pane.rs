@@ -190,6 +190,15 @@ fn what_the_page_sends_becomes_hub_calls() {
             tag: None
         }]
     );
+    // The page's own message (v2's send) joins a running turn the agent can take it into.
+    let steer = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "also", "attachments": [], "mode": "steer" })),
+    );
+    assert_eq!(
+        calls(&pane.on_page(&steer))[0].args,
+        json!({ "chat": CHAT, "text": "also", "queue": false })
+    );
     let blank = Envelope::event(
         "chat.send",
         Some(json!({ "text": "  ", "attachments": [], "mode": "queue" })),
