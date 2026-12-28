@@ -7,7 +7,9 @@
 //!    one blocked by items not done yet (`item_blocked {blockers}`, their ids), no account
 //!    (the one given, else the one it last used; `account_missing`). v3 adds `expectRev`, the
 //!    revision the caller read, and the hub's own account checks (`account_invalid`,
-//!    `sign_in_needed`, `setup_needed`).
+//!    `sign_in_needed`, `setup_needed`). v3 adds, too, the item's own `tool`, `model`, `effort`,
+//!    `mode` and `account` in its front matter ([`run`], 7yk7kf's contract): each used only as
+//!    it is right, else refused saying which and why (`item_run_invalid {errors}`).
 //! 2. [`worktree`]: in a git repository (unless `folder: "main"`), the item's own worktree and
 //!    branch ([`super::git`]), where and as v2 names them: its branch if it has one, else
 //!    `faustian/<title>-<id>` from the nearest ancestor's branch (the project's
@@ -27,6 +29,7 @@
 //! worker chat ([`last_worker`], v2's `lastChat`), to open; one the hub no longer has is taken
 //! up by a new chat with its session id, and [`rebind`] has the row name the new chat.
 
+use super::frontmatter::{self, Scalar};
 use super::write::{self, bad, failed};
 use super::{Project, Projects, git, model, plain, prompt};
 use faustian_hub_wire::HubError;
@@ -42,6 +45,10 @@ pub struct Plan<'a> {
     file: PathBuf,
     runtime_file: PathBuf,
     pub account: String,
+    /// The settings the item's agent starts with, as the item writes them ([`run`]).
+    pub start_with: Vec<(&'static str, String)>,
+    /// What the item asked for and was not taken, said in its log's start.
+    warnings: Vec<String>,
     /// The branch and what it is made from, in a git repository (not `folder: "main"`).
     git: Option<(String, String)>,
     base: String,
@@ -397,11 +404,143 @@ pub fn forget_items(file: &Path, folder: &Path, ids: &[String]) -> Result<(), Hu
     Ok(())
 }
 
+/// The fields of an item's front matter its agent starts with (7yk7kf's contract).
+const RUN_FIELDS: [&str; 5] = ["tool", "model", "effort", "mode", "account"];
+
+/// The one tool an item's agent runs with, as a chat's (the hub's `claude_account`).
+const RUN_TOOL: &str = "claude";
+
+/// What stands for an account the contract is not asked about ([`run`]): no account's id (not
+/// a folder name).
+const STAND_IN: &str = "(given)";
+
+/// What an item's agent starts with ([`run`]).
+#[derive(Debug, PartialEq)]
+pub struct Run {
+    /// The account's id.
+    pub account: String,
+    /// `model`, `effort` and `mode` as the item writes them; one it does not write is the
+    /// account's card's or the agent's own, as a chat's start has it.
+    pub start_with: Vec<(&'static str, String)>,
+    /// What the item asked for and was not taken (a mode never taken from an item).
+    pub warnings: Vec<String>,
+}
+
+/// A front matter value as the contract reads it: text, or what is not text (refused).
+fn scalar(v: &Scalar) -> Value {
+    match v {
+        Scalar::Null => Value::Null,
+        Scalar::Bool(b) => json!(b),
+        Scalar::Int(n) => json!(n),
+        Scalar::Float(f) => json!(f),
+        Scalar::Str(s) => json!(s),
+        Scalar::List(l) => json!(l),
+    }
+}
+
+/// What the item `file` (its text) starts its agent with: its own `tool`, `model`, `effort`,
+/// `mode` and `account`, checked by 7yk7kf's contract ([`faustian_item_run::resolve`]). The
+/// account: `args.account`, else the item's, else `last` (the one it used last), as v2's (with
+/// the item's between); none of them, v2's refusal. The item's own is looked for in `accounts`
+/// (the hub's `accounts.list` rows: only looked for), by its id or its name; one given or used
+/// last is the hub's to check, as before. A field the item does not write is not asked for. Each
+/// one that is not right is refused, all of them in one refusal, saying which and why
+/// (`item_run_invalid {errors}`); nothing is put in its place. A tool other than Claude Code's
+/// is refused: only it runs chats.
+pub fn run(
+    file: &str,
+    args: &Map<String, Value>,
+    last: &str,
+    accounts: &[Value],
+) -> Result<Run, HubError> {
+    let fields: Map<String, Value> = frontmatter::parse(file)
+        .map(|(fields, _)| fields)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(k, _, _)| RUN_FIELDS.contains(&k.as_str()))
+        .map(|(k, v, _)| (k, scalar(&v)))
+        .collect();
+    let refused = |errors: Value, message: &str| {
+        coded(bad(message), "item_run_invalid", json!({"errors": errors}))
+    };
+    let written = |k: &str| match fields.get(k) {
+        Some(Value::String(v)) => frontmatter::js_trim(v).to_string(),
+        _ => String::new(),
+    };
+    let tool = written("tool");
+    if !tool.is_empty() && tool != RUN_TOOL {
+        let message = format!(
+            "tool \"{tool}\" does not start an item's agent: only {RUN_TOOL} (Claude Code) runs \
+             chats in Faustian so far"
+        );
+        let errors = json!([{"field": "tool", "value": tool, "allowed": [RUN_TOOL],
+            "message": message}]);
+        return Err(refused(errors, &message));
+    }
+    let given = text(args, "account", 200);
+    let item_account = fields.get("account").filter(|v| !v.is_null());
+    if frontmatter::js_trim(&given).is_empty() && item_account.is_none() && last.is_empty() {
+        return Err(coded(
+            bad("which account? give account"),
+            "account_missing",
+            json!({}),
+        ));
+    }
+    // The item's account only when it is the one taken: looked for, its id, its name and its
+    // tool. Else one the contract surely has stands for the one given or used last.
+    let own = frontmatter::js_trim(&given).is_empty() && item_account.is_some();
+    let mut rows: Vec<Value> = accounts
+        .iter()
+        .map(|a| json!({"id": a["id"], "label": a["label"], "tool": a["tool"]}))
+        .collect();
+    let mut item = fields.clone();
+    if !own {
+        rows = vec![json!({"id": STAND_IN, "tool": RUN_TOOL})];
+        item.insert("account".into(), json!(STAND_IN));
+    }
+    let input = json!({"item": item, "accounts": rows, "project": {}});
+    let answer = faustian_item_run::resolve(faustian_item_run::Kind::Start, &input);
+    if answer["ok"] != true {
+        let message = answer["message"]
+            .as_str()
+            .unwrap_or("the item's settings are not right");
+        return Err(refused(answer["errors"].clone(), message));
+    }
+    let options = &answer["options"];
+    let start_with = ["model", "effort", "mode"]
+        .into_iter()
+        .filter_map(|k| {
+            let v = options[k].as_str()?;
+            (written(k) == v).then(|| (k, v.to_string()))
+        })
+        .collect();
+    let warnings = answer["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w["message"].as_str().map(str::to_string))
+        .collect();
+    let account = if own {
+        options["account"].as_str().unwrap_or_default().to_string()
+    } else if !frontmatter::js_trim(&given).is_empty() {
+        given
+    } else {
+        last.to_string()
+    };
+    Ok(Run {
+        account,
+        start_with,
+        warnings,
+    })
+}
+
 /// Step 1: whether the item may start (see the module), with nothing written or made.
-/// `account_ok`: the hub's word on the account (asked last).
+/// `accounts`: the hub's `accounts.list` rows ([`run`]); `account_ok`: the hub's word on the
+/// account (asked last).
 pub fn check<'a>(
     all: &'a Projects,
     args: &Map<String, Value>,
+    accounts: &[Value],
     account_ok: impl Fn(&str) -> Result<(), HubError>,
 ) -> Result<Plan<'a>, HubError> {
     let p = all.project_for_item(args)?;
@@ -468,17 +607,11 @@ pub fn check<'a>(
     let (_, mut runtime) = read_runtime(&runtime_file, &p.folder);
     let r = item_entry(&mut runtime, &it.id);
     let said = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let mut account = text(args, "account", 200);
-    if account.is_empty() {
-        account = said("account");
-    }
-    if account.is_empty() {
-        return Err(coded(
-            bad("which account? give account"),
-            "account_missing",
-            json!({}),
-        ));
-    }
+    let Run {
+        account,
+        start_with,
+        warnings,
+    } = run(text_now, args, &said("account"), accounts)?;
     account_ok(&account)?;
     // The log can take the start, before anything is made.
     write::writable(p, &it.id)?;
@@ -527,6 +660,8 @@ pub fn check<'a>(
         file,
         runtime_file,
         account,
+        start_with,
+        warnings,
         git: git_plan,
         base,
     })
@@ -723,6 +858,9 @@ pub fn write(
     if !started.branch.is_empty() {
         start.insert("branch".into(), json!(started.branch));
     }
+    if !plan.warnings.is_empty() {
+        start.insert("warnings".into(), json!(plan.warnings));
+    }
     let mut bound = Map::new();
     bound.insert("by".into(), json!("user"));
     bound.insert("kind".into(), json!("chat"));
@@ -735,4 +873,134 @@ pub fn write(
         return Err(e);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(lines: &str) -> String {
+        format!("---\nid: ab12cd\ntitle: T\nstatus: todo\n{lines}rev: 1\n---\nDo it.\n")
+    }
+
+    fn args(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    fn accounts() -> Vec<Value> {
+        vec![
+            json!({"id": "claude", "label": "claude", "tool": "claude"}),
+            json!({"id": "work-1", "label": "İş hesabı", "tool": "claude", "signedIn": true}),
+            json!({"id": "cx", "label": "Codex", "tool": "codex"}),
+        ]
+    }
+
+    fn errors(r: Result<Run, HubError>) -> (String, Vec<(String, String)>) {
+        let e = r.expect_err("refused");
+        let d = e.detail.expect("a code");
+        assert_eq!(d["code"], "item_run_invalid", "{}", e.message);
+        let list = d["args"]["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                let s = |k: &str| x[k].as_str().unwrap_or_default().to_string();
+                (s("field"), s("value"))
+            })
+            .collect();
+        (e.message, list)
+    }
+
+    /// 7yk7kf's contract on an item's own settings: each written one taken as it is right, a
+    /// missing one not asked for; its account by its id or its name (folded), only when none is
+    /// given, before the one it used last; what is not right refused, all of it, naming each.
+    #[test]
+    fn an_items_own_settings_are_taken_only_as_they_are_right() {
+        let none = args(json!({}));
+        // Nothing written: the account given, else the one used last; nothing asked for.
+        let plain = item("");
+        assert_eq!(
+            run(&plain, &args(json!({"account": "any"})), "", &accounts()).unwrap(),
+            Run {
+                account: "any".into(),
+                start_with: vec![],
+                warnings: vec![]
+            }
+        );
+        assert_eq!(run(&plain, &none, "last", &[]).unwrap().account, "last");
+        let missing = run(&plain, &none, "", &accounts()).unwrap_err();
+        assert_eq!(missing.message, "which account? give account");
+        assert_eq!(missing.detail.unwrap()["code"], "account_missing");
+
+        // Written and right: in the order a chat's start takes them; the account by its name.
+        let own = item("model: opus\neffort: high\nmode: plan\naccount: \"  iş HESABI \"\n");
+        assert_eq!(
+            run(&own, &none, "last", &accounts()).unwrap(),
+            Run {
+                account: "work-1".into(),
+                start_with: vec![
+                    ("model", "opus".into()),
+                    ("effort", "high".into()),
+                    ("mode", "plan".into())
+                ],
+                warnings: vec![]
+            }
+        );
+        let full = item("model: claude-opus-5-5\n");
+        assert_eq!(
+            run(&full, &none, "last", &accounts()).unwrap().start_with,
+            [("model", "claude-opus-5-5".to_string())]
+        );
+        // One given goes first: the item's own is neither taken nor looked for.
+        let gone = item("account: nobody\n");
+        assert_eq!(
+            run(&gone, &args(json!({"account": "picked"})), "", &accounts())
+                .unwrap()
+                .account,
+            "picked"
+        );
+        // A mode never taken from an item: not asked for, and said.
+        let bypass = item("mode: bypassPermissions\n");
+        let r = run(&bypass, &none, "last", &accounts()).unwrap();
+        assert_eq!(r.start_with, []);
+        assert_eq!(
+            r.warnings,
+            ["mode \"bypassPermissions\" is never taken from an item; started in default mode"]
+        );
+
+        // Not right: each one said, all in one refusal; nothing in their place.
+        let (message, list) = errors(run(
+            &item("model: gpt-9\neffort: turbo\nmode: yolo\naccount: nobody\n"),
+            &none,
+            "last",
+            &accounts(),
+        ));
+        assert_eq!(
+            list,
+            [
+                ("model".into(), "gpt-9".into()),
+                ("effort".into(), "turbo".into()),
+                ("mode".into(), "yolo".into()),
+                ("account".into(), "nobody".into())
+            ]
+        );
+        assert!(
+            message.starts_with(
+                "model \"gpt-9\" does not fit the tool claude: use fable, opus, sonnet, haiku, \
+                 or a full id such as claude-opus-5-5. effort \"turbo\""
+            ),
+            "{message}"
+        );
+        // Another tool's account, text that is not text, another tool.
+        let (_, list) = errors(run(&item("account: cx\n"), &none, "", &accounts()));
+        assert_eq!(list, [("account".into(), "cx".into())]);
+        let (message, list) = errors(run(&item("model: [a, b]\n"), &none, "x", &accounts()));
+        assert_eq!(
+            (message.as_str(), list.len()),
+            ("model must be text, not a list", 1)
+        );
+        let (message, list) = errors(run(&item("tool: codex\n"), &none, "x", &accounts()));
+        assert_eq!(list, [("tool".into(), "codex".into())]);
+        assert!(message.contains("only claude (Claude Code)"), "{message}");
+    }
 }

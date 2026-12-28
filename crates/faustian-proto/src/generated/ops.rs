@@ -5839,7 +5839,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "start"]),
-        description: "Start an item: a worktree and branch of its own, and an agent chat there with the item's context. An agent may start only its own children.",
+        description: "Start an item: a worktree and branch of its own, and an agent chat there with the item's context, on the tool, model, effort, mode and account the item's own front matter writes (each that is not right refused, naming it: detail.code item_run_invalid; the account given goes first). An agent may start only its own children.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
