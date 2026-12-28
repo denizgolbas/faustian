@@ -700,6 +700,13 @@ pub fn words_at(
     if code == "reach_ask" {
         return reach_asks(lang, args);
     }
+    // The card of an agent about to change or make many work items at once (dvvkc0's
+    // `more_items {what, count, most, fromName}`, a permission item, in the agent's own chat):
+    // v2's question. Its options are [`reach_option_in`]'s, its closed line
+    // [`asked_closed_in`]'s.
+    if code == MORE_ITEMS {
+        return more_items_asks(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -992,6 +999,35 @@ pub fn balance_free_failed(lang: Lang, code: Option<&str>) -> String {
     .to_string()
 }
 
+/// The `code` of the card of an agent about to change or make many work items at once.
+pub const MORE_ITEMS: &str = "more_items";
+
+/// A `more_items` card's question in `lang`, v2's (`mcpMoreItemsCall`, `mcpMoreItemsChat`), by
+/// its `what`: `call`, one call that changes `count` items; `chat`, the items this chat made
+/// about to reach `count`. None without the agent's name or the count, or for another `what`.
+fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
+    let name = args["fromName"].as_str().filter(|n| !n.is_empty())?;
+    let count = args["count"].as_u64()?;
+    let tr = lang == Lang::Tr;
+    Some(match (args["what"].as_str()?, tr) {
+        ("call", true) => {
+            format!(
+                "{name}, tek seferde {count} iş kalemini değiştirmek istiyor. İzin verilsin mi?"
+            )
+        }
+        ("call", false) => format!("{name} wants to change {count} work items in one go. Allow?"),
+        ("chat", true) => format!(
+            "{name}, bu sohbette oluşturduğu iş kalemlerini {count} yapmak üzere. Daha fazla \
+             oluştursun mu?"
+        ),
+        ("chat", false) => format!(
+            "{name} is about to reach {count} work items created in this chat. Let it create \
+             more?"
+        ),
+        _ => return None,
+    })
+}
+
 /// A `reach_ask` card's question in `lang`, by its `op`: `read`, `message`, `stop`, `flag`
 /// (`flag` starred or important, `on`) or `option` (`settings` and their `names`, said as the
 /// dialog and the chat's chips say them). None for an op this pane does not know, or no name.
@@ -1074,8 +1110,18 @@ fn reach_asks(lang: Lang, args: &Value) -> Option<String> {
 
 /// A card's option in `lang`, by its code and the option's `kind`; `None` for one this pane
 /// does not know (the hub's `name` is said then). A `reach_ask` card's "Allow" lets the two
-/// reach each other for an hour, so it says so.
+/// reach each other for an hour, so it says so; a `more_items` card's is v2's "İzin ver", for
+/// this once (it has no "always").
 pub fn reach_option_in(lang: Lang, code: &str, kind: &str) -> Option<&'static str> {
+    if code == MORE_ITEMS {
+        return Some(match (lang, kind) {
+            (Lang::Tr, "allow_once") => "İzin ver",
+            (Lang::Tr, "reject_once") => "Reddet",
+            (Lang::En, "allow_once") => "Allow",
+            (Lang::En, "reject_once") => "Deny",
+            _ => return None,
+        });
+    }
     if code != "reach_ask" {
         return None;
     }
@@ -1101,6 +1147,28 @@ pub fn reach_closed_in(lang: Lang, why: &str) -> Option<&'static str> {
         (Lang::Tr, "cancelled") => "İptal (sohbet kapatıldı)",
         (Lang::En, "timeout") => "Denied (no answer came)",
         (Lang::En, "restart") => "Closed (Faustian started again)",
+        (Lang::En, "cancelled") => "Cancelled (the chat was closed)",
+        _ => return None,
+    })
+}
+
+/// Why a question card (`code`: `reach_ask`, `more_items`) closed with no one's answer, its
+/// decision line in `lang`: no answer came in time (`decidedBy: "timeout"`), the hub started
+/// again (`"restart"`), or the chat was closed (`state: "cancelled"`, `why` `"cancelled"`). A
+/// `more_items` card is denied both ways (the agent hears it was not allowed), so it says so;
+/// a `reach_ask` card's are [`reach_closed_in`]'s. None for another why or code.
+pub fn asked_closed_in(lang: Lang, code: &str, why: &str) -> Option<&'static str> {
+    if code != MORE_ITEMS {
+        return (code == "reach_ask")
+            .then(|| reach_closed_in(lang, why))
+            .flatten();
+    }
+    Some(match (lang, why) {
+        (Lang::Tr, "timeout") => "Reddedildi (cevap gelmedi)",
+        (Lang::Tr, "restart") => "Reddedildi (Faustian yeniden başladı)",
+        (Lang::Tr, "cancelled") => "İptal (sohbet kapatıldı)",
+        (Lang::En, "timeout") => "Denied (no answer came)",
+        (Lang::En, "restart") => "Denied (Faustian started again)",
         (Lang::En, "cancelled") => "Cancelled (the chat was closed)",
         _ => return None,
     })
@@ -1502,6 +1570,82 @@ mod tests {
             ),
             None
         );
+    }
+
+    /// dvvkc0's card (`more_items`): v2's question by `what`, in Turkish and in English, with
+    /// the agent's name and the count; none without them or for another `what`. Its options
+    /// "İzin ver" and "Reddet" (no "always"); its closed lines, denied when no answer came or
+    /// Faustian started again, cancelled when the chat was closed.
+    #[test]
+    fn a_more_items_card_asks_in_v2s_words() {
+        let args =
+            |what: &str| json!({"what": what, "count": 120, "most": 50, "fromName": "Sohbet 3"});
+        assert_eq!(
+            words_in(Lang::Tr, MORE_ITEMS, &args("call")).as_deref(),
+            Some("Sohbet 3, tek seferde 120 iş kalemini değiştirmek istiyor. İzin verilsin mi?")
+        );
+        assert_eq!(
+            words_in(Lang::Tr, MORE_ITEMS, &args("chat")).as_deref(),
+            Some(
+                "Sohbet 3, bu sohbette oluşturduğu iş kalemlerini 120 yapmak üzere. Daha fazla \
+                 oluştursun mu?"
+            )
+        );
+        assert_eq!(
+            words_in(Lang::En, MORE_ITEMS, &args("call")).as_deref(),
+            Some("Sohbet 3 wants to change 120 work items in one go. Allow?")
+        );
+        assert_eq!(
+            words_in(Lang::En, MORE_ITEMS, &args("chat")).as_deref(),
+            Some(
+                "Sohbet 3 is about to reach 120 work items created in this chat. Let it create more?"
+            )
+        );
+        for bad in [
+            json!({"what": "call", "count": 120}),
+            json!({"what": "call", "count": 120, "fromName": ""}),
+            json!({"what": "call", "fromName": "Sohbet 3"}),
+            json!({"what": "call", "count": "many", "fromName": "Sohbet 3"}),
+            json!({"what": "items", "count": 120, "fromName": "Sohbet 3"}),
+        ] {
+            assert_eq!(words_in(Lang::Tr, MORE_ITEMS, &bad), None, "{bad}");
+        }
+
+        let kinds = ["allow_once", "reject_once", "allow_always", "other"];
+        assert_eq!(
+            kinds.map(|k| reach_option_in(Lang::Tr, MORE_ITEMS, k)),
+            [Some("İzin ver"), Some("Reddet"), None, None]
+        );
+        assert_eq!(
+            kinds.map(|k| reach_option_in(Lang::En, MORE_ITEMS, k)),
+            [Some("Allow"), Some("Deny"), None, None]
+        );
+
+        let whys = ["timeout", "restart", "cancelled", "you"];
+        assert_eq!(
+            whys.map(|w| asked_closed_in(Lang::Tr, MORE_ITEMS, w)),
+            [
+                Some("Reddedildi (cevap gelmedi)"),
+                Some("Reddedildi (Faustian yeniden başladı)"),
+                Some("İptal (sohbet kapatıldı)"),
+                None
+            ]
+        );
+        assert_eq!(
+            whys.map(|w| asked_closed_in(Lang::En, MORE_ITEMS, w)),
+            [
+                Some("Denied (no answer came)"),
+                Some("Denied (Faustian started again)"),
+                Some("Cancelled (the chat was closed)"),
+                None
+            ]
+        );
+        // A reach card's are its own; another card has none.
+        assert_eq!(
+            asked_closed_in(Lang::Tr, "reach_ask", "restart"),
+            Some("Kapandı (Faustian yeniden başladı)")
+        );
+        assert_eq!(asked_closed_in(Lang::Tr, "other_card", "timeout"), None);
     }
 
     /// g19yb1's card (`reach_ask`): what the agent asks, by op, in Turkish and in English; its
