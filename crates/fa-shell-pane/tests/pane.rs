@@ -2066,6 +2066,16 @@ fn handing_a_chat_over_shows_it_and_asks_for_its_account_menu() {
         ));
         assert!(out.is_empty(), "{not}: {out:?}");
     }
+    // A chat the pane does not know (not listed, not in the history) is handed nowhere, and
+    // no menu is made for it.
+    let out = p.on_page(&area(
+        json!({"op": "handoverTo", "chat": "hub:9", "account": "home"}),
+    ));
+    assert!(out.is_empty(), "{out:?}");
+    let out = p.on_page(&area(
+        json!({"op": "act", "act": "handover", "chat": "hub:9"}),
+    ));
+    assert!(out.is_empty(), "{out:?}");
     let out = p.on_page(&area(
         json!({"op": "handoverTo", "chat": "hub:3", "account": "home"}),
     ));
@@ -2604,6 +2614,76 @@ fn a_signed_out_account_is_offered_its_sign_in_and_read_again_after_it() {
     assert_eq!(m["op"], "newAccounts");
     assert_eq!(m["accounts"][0]["signedIn"], true);
     assert!(m["best"].is_null());
+
+    // The dialog closed: the accounts read again go to the page's state only, not to a
+    // dialog no longer there (v2: nothing is sent once it closed).
+    assert!(p.on_page(&area(json!({"op": "newClosed"}))).is_empty());
+    for out in [
+        p.read_accounts(),
+        p.on_page(&area(json!({"op": "newSetupCheck"}))),
+    ] {
+        let tag = calls(&out)[0].tag.unwrap();
+        let out = p.on_hub(HubIn::Reply {
+            tag,
+            result: Ok(list.clone()),
+        });
+        assert_eq!(state_of(&out)["accounts"][0]["signedIn"], false);
+        let said = serde_json::to_string(&posts(&out)).unwrap();
+        assert!(!said.contains("newAccounts"), "{said}");
+    }
+}
+
+/// No e-mail goes to the page (v2's rule): not a row's own field, nor a sign-in the agent says
+/// by its address; a sign-in said by a plan's name still is.
+#[test]
+fn no_e_mail_goes_to_the_page() {
+    let list = json!({"accounts": [
+        {"id": "mail", "signedIn": true, "email": "someone@example.com",
+            "auth": {"kind": "account", "label": "someone@example.com", "email": "someone@example.com"}},
+        {"id": "plan", "signedIn": true, "auth": {"kind": "account", "label": "Claude Max"}},
+    ]});
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let tag = calls(&p.start())[1].tag.unwrap();
+    p.on_page_ready();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(list.clone()),
+    });
+    let mut said = serde_json::to_string(&state_of(&out)).unwrap();
+    // The dialog's cards and the accounts view's too.
+    let out = p.on_page(&Envelope::event("shell.newChat", Some(json!({}))));
+    said += &serde_json::to_string(&posts(&out)).unwrap();
+    let out = p.on_page(&area(json!({"op": "route", "route": "accounts"})));
+    said += &serde_json::to_string(&posts(&out)).unwrap();
+    assert!(
+        said.contains("Claude Max"),
+        "the dialog's card says the plan"
+    );
+    assert!(!said.contains('@'), "{said}");
+}
+
+/// The history says its spending as money when a turn said a cost (v2's `money`), each day's
+/// bar by account in it; with no cost, in tokens.
+#[test]
+fn the_history_says_its_spending_as_money_when_a_turn_said_its_cost() {
+    use fa_shell_pane::state::usage_figures;
+    let log = |cost: f64| {
+        json!({"total": {"turns": 2, "cost": cost, "tokens": 1500, "chats": 1},
+            "accounts": [{"id": "work", "name": "İş"}],
+            "days": [{"day": "2026-01-02", "accounts": [{"account": "work", "cost": cost, "tokens": 1500}]}]})
+    };
+    let f = usage_figures(&log(0.75)).unwrap();
+    assert_eq!(
+        (&f["money"], &f["total"], &f["tokens"]),
+        (&json!(true), &json!(0.75), &json!(1500))
+    );
+    assert_eq!(f["bars"][0]["byAccount"]["work"], 0.75);
+    assert_eq!(f["legend"][0]["name"], "İş");
+    let f = usage_figures(&log(0.0)).unwrap();
+    assert_eq!((&f["money"], &f["total"]), (&json!(false), &json!(1500.0)));
+    assert_eq!(f["bars"][0]["byAccount"]["work"], 1500.0);
+    // No turn in the period: no figures.
+    assert!(usage_figures(&json!({"total": {"turns": 0}})).is_none());
 }
 
 #[test]
@@ -5566,6 +5646,12 @@ fn the_review_reads_the_open_chats_changes_and_sends_the_notes_to_their_agent() 
     assert_eq!(edits.len(), 2);
     assert_eq!(edits[0]["item"], "i2");
     assert_eq!(edits[1]["item"], "i20");
+    // A chat not open is not reviewed: the pick stays chat 5.
+    let out = p.on_page(&area(
+        json!({"op": "route", "route": "review", "chat": "hub:9"}),
+    ));
+    assert_eq!(state_of(&out)["areaData"]["review"]["id"], "hub:5");
+    assert_eq!(p.shell().review.pick.as_deref(), Some("hub:5"));
 
     // Chat 4 did something: only it is read again, once its turn ended (at work, each part of
     // its answer makes its lastActivity new).

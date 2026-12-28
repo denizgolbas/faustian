@@ -757,6 +757,12 @@ impl ShellPane {
         )]
     }
 
+    /// `chat` is on the list or in the history: one the pane does not know is handed nowhere.
+    fn knows(&self, chat: &str) -> bool {
+        let mut rows = self.shell.chats.iter().chain(self.shell.history.iter());
+        rows.any(|c| c["key"] == chat)
+    }
+
     /// The account `chat` works on (its row in the list or the history; "" when unknown).
     fn account_of(&self, chat: &str) -> String {
         self.shell
@@ -851,7 +857,7 @@ impl ShellPane {
     /// first), with the way picked there (`way`, none: the hub's default); one the menu did not
     /// let be picked is not asked for.
     fn hand_over(&mut self, chat: &str, account: &str, way: Option<String>) -> Vec<Out> {
-        if !self.shell.can_hand_to(&self.account_of(chat), account) {
+        if !self.knows(chat) || !self.shell.can_hand_to(&self.account_of(chat), account) {
             return vec![];
         }
         if !self.shell.chats.iter().any(|c| c["key"] == chat) {
@@ -1494,8 +1500,10 @@ impl ShellPane {
             )],
             Ask::Route(r) => self.route(r),
             Ask::ReviewPick(chat) => {
-                if chat.is_some() {
-                    self.shell.review.pick = chat;
+                // Only an open chat is reviewed (v2: a chat the shell holds); the pick stays.
+                let open = |c: &String| self.shell.chats.iter().any(|r| r["key"] == c.as_str());
+                if let Some(chat) = chat.filter(open) {
+                    self.shell.review.pick = Some(chat);
                 }
                 self.route(Route::Review)
             }
@@ -2060,11 +2068,13 @@ impl ShellPane {
             }
             Ask::Resume(chat) => self.resume(&chat),
             // The accounts are read again for it: a limit may have come or gone.
-            Ask::Handover(chat) => vec![self.call(
-                "accounts.list",
-                json!({}),
-                Waiting::HandoverMenu(self.key_of(&chat)),
-            )],
+            Ask::Handover(chat) => {
+                let key = self.key_of(&chat);
+                if !self.knows(&key) {
+                    return vec![];
+                }
+                vec![self.call("accounts.list", json!({}), Waiting::HandoverMenu(key))]
+            }
             Ask::HandoverTo { chat, account, way } => {
                 self.hand_over(&self.key_of(&chat), &account, way)
             }
@@ -2451,7 +2461,8 @@ impl ShellPane {
                         self.shell.accounts = Account::list(&v);
                         self.shell.setup = state::setup_of(&v);
                         let mut out: Vec<Out> = self.state().into_iter().collect();
-                        if dialog {
+                        // Only to a dialog still open (v2: none once it closed).
+                        if dialog && self.dialog_open {
                             let accounts = self.shell.dialog_accounts();
                             out.extend(self.to_page(state::area_msg(
                                 json!({ "op": "newAccounts", "accounts": accounts, "best": null }),
