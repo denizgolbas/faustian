@@ -314,7 +314,16 @@ fn from_the_first_start_to_the_next_one(w: &Words) {
         assert_eq!(rows(d)?.1.as_deref(), Some(c2.as_str()));
         text_in(d, "chat", "#log", "echo: ikinci")?;
 
-        // 8. The history has it; "Kaldığı yerden devam et" opens it again, with what was said.
+        // 8. The rail's places are in the user's language.
+        let places = d.shell(
+            "return [...document.querySelectorAll('#root .inbox .fa-place > span')].map((s) => s.textContent.trim());",
+        )?;
+        let want: Vec<&str> = ["Bekleyenler", "Ajanlar", "İnceleme", "Projeler", "Geçmiş"]
+            .iter()
+            .map(|p| sh(w.lang, p))
+            .collect();
+        assert_eq!(places, json!(want), "the rail's places");
+        // The history has it; "Kaldığı yerden devam et" opens it again, with what was said.
         d.shell(
             "const b = document.querySelector('#root .inbox .fa-place[data-route=\"history\"]'); \
              b.focus(); b.click(); return true;",
@@ -550,6 +559,11 @@ fn sh(lang: &str, tr: &'static str) -> &'static str {
             "another chat is named \"Chat 2\""
         }
         "Sohbetlere dön" => "Back to the chats",
+        "Bekleyenler" => "Waiting on you",
+        "Ajanlar" => "Agents",
+        "İnceleme" => "Review",
+        "Projeler" => "Projects",
+        "Geçmiş" => "History",
         _ => panic!("the tour has no English for the shell's {tr:?}"),
     }
 }
