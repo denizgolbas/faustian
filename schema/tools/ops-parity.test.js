@@ -54,6 +54,7 @@ const V3_CHANGES = {
   'item.answer': 'v3 decided (coordinator, 28 Dec): an empty answer is refused and the question stays open, where v2 cleared it and sent nothing.',
   'item.start': 'v3 decided (coordinator, 28 Dec): an item starts its agent on the tool, model, effort, mode and account its own front matter writes (7yk7kf\'s contract), each refused, naming it, when it is not right, where v2 ignored them.',
   'review.start': 'v3 decided (coordinator, 28 Dec): a reviewer starts on the reviewModel and reviewAccount its item\'s own front matter writes (7yk7kf\'s contract), each refused, naming it, when it is not right; the account may be left out for the item\'s own, and a reviewer on the worker\'s model and account is warned of in the item\'s log, where v2 ignored them.',
+  'project.commit': 'v3 decided (coordinator, 28 Dec): only the Faustian app commits a project, where v2 let the user\'s terminal too, and git\'s refusals (a hook, no identity, no repository) come back with codes in plain words; the index is put back when git does not commit.',
   'chat.close': 'v3 decided (coordinator, 26 Dec): a closed chat leaves the open list and comes back with chat.resume, and closing one at work needs stop: true (the window asks the same), else NEEDS_CONFIRM.',
 };
 // Arguments v2 requires that a V3_CHANGES op lets be left out (its description saying when): each

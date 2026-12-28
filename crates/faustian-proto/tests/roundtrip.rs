@@ -214,6 +214,18 @@ fn the_op_table_is_complete() {
         "{}",
         item_set.description
     );
+    // Only the app commits a project's files, the user's other changes left as they were
+    // (dvvkc0).
+    let commit = op("project.commit").unwrap();
+    assert!(commit.tool.is_none());
+    assert!(
+        commit
+            .description
+            .contains("The user's other changes stay as they were")
+            && commit.description.contains("project_commit_ui_only"),
+        "{}",
+        commit.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

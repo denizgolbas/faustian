@@ -1772,7 +1772,7 @@
       "cli": {
         "none": "no v2 command"
       },
-      "description": "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself.",
+      "description": "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. The app's only: another connection is refused project_commit_ui_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
       "args": {
         "type": "object",
         "properties": {
