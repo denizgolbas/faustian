@@ -11646,7 +11646,8 @@ fn listed_until(
 
 /// The sleep rule itself (srgfc4, #906) under the open app (F-CHAT-4, its timed case): a shown
 /// chat left idle as long as `chats.sleepAfterMinutes` says (a minute made 100 ms here) goes to
-/// sleep, its agent ended, the shell's list saying so (v2's "Uyuyor"); the page keeps its log as it was,
+/// sleep, its agent ended, the shell's list and the chat's head saying so (v2's "Uyuyor"), the page
+/// marked from the meta (v2's "☾ uyuyor", gone once it wakes); the page keeps its log as it was,
 /// each item once and one to one with the hub's `chat.page`, and its half-written message. The
 /// next message wakes it: its agent takes up the session with the settings the chat had (mode,
 /// model), and what that replays is not drawn again.
@@ -11734,6 +11735,39 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
             json!({"island": "shell", "selector": "body", "text": "Uyuyor", "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the list does not show it asleep: {e}"))?;
+        // The chat's head says so (the shell's state, v2's shell), and the page has its mark from
+        // the meta's `sleeping` (v2's "☾ uyuyor" and why; the shell's skin leaves it to the head).
+        let head = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": ".fa-st", "text": "Uyuyor",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the chat's head does not show it asleep: {e}"))?;
+        assert_eq!(head["text"], "Uyuyor", "{head}");
+        let pill = r
+            .call(
+                "island.wait_for",
+                json!({"selector": ".pill.still.sleep", "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the page does not show it asleep: {e}"))?;
+        assert_eq!(pill["text"], "☾ uyuyor", "{pill}");
+        let tip = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelector('.pill.still.sleep').title;"}),
+        )?;
+        assert_eq!(
+            tip, "Uykuda: bellek boşalsın diye ajanı durduruldu. Yazınca uyanır.",
+            "its tip"
+        );
+        if let Ok(dir) = std::env::var("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("chat-asleep.png")}),
+            )?;
+        }
         // Asleep, the page is as it was.
         assert_eq!(items()?, before, "the log while it sleeps");
         assert_eq!(ids(&before), hub_ids(&key)?, "the hub's are the same");
@@ -11770,6 +11804,12 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
                 "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the list still shows it asleep: {e}"))?;
+        r.call(
+            "island.wait_for",
+            json!({"until": "return !document.querySelector('.pill.sleep') || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the page still shows it asleep: {e}"))?;
         Ok(())
     })();
     r.end(steps, "quit");
