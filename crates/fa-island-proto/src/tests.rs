@@ -568,8 +568,8 @@ fn a_pick_and_the_files_added_by_their_path_are_read() {
 /// Its input is checked like any body (no more than the schema's 64 KiB of text at once). A tab
 /// it picks or closes is a terminal's id, nothing else (closing may say the user is sure), and a
 /// name it gives one is at most the hub's 200 characters; its
-/// tabs come from the host, and so do why a terminal did not open and the question before a
-/// running one is closed.
+/// tabs come from the host, and so do why a terminal did not open, the question before a
+/// running one is closed, and whether the drawer is maximised (the page asks for it, ⇧Esc).
 #[test]
 fn the_terminal_island_sends_only_its_own_messages() {
     let env = |t: &str, b: Value| Envelope::event(t, Some(b));
@@ -584,6 +584,7 @@ fn the_terminal_island_sends_only_its_own_messages() {
         ),
         env("term.pick", json!({"term": "t2"})),
         env("term.new", json!({})),
+        env("term.max", json!({})),
         env("term.close", json!({"term": "t2"})),
         env("term.close", json!({"term": "t2", "sure": true})),
         env("term.rename", json!({"term": "t2", "title": "derleme"})),
@@ -697,6 +698,17 @@ fn the_terminal_island_sends_only_its_own_messages() {
     assert!(
         check_host(&tabs(json!({"tabs": [failed]}))).is_ok(),
         "ended with an error"
+    );
+    let sized = |b: Value| Envelope::event("term.sized", Some(b));
+    assert!(
+        check_host(&sized(json!({"max": true}))).is_ok(),
+        "maximised"
+    );
+    assert!(!check_host(&sized(json!({}))).is_ok(), "says which");
+    assert_ne!(
+        check_page("term", false, &sized(json!({"max": true}))),
+        Verdict::Ok,
+        "the host says it, not the page"
     );
     assert!(
         !check_host(&tabs(

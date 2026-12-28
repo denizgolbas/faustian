@@ -129,6 +129,8 @@
     { "t": "term.close", "dir": "p2h", "body": "TermClose", "description": "The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first." },
     { "t": "term.ask", "dir": "h2p", "body": "TermAsk", "description": "A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it." },
     { "t": "term.new", "dir": "p2h", "body": "Empty", "description": "The user asked for a new terminal (\"+\", Ctrl+Shift+`): the drawer opens one and shows it." },
+    { "t": "term.max", "dir": "p2h", "body": "Empty", "description": "⇧Esc in the drawer (Shift+Esc on Windows and Linux), or its Maximise/Restore button: the drawer fills the window's page area, or goes back to its height when it was maximised. The terminal fits its new size (term.resize)." },
+    { "t": "term.sized", "dir": "h2p", "body": "TermSized", "description": "Whether the drawer is maximised (term.max), sent when that changes and when the page gets ready: the page's button says Maximise or Restore." },
     { "t": "term.rename", "dir": "p2h", "body": "TermRename", "description": "The user named a tab (its Rename: a double click, F2, or its menu): the hub's term.rename, and every window's tabs follow (term.list on events.subscribe). An empty title gives back the name it was opened with." },
     { "t": "test.query", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
     { "t": "test.click", "dir": "h2p", "req": true, "body": "TestSelector", "replyBody": "Any" },
@@ -637,6 +639,13 @@
       "properties": {
         "term": { "type": "string", "maxLength": 64 },
         "sure": { "type": "boolean", "description": "The user said yes to term.ask: closed even while a program runs." }
+      }
+    },
+    "TermSized": {
+      "type": "object",
+      "required": ["max"],
+      "properties": {
+        "max": {"type": "boolean", "description": "The drawer fills the window's page area."}
       }
     },
     "TermRename": {

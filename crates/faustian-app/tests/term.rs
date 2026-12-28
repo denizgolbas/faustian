@@ -359,6 +359,133 @@ fn the_drawer_opens_a_terminal_that_runs_what_is_typed() {
     });
 }
 
+/// The drawer's size, as the page and its program see it: the terminal's rows and columns,
+/// its page's height, and its Maximise/Restore button's label.
+const SIZE_JS: &str = "const t = window.faustianTerm.term; \
+     return [t.rows, t.cols, window.innerHeight, document.querySelector('#max').getAttribute('aria-label')];";
+
+/// ⇧Esc in the terminal (Shift+Esc on Windows and Linux), as a browser delivers it.
+const SHIFT_ESC_JS: &str = "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
+     { key: 'Escape', code: 'Escape', shiftKey: true, bubbles: true, cancelable: true })); return true;";
+
+/// Waits for the window's `drawer_max` event after `t`; whether it says maximised.
+fn drawer_max(d: &Driven, t: u64) -> Result<bool, String> {
+    let got = d.call(
+        "wait_for",
+        json!({"cond": {"event": "drawer_max", "after": t}, "timeout_ms": WAIT_MS}),
+    )?;
+    got["event"]["data"]["max"]
+        .as_bool()
+        .ok_or_else(|| format!("drawer_max says nothing: {got}"))
+}
+
+/// Waits until the terminal has `rows` rows (`more`: more than), and the program's terminal
+/// says so too (`stty size`, typed); its rows and columns.
+fn sized(d: &Driven, rows: u64, more: bool) -> Result<(u64, u64), String> {
+    let cmp = if more { ">" } else { "===" };
+    let until = format!(
+        "const t = window.faustianTerm.term; return t.rows {cmp} {rows} ? JSON.stringify([t.rows, t.cols]) : null;"
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let now = in_term(d, SIZE_JS).unwrap_or_default();
+            format!("waiting for rows {cmp} {rows}: {e}; it has {now}")
+        })?;
+    let (r, c): (u64, u64) =
+        serde_json::from_str(got["text"].as_str().unwrap_or("null")).map_err(|e| e.to_string())?;
+    run(d, "clear; stty size")?;
+    line(d, &format!("^{r} {c}$"))?;
+    Ok((r, c))
+}
+
+/// ⇧Esc maximises the drawer (KLAVYE.md, screen 16: "çekmeceyi büyüt"; Shift+Esc on Windows
+/// and Linux): it fills the window's page area, and the terminal fits it, its program's
+/// terminal too (more rows, as `stty size` says); the key does not reach the program, and the
+/// drawer's button says "Çekmeceyi küçült". Pressed again, the drawer and the terminal are as
+/// they were; the button does the same. Closed while maximised, it opens again at its height;
+/// and once the keyboard goes to a page (⌘I), the drawer gives the pages their room back.
+#[test]
+fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        let before = in_term(d, SIZE_JS)?;
+        assert_eq!(before[3], "Çekmeceyi büyüt (⇧Esc)", "{before}");
+        let rows = before[0].as_u64().ok_or("no rows")?;
+        let (rows, cols) = sized(d, rows, false)?;
+
+        // ⇧Esc: maximised, the terminal fits it; the program got no Escape.
+        let t = d.last_seq()?;
+        in_term(d, "window.__sent = []; return true;")?;
+        in_term(d, SHIFT_ESC_JS)?;
+        assert!(drawer_max(d, t)?, "maximised");
+        assert_eq!(in_term(d, "return window.__sent;")?, json!([]), "no Escape");
+        let (big, _) = sized(d, rows, true)?;
+        let max = in_term(d, SIZE_JS)?;
+        assert_eq!(max[3], "Çekmeceyi küçült (⇧Esc)", "{max}");
+        // The picture: the terminal page alone, as tall as the area under the top bar (a
+        // composed `look` would put the hidden shell page above it).
+        d.call(
+            "island.snapshot",
+            json!({"island": "term", "path": dir.join("term-16-max.png"), "timeout_ms": WAIT_MS}),
+        )?;
+        assert!(
+            max[2].as_f64() > before[2].as_f64(),
+            "the page is taller: {before} {max}"
+        );
+
+        // Pressed again: as it was.
+        let t = d.last_seq()?;
+        in_term(d, SHIFT_ESC_JS)?;
+        assert!(!drawer_max(d, t)?, "at its height again");
+        assert_eq!(sized(d, rows, false)?, (rows, cols));
+        assert_eq!(in_term(d, SIZE_JS)?, before, "as before");
+
+        // The button does the same.
+        let t = d.last_seq()?;
+        in_term(d, "document.querySelector('#max').click(); return true;")?;
+        assert!(drawer_max(d, t)?, "the button maximises it");
+        sized(d, big - 1, true)?;
+
+        // Closed while maximised: it opens again at its height.
+        let t = d.last_seq()?;
+        d.key("ctrl-`")?;
+        assert!(!drawer_max(d, t)?, "closed, at its height");
+        d.event("drawer", t)?;
+        let t = d.last_seq()?;
+        d.key("ctrl-`")?;
+        d.event("drawer", t)?;
+        d.owner(t, "term")?;
+        assert_eq!(sized(d, rows, false)?, (rows, cols), "opened at its height");
+
+        // Maximised, the keyboard to a page (⌘I, Bekleyenler): the pages have their room back.
+        let t = d.last_seq()?;
+        in_term(d, SHIFT_ESC_JS)?;
+        assert!(drawer_max(d, t)?);
+        let t = d.last_seq()?;
+        d.key("cmd-i")?;
+        assert!(!drawer_max(d, t)?, "a page has the keyboard");
+        d.there("shell", "#root .fa-wq")?;
+        Ok(())
+    });
+}
+
 /// Starts a chat with the hub's first account and waits until its page is ready and shown in
 /// the list. Not for a focus event, as [`Driven::start_chat`] does: the keyboard's owner is
 /// reported only when it changes, and with a chat already shown it may stay "chat" all the

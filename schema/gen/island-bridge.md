@@ -117,6 +117,8 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `term.close` | p2h |  | `TermClose` |  | 1048576 |  | The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first. |
 | `term.ask` | h2p |  | `TermAsk` |  | 1048576 |  | A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it. |
 | `term.new` | p2h |  | `Empty` |  | 1048576 |  | The user asked for a new terminal ("+", Ctrl+Shift+`): the drawer opens one and shows it. |
+| `term.max` | p2h |  | `Empty` |  | 1048576 |  | ⇧Esc in the drawer (Shift+Esc on Windows and Linux), or its Maximise/Restore button: the drawer fills the window's page area, or goes back to its height when it was maximised. The terminal fits its new size (term.resize). |
+| `term.sized` | h2p |  | `TermSized` |  | 1048576 |  | Whether the drawer is maximised (term.max), sent when that changes and when the page gets ready: the page's button says Maximise or Restore. |
 | `term.rename` | p2h |  | `TermRename` |  | 1048576 |  | The user named a tab (its Rename: a double click, F2, or its menu): the hub's term.rename, and every window's tabs follow (term.list on events.subscribe). An empty title gives back the name it was opened with. |
 | `test.query` | h2p | yes | `TestSelector` | `Any` | 1048576 |  |  |
 | `test.click` | h2p | yes | `TestSelector` | `Any` | 1048576 |  |  |

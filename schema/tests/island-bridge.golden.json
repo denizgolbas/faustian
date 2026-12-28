@@ -539,6 +539,14 @@
     "term.new": {
       "b": {}
     },
+    "term.max": {
+      "b": {}
+    },
+    "term.sized": {
+      "b": {
+        "max": true
+      }
+    },
     "term.close": {
       "b": {
         "term": "t2",

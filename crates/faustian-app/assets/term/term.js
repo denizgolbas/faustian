@@ -36,6 +36,8 @@
       terminal: "Terminal",
       region: "Terminal çekmecesi",
       close: "Terminali kapat",
+      maximise: "Çekmeceyi büyüt",
+      restore: "Çekmeceyi küçült",
       opening: "açılıyor…",
       failed: "açılamadı",
       exited: "bitti",
@@ -81,6 +83,8 @@
       terminal: "Terminal",
       region: "Terminal drawer",
       close: "Close the terminal",
+      maximise: "Maximise drawer",
+      restore: "Restore drawer",
       opening: "opening…",
       failed: "did not open",
       exited: "ended",
@@ -140,8 +144,22 @@
   add.setAttribute("aria-label", `${W.newTerm} (⌃⇧\`)`);
   add.title = `${W.newTerm} (⌃⇧\`)`;
   add.addEventListener("click", () => B.send("term.new", {}));
+  // Maximise or restore (⇧Esc): the window fills its page area with the drawer, or gives the
+  // pages their room back, and says which (term.sized); the button follows.
+  const maxBtn = $("max");
+  function sayMax(max) {
+    const label = `${max ? W.restore : W.maximise} (⇧Esc)`;
+    maxBtn.setAttribute("aria-label", label);
+    maxBtn.title = label;
+    maxBtn.dataset.max = String(max);
+    maxBtn.firstElementChild.textContent = max ? "▾" : "▴";
+  }
+  sayMax(false);
+  maxBtn.addEventListener("click", () => B.send("term.max", {}));
+  B.on("term.sized", (env) => sayMax(!!(env.b && env.b.max)));
   const mac = /Mac/.test(navigator.userAgent);
-  // Ctrl+Shift+` anywhere in the drawer, before xterm.js reads it. ⌘R (Ctrl+R) while the error
+  // ⇧Esc (Shift+Esc on Windows and Linux too) anywhere in the drawer, before xterm.js reads
+  // it: maximise or restore. Ctrl+Shift+` anywhere in the drawer, before xterm.js reads it. ⌘R (Ctrl+R) while the error
   // band shows: Run again (its program has ended, so the key is no program's; no app chord
   // has it).
   window.addEventListener(
@@ -152,6 +170,12 @@
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) $("rerun").click();
+        return;
+      }
+      if (e.code === "Escape" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) B.send("term.max", {});
         return;
       }
       if (!(e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "Backquote")) return;
@@ -579,6 +603,8 @@
     tell();
   };
   new ResizeObserver(refit).observe($("term"));
+  // The window says when it resized a page (a hidden one may not observe it).
+  window.addEventListener("resize", refit);
 
   function input(data) {
     for (let i = 0; i < data.length; ) {
