@@ -296,6 +296,17 @@ fn project_snapshot_is_v2s_window_snapshot_typed_and_checked() {
             .description
             .contains("projects.created")
     );
+    // A project deleted (v2's remove): the app's alone, its id and folder back.
+    let m = op("project.delete").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("projects", "v3", false));
+    let gone = serde_json::json!({"id": "fixt01", "folder": "/w/shop"});
+    same::<faustian_proto::generated::ops::ProjectDeleteData>(&gone, "project.delete");
+    assert_eq!(check_data("project.delete", Some(&gone)), "");
+    assert_ne!(
+        check_args("project.delete", Some(&serde_json::json!({}))),
+        "",
+        "project.delete needs project"
+    );
 }
 
 /// The status ops and `item.start` (dvvkc0) take v3's `expectRev`: the revision the caller
@@ -1537,6 +1548,18 @@ fn term_ops_are_the_apps_alone_and_typed() {
         "env": {"A": "1"}, "purpose": "signin"});
     same::<faustian_proto::generated::ops::TermOpenArgs>(&open, "term.open args");
     assert_eq!(check_args("term.open", Some(&open)), "");
+    // Beside another terminal, in its tab (the drawer's split): its id, as long as an id.
+    let beside = serde_json::json!({"cols": 40, "rows": 24, "beside": "t1"});
+    same::<faustian_proto::generated::ops::TermOpenArgs>(&beside, "term.open beside");
+    assert_eq!(check_args("term.open", Some(&beside)), "");
+    assert_ne!(
+        check_args(
+            "term.open",
+            Some(&serde_json::json!({"cols": 40, "rows": 24, "beside": "t".repeat(65)}))
+        ),
+        "",
+        "an id is at most 64"
+    );
     assert_ne!(
         check_args(
             "term.open",
@@ -1608,13 +1631,14 @@ fn term_ops_are_the_apps_alone_and_typed() {
     let changed = serde_json::json!({"terms": [{"term": "t1", "title": "derleme",
         "purpose": "user", "cols": 80, "rows": 24, "offset": 0}]});
     same::<faustian_proto::generated::types::TermList>(&changed, "term.list event");
-    // A row says whether another program is in its foreground, and its name; and what the
-    // terminal runs, by its file name (a renamed tab's too).
+    // A row says whether another program is in its foreground, and its name; what the
+    // terminal runs, by its file name (a renamed tab's too); and its group, the same for two
+    // side by side in one tab.
     let list = serde_json::json!({"terms": [
         {"term": "t1", "title": "derleme", "command": "zsh", "purpose": "user", "pid": 7,
-            "cols": 80, "rows": 24, "offset": 9, "busy": true, "program": "vim"},
-        {"term": "t2", "title": "zsh", "purpose": "user", "cols": 80, "rows": 24, "offset": 0,
-            "busy": false}]});
+            "group": "t1", "cols": 80, "rows": 24, "offset": 9, "busy": true, "program": "vim"},
+        {"term": "t2", "title": "zsh", "purpose": "user", "group": "t1", "cols": 80, "rows": 24,
+            "offset": 0, "busy": false}]});
     same::<faustian_proto::generated::ops::TermListData>(&list, "term.list");
     assert_eq!(check_data("term.list", Some(&list)), "");
     let long = serde_json::json!({"terms": [{"term": "t1", "title": "", "purpose": "user",

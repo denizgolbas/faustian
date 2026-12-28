@@ -506,3 +506,73 @@ async fn a_chat_whose_agent_keeps_a_core_busy_stays_awake_until_it_is_quiet() {
     assert_eq!(row(&c, &chat).await["sleeping"], true);
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_sleeping_chats_agent_left_behind_is_ended_and_nothing_else() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // A minute is 1 ms; every round here is the test's own.
+    let c = HubClient::connect(opts(&root, 1, Some(3_600_000)))
+        .await
+        .unwrap();
+    sleep_after(&c, 1).await;
+    // The agent starts a server in a process group of its own: stopping the agent leaves it
+    // running.
+    let work = dir.path().join("left");
+    let chat = start(&c, &work, "leave-server").await;
+    // It is the account's own MCP server, as Claude Code would start it (the stand-in,
+    // lingering); the rule reads the account's list each round.
+    let stub = env!("CARGO_BIN_EXE_faustian-acp-stub");
+    let account = root.path().join("accounts").join("claude");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(
+        account.join(".claude.json"),
+        json!({"mcpServers": {"linger": {"command": stub, "args": ["--linger"]}}}).to_string(),
+    )
+    .unwrap();
+    let server = pid_in(&work, "server.pid");
+    // The same program, the same arguments, the same folder, but not the agent's: never touched.
+    let mut unrelated = std::process::Command::new(stub)
+        .arg("--linger")
+        .current_dir(&work)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+
+    // The server is one the agent was given, so the chat sleeps.
+    assert_eq!(round(&c).await[&chat], "measuring");
+    until("it sleeps", async || round(&c).await[&chat] == "slept").await;
+    // What it left is ended, well before it would end by itself (20 s).
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(server) {
+            check.tick().await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the server it left behind still runs");
+    assert!(
+        unrelated.try_wait().unwrap().is_none(),
+        "a process outside the agent's tree runs on"
+    );
+    let other = unrelated.id();
+    let _ = unrelated.kill();
+    let _ = unrelated.wait();
+    stop_hub(c, &root).await;
+
+    // Said by its id and why; never its command line, nor anything of the other process.
+    let log = std::fs::read_to_string(root.log_file()).unwrap();
+    let said: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("sleep.leftover"))
+        .collect();
+    assert!(
+        said.iter().any(|l| l.contains(&format!("\"pid\":{server}"))
+            && l.contains("left behind by a sleeping chat's agent")),
+        "{said:?}"
+    );
+    for l in &said {
+        assert!(!l.contains("--linger") && !l.contains(stub), "{l}");
+        assert!(!l.contains(&format!("\"pid\":{other}")), "{l}");
+    }
+}
