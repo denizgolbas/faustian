@@ -936,10 +936,17 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
             if l.call("island.hidden", json!({"island": "chat"}))? == true {
                 return Ok(None);
             }
-            let got = l.call(
+            // Hidden between the two calls (the window took its place away a moment after
+            // drawing it: seen on a macos-15 runner, the slot back for 31 ms on the way to
+            // another page): not shown.
+            let got = match l.c.call(
                 "island.snapshot",
                 json!({"island": "chat", "path": l.dir.join("rail-chat.png"), "timeout_ms": 20000}),
-            )?;
+                CALL,
+            ) {
+                Err(f) if f.code == "hidden" => return Ok(None),
+                got => got.map_err(|f| format!("island.snapshot: {f:?}"))?,
+            };
             Ok(Some(got["place"].clone()).filter(|p| p.is_array()))
         };
         // The shell page now: its one page's classes, the rail's place said current (the

@@ -1040,9 +1040,10 @@ mod on {
     /// Installed once in a page by every island call but a wait: `window.__faSeen(el, what)`
     /// throws when a user could not do `what` to `el` (`window.__faWhy(el)`: why, or null),
     /// and a test's own `click()` asks it.
-    /// An element out of view is scrolled to first, as the user would scroll; one a style
-    /// shows while the pointer is over it or its row (`:hover`) counts as seen, as the user
-    /// would point at it first.
+    /// An element out of view, out of the window or cut off by a box that scrolls it (a table's
+    /// lower rows, cut off above the details in a small window), is scrolled to first, as the
+    /// user would scroll; one a style shows while the pointer is over it or its row (`:hover`)
+    /// counts as seen, as the user would point at it first.
     const SEEN_JS: &str = "if (!window.__faSeen) { \
           const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') \
             + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).join('.') : ''); \
@@ -1064,8 +1065,15 @@ mod on {
               if (parseFloat(cs.opacity) === 0 && !onHover(a)) return 'see-through (' + name(a) + ')'; } \
             let r = e.getBoundingClientRect(); \
             if (r.width < 1 || r.height < 1) return 'of no size'; \
-            const inside = () => r.left + r.width / 2 >= 0 && r.top + r.height / 2 >= 0 \
-              && r.left + r.width / 2 < innerWidth && r.top + r.height / 2 < innerHeight; \
+            const inside = () => { const x = r.left + r.width / 2, y = r.top + r.height / 2; \
+              if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false; \
+              for (let a = e; a.parentElement && a.parentElement !== document.body; a = a.parentElement) { \
+                if (getComputedStyle(a).position === 'fixed') break; \
+                const p = a.parentElement, cs = getComputedStyle(p); \
+                if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue; \
+                const b = p.getBoundingClientRect(); \
+                if (x < b.left || y < b.top || x >= b.right || y >= b.bottom) return false; } \
+              return true; }; \
             if (!inside()) { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); r = e.getBoundingClientRect(); } \
             if (!inside()) { window.__faUnseen = { what: name(e), at: [r.left, r.top, r.width, r.height].map(Math.round), \
               view: [innerWidth, innerHeight], page: [document.documentElement.clientWidth, document.documentElement.clientHeight, \
