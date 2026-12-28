@@ -260,6 +260,9 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
                     "Faustian's hub is not reachable",
                 );
             }
+            Err(Dial::Silent) => {
+                return plain(StatusCode::SERVICE_UNAVAILABLE, super::NOT_ANSWERING);
+            }
         },
     };
     let mut kept = session.lock().await;
@@ -280,6 +283,9 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Faustian's hub is not reachable",
                 );
+            }
+            Err(Dial::Silent) => {
+                return plain(StatusCode::SERVICE_UNAVAILABLE, super::NOT_ANSWERING);
             }
         },
     };

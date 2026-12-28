@@ -22,6 +22,10 @@ const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or starte
 /// An outside client's words when the hub is not there, and when its token opens nothing (v2's
 /// mcp-server/server.js).
 pub const OUTSIDE_NOT_RUNNING: &str = "Faustian is not running. Open Faustian and try again.";
+/// Everyone's words when the hub took the connection and said nothing in [`HELLO_WAIT`]: it is
+/// running, but not answering (v2's server).
+pub const NOT_ANSWERING: &str =
+    "Faustian did not answer in time. Try again; if it keeps happening, restart Faustian.";
 pub const OUTSIDE_NOT_CONNECTED: &str = "not connected: run \"Faustian: Connect An MCP Client\" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.";
 
 /// Runs the server on stdin and stdout until stdin ends; the exit code. A chat's token wins
@@ -517,6 +521,7 @@ async fn call(
             Ok(c) => *hub = Some(c),
             Err(Dial::Refused(e)) => return (failed(&refused(&e)), is_off(&e)),
             Err(Dial::Down) => return (failed(not_running), false),
+            Err(Dial::Silent) => return (failed(NOT_ANSWERING), false),
         }
     }
     let conn = hub.as_mut().expect("connected above");
@@ -545,6 +550,7 @@ async fn call(
                     (failed(not_running), false)
                 }
                 Err(Dial::Down) => (failed(not_running), false),
+                Err(Dial::Silent) => (failed(NOT_ANSWERING), false),
             }
         }
     }
@@ -622,42 +628,39 @@ fn refusal(e: &Value) -> String {
     }
 }
 
-/// Why the team socket was not opened: the hub refused the token (its error), or it is not
-/// reachable.
+/// Why the team socket was not opened: the hub refused the token (its error), it is not
+/// reachable, or it took the connection and said nothing in [`HELLO_WAIT`] (it hangs).
 pub(crate) enum Dial {
     Refused(Value),
     Down,
+    Silent,
 }
 
-/// How long the hub has to take a connection and its token. One that takes the connection and
-/// says nothing (it hangs) is not waited for longer: the call is answered here, as the hub not
-/// running (v2's server: 3 s).
+/// How long the hub has to answer a connection's token, from when it took the connection (a hub
+/// that is still starting is not timed before it takes it). One that says nothing (it hangs) is
+/// not waited for longer: the call is answered here, [`NOT_ANSWERING`] (v2's server: 3 s).
 pub const HELLO_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The team socket at `address`, opened with `token` (the hub checks it), within
-/// [`HELLO_WAIT`].
+/// The team socket at `address`, opened with `token` (the hub checks it): its answer waited
+/// for [`HELLO_WAIT`] once the hub took the connection.
 pub(crate) async fn connect(token: &str, address: &str) -> Result<Conn, Dial> {
     if token.is_empty() || address.is_empty() {
         return Err(Dial::Down);
     }
-    let opened = async {
-        let target = faustian_link::Target::from(team::address_from(address));
-        let dialed = target.dial().await.map_err(|_| Dial::Down)?;
-        let (r, w) = tokio::io::split(dialed.io);
-        let mut conn = Conn {
-            reader: BufReader::new(r),
-            writer: w,
-            next: 0,
-        };
-        match ask(&mut conn, &json!({"token": token})).await {
-            Some(r) if r["ok"] == true => Ok(conn),
-            Some(r) => Err(Dial::Refused(r["error"].clone())),
-            None => Err(Dial::Down),
-        }
+    let target = faustian_link::Target::from(team::address_from(address));
+    let dialed = target.dial().await.map_err(|_| Dial::Down)?;
+    let (r, w) = tokio::io::split(dialed.io);
+    let mut conn = Conn {
+        reader: BufReader::new(r),
+        writer: w,
+        next: 0,
     };
-    tokio::time::timeout(HELLO_WAIT, opened)
-        .await
-        .unwrap_or(Err(Dial::Down))
+    match tokio::time::timeout(HELLO_WAIT, ask(&mut conn, &json!({"token": token}))).await {
+        Ok(Some(r)) if r["ok"] == true => Ok(conn),
+        Ok(Some(r)) => Err(Dial::Refused(r["error"].clone())),
+        Ok(None) => Err(Dial::Down),
+        Err(_) => Err(Dial::Silent),
+    }
 }
 
 /// Sends one line and reads the answer; none when the connection broke.

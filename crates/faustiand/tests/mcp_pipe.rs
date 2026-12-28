@@ -1,8 +1,10 @@
 //! #103 (HUB-07): `faustiand mcp` is a thin pipe to the hub's team socket, and it never hangs
 //! on a hub that does. A hub that takes the connection and says nothing is waited for at most
-//! [`faustiand::mcp::HELLO_WAIT`]; the call is then answered here, as the hub not running, and
-//! what the server answers itself (initialize, an agent's tools/list) does not wait at all. A
-//! call whose connection ends under it is answered so and never sent again.
+//! [`faustiand::mcp::HELLO_WAIT`] from then; the call is then answered here in v2's words for a
+//! hub that does not answer ([`faustiand::mcp::NOT_ANSWERING`]), and what the server answers
+//! itself (initialize, an agent's tools/list) does not wait at all. A hub that answers late,
+//! within the wait, is used as ever. A call whose connection ends under it is answered so and
+//! never sent again.
 
 use faustian_hub_life::Root;
 use faustian_hub_wire::Listener;
@@ -98,8 +100,8 @@ async fn a_hub_that_takes_the_connection_and_says_nothing_is_not_waited_for() {
     hung(&address).await;
     let wait = faustiand::mcp::HELLO_WAIT;
 
-    // An agent: what it answers itself at once, each call within the wait, as the hub not
-    // running.
+    // An agent: what it answers itself at once, each call within the wait, in the words for a
+    // hub that does not answer (it runs: not "not running").
     let agent = tokio::task::spawn_blocking({
         let env = vec![
             ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
@@ -149,10 +151,7 @@ async fn a_hub_that_takes_the_connection_and_says_nothing_is_not_waited_for() {
     );
     for (answer, at) in &agent[2..] {
         assert_eq!(answer["result"]["isError"], true, "{answer}");
-        assert!(
-            text(answer).starts_with("Faustian's hub is not reachable"),
-            "{answer}"
-        );
+        assert_eq!(text(answer), faustiand::mcp::NOT_ANSWERING, "{answer}");
         assert!(*at < wait * 3, "{at:?}");
     }
 
@@ -164,7 +163,7 @@ async fn a_hub_that_takes_the_connection_and_says_nothing_is_not_waited_for() {
     );
     assert_eq!(
         text(&outside[2].0),
-        faustiand::mcp::OUTSIDE_NOT_RUNNING,
+        faustiand::mcp::NOT_ANSWERING,
         "{}",
         outside[2].0
     );
@@ -251,4 +250,63 @@ async fn a_call_whose_connection_ends_under_it_is_never_sent_again() {
         .cloned()
         .collect();
     assert_eq!(calls.len(), 1, "sent once: {calls:?}");
+}
+
+/// A team socket that answers each token a second late (a hub still busy starting), then each
+/// call with no chats.
+async fn late(address: &faustian_link::discover::Address) {
+    let mut listener = Listener::bind(address).unwrap();
+    tokio::spawn(async move {
+        while let Ok(io) = listener.accept().await {
+            tokio::spawn(async move {
+                let (r, mut w) = tokio::io::split(io);
+                let mut r = tokio::io::BufReader::new(r);
+                let mut line = String::new();
+                if r.read_line(&mut line).await.unwrap_or(0) == 0 {
+                    return;
+                }
+                // sleep-ok: the hub answers late on purpose, within the wait.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                w.write_all(b"{\"ok\":true}\n").await.unwrap();
+                line.clear();
+                while r.read_line(&mut line).await.unwrap_or(0) > 0 {
+                    let m: Value = serde_json::from_str(&line).unwrap();
+                    let answer = json!({"id": m["id"], "result": {"chats": []}});
+                    w.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                    line.clear();
+                }
+            });
+        }
+    });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hub_that_answers_late_within_the_wait_is_used() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    std::fs::create_dir_all(root.path().join("remote")).unwrap();
+    let address = faustiand::team::address(root.path(), &root.address());
+    late(&address).await;
+    let answers = tokio::task::spawn_blocking({
+        let env = vec![
+            ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+            (
+                "FAUSTIAN_TEAM_ADDRESS",
+                faustiand::team::address_text(&address),
+            ),
+        ];
+        move || run(&[], &env, &[list_chats()])
+    });
+    let answers = tokio::time::timeout(Duration::from_secs(30), answers)
+        .await
+        .expect("answered")
+        .unwrap();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    let answer = &answers[1].0;
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(
+        answer["result"]["structuredContent"],
+        json!({"chats": []}),
+        "{answer}"
+    );
 }
