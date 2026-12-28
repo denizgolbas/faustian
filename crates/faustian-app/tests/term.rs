@@ -18,7 +18,8 @@
 //! Code (`term-11-no-claude.png`), a tab whose program ended with an error
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
 //! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
-//! (`term-15-find.png`).
+//! (`term-15-find.png`), and the pages at 1.25 times their size (`term-18-zoom.png`), in a
+//! window narrow enough for the narrow rail then (`term-19-zoom-narrow.png`).
 //!
 //! macOS, Linux (dash is Linux's `/bin/sh`) and Windows. Where Windows differs for the user,
 //! the test says so on that line: closing a shell at its prompt asks there (the hub cannot tell
@@ -302,12 +303,22 @@ fn plain_prompt(d: &Driven) -> Result<(), String> {
 /// it and the drawer (when open) at the bottom; saved as `name` when `FAUSTIAN_LOOK_DIR` is set.
 /// Checks that the drawer drew something.
 fn look(d: &Driven, dir: &std::path::Path, name: &str, drawer: bool) -> Result<(), String> {
-    look_in(d, dir, name, drawer, false)
+    look_in(d, dir, name, drawer, false, 1.0)
 }
 
 /// [`look`] with the shown chat's island laid over the shell page, where the window put it.
 fn look_with_chat(d: &Driven, dir: &std::path::Path, name: &str) -> Result<(), String> {
-    look_in(d, dir, name, true, true)
+    look_in(d, dir, name, true, true, 1.0)
+}
+
+/// [`look_with_chat`] with the pages drawn `zoom` times their size (`window.zoom`).
+fn look_with_chat_at(
+    d: &Driven,
+    dir: &std::path::Path,
+    name: &str,
+    zoom: f64,
+) -> Result<(), String> {
+    look_in(d, dir, name, true, true, zoom)
 }
 
 fn look_in(
@@ -316,6 +327,7 @@ fn look_in(
     name: &str,
     drawer: bool,
     chat: bool,
+    zoom: f64,
 ) -> Result<(), String> {
     let stem = name.trim_end_matches(".png");
     let pic = |island: Option<&str>, file: String| -> Result<RgbaImage, String> {
@@ -346,7 +358,9 @@ fn look_in(
             "island.eval",
             json!({"island": "shell", "js": "return window.innerWidth;"}),
         )?;
-        let scale = f64::from(shell.width()) / css.as_f64().ok_or("the shell has no width")?;
+        // The chat's place is in the window's px: the shell page's times its zoom.
+        let scale =
+            f64::from(shell.width()) / (css.as_f64().ok_or("the shell has no width")? * zoom);
         let c = image::open(&path)
             .map_err(|e| format!("{path:?}: {e}"))?
             .to_rgba8();
@@ -1097,6 +1111,194 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
             (left, right, area),
             "closed, the chats are where they were"
         );
+        Ok(())
+    });
+}
+
+/// The pages drawn 1.25 times their size (the text size at 16 pt; `window.zoom`) in a window
+/// 760 px tall line up as at 1: each page lays out in a viewport 1.25 times smaller than its
+/// island (the web view's own zoom, so its vh and vw follow), the chat is drawn where the shell
+/// page has its column (the page's px times 1.25), and the drawer's terminal, made after the
+/// zoom was set, is drawn at it too, under that area and as wide. In a 1100 px window (880 of
+/// the shell's px) the narrow rail is on, and the chat is on the column it leaves. Nothing
+/// overflows: no page is wider than its island, the chat's and the terminal's are not taller
+/// either, and the shell's column for the chat is in its view. (A 1280 px window is 1024 px of the shell's
+/// CSS at 1.25: v2's rule for 1120 px and less gives the right panel a row of its own under
+/// the chat's, which the shell page scrolls to, as in a window 1024 px wide at 1.)
+#[test]
+fn at_a_larger_text_size_the_chat_the_drawer_and_the_shell_line_up() {
+    const Z: f64 = 1.25;
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        d.event("ready", 0)?;
+        d.call("window.resize", json!({"w": 1280.0, "h": 760.0}))?;
+        new_chat(d)?;
+        // A page's own size, and how far its content reaches (its document's scroll size). At
+        // 1.25 a viewport may be a fraction of a px: its size is rounded down, the scroll size
+        // up, so they may differ by one.
+        let size = |island: &str| -> Result<[f64; 4], String> {
+            let got = d.call(
+                "island.eval",
+                json!({"island": island, "js": "const e = document.documentElement; \
+                    return [innerWidth, innerHeight, e.scrollWidth, e.scrollHeight];"}),
+            )?;
+            let n = |i: usize| {
+                got[i]
+                    .as_f64()
+                    .ok_or(format!("{island} has no size: {got}"))
+            };
+            Ok([n(0)?, n(1)?, n(2)?, n(3)?])
+        };
+        // Nothing in it is wider than its box where it would show a scroll bar for that (WebKit
+        // laid the composer's placeholder out wider than its box at a zoom: a bar under it).
+        let fits = |island: &str, at: [f64; 4], tall: bool| -> Result<(), String> {
+            assert!(
+                at[2] <= at[0] + 1.0 && (tall || at[3] <= at[1] + 1.0),
+                "the {island} page overflows its island at {Z}: [w, h, scroll w, scroll h] {at:?}"
+            );
+            let sideways = d.call(
+                "island.eval",
+                json!({"island": island, "js": "const out = []; \
+                    for (const e of document.querySelectorAll('body *')) { \
+                      const x = getComputedStyle(e).overflowX; \
+                      if ((x === 'auto' || x === 'scroll') && e.clientWidth > 0 \
+                          && e.scrollWidth > e.clientWidth + 1) \
+                        out.push([e.tagName, e.id, e.className.toString(), e.clientWidth, \
+                          e.scrollWidth]); } \
+                    return out;"}),
+            )?;
+            assert_eq!(
+                sideways,
+                json!([]),
+                "in the {island} page, wider than their box at {Z}"
+            );
+            Ok(())
+        };
+        let near = |a: f64, b: f64| (a - b).abs() <= 1.5;
+        let before = size("shell")?;
+        assert!(near(before[0], 1280.0), "the shell at 1: {before:?}");
+
+        let t = d.last_seq()?;
+        d.call("window.zoom", json!({"zoom": Z}))?;
+        let wide = d.call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": WAIT_MS,
+                   "until": "return Math.abs(innerWidth - 1024) < 1 ? innerWidth : null;"}),
+        );
+        let shell = size("shell")?;
+        wide.map_err(|e| format!("the shell page is not 1280 / {Z} wide: {e}; {shell:?}"))?;
+        assert!(
+            near(shell[1] * Z, before[1]),
+            "the shell is as tall as its island: {shell:?} at {Z}, {before:?} at 1"
+        );
+        fits("shell", shell, true)?;
+        // The shell's column for the chat (its CSS px), and where the window drew the chat (its
+        // px): the column's times the zoom.
+        let on_column = |picture: &str| -> Result<(Vec<f64>, Vec<f64>), String> {
+            let column = d.call(
+                "island.eval",
+                json!({"island": "shell", "js": "const r = document.querySelector('#root .ajan .slot') \
+                    .getBoundingClientRect(); return [r.x, r.y, r.width, r.height];"}),
+            )?;
+            let column: Vec<f64> = column
+                .as_array()
+                .and_then(|c| c.iter().map(Value::as_f64).collect())
+                .ok_or(format!("no column: {column}"))?;
+            let got = d.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join(picture), "timeout_ms": WAIT_MS}),
+            )?;
+            let place: Vec<f64> = got["place"]
+                .as_array()
+                .and_then(|p| p.iter().map(Value::as_f64).collect())
+                .ok_or(format!("the chat has no place: {got}"))?;
+            assert!(
+                place.iter().zip(&column).all(|(p, c)| near(*p, c * Z)),
+                "the chat is drawn on the shell's column: {place:?}, the column {column:?} at {Z}"
+            );
+            Ok((column, place))
+        };
+        // The shell page said the chat's new column (its viewport is smaller); the window draws
+        // the chat there, in its px.
+        d.event("chat_slot", t)?;
+        let (column, place) = on_column("zoom-chat.png")?;
+        assert!(
+            column[0] >= 0.0
+                && column[1] >= 0.0
+                && column[0] + column[2] <= shell[0] + 0.5
+                && column[1] + column[3] <= shell[1] + 0.5,
+            "the chat's column is in the shell's view: {column:?} in {shell:?}"
+        );
+        let chat = size("chat")?;
+        assert!(
+            near(chat[0] * Z, place[2]) && near(chat[1] * Z, place[3]),
+            "the chat page is its island's size over {Z}: {chat:?} in {place:?}"
+        );
+        fits("chat", chat, false)?;
+
+        let t = d.last_seq()?;
+        open_drawer(d)?;
+        d.event("chat_slot", t)?;
+        let (shorter, term) = (size("shell")?, size("term")?);
+        assert!(
+            near(term[0], 1024.0) && near(shorter[0], 1024.0),
+            "the terminal, made at {Z}, is as wide as the shell: {term:?} {shorter:?}"
+        );
+        assert!(
+            near((shell[1] - shorter[1]) * Z, term[1] * Z) && near(term[1] * Z, 280.0),
+            "the area is shorter by the drawer, 280 px: {shell:?} {shorter:?} {term:?}"
+        );
+        fits("shell", shorter, true)?;
+        fits("term", term, false)?;
+        let got = d.call(
+            "island.snapshot",
+            json!({"island": "chat", "path": dir.join("zoom-chat-drawer.png"),
+                   "timeout_ms": WAIT_MS}),
+        )?;
+        let place: Vec<f64> = got["place"]
+            .as_array()
+            .and_then(|p| p.iter().map(Value::as_f64).collect())
+            .ok_or(format!("the chat has no place: {got}"))?;
+        assert!(
+            place[1] + place[3] <= shorter[1] * Z + 1.5,
+            "the chat is above the drawer: {place:?}, the area {shorter:?} at {Z}"
+        );
+        look_with_chat_at(d, &dir, "term-18-zoom.png", Z)?;
+
+        // 1100 px is 880 of the shell's CSS px at 1.25: under 960, the narrow rail (read from
+        // the page's width, #1035), and the chat still on the column it leaves.
+        let t = d.last_seq()?;
+        d.call("window.resize", json!({"w": 1100.0, "h": 760.0}))?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": WAIT_MS,
+                   "until": "return Math.abs(innerWidth - 880) < 1 \
+                       && document.body.classList.contains('fa-narrowrail') ? innerWidth : null;"}),
+        )
+        .map_err(|e| {
+            format!(
+                "no narrow rail at 1100 px and {Z}: {e}; {:?}",
+                size("shell")
+            )
+        })?;
+        d.event("chat_slot", t)?;
+        let (column, place) = on_column("zoom-chat-narrow.png")?;
+        assert!(
+            column[0] < 100.0 && near(place[0], column[0] * Z),
+            "the chat is right of the narrow rail: {place:?}, the column {column:?}"
+        );
+        fits("shell", size("shell")?, true)?;
+        fits("chat", size("chat")?, false)?;
+        look_with_chat_at(d, &dir, "term-19-zoom-narrow.png", Z)?;
         Ok(())
     });
 }
