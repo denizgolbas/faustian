@@ -55,19 +55,9 @@
         width = `${Math.min(360, before)}px`;
       }
     }
-    const was = [box.style.left, box.style.right, box.style.width];
     box.style.left = left;
     box.style.right = right;
     box.style.width = width;
-    if (was[0] === left && was[1] === right && was[2] === width) return;
-    // macOS 15's WebKit keeps a fixed box where its old style put it until the box is laid out
-    // anew (macos-15-intel: style "width: 357px", drawn 360 px wide at the old place, over the
-    // chat): it goes out of the layout and back in the same task, its focus kept.
-    const had = box.contains(document.activeElement) ? document.activeElement : null;
-    box.style.display = "none";
-    void box.offsetWidth;
-    box.style.display = "";
-    if (had && had.isConnected && document.activeElement !== had) had.focus({ preventScroll: true });
   }
   function draw() {
     const made = (F.made ? F.made() : []).filter((m) => m && typeof m.project === "string");

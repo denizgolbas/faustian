@@ -85,23 +85,6 @@
   if (narrowRail) { narrowRail.addEventListener('change', narrowAgain); }
   window.addEventListener('resize', narrowAgain);
   narrowBody();
-  /**
-   * Each place's grid is kept while another place is shown, and put back in `#root` when its place
-   * is shown again (shell.js). macOS 15's WebKit (arm64) laid a grid put back with the columns of
-   * the one shown before: the projects table in the chat's middle column, its state over the
-   * item's name; the chat's slot with no width, the chat not drawn. A grid put in is laid out anew
-   * at once, before it is painted, as `regrid` does where the rail's class changes.
-   */
-  let gridIn = null;
-  const rootEl = document.getElementById('root');
-  if (rootEl) {
-    new MutationObserver(() => {
-      const g = rootEl.querySelector(':scope > .ajanlar.ajan');
-      if (!g || g === gridIn) { gridIn = g; return; }
-      gridIn = g;
-      regrid(() => {});
-    }).observe(rootEl, { childList: true });
-  }
   const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'continueTurn', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];

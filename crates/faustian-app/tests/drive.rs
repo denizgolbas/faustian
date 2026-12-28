@@ -8883,12 +8883,16 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
             assert!(words(d, title).iter().any(|w| w == text), "{text}");
             assert_eq!(row[2], json!(["Aç", "Kapat"]), "{said}");
         }
-        // Out of the chat's place (the chat lies over the page there): right of it.
+        // Out of the chat's place (the chat lies over the page there): right of it where there
+        // is room for it (240 px and a margin), else left of it, over the rail (a window as
+        // small as a macos-15 runner's screen gives, 1024 wide).
         let clear = r.call(
             "island.eval",
             json!({"island": "shell", "js": "const n = document.querySelector('body > .fa-made').getBoundingClientRect(); \
                 const s = document.querySelector('#root .ajan .slot').getBoundingClientRect(); \
-                return [n.left >= s.right, n.right <= innerWidth, n.width >= 240];"}),
+                const right = innerWidth - s.right - 24 >= 240; \
+                return [right ? n.left >= s.right : n.right <= s.left, n.left >= 0 && n.right <= innerWidth, \
+                  n.width >= (right ? 240 : 200)];"}),
         )?;
         assert_eq!(
             clear,
@@ -13862,7 +13866,9 @@ fn the_projects_place_shows_the_projects_beside_the_rail() {
 
 /// The projects view follows the project's files (dvvkc0's `projects.changed`): an item's file
 /// changed by hand (as v2, git or another window would) is drawn as it is now, with no click, its
-/// row and its detail. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
+/// row and its detail. It runs in a window as small as a macos-15 runner's screen gives (1024
+/// wide): the item's row is then cut off below the table's part in view, above the details,
+/// and is scrolled to as a user would. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set.
 #[test]
 fn the_projects_view_follows_an_items_file_changed_by_hand() {
     let s = Scratch::new();
@@ -13887,6 +13893,7 @@ fn the_projects_view_follows_an_items_file_changed_by_hand() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        r.call("window.resize", json!({"w": 1024.0, "h": 640.0}))?;
         go_to(&r, "projects")?;
         let row = "#root .ajan.fa-pjpage .fa-pj tbody tr[data-item=\"h7j8k9\"]";
         r.call(
