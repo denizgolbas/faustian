@@ -18,8 +18,13 @@
 //! (`term-12-tab-failed.png`), and its lines in a chat's message box (`term-13-to-agent.png`),
 //! and a web link's menu over the terminal (`term-14-link-menu.png`), and the search over it
 //! (`term-15-find.png`).
+//!
+//! macOS and Linux (dash is Linux's `/bin/sh`). Not Windows: its terminal runs `ComSpec`
+//! (cmd.exe), and these tests type a POSIX shell's lines (`PS1`, `tty`, `printf`, `stty`) and
+//! sign in with `#!/bin/sh` stand-ins; there the hub's `faustiand::term` and `faustian-term`'s
+//! pty tests try the terminal.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod common;
 // The helpers this file does not use are other tests'.
@@ -90,6 +95,16 @@ fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
         ("BASH_ENV", String::new()),
         ("TERM_PROGRAM", String::new()),
     ]
+}
+
+/// The app's chord from the terminal: `mac`'s ⌘ on macOS, `other` on Windows and Linux, where
+/// a Ctrl+letter the program reads is the app's with Shift (KLAVYE.md, "Terminal odaktayken").
+fn on_os<'a>(mac: &'a str, other: &'a str) -> &'a str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    }
 }
 
 /// Runs a function body in the terminal's page.
@@ -487,7 +502,7 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
         in_term(d, SHIFT_ESC_JS)?;
         assert!(drawer_max(d, t)?);
         let t = d.last_seq()?;
-        d.key("cmd-i")?;
+        d.key(on_os("cmd-i", "ctrl-shift-i"))?;
         assert!(!drawer_max(d, t)?, "a page has the keyboard");
         d.there("shell", "#root .fa-wq")?;
         Ok(())
@@ -585,7 +600,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             .ok_or("no columns")?;
 
         // ⌘\: two, the keyboard in the second, its own program.
-        d.key("cmd-\\")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         on_side(d, 1, "\\$")?;
@@ -593,7 +608,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         let right = tty_of(&on_side(d, 1, "^/dev/")?).ok_or("no tty on the right")?;
 
         // ⌥⌘←: the keyboard to the first.
-        d.key("alt-cmd-left")?;
+        d.key(on_os("alt-cmd-left", "alt-shift-left"))?;
         page_says(d, "window.faustianTerm.active() === 0")?;
         type_here(d, "tty")?;
         let left = tty_of(&on_side(d, 0, "^/dev/")?).ok_or("no tty on the left")?;
@@ -606,13 +621,13 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
             "the left's typing stayed on the left"
         );
         // ⌥⌘→: back to the second.
-        d.key("alt-cmd-right")?;
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         // ⌘\ on a split tab: nothing, no error (⌥⌘← after it is answered after it); the second
         // keeps its terminal and its lines.
         let ids = in_term(d, "return window.faustianTerm.ids();")?;
-        d.key("cmd-\\")?;
-        d.key("alt-cmd-left")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
+        d.key(on_os("alt-cmd-left", "alt-shift-left"))?;
         page_says(d, "window.faustianTerm.active() === 0")?;
         assert_eq!(
             in_term(
@@ -625,7 +640,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         assert_eq!(in_term(d, "return window.faustianTerm.ids();")?, ids);
         on_side(d, 1, &format!("^{}$", regex_escape(&right)))?;
         assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
-        d.key("alt-cmd-right")?;
+        d.key(on_os("alt-cmd-right", "alt-shift-right"))?;
         page_says(d, "window.faustianTerm.active() === 1")?;
 
         let cols = in_term(d, "return window.faustianTerm.terms().map((t) => t.cols);")?;
@@ -704,7 +719,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         // The second side again starts empty (not with the closed one's lines), and what is
         // typed into it at once, before the window says which terminal it is, is kept for it:
         // its own program runs it, not the first's.
-        d.key("cmd-\\")?;
+        d.key(on_os("cmd-\\", "ctrl-shift-\\"))?;
         page_says(d, "window.faustianTerm.terms().length === 2")?;
         page_says(d, "window.faustianTerm.active() === 1")?;
         assert!(
@@ -987,12 +1002,16 @@ fn only_the_hub_answers_the_programs_queries() {
         // another one (`read -t 1`: time inside the program, not the test's). Echo is off
         // before it asks, as a program that asks the terminal does: else an answer that comes
         // before `read` turns echo off is echoed on the screen, before the line it prints.
-        run(
-            d,
-            "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a; \
-             printf 'one:%s:\\n' \"${a#*[}\"; \
-             IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"",
-        )?;
+        // bash's `read` (dash, Linux's sh, has no -s, -t or -d), from a file of the test's.
+        let ask = s.dir.path().join("ask.sh");
+        std::fs::write(
+            &ask,
+            "stty -echo; printf '\\033[6n'; IFS= read -rs -t 5 -d R a\n\
+             printf 'one:%s:\\n' \"${a#*[}\"\n\
+             IFS= read -rs -t 1 -d R b; stty echo; printf 'two:%s:\\n' \"${#b}\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        run(d, &format!("bash '{}'", ask.display()))?;
         let text = line(d, "^two:\\d+:$")?;
         let one = text
             .lines()
@@ -2066,7 +2085,7 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
         assert_eq!(in_term(d, "return window.__sent.join('');")?, json!("yan"));
 
         // ⌘I from the terminal: Bekleyenler with the question; the shell's search box first.
-        d.key("cmd-i")?;
+        d.key(on_os("cmd-i", "ctrl-shift-i"))?;
         d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "const i = document.querySelector('#root .ajan .search input'); i.focus(); return true;",
@@ -2106,8 +2125,9 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
             d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
         assert_eq!(open, json!(1), "the card is still open");
 
-        // Y on the queue (⌘I again): allowed once.
-        d.key("cmd-i")?;
+        // Y on the queue (⌘I again, from the chat: Ctrl+I there on Windows and Linux,
+        // outside the terminal): allowed once.
+        d.key(on_os("cmd-i", "ctrl-i"))?;
         d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "document.querySelector('#root .fa-wq .fa-wq-lb').dispatchEvent(new KeyboardEvent('keydown', \
@@ -2387,11 +2407,17 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         assert!(n >= 5000, "a match on each line: {timed}");
         assert!(ms < 300.0, "searching {n} lines took {ms} ms");
 
-        // ⌘F opens the search, its box has the keyboard.
+        // ⌘F (Ctrl+Shift+F on Windows and Linux) opens the search, its box has the keyboard.
         in_term(
             d,
-            "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
-               { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true })); return true;",
+            &format!(
+                "document.querySelector('.xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown', \
+                   {{ {}, code: 'KeyF', bubbles: true, cancelable: true }})); return true;",
+                on_os(
+                    "key: 'f', metaKey: true",
+                    "key: 'F', ctrlKey: true, shiftKey: true"
+                )
+            ),
         )?;
         let opened = in_term(
             d,
