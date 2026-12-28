@@ -949,6 +949,8 @@ impl Hub {
             "team.projects" => Ok(self.team_projects(&me)),
             "team.option" => self.team_option(&me, args),
             "team.createProject" => self.team_create_project(&me, args),
+            "team.createItems" => self.team_items(&me, "items.create", args),
+            "team.updateItems" => self.team_items(&me, "items.update", args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),

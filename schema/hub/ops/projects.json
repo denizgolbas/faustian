@@ -515,6 +515,7 @@
     {
       "name": "items.create",
       "grant": "items",
+      "tool": "create_items",
       "agents": true,
       "since": "v2",
       "cli": {
@@ -566,6 +567,7 @@
     {
       "name": "items.update",
       "grant": "items",
+      "tool": "update_items",
       "agents": true,
       "since": "v2",
       "cli": {

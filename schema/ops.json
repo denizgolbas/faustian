@@ -3852,6 +3852,7 @@
       "area": "projects",
       "name": "items.create",
       "grant": "items",
+      "tool": "create_items",
       "agents": true,
       "since": "v2",
       "cli": {
@@ -3904,6 +3905,7 @@
       "area": "projects",
       "name": "items.update",
       "grant": "items",
+      "tool": "update_items",
       "agents": true,
       "since": "v2",
       "cli": {

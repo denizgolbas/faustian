@@ -13,6 +13,7 @@
 //! not followed ([`plain`]), and only the Faustian app (the `ui` connection) may give `folders`
 //! to look in, so an agent cannot have the hub read a folder of its choosing.
 
+pub mod agent;
 pub mod close;
 pub mod create;
 pub mod edit;
@@ -893,7 +894,8 @@ pub fn call_seen(
     seqs: &Seqs,
 ) -> Result<Value, HubError> {
     only_the_app_gives_folders(op, args, ui)?;
-    // Items, projects and plans are made, changed and deleted by the app only, for now:
+    // Items, projects and plans are made, changed and deleted by the app only on this link (a
+    // chat's agent makes and changes items with its team tools, [`agent`]):
     // `item_edit_ui_only`, `item_move_ui_only`, `items_update_ui_only`, `items_create_ui_only`,
     // `item_delete_ui_only`, `project_create_ui_only`, `plan_accept_ui_only`,
     // `plan_discard_ui_only`, `plan_versions_ui_only`, `plan_saveVersion_ui_only`,

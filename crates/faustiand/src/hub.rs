@@ -505,6 +505,8 @@ pub struct Hub {
     projects_watch: Mutex<ProjectsWatch>,
     /// How many times each project changed as the hub saw it (`project.snapshot`'s `seq`).
     projects_seq: crate::projects::Seqs,
+    /// How many work items each chat's agent made (`create_items`), against v2's limit.
+    item_counts: crate::projects::agent::Counts,
 }
 
 /// [`Hub::projects_watch`].
@@ -1576,6 +1578,7 @@ impl Hub {
             stop_answered: watch::channel(false).0,
             projects_watch: Mutex::new(ProjectsWatch::default()),
             projects_seq: crate::projects::Seqs::default(),
+            item_counts: crate::projects::agent::Counts::default(),
         })
     }
 
