@@ -129,6 +129,26 @@
           "type": "boolean",
           "description": "Started with the team on (agent.start team); absent otherwise."
         },
+        "peers": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["nick", "ask"],
+            "properties": {
+              "nick": {
+                "type": "string",
+                "description": "The chat's nickname."
+              },
+              "ask": {
+                "type": "boolean",
+                "description": "The user is asked first (list_chats' canMessage \"ask\")."
+              }
+            }
+          },
+          "description": "The other open chats this chat's agent may write to (list_chats' canMessage true or \"ask\"), in the list's order: the app's header says \"Konuşabilir: N ajan\". Nicknames only, no key, folder or account; said only while there are some, and never in an agent's list_chats."
+        },
         "permission": {
           "type": "object",
           "description": "The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); for a card of the hub's own (reach_ask, more_items, set_limit) its code and args, as the chat's item has them, so a list of the questions says it in the user's words; absent when none is open.",

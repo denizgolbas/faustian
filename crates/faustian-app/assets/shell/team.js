@@ -1,7 +1,10 @@
 "use strict";
 // A chat's team ("Ekip"), shown without touching v2's files (plan/13). The shown chat's header
-// says when its team is on (the shell pane's row `team`): a chip, "Konuşabilir: N ajan" (the other
-// open chats with the team on; "Ekip açık" while there is none), whose menu turns
+// says whom its agent may write to (the shell pane's row `peers`, the hub's reach rules as
+// list_chats' canMessage says them: `{nick, ask}` each), as v2's head did: a chip, "Konuşabilir:
+// N ajan", the names in its tip, "(önce sana sorulur)" beside one the user is asked about first;
+// no chip with none. Outside the team its menu only lists them (no link is made there). On the
+// team ("Ekip açık" while there is no one yet) its menu turns
 // it off ("Ekibi kapat": its agent's tools stop at once for this session; then it is no longer on
 // the team's work, and reaches the others only as the user's setting lets it;
 // `areaMsg {op: "teamOff", chat}`, the hub's `chat.team {on: false}`) or stops the whole team
@@ -34,6 +37,7 @@
         startedBy: (n) => `↳ ${n} başlattı`,
         starterClosed: "başlatanı kapandı",
         toStarter: (n) => `${n} sohbetine git`,
+        asked: "önce sana sorulur",
       }
     : {
         on: "Team on",
@@ -51,6 +55,7 @@
         startedBy: (n) => `↳ started by ${n}`,
         starterClosed: "its starter is closed",
         toStarter: (n) => `Go to ${n}`,
+        asked: "you are asked first",
       };
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -94,7 +99,21 @@
       });
       return b;
     };
-    menu.append(item(W.off, W.offHint, "teamOff"), item(W.stop, W.stopHint, "teamStop"));
+    const c = row();
+    if (c && c.team === true) menu.append(item(W.off, W.offHint, "teamOff"), item(W.stop, W.stopHint, "teamStop"));
+    else {
+      // Outside the team: whom only, each a line that does nothing.
+      menu.setAttribute("aria-label", W.talks.replace(/[:\s]+$/, ""));
+      for (const p of peersOf(c)) {
+        const o = el("div", "o fa-t-peer");
+        o.setAttribute("role", "menuitem");
+        o.setAttribute("aria-disabled", "true");
+        o.tabIndex = -1;
+        o.append(el("span", "fa-t-name", p.nick));
+        if (p.ask) o.append(el("span", "fa-t-why", W.asked));
+        menu.append(o);
+      }
+    }
     menu.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -106,8 +125,12 @@
     const r = chip.getBoundingClientRect();
     menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${r.bottom + 4}px`;
-    menu.querySelector("button").focus();
+    const first = menu.querySelector("button, .o");
+    if (first) first.focus();
   };
+
+  // The row's peers, `{nick, ask}` each.
+  const peersOf = (c) => (c && Array.isArray(c.peers) ? c.peers.filter((p) => p && typeof p.nick === "string" && p.nick) : []);
 
   document.addEventListener(
     "mousedown",
@@ -167,7 +190,8 @@
     const c = row();
     putStarter(chips, c);
     let chip = chips.querySelector(":scope > .fa-team");
-    if (!c || c.team !== true) {
+    const peers = peersOf(c);
+    if (!c || (c.team !== true && !peers.length)) {
       if (chip) chip.remove();
       if (menu) closeMenu(false);
     } else {
@@ -178,16 +202,16 @@
         chip.addEventListener("click", () => (menu ? closeMenu(true) : openMenu(chip)));
         chips.append(chip);
       }
-      // Whom it may write to, as the design and v2 say it: "Konuşabilir: 3 ajan", the other
-      // open chats with the team on; with none of them yet, "Ekip açık".
-      const others = chats.filter((x) => x.team === true && x.id !== c.id);
-      const label = others.length ? W.talks + W.agents(others.length) : W.on;
+      // Whom it may write to, as the design and v2 say it: "Konuşabilir: 3 ajan"; a team chat
+      // with no one yet, "Ekip açık".
+      const label = peers.length ? W.talks + W.agents(peers.length) : W.on;
       if (chip.textContent !== label) {
         chip.textContent = "";
-        if (others.length) chip.append(document.createTextNode(W.talks), el("b", null, W.agents(others.length)));
+        if (peers.length) chip.append(document.createTextNode(W.talks), el("b", null, W.agents(peers.length)));
         else chip.append(W.on);
       }
-      const title = [W.onHint, ...others.map((x) => x.name)].join("\n");
+      const names = peers.map((p) => (p.ask ? `${p.nick} (${W.asked})` : p.nick));
+      const title = (c.team === true ? [W.onHint, ...names] : names).join("\n");
       if (chip.title !== title) chip.title = title;
     }
     let note = chips.querySelector(":scope > .fa-team-note");

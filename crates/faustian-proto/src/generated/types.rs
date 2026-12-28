@@ -2024,6 +2024,9 @@ pub struct ChatSummary {
     /// Started with the team on (agent.start team); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<bool>,
+    /// The other open chats this chat's agent may write to (list_chats' canMessage true or "ask"), in the list's order: the app's header says "Konuşabilir: N ajan". Nicknames only, no key, folder or account; said only while there are some, and never in an agent's list_chats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peers: Option<Vec<ChatSummaryPeers>>,
     /// The permission question the chat waits on (state permission): its title (at most 120 characters), its item id (permission.answer's item), when it was asked (askedAt, ms since the epoch), what it would do (detail, at most 400 characters; the tool's kind as toolKind when the agent said it) and its options (permission.answer's option); for a card of the hub's own (reach_ask, more_items, set_limit) its code and args, as the chat's item has them, so a list of the questions says it in the user's words; absent when none is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<ChatSummaryPermission>,
@@ -2035,6 +2038,14 @@ pub struct ChatSummaryStartedBy {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSummaryPeers {
+    /// The chat's nickname.
+    pub nick: String,
+    /// The user is asked first (list_chats' canMessage "ask").
+    pub ask: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

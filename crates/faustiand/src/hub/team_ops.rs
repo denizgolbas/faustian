@@ -125,6 +125,8 @@ pub(super) struct State {
     /// The answers to an outside client's messages that no call waited for, kept for its
     /// `wait_reply` an hour (v2's `KEEP_REPLY`): it has no chat to get them in.
     kept: HashMap<u64, (Value, std::time::Instant)>,
+    /// What the chats' peers were last made from ([`set_peers`]).
+    pub(super) peers_seen: Option<u64>,
 }
 
 /// How long an answer no call waited for is kept for an outside client (v2: an hour).
@@ -629,11 +631,7 @@ fn list(
             }
             if let Some(mine) = &mine {
                 let to = view(e);
-                let open = seen.open.contains(&crate::reach_file::pair(me, to.key));
-                row["canMessage"] = match reach::can_message(seen.setting, &views, mine, &to) {
-                    Value::Bool(false) | Value::String(_) if open => json!(true),
-                    can => can,
-                };
+                row["canMessage"] = can_message(seen, &views, mine, &to);
                 if let Some(why) = reach::same_work(&views, mine, &to) {
                     row["sameWork"] = json!(why);
                 }
@@ -642,6 +640,76 @@ fn list(
         })
         .collect();
     json!({"chats": rows})
+}
+
+/// `canMessage` for `from` reaching `to` ([`reach::can_message`]), with the pairs the user let
+/// through on a card (for an hour or for good) `true`.
+fn can_message(
+    seen: &ask::Seen,
+    views: &[reach::Chat],
+    from: &reach::Chat,
+    to: &reach::Chat,
+) -> Value {
+    let open = seen
+        .open
+        .contains(&crate::reach_file::pair(from.key, to.key));
+    match reach::can_message(seen.setting, views, from, to) {
+        Value::Bool(false) | Value::String(_) if open => json!(true),
+        can => can,
+    }
+}
+
+/// Each open chat's peers (its `chats.list` row's `peers`, the app's "Konuşabilir: N ajan"): the
+/// other open chats its agent may write to (`list_chats`' `canMessage` `true`, or `"ask"`: the
+/// user is asked first), each by its nickname, in the list's order; a closed chat has none. Only
+/// nicknames: no key, folder or account. Made again only when what the rules read changed since
+/// the last time (`last`, a hash of it), so the daemon's tick ([`Hub::publish_list`]) costs
+/// nothing while nothing changes.
+pub(super) fn set_peers(
+    chats: &mut BTreeMap<String, Entry>,
+    seen: &ask::Seen,
+    last: &mut Option<u64>,
+) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    seen.setting.word().hash(&mut h);
+    seen.open.hash(&mut h);
+    for e in chats.values() {
+        let v = view(e);
+        (v.key, v.folder, v.team, v.started_by).hash(&mut h);
+        (&e.chat.nickname, e.chat.closed).hash(&mut h);
+    }
+    let now = h.finish();
+    if *last == Some(now) {
+        return;
+    }
+    *last = Some(now);
+    let views: Vec<reach::Chat> = chats.values().map(view).collect();
+    let mut keys: Vec<&String> = chats.keys().collect();
+    keys.sort_by_key(|k| number(k));
+    let open: Vec<&String> = keys
+        .into_iter()
+        .filter(|k| !chats[*k].chat.closed)
+        .collect();
+    let mut peers: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
+    for me in &open {
+        let mine = view(&chats[*me]);
+        let names = open
+            .iter()
+            .filter_map(|to| {
+                let ask = match can_message(seen, &views, &mine, &view(&chats[*to])) {
+                    Value::Bool(true) => false,
+                    Value::String(_) => true,
+                    _ => return None,
+                };
+                Some((chats[*to].chat.nickname.clone(), ask))
+            })
+            .collect();
+        peers.insert((*me).clone(), names);
+    }
+    for (key, e) in chats.iter_mut() {
+        e.chat.peers = peers.remove(key).unwrap_or_default();
+    }
 }
 
 /// An item as `team.read` gives it; none for what it leaves out.
