@@ -385,6 +385,21 @@ fn start_failed(e: HubError) -> Notice {
     }
 }
 
+impl Hub {
+    /// `team.limits` (`get_limits`): the limit registry as `limits.list` gives it, every row or
+    /// the one named (`key`).
+    fn team_limits(&self, args: &Map<String, Value>) -> Result<Answer, Notice> {
+        self.limits_list(args).map(Answer::Now).map_err(|_| {
+            let key = args.get("key").cloned().unwrap_or(Value::Null);
+            Notice::new(
+                "team_no_limit",
+                json!({"key": key}),
+                format!("There is no limit {key}; get_limits with no key lists them all."),
+            )
+        })
+    }
+}
+
 fn team_off() -> Notice {
     Notice::new(
         "team_off",
@@ -954,6 +969,7 @@ impl Hub {
             "team.createProject" => self.team_create_project(&me, args),
             "team.createItems" => self.team_items(&me, "items.create", args),
             "team.updateItems" => self.team_items(&me, "items.update", args),
+            "team.limits" => self.team_limits(args),
             _ => Err(Notice::new(
                 "team_unknown_op",
                 json!({"op": op}),
@@ -1067,6 +1083,7 @@ impl Hub {
             "team.permission" => return self.client_permission(c, args),
             "team.accounts" => return Ok(self.team_accounts()),
             "team.projects" => return Ok(self.team_projects(&me)),
+            "team.limits" => return self.team_limits(args),
             _ => {}
         }
         let seen = self.seen();
