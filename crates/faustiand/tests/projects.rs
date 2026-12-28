@@ -4751,7 +4751,8 @@ async fn a_reviewers_verdict_reopens_its_item_and_its_comment_goes_to_the_worker
 /// items replace the item's draft (the drafts under it go first, as the user's discard), made as
 /// the planner's own `items.create`, and its chat says how many (`item_drafts_made {count}`, v2's
 /// words). Past a limit (more than 50 in it) the user is asked in the chat's card, as for
-/// `create_items`, and the drafts are made once allowed. A reply is read once.
+/// `create_items`, and the drafts are made once allowed. Another item's drafts and items stay as
+/// they were. A reply is read once.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_planners_items_block_becomes_its_items_draft_within_the_users_limits() {
@@ -4776,6 +4777,18 @@ async fn a_planners_items_block_becomes_its_items_draft_within_the_users_limits(
         titles
     };
     assert_eq!(drafts().len(), 2, "the fixture's drafts");
+    // Another item's (pa0001's): its drafts and the items not drafts, under them or beside them.
+    let others = [
+        "pd0001", "pd0002", "pd0004", "pk0003", "pn0005", "pa0001", "pc0001",
+    ];
+    let others_now = || -> Vec<Option<Vec<u8>>> {
+        others
+            .iter()
+            .map(|id| std::fs::read(items.join(format!("{id}.md"))).ok())
+            .collect()
+    };
+    let others_before = others_now();
+    assert!(others_before.iter().all(Option::is_some));
     let root = Root::from_flag(base.join("data"));
     let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
         .await
@@ -4834,6 +4847,11 @@ async fn a_planners_items_block_becomes_its_items_draft_within_the_users_limits(
     assert_eq!(
         (made[0].as_str(), made[50].as_str()),
         ("Step 01", "Step 51")
+    );
+    // Only pb0001's draft was replaced: another item's are as they were.
+    assert!(
+        others_now() == others_before,
+        "another item's files changed"
     );
 
     // Read again, as a hub started again would read it: nothing is made twice.
