@@ -182,13 +182,14 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
     same::<HubMetricsData>(&sample, "hub.metrics");
 }
 
-/// `limits.list` (0zx3k0): a read op agents may call; a row of one part, one of two named
+/// `limits.list` (0zx3k0): a read op of the app and the CLI, not agents' (theirs is MCP
+/// `get_limits`); a row of one part, one of two named
 /// parts, a choice, a list, and one with no limit (no default, no value) read into the type and
 /// pass the check; an unknown field in a part is refused.
 #[test]
 fn limits_list_says_each_limit_with_its_parts() {
     let m = op("limits.list").unwrap();
-    assert_eq!((m.grant, m.since, m.agents), ("read", "v3", true));
+    assert_eq!((m.grant, m.since, m.agents), ("read", "v3", false));
     let sample = serde_json::json!({"limits": [
         {"key": "agents.autoRelay", "class": "protective", "set": false,
             "parts": [{"unit": "messages", "default": 8, "min": 1, "max": 50, "value": 8}]},
