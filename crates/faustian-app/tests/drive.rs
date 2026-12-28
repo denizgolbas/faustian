@@ -10307,6 +10307,83 @@ fn the_window_opens_where_it_was_when_it_closed() {
     r.end(steps, "quit");
 }
 
+/// The app's own files that cannot be read (`app/window.json`, `app/panes.json`,
+/// `app/last-chat.json`) are moved aside to `<name>.bak`, their bytes kept, and the app opens
+/// clean for each: the first run's place, no pane and no chat opened again. The next close
+/// writes good files anew, the `.bak` beside them as it was.
+#[test]
+fn files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean() {
+    use faustian_app::place::{BAR_H, FIRST_H, FIRST_W, Place};
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let app = s.home().join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let bad: [(&str, &[u8]); 3] = [
+        ("window.json", b"{\"x\": 90, \"y\""),
+        ("panes.json", b"{not json"),
+        ("last-chat.json", b"\x00\xffnot a chat"),
+    ];
+    for (name, bytes) in bad {
+        std::fs::write(app.join(name), bytes).unwrap();
+    }
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        // No pane and no chat came back, and the window is at the first run's place.
+        r.event("nothing_to_reopen", 0)?;
+        let at = r.call("window.place", json!({}))?;
+        let n = |k: &str| at["screen"][k].as_f64().map(|n| n as f32);
+        let (w, h) = n("w").zip(n("h")).ok_or(format!("no screen: {at}"))?;
+        let p: Place = serde_json::from_value(at.clone()).map_err(|e| format!("{e}: {at}"))?;
+        assert_eq!((p.w, p.h), (FIRST_W.min(w), FIRST_H.min(h - BAR_H)), "{at}");
+        for (name, bytes) in bad {
+            let bak = app.join(format!("{name}.bak"));
+            assert_eq!(
+                std::fs::read(&bak).ok().as_deref(),
+                Some(bytes),
+                "{name}'s bytes moved aside"
+            );
+        }
+        // A chat, kept as the last one and as the panes.
+        let after = r.seq()?;
+        let chat = open_chat(&r)?;
+        let mut at = after;
+        loop {
+            let got = r.call(
+                "wait_for",
+                json!({"cond": {"event": "panes_kept", "after": at}, "timeout_ms": 20000}),
+            )?;
+            if got["event"]["data"]["panes"] == json!([chat]) {
+                break;
+            }
+            at = got["event"]["seq"].as_u64().ok_or("no seq")?;
+        }
+        Ok(chat)
+    })();
+    let chat = steps.clone().unwrap_or_default();
+    r.end(steps.map(|_| ()), "close");
+    let read = |name: &str| -> Value {
+        let bytes = std::fs::read(app.join(name)).unwrap_or_default();
+        serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            panic!(
+                "{name} written anew: {e}: {:?}",
+                String::from_utf8_lossy(&bytes)
+            )
+        })
+    };
+    let place: Place = serde_json::from_value(read("window.json")).unwrap();
+    assert!(place.w >= 640.0 && place.h >= 400.0, "{place:?}");
+    assert_eq!(read("panes.json")["panes"][0]["chat"], json!(chat));
+    assert_eq!(read("last-chat.json")["chat"], json!(chat));
+    for (name, bytes) in bad {
+        assert_eq!(
+            std::fs::read(app.join(format!("{name}.bak"))).unwrap(),
+            bytes,
+            "{name}.bak kept"
+        );
+    }
+}
+
 /// `cargo run` has no `.app` around the binary: the Dock and the menu bar still say
 /// "Faustian" (the process and the bundle name) and show v2's icon, not
 /// `faustian-app` and a command-line tool's icon.
