@@ -389,7 +389,7 @@ impl Hub {
     /// `team.limits` (`get_limits`): the limit registry as `limits.list` gives it, every row or
     /// the one named (`key`).
     fn team_limits(&self, args: &Map<String, Value>) -> Result<Answer, Notice> {
-        self.limits_list(args).map(Answer::Now).map_err(|e| {
+        self.limits_list(args).map(Answer::Now).map_err(|_| {
             let key = args.get("key").cloned().unwrap_or(Value::Null);
             Notice::new(
                 "team_no_limit",
