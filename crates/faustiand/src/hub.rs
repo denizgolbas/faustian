@@ -4039,20 +4039,25 @@ impl Hub {
         }
         let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &text, tag)).await;
         let taken = matches!(steered, Ok(Ok(true)));
-        // Still there: no answer came as an event.
-        let left = self
-            .with_chat(key, |e| e.session.steering.remove(&tag))
-            .flatten();
-        if let Some((waiting, index)) = left {
-            if taken {
-                self.with_chat(key, |e| {
+        // Still there: no answer came as an event. Taken out and shown (or put back) while the
+        // chat is held once, so the agent's next words cannot come between: the event of the
+        // answer, handled meanwhile, finds nothing to show (meta.rs:542 on Linux CI).
+        let put_back_one = self
+            .with_chat(key, |e| {
+                let (waiting, index) = e.session.steering.remove(&tag)?;
+                if taken {
                     e.chat.close_open();
                     show_waiting(e, &waiting);
-                });
-            } else {
-                self.with_chat(key, |e| put_back(e, waiting, index));
-                self.next_turn(key);
-            }
+                    Some(false)
+                } else {
+                    put_back(e, waiting, index);
+                    Some(true)
+                }
+            })
+            .flatten()
+            == Some(true);
+        if put_back_one {
+            self.next_turn(key);
         }
         taken
     }
