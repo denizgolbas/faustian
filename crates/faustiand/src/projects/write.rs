@@ -630,8 +630,13 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
             set_status(all, p, it, "reopened", args, extra)
         }
         // v2's `item.answer`: the item's question is answered (its runtime says none), and its
-        // log says so; the answer goes to its agent's chat (the hub sends it).
+        // log says so; the answer goes to its agent's chat (the hub sends it). Only the user
+        // answers, as in v2: an agent has no tool for it, nor an `ITEM:` line. An empty answer
+        // answers nothing and the question stays open (v3, coordinator 28 Dec; v2 cleared it).
         "item.answer" => {
+            if frontmatter::js_trim(&super::edit::text(args.get("answer"), 10000)).is_empty() {
+                return Err(bad("an answer is needed"));
+            }
             let file = all.base.join(&p.id).join("runtime.json");
             let (old, mut runtime) = super::start::read_runtime(&file, &p.folder);
             super::start::item_entry(&mut runtime, &it.id).insert("question".into(), Value::Null);

@@ -5888,7 +5888,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "answer"]),
-        description: "Answer the question an item's agent asked; the answer goes to its chat.",
+        description: "Answer the question an item's agent asked; the answer goes to its chat. Only the user answers (an agent has no way to), and an empty answer is refused: the question stays open.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },

@@ -158,6 +158,17 @@ fn the_op_table_is_complete() {
         "{}",
         nickname.description
     );
+    // Only the user answers an item's question (no tool of an agent's does), and never with an
+    // empty answer (dvvkc0).
+    let item_answer = op("item.answer").unwrap();
+    assert!(item_answer.tool.is_none());
+    assert!(
+        item_answer
+            .description
+            .contains("an empty answer is refused: the question stays open"),
+        "{}",
+        item_answer.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

@@ -4611,8 +4611,10 @@ async fn an_items_agent_that_says_done_closes_its_chat_as_the_switch_says() {
 /// The user answers the question an item's agent asked (`ITEM: ask:`), as v2's `item.answer`
 /// takes it: the item's question is gone from its runtime and its log says it was answered;
 /// the answer goes to the item's last worker chat once, as Faustian's message labelled
-/// `▣ <the item's title>`, and the answer says where (`sent`). An empty answer, or an item with
-/// no worker chat, sends nothing (`sent: null`); the question is answered all the same.
+/// `▣ <the item's title>`, and the answer says where (`sent`). An item with no worker chat
+/// sends nothing (`sent: null`); its question is answered all the same. An empty answer is
+/// refused and the question stays open. The item's agent never answers its own question: no
+/// tool of its answers one, nor an `ITEM:` line (v2: "only the user answers").
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
@@ -4653,6 +4655,33 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
     })
     .await
     .expect("the agent's question is the item's");
+    let asked = last_log("m0n1p2");
+    assert_eq!(asked["kind"], "question", "{asked}");
+
+    // An empty answer answers nothing: refused, the question stays open.
+    for empty in ["", "  \n\t "] {
+        let e = c
+            .call_raw("item.answer", json!({"item": "m0n1p2", "answer": empty}))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("an answer is needed"), "{e:?}");
+        assert_eq!(question("m0n1p2")["text"], "Which colour?");
+        assert_eq!(last_log("m0n1p2"), asked);
+    }
+    // Its agent cannot answer it: none of its tools is `item.answer`, and an `ITEM: answer:`
+    // line is no line it may write; the question stays open.
+    let tools = agent_says(&c, &chat, "team-tools").await;
+    let names = tools
+        .split_once(" [tools ")
+        .and_then(|(_, t)| t.strip_suffix(']'))
+        .unwrap_or_else(|| panic!("{tools}"));
+    for name in names.split(',') {
+        let op = faustian_proto::OPS.iter().find(|o| o.tool == Some(name));
+        assert!(op.is_some_and(|o| o.name != "item.answer"), "{name}");
+    }
+    agent_says(&c, &chat, "Myself.\nITEM: answer: Blue.").await;
+    assert_eq!(question("m0n1p2")["text"], "Which colour?");
+    assert_eq!(last_log("m0n1p2"), asked);
 
     let answered = c
         .call_raw("item.answer", json!({"item": "m0n1p2", "answer": "Blue."}))
@@ -4679,13 +4708,6 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
     assert_eq!(sent.len(), 1, "sent once: {page}");
     assert_eq!(sent[0]["label"], "▣ Write the status");
 
-    // An empty answer: nothing is sent; the question is answered all the same.
-    let empty = c
-        .call_raw("item.answer", json!({"item": "m0n1p2", "answer": ""}))
-        .await
-        .unwrap();
-    assert_eq!(empty, json!({"sent": null}));
-    assert_eq!(last_log("m0n1p2"), json!({"by": "user", "kind": "answer"}));
     // An item no chat worked on: no one to tell.
     let no_chat = c
         .call_raw("item.answer", json!({"item": "a1b2c3", "answer": "Yes."}))
@@ -4704,7 +4726,7 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
         .iter()
         .filter(|i| i["kind"] == "user")
         .count();
-    assert_eq!(users, 3, "only the answer was sent: {page}");
+    assert_eq!(users, 5, "only the answer was sent: {page}");
     stop(c, &root).await;
 }
 
