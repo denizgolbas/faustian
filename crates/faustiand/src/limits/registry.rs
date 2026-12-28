@@ -447,6 +447,119 @@ pub fn row_of(key: &str) -> Option<&'static Row> {
     ROWS.iter().find(|r| r.key == key)
 }
 
+/// Plan/18 §2: which way a protective or security row's part lets more (an agent may change it
+/// that way only on the owner's card; the other way, at once).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loose {
+    /// A higher value lets more (a choice: a later word); no limit is the most.
+    Up,
+    /// A lower value lets more (a choice: an earlier word).
+    Down,
+    /// No way is tighter: every change takes the card.
+    Either,
+}
+
+use Loose::{Down, Either, Up};
+
+/// Each protective and security row's parts, which way each lets more (plan/18 §2). A neutral
+/// row has none: an agent changes it at once.
+pub const LOOSE: &[(&str, &[Loose])] = &[
+    ("agents.autoRelay", &[Up]),
+    ("agents.messagesPerHour", &[Up]),
+    ("agents.waitingReplies", &[Up]),
+    ("agents.startsPerAgent", &[Up]),
+    // "ask", "no": asking lets more.
+    ("agents.nestedStart", &[Down]),
+    ("agents.sameWorkHourly", &[Up]),
+    ("agents.sameWorkStarts", &[Up]),
+    ("agents.groupStarts", &[Up]),
+    ("agents.groupRunning", &[Up]),
+    // How long a reach card waits: longer is neither, it is how long the user has.
+    ("agents.askTimeout", &[Either]),
+    // After a denial, asking again waits this long: shorter lets an agent ask sooner.
+    ("agents.denyCooldown", &[Down]),
+    ("mcp.agentsMayStart", &[Up]),
+    ("mcp.sameWorkFree", &[Up]),
+    ("accounts.parallelPerAccount", &[Up]),
+    // The warning shares: earlier or later warnings are neither.
+    ("accounts.quotaWarn", &[Either]),
+    ("projects.maxPerCall", &[Up]),
+    ("projects.maxPerChat", &[Up]),
+    ("projects.agentsMayCreate", &[Up]),
+    ("projects.agentsMayClaim", &[Up]),
+    ("jobs.maxConcurrent", &[Up]),
+    ("jobs.perAccount", &[Up]),
+    ("jobs.maxTimeoutMinutes", &[Up]),
+    ("jobs.dailyTokens", &[Up]),
+    ("jobs.dailyCost", &[Up]),
+    // A job starts only with this share of the quota left: a lower one lets more.
+    ("jobs.minQuotaLeft", &[Down]),
+    // Sensitive data kept: longer keeps more.
+    ("jobs.keepTranscriptsDays", &[Up]),
+    ("chats.transcriptRetentionDays", &[Up]),
+    ("phone.rateLimit", &[Up]),
+    ("phone.pairingWindow", &[Up]),
+    ("phone.pairingExpiryDays", &[Up]),
+    ("remote.expiryHours", &[Up]),
+    // "all", "pairing": ending only the pairing keeps more open.
+    ("remote.whenExpired", &[Up]),
+    ("machines.expiryHours", &[Up]),
+    ("machines.pairWindow", &[Up]),
+    ("machines.readsPerMinute", &[Up]),
+    ("machines.agentMessagesHour", &[Up]),
+    ("machines.agentStartsHour", &[Up]),
+    ("machines.chainMax", &[Up]),
+    ("machines.fileMax", &[Up]),
+    ("machines.uploadMax", &[Up]),
+    // An unseen machine is dropped after this many days: longer keeps it.
+    ("machines.unseenDropDays", &[Up]),
+    ("worktree.maxPerProject", &[Up]),
+    // "off", "on": asking first is tighter.
+    ("docker.destroyNeedsApproval", &[Down]),
+    ("git.pushNeedsApproval", &[Down]),
+    // "ask", "always", "never": no order of the three.
+    ("crash.send", &[Either]),
+    ("cli.unattendedAutoApprove", &[Up]),
+];
+
+/// Whether `new` (a row's value as kept, empty its default) lets no more than `old` in every
+/// part, the way [`LOOSE`] says: what an agent changes at once. A row of no direction, a list,
+/// or a part that is [`Loose::Either`] and changes, is never tighter.
+pub fn tighter(key: &str, old: &[i64], new: &[i64]) -> bool {
+    let (Some(r), Some((_, ways))) = (row_of(key), LOOSE.iter().find(|(k, _)| *k == key)) else {
+        return false;
+    };
+    if r.list_most > 0 || ways.len() != r.parts.len() {
+        return false;
+    }
+    let value = |kept: &[i64], i: usize| {
+        if kept.is_empty() {
+            r.parts[i].default
+        } else {
+            kept.get(i).copied()
+        }
+    };
+    ways.iter().enumerate().all(|(i, way)| {
+        let (o, n) = (value(old, i), value(new, i));
+        if o == n {
+            return true;
+        }
+        match way {
+            // No limit lets the most.
+            Up => match (o, n) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(o), Some(n)) => n <= o,
+            },
+            Down => match (o, n) {
+                (Some(o), Some(n)) => n >= o,
+                _ => false,
+            },
+            Either => false,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,5 +765,50 @@ mod tests {
             let got = content_in(&r).unwrap_or_default();
             assert!(got.contains(why), "{}: {got:?}", r.key);
         }
+    }
+
+    /// Plan/18 §2: every protective and security row says which way each part lets more, and a
+    /// neutral row none.
+    #[test]
+    fn every_protective_and_security_row_says_which_way_it_lets_more() {
+        for r in ROWS {
+            let ways = LOOSE.iter().find(|(k, _)| *k == r.key).map(|(_, w)| *w);
+            match r.class {
+                Class::Neutral => assert_eq!(ways, None, "{}: a neutral row has none", r.key),
+                _ => {
+                    let ways = ways.unwrap_or_else(|| panic!("{}: which way?", r.key));
+                    assert_eq!(ways.len(), r.parts.len(), "{}", r.key);
+                }
+            }
+        }
+        let keys: std::collections::HashSet<&str> = LOOSE.iter().map(|(k, _)| *k).collect();
+        assert_eq!(keys.len(), LOOSE.len(), "one entry per key");
+    }
+
+    #[test]
+    fn a_change_is_tighter_only_the_way_its_row_lets_less() {
+        // Up: lower is tighter; the default counts when nothing is set.
+        assert!(tighter("agents.messagesPerHour", &[], &[10]));
+        assert!(!tighter("agents.messagesPerHour", &[], &[100]));
+        assert!(tighter("agents.messagesPerHour", &[100], &[]), "back to 30");
+        // No limit is the loosest.
+        assert!(tighter("accounts.parallelPerAccount", &[], &[4]));
+        assert!(!tighter("accounts.parallelPerAccount", &[4], &[]));
+        // Down: higher is tighter; a choice by its index.
+        assert!(tighter("jobs.minQuotaLeft", &[], &[50]));
+        assert!(!tighter("jobs.minQuotaLeft", &[], &[10]));
+        assert!(
+            tighter("git.pushNeedsApproval", &[0], &[1]),
+            "asking first again"
+        );
+        assert!(
+            !tighter("git.pushNeedsApproval", &[], &[0]),
+            "not asking first"
+        );
+        assert!(tighter("agents.nestedStart", &[], &[1]), "ask → no");
+        // Either, a list, a neutral row: never.
+        assert!(!tighter("crash.send", &[], &[2]));
+        assert!(!tighter("accounts.quotaWarn", &[], &[90]));
+        assert!(!tighter("ui.fontSize", &[], &[10]));
     }
 }

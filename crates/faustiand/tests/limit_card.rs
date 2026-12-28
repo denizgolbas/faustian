@@ -1,6 +1,6 @@
 //! An agent changes a limit (MCP `set_limit`, item 0zx3k0; plan/18 §2), here through the
-//! hub's test op as its tool will call it: a neutral limit at once; a protective or security
-//! one only after the owner allows it on a card in the agent's own chat, whose title is the
+//! hub's test op as its tool will call it: a neutral limit, or any made tighter, at once; a
+//! protective or security one made looser only after the owner allows it on a card in the agent's own chat, whose title is the
 //! warning line. Denied, or not answered in time, nothing is written. Only the app answers the
 //! card. Each change is a line of the limit history with who, from where and how it was
 //! approved. Only a scratch data root.
@@ -179,7 +179,18 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
         .unwrap_err();
     assert!(err.contains("There is no limit"), "{err}");
 
-    // Protective: a card with its warning line; nothing changes until it is answered.
+    // Protective, made tighter (fewer waiting replies): at once, no card.
+    let r = agent_sets(
+        &c,
+        &chat,
+        json!({"key": "agents.waitingReplies", "value": 2}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["limit"]["parts"][0]["value"], 2, "{r}");
+
+    // Protective, made looser: a card with its warning line; nothing changes until it is
+    // answered.
     let asked = tokio::spawn(agent_sets(
         &c,
         &chat,
@@ -253,6 +264,8 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
         [
             json!({"key": "ui.fontSize", "class": "neutral", "old": "13 pt", "new": "15 pt",
                 "approval": "none"}),
+            json!({"key": "agents.waitingReplies", "class": "protective",
+                "old": "4 messages", "new": "2 messages", "approval": "none"}),
             json!({"key": "agents.messagesPerHour", "class": "protective",
                 "old": "30 messages/h", "new": "100 messages/h", "approval": "card"}),
         ]
@@ -271,7 +284,8 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
         lines(&c).await,
         [
             line(1, "ui.fontSize", "none", json!([]), json!([15])),
-            line(2, "agents.messagesPerHour", "card", json!([]), json!([100])),
+            line(2, "agents.waitingReplies", "none", json!([]), json!([2])),
+            line(3, "agents.messagesPerHour", "card", json!([]), json!([100])),
         ]
     );
     let _ = c.call_raw("hub.stop", json!({})).await;
