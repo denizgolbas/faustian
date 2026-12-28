@@ -1094,6 +1094,9 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
   let reviewTab = 'changes';
   /** chat id -> [{ file, line, text }]: the comments written on the diff, sent to the agent together. */
   const comments = new Map();
+  /** The comments as the agent gets them: each under its file's name (a Windows path's too: its
+   * parts are split at `\` as well as `/`), its line and its words, one a line. */
+  const commentsNote = (list) => list.map((x) => `${x.file.split(/[\\/]/).pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n');
   let commentAt = null;
 
   function reviewList(queue, r) {
@@ -1238,7 +1241,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     col.append(body);
     // The decision: a work item is accepted or reopened; any chat gets the comments as one message.
     const mine = comments.get(r.id) || [];
-    const note = () => mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n');
+    const note = () => commentsNote(mine);
     const decide = el('div', 'decide');
     const nx = el('div', 'nx grow');
     // Why the last decision was not written (the hub's words), above the buttons.
@@ -1323,7 +1326,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     if ((k === 'j' || k === 'k') && queue.length) { const next = queue[Math.max(0, Math.min(queue.length - 1, i + (k === 'j' ? 1 : -1)))]; if (next) { post({ op: 'route', route: 'review', chat: next.id }); } }
     if (k === 'c' && r) { post({ op: 'show', chat: r.id }); }
     if (k === 'a' && r && r.item && r.item.canDecide) { post({ op: 'reviewDecide', chat: r.id, decision: 'accept' }); }
-    if (k === 'r' && r && r.item && r.item.canDecide && (comments.get(r.id) || []).length) { const mine = comments.get(r.id); post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n') }); comments.delete(r.id); }
+    if (k === 'r' && r && r.item && r.item.canDecide && (comments.get(r.id) || []).length) { const mine = comments.get(r.id); post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: commentsNote(mine) }); comments.delete(r.id); }
   });
 
   // ---------------------------------------------------------------- history (12-gecmis.html)

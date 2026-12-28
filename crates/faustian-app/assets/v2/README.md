@@ -228,7 +228,8 @@ again. v2 itself (`main`) is not touched.
 - `areas/ajanlar.js`, the review's decision: "Yeniden aç" is disabled with no comment, and the
   hint under the item says to leave one ("Yeniden açmak için bir satıra yorum bırak."; the hub's
   `item.reopen` needs one, and v2's sent an empty one); the comments go with it (as
-  "Ajana gönder"'s), and R reopens only with them. While the decision is written
+  "Ajana gönder"'s), and R reopens only with them. Each comment is under its file's name, split
+  at `\` as well as `/` (v2 split at `/` only, and a Windows path went whole). While the decision is written
   (`review.deciding`) both buttons are disabled and "Kabul et" says "Yazılıyor…"; why it was not
   written (`review.note`) is a line above them ("Yazılamadı: …"). The shell pane sends
   `reviewDecide` as `item.accept` or `item.reopen` at the item's revision, and a reopened item's
