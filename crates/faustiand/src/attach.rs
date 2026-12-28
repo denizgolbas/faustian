@@ -617,6 +617,14 @@ mod tests {
             "file:///w/my%20notes/%C3%A7.txt"
         );
         assert_eq!(file_uri(Path::new("C:\\w\\a.txt")), "file:///C:/w/a.txt");
+        // A Windows temporary folder as its runner names it (an 8.3 short name): a path the
+        // system opens as it is, kept so; `~` is no character a URI escapes.
+        assert_eq!(
+            file_uri(Path::new(
+                "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpJOugBW\\user\\.faustian\\attachments\\my-notes.txt"
+            )),
+            "file:///C:/Users/RUNNER~1/AppData/Local/Temp/.tmpJOugBW/user/.faustian/attachments/my-notes.txt"
+        );
     }
 
     #[test]
