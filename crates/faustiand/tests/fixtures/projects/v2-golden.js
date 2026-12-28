@@ -59,7 +59,7 @@ function normal(v, root, made, since) {
  * bound to an item; v2's own code, with its words for the notices in English): the notices the
  * chat is told, as `said`.
  */
-async function turnEnded(svc, as, reply) {
+async function turnEnded(svc, as, reply, made) {
   const protocol = require(path.join(path.resolve(v2), 'workitems', 'protocol.js'));
   const user = { kind: 'user' };
   // window.js's `bindingOf`: the first item whose runtime has the chat's session.
@@ -68,15 +68,31 @@ async function turnEnded(svc, as, reply) {
     const snap = (await svc.run(user, 'project.snapshot', { project: p.id })).data;
     for (const it of snap.items) {
       const chat = (it.runtime && it.runtime.chats || []).find((c) => c.sessionId === as.session);
-      if (chat && !b) { b = { p, it, chat }; }
+      if (chat && !b) { b = { p, it, chat, items: snap.items }; }
     }
   }
   const said = [];
   // i18n.js's wiProtocolProblem and wiProtocolRefused, in English.
   const notice = (text) => said.push(text);
-  if (!b || b.chat.role === 'planner') { return said; }
+  if (!b) { return said; }
   const call = async (op, args) => svc.run({ kind: 'agent', sessionId: as.session }, op, args);
   const base = { project: b.p.id, item: b.it.id };
+  if (b.chat.role === 'planner') {
+    const block = protocol.itemsBlock(reply);
+    if (!block) { return said; }
+    if (block.items.length) {
+      // The window's discard is the user's; its items.create the planner's, past no limit
+      // (no one here to ask).
+      if (b.items.some((i) => i.draft && i.parent === b.it.id)) { await svc.run(user, 'plan.discard', base); }
+      const r = await call('items.create', { ...base, parent: b.it.id, items: block.items });
+      const count = (list) => list.reduce((n, x) => n + 1 + count(x.children || []), 0);
+      // i18n.js's wiDraftsMade, in English.
+      notice(r.ok ? `${count(block.items)} draft items were added to the project. Accept the plan in the Projects view.` : `Work item: ${r.error}`);
+      if (r.ok) { const walk = (list) => { for (const x of list) { made.push(x.id); walk(x.children || []); } }; walk(r.data.items); }
+    }
+    for (const problem of block.problems) { notice(`Work item: not read: ${problem}`); }
+    return said;
+  }
   const { actions, problems } = protocol.itemLines(reply);
   for (const problem of problems) { notice(`Work item: not read: ${problem}`); }
   const findings = [];
@@ -125,15 +141,17 @@ async function answer(dir) {
   try {
     for (const c of cases) {
       const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(inJson(path.join(root, 'repo'))));
+      const planned = [];
       const r = c.op === 'turn.end'
-        ? { ok: true, data: { said: await turnEnded(svc, c.as, args.reply) } }
+        ? { ok: true, data: { said: await turnEnded(svc, c.as, args.reply, planned) } }
         : await svc.run(c.as ? { kind: 'agent', sessionId: c.as.session } : { kind: 'user' }, c.op, args);
       const real = (id) => [...fresh].find(([, k]) => k === id)?.[0] || id;
       const itemFile = (id) => {
         const text = fs.readFileSync(path.join(root, 'repo', '.faustian', 'project', 'items', `${real(id)}.md`), 'utf8').replace(/^updated: .*$/m, 'updated: @NOW@');
         return real(id) === id ? text : text.replace(/^created: .*$/m, 'created: @NOW@');
       };
-      const made = [];
+      const made = [...planned];
+      for (const id of made) { if (!fresh.has(id)) { fresh.set(id, `@ID${fresh.size + 1}@`); } }
       if (r.ok && c.op === 'items.create') {
         const walk = (list) => { for (const x of list) { made.push(x.id); walk(x.children || []); } };
         walk(r.data.items);

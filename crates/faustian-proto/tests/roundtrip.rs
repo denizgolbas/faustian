@@ -1061,8 +1061,8 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(stopped.code.as_deref(), Some("stopped_by"));
     assert_eq!(stopped.args.unwrap()["name"], "Chat 3");
-    // An item's agent ended its reply with an `ITEM:` line not read, or refused, or its reviewer
-    // gave findings and a verdict: v2's words.
+    // An item's agent ended its reply with an `ITEM:` line not read, or refused, its reviewer
+    // gave findings and a verdict, or its planner a block of items: v2's words.
     for (code, args, text) in [
         (
             "item_line_not_read",
@@ -1089,6 +1089,11 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
             "item_findings_logged",
             serde_json::json!({"count": 2}),
             "2 findings recorded.",
+        ),
+        (
+            "item_drafts_made",
+            serde_json::json!({"count": 3}),
+            "3 draft items were added to the project. Accept the plan in the Projects view.",
         ),
     ] {
         let said: faustian_proto::generated::types::NoticeItem =

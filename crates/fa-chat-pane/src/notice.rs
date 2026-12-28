@@ -922,6 +922,11 @@ pub fn words_at(
             s("verdict")?
         ),
         "item_findings_logged" => format!("{} bulgu kaydedildi.", args["count"].as_u64()?),
+        // A planner's `faustian-items` block made its item's draft: v2's `wiDraftsMade`.
+        "item_drafts_made" => format!(
+            "Projeye {} taslak iş eklendi. Planı Projeler görünümünde kabul et.",
+            args["count"].as_u64()?
+        ),
         // A card no one answered in time: its notice (the card's own line is
         // [`reach_closed_in`]'s).
         "reach_timeout" => format!("Cevap verilmedi; {} bu sohbete ulaşamadı.", s("fromName")?),
@@ -1933,6 +1938,20 @@ mod tests {
         // English is the hub's own line (v2's "Work item: …"); so is one with its arg missing.
         assert_eq!(words_in(Lang::En, "item_line_refused", &error), None);
         assert_eq!(words_in(Lang::Tr, "item_line_refused", &json!({})), None);
+    }
+
+    /// v2's `wiDraftsMade` in Turkish (i18n.js).
+    #[test]
+    fn a_planners_drafts_are_said_in_turkish_as_v2_says_them() {
+        assert_eq!(
+            words_in(Lang::Tr, "item_drafts_made", &json!({"count": 3})).as_deref(),
+            Some("Projeye 3 taslak iş eklendi. Planı Projeler görünümünde kabul et.")
+        );
+        assert_eq!(
+            words_in(Lang::En, "item_drafts_made", &json!({"count": 3})),
+            None
+        );
+        assert_eq!(words_in(Lang::Tr, "item_drafts_made", &json!({})), None);
     }
 
     /// v2's `wiVerdictApplied`, `wiVerdictRecommended` and `wiFindingsLogged` in Turkish.
