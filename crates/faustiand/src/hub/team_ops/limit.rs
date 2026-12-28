@@ -113,7 +113,7 @@ impl Hub {
     /// MCP `set_limit` from the agent of chat `me`: `limits.set`'s arguments, applied at once
     /// for a neutral limit, after the owner's card for another ([`self`]); `{limit}` as
     /// `limits.set` answers.
-    pub(in crate::hub) fn team_set_limit(
+    pub(super) fn team_set_limit(
         self: &Arc<Self>,
         me: &str,
         args: &Map<String, Value>,

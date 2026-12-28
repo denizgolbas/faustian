@@ -245,7 +245,7 @@ pub(super) fn refusal(chat: &str, seen: &Seen, pair: &Pair) -> Option<Notice> {
 }
 
 /// Its result, once it is there.
-pub(in crate::hub) async fn settle(called: Result<Answer, Notice>) -> Result<Value, Notice> {
+pub(super) async fn settle(called: Result<Answer, Notice>) -> Result<Value, Notice> {
     match called {
         Ok(Answer::Now(v)) => Ok(v),
         Ok(Answer::Wait { rx, seconds, sent }) => super::waited(rx, seconds, sent).await,

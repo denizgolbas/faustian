@@ -720,6 +720,11 @@ pub fn words_at(
     if code == "set_limit" {
         return set_limit_asks(lang, args);
     }
+    // The line an agent's change of a limit leaves in its chat (0zx3k0's `limit_set_by_agent
+    // {key, class, old, new, approval}`): in Turkish; the hub's English line stays.
+    if code == "limit_set_by_agent" {
+        return limit_set_line(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -1287,6 +1292,28 @@ fn limit_part_tr(part: &Value) -> Option<String> {
     }
 }
 
+/// A `limit_set_by_agent` line in `lang`: this chat's agent changed the limit `key` (its `label`
+/// when the hub names it) from `old` to `new`, and why at once or not: the user allowed it on
+/// its card (`approval: "card"`), a neutral limit (`class`), else a tighter value. None in
+/// English (the hub's line is English), and with a part missing or not known.
+fn limit_set_line(lang: Lang, args: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let s = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
+    let (old, new) = (s("old")?, s("new")?);
+    let key = s("label").or(s("key"))?;
+    let how = match (s("approval")?, s("class")?) {
+        ("card", "neutral" | "protective" | "security") => "kartında sen izin verdin",
+        ("none", "neutral") => "nötr bir limit, hemen uygulandı",
+        ("none", "protective" | "security") => "daha sıkı bir değer, hemen uygulandı",
+        _ => return None,
+    };
+    Some(format!(
+        "Bu sohbetin ajanı {key} limitini değiştirdi: {old} → {new} ({how})."
+    ))
+}
+
 /// A card's option in `lang`, by its code and the option's `kind`; `None` for one this pane
 /// does not know (the hub's `name` is said then). A `reach_ask` card's "Allow" lets the two
 /// reach each other for an hour, so it says so; a `more_items` card's are v2's
@@ -1469,6 +1496,67 @@ mod tests {
         // Each in one table only: a word is a number's unit or a part with none.
         let all = LIMIT_WORDS_TR.len() + LIMIT_UNITS_TR.len() + LIMIT_BEFORE_TR.len();
         assert_eq!(all, here.len(), "a word in two tables");
+    }
+
+    /// An agent's change of a limit, as its chat's line says it: why it went at once or not,
+    /// the limit's name when the hub gives one; the hub's English line in English, and for a
+    /// part missing or not known.
+    #[test]
+    fn an_agents_limit_change_is_said_in_turkish_with_why_it_went() {
+        let line = |class: &str, approval: &str| {
+            json!({"key": "ui.fontSize", "class": class, "old": "13", "new": "16",
+                "approval": approval})
+        };
+        let tr = |args: &Value| words_in(Lang::Tr, "limit_set_by_agent", args);
+        assert_eq!(
+            tr(&line("neutral", "none")).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: 13 → 16 (nötr bir limit, \
+                 hemen uygulandı)."
+            )
+        );
+        assert_eq!(
+            tr(&line("protective", "none")).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: 13 → 16 (daha sıkı bir değer, \
+                 hemen uygulandı)."
+            )
+        );
+        assert_eq!(
+            tr(&line("security", "card")).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: 13 → 16 (kartında sen izin verdin)."
+            )
+        );
+        let mut named = line("neutral", "none");
+        named["label"] = "Yazı boyutu".into();
+        assert_eq!(
+            tr(&named).as_deref(),
+            Some(
+                "Bu sohbetin ajanı Yazı boyutu limitini değiştirdi: 13 → 16 (nötr bir limit, \
+                 hemen uygulandı)."
+            )
+        );
+        assert_eq!(
+            words_in(Lang::En, "limit_set_by_agent", &line("neutral", "none")),
+            None
+        );
+        assert_eq!(tr(&line("neutral", "else")), None);
+        assert_eq!(tr(&line("else", "none")), None);
+        for part in ["key", "class", "old", "new", "approval"] {
+            let mut cut = line("neutral", "none");
+            cut.as_object_mut().unwrap().remove(part);
+            assert_eq!(tr(&cut), None, "{part}");
+        }
+        // As the page gets it: the line's text in Turkish.
+        let item = json!({"id": "x", "n": 3, "rev": 0, "kind": "notice",
+            "code": "limit_set_by_agent", "args": line("neutral", "none"),
+            "text": "This chat's agent changed ui.fontSize from 13 to 16: a neutral limit, changed at once."});
+        assert_eq!(
+            for_page(&item)["text"],
+            "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: 13 → 16 (nötr bir limit, \
+             hemen uygulandı)."
+        );
     }
 
     #[test]
