@@ -878,6 +878,17 @@ pub fn words_at(
         ),
         // An agent of the team stopped this chat's turn (its `stop` tool): who.
         "stopped_by" => format!("Bu turu {} durdurdu: ekibin bir ajanı.", s("name")?),
+        // An MCP client outside Faustian started this chat (its start_agent), or stopped its
+        // turn: its name ("Desk (MCP)"), and the account it started it with.
+        "started_by_client" => format!(
+            "Bu sohbeti {} {} ile başlattı: Faustian'ın dışındaki bir MCP istemcisi.",
+            s("name")?,
+            s("account")?
+        ),
+        "stopped_by_client" => format!(
+            "Bu turu {} durdurdu: Faustian'ın dışındaki bir MCP istemcisi.",
+            s("name")?
+        ),
         // A team's agents wrote to one another as many times in a row as they may: the chain
         // stops in this chat until its owner writes.
         "team_hops" => format!(
@@ -1391,6 +1402,37 @@ mod tests {
         );
         assert_eq!(words_in(Lang::En, "stopped_by", &args), None);
         assert_eq!(words_in(Lang::Tr, "stopped_by", &json!({})), None);
+    }
+
+    /// An MCP client outside Faustian that started a chat or stopped a turn (HUB-31): said in
+    /// Turkish by its name, and the account it started it with; English is the hub's own line,
+    /// and a notice without them keeps the hub's too.
+    #[test]
+    fn an_outside_clients_start_and_stop_are_said_in_turkish() {
+        let args = json!({"name": "Desk (MCP)", "account": "Claude Code · İş"});
+        assert_eq!(
+            words_in(Lang::Tr, "started_by_client", &args).as_deref(),
+            Some(
+                "Bu sohbeti Desk (MCP) Claude Code · İş ile başlattı: Faustian'ın dışındaki bir \
+                 MCP istemcisi."
+            )
+        );
+        assert_eq!(
+            words_in(Lang::Tr, "stopped_by_client", &args).as_deref(),
+            Some("Bu turu Desk (MCP) durdurdu: Faustian'ın dışındaki bir MCP istemcisi.")
+        );
+        for code in ["started_by_client", "stopped_by_client"] {
+            assert_eq!(words_in(Lang::En, code, &args), None, "{code}");
+            assert_eq!(words_in(Lang::Tr, code, &json!({})), None, "{code}");
+        }
+        assert_eq!(
+            words_in(
+                Lang::Tr,
+                "started_by_client",
+                &json!({"name": "Desk (MCP)"})
+            ),
+            None
+        );
     }
 
     /// g19yb1's card (`reach_ask`): what the agent asks, by op, in Turkish and in English; its

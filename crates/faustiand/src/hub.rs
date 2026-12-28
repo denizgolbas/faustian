@@ -1671,6 +1671,18 @@ impl Hub {
     }
 
     /// `test.limit`: sets (or, without `value`, resets) a row of the limit registry's stand-in.
+    /// `limits.list {key?}`: the limit registry's rows with their values ([`crate::limits::list`]).
+    fn limits_list(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
+        let key = args.get("key").and_then(Value::as_str);
+        let rows = crate::limits::list(&*self.limits.lock().unwrap(), key).ok_or_else(|| {
+            HubError::new(
+                ErrorCode::NotFound,
+                format!("no limit {:?}", key.unwrap_or_default()),
+            )
+        })?;
+        Ok(json!({"limits": rows}))
+    }
+
     fn test_limit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
         let key = args
             .get("key")
@@ -2540,6 +2552,13 @@ impl Hub {
                         .then(|| crate::projects::folders_of(args)),
                 );
             }
+            // A project deleted: its files' watch sees no project to name, so the hub says it,
+            // with no items (read it all: it is gone).
+            if let (true, Ok(gone)) = (op == "project.delete", &r)
+                && let Some(id) = gone["id"].as_str()
+            {
+                self.events.lock().unwrap().projects(id, Vec::new());
+            }
             r
         })
     }
@@ -2829,6 +2848,8 @@ impl Hub {
         let asked = matches!(first, First::Asked);
         self.with_chat(&old_key, |e| {
             e.chat.close_open();
+            // A balance card asking the way on: answered, another account (v2's balanceOther).
+            e.chat.balance_handed_over();
             e.chat.notice(&Notice::new(
                 "handed_to",
                 json!({"account": account, "name": nickname}),
@@ -3501,6 +3522,117 @@ impl Hub {
         });
     }
 
+    /// `chat.balanceFree {chat, item}`: "Continue on a free model" on a balance card (v2's
+    /// `continueFree`). The card's free model is set on the agent; when it takes it, the card
+    /// says `free`, a notice says which model, and the message the turn failed on goes again.
+    /// When it does not, the card asks again and a notice says so.
+    fn balance_free(self: &Arc<Self>, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let go = (|| {
+            let name = args
+                .get("chat")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.balanceFree needs chat"))?;
+            let item = args
+                .get("item")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("chat.balanceFree needs item"))?;
+            let mut chats = self.chats.lock().unwrap();
+            let e = Self::chat_of(&mut chats, name)?;
+            let n = e
+                .chat
+                .items
+                .iter()
+                .position(|i| i["id"] == item && i["kind"] == "balance")
+                .ok_or_else(|| {
+                    HubError::new(ErrorCode::NotFound, format!("no balance card {item:?}"))
+                })?;
+            let card = &e.chat.items[n];
+            if card["state"] != "ask" {
+                return Err(HubError::new(
+                    ErrorCode::Conflict,
+                    format!("the balance card is answered already ({})", card["state"]),
+                ));
+            }
+            let free = card["free"].clone();
+            let (Some(option), Some(value)) = (free["id"].as_str(), free["value"].as_str()) else {
+                return Err(HubError::new(
+                    ErrorCode::Refused,
+                    "the agent offers no free model here",
+                ));
+            };
+            let (Some(agent), Some(sid)) = (e.session.agent.clone(), e.session.session_id.clone())
+            else {
+                return Err(HubError::new(
+                    ErrorCode::Failed,
+                    "the chat's agent is not running",
+                ));
+            };
+            e.chat.update_item(n, |i| {
+                i.insert("state".into(), json!("switching"));
+            });
+            Ok((
+                e.chat.key.clone(),
+                n,
+                agent,
+                sid,
+                option.to_string(),
+                value.to_string(),
+                free["name"].as_str().unwrap_or(value).to_string(),
+                e.chat.items[n]["retry"].as_str().unwrap_or("").to_string(),
+            ))
+        })();
+        let (key, n, agent, sid, option, value, label, retry) = match go {
+            Ok(go) => go,
+            Err(e) => return conn.reply(id, Err(e)),
+        };
+        let me = self.arc();
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            let set = tokio::time::timeout(
+                start_limit(),
+                agent.set_config_option(&sid, &option, &value),
+            )
+            .await;
+            let rows = match set {
+                Ok(Ok(now)) => Some(options::parse(&now)),
+                _ => None,
+            };
+            let taken = rows.as_ref().is_some_and(|rows| {
+                rows.iter()
+                    .any(|o| o["id"] == option.as_str() && o["current"] == value.as_str())
+            });
+            let current = me.is_current(&key, &agent);
+            me.with_chat(&key, |e| {
+                if let Some(rows) = rows.filter(|_| current) {
+                    e.chat.set_options(rows);
+                }
+                e.chat.update_item(n, |i| {
+                    i.insert("state".into(), json!(if taken { "free" } else { "ask" }));
+                });
+                e.chat.notice(&if taken {
+                    Notice::new(
+                        "balance_free_on",
+                        json!({"model": value, "name": label}),
+                        format!("The free model {label} is on."),
+                    )
+                } else {
+                    Notice::new(
+                        "balance_free_refused",
+                        json!({"model": value}),
+                        "The agent did not take the free model; pick another account.",
+                    )
+                });
+            });
+            if taken && !retry.is_empty() {
+                let mut again = Map::new();
+                again.insert("chat".into(), json!(key));
+                again.insert("text".into(), json!(retry));
+                let _ = me.chat_send(&again);
+            }
+            conn.reply(id, Ok(json!({"chat": key, "free": taken})));
+        });
+    }
+
     /// Whether `agent` is still the chat's (not closed since).
     fn is_current(&self, key: &str, agent: &Arc<Agent>) -> bool {
         self.with_chat(key, |e| {
@@ -4110,6 +4242,12 @@ impl Hub {
                             // in again, not the agent's bare "Authentication required".
                             e.chat
                                 .notice(&sign_in_again(&self.root, &e.chat.account, &error));
+                        } else if limit::is_balance_error(&error) {
+                            // Out of balance or credit: a card with the way on (v2's), the free
+                            // model the agent itself lists, if any, not yet in use.
+                            let free = options::free_model(&e.chat.options)
+                                .filter(|f| f["current"] != true);
+                            e.chat.balance_card(&error, free);
                         } else {
                             let n = Notice::new(
                                 "turn_failed",
@@ -4151,6 +4289,11 @@ impl Hub {
                             json!({"code": code, "error": tail}),
                             text,
                         ));
+                        // An agent that quit for want of balance: the same card, with another
+                        // account only (an agent that has exited takes no model).
+                        if limit::is_balance_error(tail) {
+                            e.chat.balance_card(tail, None);
+                        }
                         e.chat.set_options(Vec::new());
                         e.chat.set_commands(Vec::new());
                         e.chat.set_can_steer(false);
@@ -4709,6 +4852,7 @@ impl Handler for Hub {
         }
         let r = match call.op.as_str() {
             "whoami" => Ok(whoami(conn)),
+            "limits.list" => self.limits_list(&args),
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
                 "version": env!("CARGO_PKG_VERSION"),
@@ -4781,6 +4925,7 @@ impl Handler for Hub {
             "chat.restart" => me.restart_chat(&args),
             "chat.handover" => me.handover_chat(&args),
             "chat.option" => return me.set_option(conn, call.id, &args),
+            "chat.balanceFree" => return me.balance_free(conn, call.id, &args),
             "chat.setOption" => return me.chat_set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.mcpRefresh" => me.mcp_refresh(&args),
@@ -4954,6 +5099,13 @@ impl Hub {
                         "mcp.client.added",
                         json!({"client": r["id"], "name": r["name"]}),
                     );
+                })
+                .map(|mut r| {
+                    // What the client runs, for the settings the user pastes (v2 showed them).
+                    let (command, args) = crate::mcp::launcher::run_of(&self.root);
+                    r["command"] = json!(command);
+                    r["args"] = json!(args);
+                    r
                 }),
             "mcpClients.update" => {
                 let empty = Map::new();

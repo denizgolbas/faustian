@@ -20,8 +20,12 @@
 //!   `chats.sleepCpuLimit` percent of one core ([`crate::limits::SLEEP_CPU`], 2 by default).
 //!   Work that keeps a process busy without any of the above to show for it keeps it awake.
 //!
-//! Not yet here (v2 has them): ending what the agent leaves behind once it is stopped, and the
-//! rules for a chat followed live or running a job.
+//! Once it sleeps, what its agent leaves behind (a process of its tree that left the agent's
+//! process group, as an MCP server may) is ended: only the processes the check saw in the
+//! agent's tree, each still the same process ([`same_process`]: its id, program and start
+//! time), asked first and forced only if it does not end (`Hub::end_left`, in `hub/sleeper.rs`).
+//!
+//! Not yet here (v2 has them): the rules for a chat followed live or running a job.
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -495,6 +499,15 @@ pub fn shown_name(p: &Proc) -> String {
         Some(w) => format!("{name} {}", base(w)),
         None => name,
     }
+}
+
+/// Whether two listings show the same process: the same id, program and start time (within a
+/// second, as a listing may round it). A process whose start time is not known is never taken
+/// for the same: its id may have been given to another since.
+pub fn same_process(a: &Proc, b: &Proc) -> bool {
+    a.pid == b.pid
+        && a.comm == b.comm
+        && matches!((a.started, b.started), (Some(x), Some(y)) if x.abs_diff(y) <= 1)
 }
 
 /// How long the agent's CPU use is watched before it may sleep: 50 s of a minute (v2's
@@ -1184,5 +1197,30 @@ mod tests {
         claude.cpu_ms = None;
         let tree = tree_check(10, &[agent, claude], Some("claude"), &[], false);
         assert_eq!(tree.cpu_ms, None);
+    }
+
+    #[test]
+    fn a_process_is_the_same_only_by_its_id_program_and_start_time() {
+        let mut was = p(40, 1, "/bin/server", "server --stdio");
+        was.started = Some(1_000);
+        let mut now = was.clone();
+        now.ppid = 1;
+        now.cpu_ms = Some(5);
+        assert!(same_process(&was, &now), "the same, whatever else changed");
+        now.started = Some(1_001);
+        assert!(same_process(&was, &now), "a second's rounding");
+        now.started = Some(1_002);
+        assert!(!same_process(&was, &now), "its id given to another since");
+        now.started = Some(1_000);
+        now.comm = "/bin/other".into();
+        assert!(!same_process(&was, &now), "another program");
+        let unknown = Proc {
+            started: None,
+            ..was.clone()
+        };
+        assert!(!same_process(&was, &unknown) && !same_process(&unknown, &unknown));
+        let mut other = was.clone();
+        other.pid = 41;
+        assert!(!same_process(&was, &other));
     }
 }

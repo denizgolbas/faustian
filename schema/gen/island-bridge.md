@@ -108,11 +108,15 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `term.state` | h2p |  | `TermState` |  | 1048576 |  | The terminal's title and whether its program runs; the page says it in its language. |
 | `term.input` | p2h |  | `TermInput` |  | 1048576 |  | What the user typed or pasted, as the terminal's program reads it. Never an answer to a terminal query: only the hub answers those. |
 | `term.resize` | p2h |  | `TermSize` |  | 1048576 |  | The page's emulator fits a new size (cells). |
-| `term.restart` | p2h |  | `Empty` |  | 1048576 |  | The program ended and the user asked for a new terminal. |
+| `term.restart` | p2h |  | `TermWhich` |  | 1048576 |  | The program ended and the user asked for a new terminal (beside the other one, in a split). |
 | `term.give` | h2p |  | `Empty` |  | 1048576 |  | ⌘L (agent.give) while the terminal has the keyboard: the page gives the error to an agent (term.toChat) when its error band shows; else nothing. |
 | `term.toChat` | p2h |  | `TermText` |  | 1048576 |  | Give the error to an agent: the selected lines, or the last 100, as a fenced block with a heading. The host puts it in the message box of the chat in front (chat.insert), with no full home path and no secret-looking environment value; nothing is sent by itself. |
-| `term.rerun` | p2h |  | `Empty` |  | 1048576 |  | The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab. |
-| `term.tabs` | h2p |  | `TermTabs` |  | 1048576 |  | The drawer's tabs: the terminals it can show, in the hub's order, and the shown one. |
+| `term.rerun` | p2h |  | `TermWhich` |  | 1048576 |  | The shown terminal's program ended with an error and the user asked to run it again (Run again): the hub's term.rerun starts it in the same tab. |
+| `term.tabs` | h2p |  | `TermTabs` |  | 1048576 |  | The drawer's tabs: the terminals it can show, in the hub's order (a group's together), and the shown one. |
+| `term.layout` | h2p |  | `TermLayout` |  | 1048576 |  | The terminals the drawer shows: one, or two side by side (a tab's group, the hub's term.list group). Sent before what they print; each term.output, term.reset and term.state names its terminal. |
+| `term.split` | h2p |  | `Empty` |  | 1048576 |  | ⌘\ (pane.split; Ctrl+Shift+\ in the terminal on Windows/Linux) while the terminal has the keyboard: the page makes room for a second terminal and asks for it (term.beside); nothing when it shows two. |
+| `term.other` | h2p |  | `Empty` |  | 1048576 |  | ⌥⌘→ or ⌥⌘← (pane.focusNext/Prev; Alt+Shift+→/←) while the terminal has the keyboard and the drawer shows two: the keyboard goes to the other one. |
+| `term.beside` | p2h |  | `TermSize` |  | 1048576 |  | A terminal beside the shown one, of this size (the second's room): the hub's term.open with beside; the drawer then shows both (term.layout). |
 | `term.pick` | p2h |  | `TermPick` |  | 1048576 |  | The user picked a tab: the drawer shows that terminal. |
 | `term.close` | p2h |  | `TermClose` |  | 1048576 |  | The user closed a tab: the hub closes that terminal; when it was the shown one, the drawer shows the first tab left, or a new terminal. Unless sure, a terminal whose program has not ended and has another in its foreground (or the hub does not say) is not closed: term.ask asks first. |
 | `term.ask` | h2p |  | `TermAsk` |  | 1048576 |  | A tab the user closed runs a program now: the page asks whether to close it (term.close with sure), naming the program when the hub says it. |

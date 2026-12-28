@@ -361,30 +361,95 @@ pub fn pick(list: &Value) -> Option<(String, String)> {
         })
 }
 
-/// `term.tabs` for the page from a `term.list` answer: the user's terminals and the sign-ins',
-/// in the hub's order (the bridge's first 64), each with its title, whether its program
-/// ended and whether with an error ([`ended_badly`]); `shown` is the one the drawer shows.
-pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
-    let tabs: Vec<Value> = list["terms"]
+/// The user's terminals and the sign-ins' in a `term.list` answer, in the hub's order but each
+/// group's together, where its first one is (the terminals side by side in one tab).
+fn shown_rows(list: &Value) -> Vec<&Value> {
+    let rows: Vec<&Value> = list["terms"]
         .as_array()
         .map(|l| {
             l.iter()
                 .filter(|t| t["purpose"] == "user" || t["purpose"] == "signin")
-                .take(64)
-                .map(|t| {
-                    let mut tab = json!({
-                        "term": t["term"],
-                        "title": t["title"],
-                        "ended": t.get("exit").is_some_and(|e| !e.is_null()),
-                    });
-                    if ended_badly(&t["exit"]) {
-                        tab["failed"] = json!(true);
-                    }
-                    tab
-                })
                 .collect()
         })
         .unwrap_or_default();
+    let group = |t: &Value| {
+        t["group"]
+            .as_str()
+            .or(t["term"].as_str())
+            .map(str::to_string)
+    };
+    let mut out: Vec<&Value> = Vec::new();
+    let mut done: Vec<String> = Vec::new();
+    for t in &rows {
+        let Some(g) = group(t) else { continue };
+        if done.contains(&g) {
+            continue;
+        }
+        out.extend(rows.iter().filter(|r| group(r).as_ref() == Some(&g)));
+        done.push(g);
+    }
+    out
+}
+
+/// The terminal shown beside `term` (the drawer's split): the first other one of its group in
+/// a `term.list` answer, if any.
+pub fn partner(list: &Value, term: &str) -> Option<String> {
+    let rows = shown_rows(list);
+    let g = rows
+        .iter()
+        .find(|t| t["term"] == term)
+        .and_then(|t| t["group"].as_str())?;
+    rows.iter()
+        .filter(|t| t["group"] == g && t["term"] != term)
+        .find_map(|t| t["term"].as_str())
+        .map(str::to_string)
+}
+
+/// `term.layout`: the terminals the drawer shows, left to right.
+pub fn layout(terms: &[&str]) -> Envelope {
+    Envelope::event("term.layout", Some(json!({ "terms": terms })))
+}
+
+/// What the page gets for a shown terminal, each naming it (`term`), so that in a split the
+/// page writes it to that terminal's emulator.
+pub fn tagged(envs: Vec<Envelope>, term: &str) -> Vec<Envelope> {
+    envs.into_iter()
+        .map(|mut e| {
+            if matches!(e.t.as_str(), "term.output" | "term.reset" | "term.state")
+                && let Some(Value::Object(b)) = e.b.as_mut()
+            {
+                b.insert("term".into(), json!(term));
+            }
+            e
+        })
+        .collect()
+}
+
+/// `term.tabs` for the page from a `term.list` answer: the user's terminals and the sign-ins',
+/// in the hub's order with a group's together ([`shown_rows`]; the bridge's first 64), each
+/// with its title, whether its program ended and whether with an error ([`ended_badly`]), and
+/// its group when it shares a tab; `shown` is the one the drawer shows first.
+pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
+    let rows = shown_rows(list);
+    let shared = |g: &str| rows.iter().filter(|t| t["group"] == g).count() > 1;
+    let tabs: Vec<Value> = rows
+        .iter()
+        .take(64)
+        .map(|t| {
+            let mut tab = json!({
+                "term": t["term"],
+                "title": t["title"],
+                "ended": t.get("exit").is_some_and(|e| !e.is_null()),
+            });
+            if ended_badly(&t["exit"]) {
+                tab["failed"] = json!(true);
+            }
+            if let Some(g) = t["group"].as_str().filter(|g| shared(g)) {
+                tab["group"] = json!(g);
+            }
+            tab
+        })
+        .collect();
     let mut b = json!({ "tabs": tabs });
     if let Some(shown) = shown {
         b["shown"] = json!(shown);
@@ -550,6 +615,22 @@ async fn open_new(
     Ok((term, title))
 }
 
+/// A new terminal of the user's beside `term`, in its tab (the hub's `term.open` `beside`), in
+/// `folder` (the hub's home when none), of the size of its room.
+async fn open_beside(
+    app: &AppHub,
+    folder: Option<&str>,
+    size: (u64, u64),
+    term: &str,
+) -> Result<String, LinkError> {
+    let mut args = json!({ "cols": size.0, "rows": size.1, "beside": term });
+    if let Some(f) = folder {
+        args["cwd"] = json!(f);
+    }
+    let opened = app.hub().call_raw("term.open", args).await?;
+    Ok(opened["term"].as_str().unwrap_or_default().to_string())
+}
+
 /// `term.tabs` as the hub's list is now ([`tabs`]); none when the hub does not answer.
 async fn tabs_now(app: &AppHub, shown: Option<&str>) -> Option<Envelope> {
     let list = app.hub().call_raw("term.list", json!({})).await.ok()?;
@@ -579,6 +660,11 @@ async fn calls(app: AppHub, mut queue: mpsc::UnboundedReceiver<(&'static str, Va
 /// Runs the terminal island against the hub until `page` closes: what the page says comes in on
 /// `page`, the envelopes to post to it go out on `post`. `folder`: where a new terminal starts.
 /// A [`PageIn::SignIn`] before the page is ready waits for it.
+///
+/// The drawer shows one terminal, or two side by side: the shown one and its group's other
+/// ([`partner`]; the hub's `term.open` `beside`, asked for with `term.beside`). Each is
+/// subscribed on its own, and what the page gets names it ([`tagged`], after a
+/// [`layout`]); what the page sends names the one it is for (`term`, the first when absent).
 pub async fn run(
     app: AppHub,
     folder: Option<String>,
@@ -590,6 +676,10 @@ pub async fn run(
     let mut events: Option<EventStream> = None;
     let mut term: Option<(String, String)> = None;
     let mut size: (u64, u64) = (80, 24);
+    // The one beside it, in a split.
+    let mut side_events: Option<EventStream> = None;
+    let mut side: Option<(String, String)> = None;
+    let mut side_size: (u64, u64) = (80, 24);
     let mut ready = false;
     // "Giriş yap" asked before the page was ready.
     let mut asked: Option<String> = None;
@@ -598,6 +688,12 @@ pub async fn run(
     let mut lists = app.hub().subscribe(term_lists()).await.ok().map(|(_, s)| s);
     loop {
         let mut show: Option<Show> = None;
+        let shown = term.as_ref().map(|t| t.0.clone());
+        // Which shown terminal the page means: the one beside when it names it, else the first.
+        let beside = |b: &Value| {
+            side.as_ref()
+                .is_some_and(|(s, _)| b["term"].as_str() == Some(s.as_str()))
+        };
         tokio::select! {
             got = page.recv() => match got {
                 Some(PageIn::Ready) => {
@@ -611,7 +707,10 @@ pub async fn run(
                         asked = Some(account);
                     }
                 }
-                Some(PageIn::Gone) => events = None,
+                Some(PageIn::Gone) => {
+                    events = None;
+                    side_events = None;
+                }
                 Some(PageIn::Dropped(paths)) => {
                     if let Some((t, _)) = &term
                         && let Ok(list) = app.hub().call_raw("term.list", json!({})).await
@@ -622,26 +721,47 @@ pub async fn run(
                 }
                 Some(PageIn::App(env)) => {
                     let b = env.b.clone().unwrap_or(Value::Null);
+                    // The terminal it is for, and the other one shown, if any.
+                    let (target, other) = if beside(&b) {
+                        (side.clone(), term.clone())
+                    } else {
+                        (term.clone(), side.clone())
+                    };
                     match env.t.as_str() {
                         "term.input" => {
-                            if let (Some((t, _)), Some(data)) = (&term, b["data"].as_str()) {
+                            if let (Some((t, _)), Some(data)) = (&target, b["data"].as_str()) {
                                 let _ = queue.send(("term.input", json!({ "term": t, "data": data })));
                             }
                         }
                         "term.resize" => {
                             if let (Some(c), Some(r)) = (b["cols"].as_u64(), b["rows"].as_u64()) {
-                                size = (c, r);
-                                if let Some((t, _)) = &term {
+                                if beside(&b) {
+                                    side_size = (c, r);
+                                } else {
+                                    size = (c, r);
+                                }
+                                if let Some((t, _)) = &target {
                                     let _ = queue.send(("term.resize", json!({ "term": t, "cols": c, "rows": r })));
                                 }
                             }
                         }
                         "term.restart" => {
-                            events = None;
-                            if let Some((t, _)) = term.take() {
+                            if let Some((t, _)) = &target {
                                 let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
                             }
-                            show = Some(Show::Again);
+                            show = Some(match &other {
+                                // In a split: a new one beside the other, in its place.
+                                Some((o, _)) => {
+                                    let at = if beside(&b) { side_size } else { size };
+                                    let _ = open_beside(&app, folder.as_deref(), at, o).await;
+                                    Show::Tab(o.clone())
+                                }
+                                None => {
+                                    events = None;
+                                    term = None;
+                                    Show::Again
+                                }
+                            });
                         }
                         "term.toChat" => {
                             if let Some(text) = b["text"].as_str() {
@@ -655,21 +775,39 @@ pub async fn run(
                             }
                         }
                         "term.rerun" => {
-                            if let Some((t, _)) = &term {
-                                let t = t.clone();
-                                let args = json!({ "term": t, "cols": size.0, "rows": size.1 });
+                            if let (Some((t, _)), Some(first)) = (&target, &shown) {
+                                let at = if beside(&b) { side_size } else { size };
+                                let args = json!({ "term": t, "cols": at.0, "rows": at.1 });
                                 show = Some(match app.hub().call_raw("term.rerun", args).await {
-                                    // The same tab, or (again) the account's other sign-in,
-                                    // which runs.
-                                    Ok(r) => Show::Tab(r["term"].as_str().map_or(t, str::to_string)),
+                                    // The first one's own again, or (again) the account's other
+                                    // sign-in, which runs; beside it, both as they are now.
+                                    Ok(r) if !beside(&b) => {
+                                        Show::Tab(r["term"].as_str().map_or(first.clone(), str::to_string))
+                                    }
                                     // Gone, or running again: as it is now.
-                                    Err(_) => Show::Tab(t),
+                                    _ => Show::Tab(first.clone()),
                                 });
+                            }
+                        }
+                        "term.beside" => {
+                            if let (Some(first), None, Some(c), Some(r)) =
+                                (&shown, &side, b["cols"].as_u64(), b["rows"].as_u64())
+                            {
+                                side_size = (c, r);
+                                match open_beside(&app, folder.as_deref(), side_size, first).await {
+                                    Ok(_) => show = Some(Show::Tab(first.clone())),
+                                    // Not opened: the drawer shows the one it had, and says why.
+                                    Err(e) => {
+                                        if !send(vec![layout(&[first]), failed(&e)]) {
+                                            break;
+                                        }
+                                    }
+                                }
                             }
                         }
                         "term.pick" => {
                             if let Some(t) = b["term"].as_str()
-                                && term.as_ref().is_none_or(|(shown, _)| shown != t)
+                                && shown.as_deref() != Some(t)
                             {
                                 show = Some(Show::Tab(t.to_string()));
                             }
@@ -680,7 +818,7 @@ pub async fn run(
                                 let args = json!({ "term": t, "title": title });
                                 let _ = app.hub().call_raw("term.rename", args).await;
                                 // The names the hub has now, refused or not.
-                                if let Some(tabs) = tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+                                if let Some(tabs) = tabs_now(&app, shown.as_deref()).await
                                     && !send(vec![tabs])
                                 {
                                     break;
@@ -700,18 +838,25 @@ pub async fn run(
                                     }
                                 }
                                 let _ = app.hub().call_raw("term.close", json!({ "term": t })).await;
-                                if term.as_ref().is_some_and(|(shown, _)| shown == t) {
-                                    // The shown one: the first tab left, else a new terminal.
+                                let side_id = side.as_ref().map(|s| s.0.clone());
+                                if side_id.as_deref() == Some(t) {
+                                    // The one beside: the first has the drawer to itself.
+                                    show = shown.clone().map(Show::Tab);
+                                } else if shown.as_deref() == Some(t) {
                                     events = None;
                                     term = None;
-                                    let list = app.hub().call_raw("term.list", json!({})).await;
-                                    show = Some(
-                                        list.ok()
-                                            .and_then(|l| first_tab(&l, t))
-                                            .map_or(Show::Again, Show::Tab),
-                                    );
-                                } else if let Some(tabs) =
-                                    tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+                                    show = Some(match side_id {
+                                        // The first of a split: the one beside it takes its room.
+                                        Some(s) => Show::Tab(s),
+                                        // The shown one: the first tab left, else a new terminal.
+                                        None => {
+                                            let list = app.hub().call_raw("term.list", json!({})).await;
+                                            list.ok()
+                                                .and_then(|l| first_tab(&l, t))
+                                                .map_or(Show::Again, Show::Tab)
+                                        }
+                                    });
+                                } else if let Some(tabs) = tabs_now(&app, shown.as_deref()).await
                                     && !send(vec![tabs])
                                 {
                                     break;
@@ -726,12 +871,12 @@ pub async fn run(
             Some(item) = next(&mut lists) => match item {
                 StreamItem::Event(ev) if ev.event == "term.list" => {
                     let list = json!({ "terms": ev.data.get("terms").cloned().unwrap_or_default() });
-                    if let Some((t, title)) = term.as_mut()
-                        && let Some(now) = title_of(&list, t)
-                    {
-                        *title = now;
+                    for (t, title) in term.iter_mut().chain(side.iter_mut()) {
+                        if let Some(now) = title_of(&list, t) {
+                            *title = now;
+                        }
                     }
-                    if ready && !send(vec![tabs(&list, term.as_ref().map(|t| t.0.as_str()))]) {
+                    if ready && !send(vec![tabs(&list, shown.as_deref())]) {
                         break;
                     }
                 }
@@ -739,17 +884,33 @@ pub async fn run(
                 _ => {}
             },
             Some(item) = next(&mut events) => {
-                let title = term.as_ref().map(|t| t.1.as_str()).unwrap_or_default();
+                let (t, title) = term.clone().unwrap_or_default();
                 if matches!(item, StreamItem::End(_)) {
                     events = None;
                 }
                 let ended = matches!(&item, StreamItem::Event(ev) if ev.event == "term.exit");
-                if !send(on_item(&item, title)) {
+                if !send(tagged(on_item(&item, &title), &t)) {
                     break;
                 }
                 // Its tab says so.
                 if ended
-                    && let Some(tabs) = tabs_now(&app, term.as_ref().map(|t| t.0.as_str())).await
+                    && let Some(tabs) = tabs_now(&app, shown.as_deref()).await
+                    && !send(vec![tabs])
+                {
+                    break;
+                }
+            }
+            Some(item) = next(&mut side_events) => {
+                let (t, title) = side.clone().unwrap_or_default();
+                if matches!(item, StreamItem::End(_)) {
+                    side_events = None;
+                }
+                let ended = matches!(&item, StreamItem::Event(ev) if ev.event == "term.exit");
+                if !send(tagged(on_item(&item, &title), &t)) {
+                    break;
+                }
+                if ended
+                    && let Some(tabs) = tabs_now(&app, shown.as_deref()).await
                     && !send(vec![tabs])
                 {
                     break;
@@ -760,6 +921,8 @@ pub async fn run(
             continue;
         };
         events = None;
+        side_events = None;
+        side = None;
         if !send(vec![Envelope::event(
             "term.state",
             Some(json!({ "state": "opening" })),
@@ -786,9 +949,29 @@ pub async fn run(
         };
         match shown {
             Ok((t, stream, envs)) => {
+                // Its group's other, beside it.
+                let list = app.hub().call_raw("term.list", json!({})).await.ok();
+                let mut side_envs = Vec::new();
+                if let Some(list) = &list
+                    && let Some(mate) = partner(list, &t.0)
+                {
+                    let title = title_of(list, &mate).unwrap_or_default();
+                    if let Ok((s, stream, envs)) = attach(&app, (mate, title), side_size).await {
+                        side = Some(s);
+                        side_events = Some(stream);
+                        side_envs = envs;
+                    }
+                }
+                let mut terms = vec![t.0.as_str()];
+                terms.extend(side.as_ref().map(|s| s.0.as_str()));
+                let mut out = vec![layout(&terms)];
+                out.extend(tagged(envs, &t.0));
+                if let Some((s, _)) = &side {
+                    out.extend(tagged(side_envs, s));
+                }
                 events = Some(stream);
                 term = Some(t);
-                if !send(envs) {
+                if !send(out) {
                     break;
                 }
             }
@@ -939,22 +1122,24 @@ mod tests {
     #[test]
     fn the_tabs_are_the_users_and_the_sign_ins_terminals() {
         let list = json!({"terms": [
-            {"term": "t1", "title": "zsh", "purpose": "user", "exit": null},
+            {"term": "t1", "title": "zsh", "purpose": "user", "exit": null, "group": "t1"},
             {"term": "t2", "title": "İş", "purpose": "signin", "exit": {"code": 0}},
             {"term": "t3", "title": "pnpm test", "purpose": "agent"},
-            {"term": "t4", "title": "zsh", "purpose": "user"},
+            {"term": "t4", "title": "zsh", "purpose": "user", "group": "t4"},
             {"term": "t5", "title": "make", "purpose": "user", "exit": {"code": 2, "closed": false}},
             {"term": "t6", "title": "vim", "purpose": "user",
              "exit": {"code": 1, "signal": "Hangup", "closed": true}},
             {"term": "t7", "title": "sleep", "purpose": "user",
              "exit": {"code": 1, "signal": "Terminated", "closed": false}},
+            {"term": "t8", "title": "sh", "purpose": "user", "group": "t1"},
         ]});
         let env = tabs(&list, Some("t2"));
         assert_eq!(env.t, "term.tabs");
         assert_eq!(
             env.b.unwrap(),
             json!({"tabs": [
-                {"term": "t1", "title": "zsh", "ended": false},
+                {"term": "t1", "title": "zsh", "ended": false, "group": "t1"},
+                {"term": "t8", "title": "sh", "ended": false, "group": "t1"},
                 {"term": "t2", "title": "İş", "ended": true},
                 {"term": "t4", "title": "zsh", "ended": false},
                 {"term": "t5", "title": "make", "ended": true, "failed": true},
@@ -966,10 +1151,55 @@ mod tests {
             tabs(&json!({"terms": []}), None).b.unwrap(),
             json!({"tabs": []})
         );
-        // The shown tab closed: the first one left.
-        assert_eq!(first_tab(&list, "t1").as_deref(), Some("t2"));
+        // The shown tab closed: the first one left (the one beside it first).
+        assert_eq!(first_tab(&list, "t1").as_deref(), Some("t8"));
         assert_eq!(first_tab(&list, "t2").as_deref(), Some("t1"));
         assert_eq!(first_tab(&json!({"terms": []}), "t1"), None);
+    }
+
+    /// The drawer's split: the terminal beside one is the other of its group (none for one
+    /// alone, also once the other closed, or one the hub does not have), the page is told which it shows, and what the
+    /// page gets for a terminal names it (output, a reset, a state), nothing else.
+    #[test]
+    fn a_split_shows_a_groups_two_and_names_each_ones_output() {
+        let list = json!({"terms": [
+            {"term": "t1", "purpose": "user", "group": "t1"},
+            {"term": "t2", "purpose": "user", "group": "t2"},
+            {"term": "t3", "purpose": "agent", "group": "t1"},
+            {"term": "t4", "purpose": "user", "group": "t1"},
+            {"term": "t6", "purpose": "user", "group": "t5"},
+        ]});
+        assert_eq!(partner(&list, "t1").as_deref(), Some("t4"));
+        assert_eq!(partner(&list, "t6"), None, "the other of its group closed");
+        let shown = tabs(&list, None).b.unwrap();
+        let t6 = shown["tabs"]
+            .as_array()
+            .and_then(|t| t.iter().find(|t| t["term"] == "t6"))
+            .cloned()
+            .unwrap();
+        assert_eq!(t6.get("group"), None, "a tab of its own again: {shown}");
+        assert_eq!(partner(&list, "t4").as_deref(), Some("t1"));
+        assert_eq!(partner(&list, "t2"), None, "alone");
+        assert_eq!(partner(&list, "t9"), None, "not the hub's");
+        let l = layout(&["t1", "t4"]);
+        assert_eq!(
+            (l.t.as_str(), l.b),
+            ("term.layout", Some(json!({"terms": ["t1", "t4"]})))
+        );
+        let got = tagged(
+            vec![
+                Envelope::event("term.output", Some(json!({"data": "eA=="}))),
+                Envelope::event("term.reset", Some(json!({}))),
+                Envelope::event("term.state", Some(json!({"state": "running"}))),
+                Envelope::event("term.tabs", Some(json!({"tabs": []}))),
+            ],
+            "t4",
+        );
+        let terms: Vec<Value> = got
+            .iter()
+            .map(|e| e.b.as_ref().unwrap()["term"].clone())
+            .collect();
+        assert_eq!(terms, [json!("t4"), json!("t4"), json!("t4"), Value::Null]);
     }
 
     /// A terminal's lines on their way to a chat: the home folder's full path is said as `~`

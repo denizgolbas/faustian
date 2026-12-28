@@ -52,6 +52,12 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
         }
     });
     say("start", json!({"pid": std::process::id()}));
+    // The command MCP clients outside Faustian run (HUB-31): this build, written at each start.
+    if let Ok(exe) = std::env::current_exe()
+        && let Err(e) = crate::mcp::launcher::write(root.path(), &exe)
+    {
+        say("mcp.launcher", json!({"error": e.to_string()}));
+    }
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

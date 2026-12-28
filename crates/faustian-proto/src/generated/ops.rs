@@ -10,6 +10,87 @@ use super::types::*;
 pub struct WhoamiArgs {
 }
 
+/// `limits.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListArgs {
+    /// Only this limit's row (NOT_FOUND when there is none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// `limits.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListData {
+    pub limits: Vec<LimitsListDataLimits>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitsListDataLimitsClass {
+    #[serde(rename = "neutral")]
+    Neutral,
+    #[serde(rename = "protective")]
+    Protective,
+    #[serde(rename = "security")]
+    Security,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LimitsListDataLimitsClass {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LimitsListDataLimitsClass::Neutral => "neutral",
+            LimitsListDataLimitsClass::Protective => "protective",
+            LimitsListDataLimitsClass::Security => "security",
+            LimitsListDataLimitsClass::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsParts {
+    /// Its name in a row of more than one part (phone.outbox: size, age).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub unit: String,
+    /// Absent: none, or no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<i64>,
+    pub min: i64,
+    /// Absent: no upper bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// A choice's words; its value is the word's index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
+    /// What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimitsList {
+    pub most: u64,
+    pub default: Vec<i64>,
+    pub value: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsListDataLimits {
+    pub key: String,
+    /// plan/18 §2: who may loosen it (N, K, G).
+    pub class: LimitsListDataLimitsClass,
+    pub parts: Vec<LimitsListDataLimitsParts>,
+    /// A value other than the default was set.
+    pub set: bool,
+    /// A row whose value is a list of one to most values of its one part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<LimitsListDataLimitsList>,
+}
+
 /// `hub.status` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HubStatusArgs {
@@ -260,6 +341,10 @@ pub struct McpClientsAddData {
     pub id: String,
     pub name: String,
     pub token: String,
+    /// What the client runs: the command Faustian writes at each start (R/bin/faustian-mcp), or cmd on Windows.
+    pub command: String,
+    /// Its arguments: none, or on Windows /c and the command (R/bin/faustian-mcp.cmd).
+    pub args: Vec<String>,
 }
 
 /// `mcpClients.update` arguments.
@@ -642,6 +727,23 @@ pub struct ChatOptionData {
     pub chat: String,
     /// The chat's options now (as ChatSummary options).
     pub options: Vec<serde_json::Value>,
+}
+
+/// `chat.balanceFree` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The balance card's id.
+    pub item: String,
+}
+
+/// `chat.balanceFree` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatBalanceFreeData {
+    pub chat: String,
+    /// Whether the agent took the free model.
+    pub free: bool,
 }
 
 /// `chat.autoApprove` arguments.
@@ -2065,6 +2167,25 @@ pub struct ProjectCreateArgs {
     /// Keep the files in ~/.faustian/projects instead of the repository (false by default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<bool>,
+}
+
+/// `project.delete` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteArgs {
+    /// The project: its id, folder or title.
+    pub project: String,
+    /// Folders to look in as well (paths), as project.list's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `project.delete` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDeleteData {
+    /// The project's id.
+    pub id: String,
+    /// Its folder, a full path (still there).
+    pub folder: String,
 }
 
 /// `item.edit` arguments.
@@ -3568,6 +3689,9 @@ pub struct TermOpenArgs {
     /// user (default) or signin (an account's sign-in card).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<TermOpenArgsPurpose>,
+    /// Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\), and has its group in term.list. NOT_FOUND when there is no such terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3800,6 +3924,27 @@ pub const OPS: &[OpInfo] = &[
         has_data: false,
     },
     OpInfo {
+        name: "limits.list",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("faustian limit get comes with the limit registry's CLI (0zx3k0)"),
+        description: "The limit registry (plan/18): every limit with its class, default, range, unit and the value that applies now; or the one named. For the app and the CLI; agents read limits with MCP get_limits (g19yb1).",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: false, cli: false, description: "Only this limit's row (NOT_FOUND when there is none)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
         name: "hub.status",
         area: "hub",
         grant: "read",
@@ -3914,7 +4059,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
             ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -4244,6 +4389,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "option", kind: "string", required: true, cli: false, description: "The option's id (chats.list gives them)." },
             ArgInfo { name: "value", kind: "string", required: true, cli: false, description: "The choice's value." },
             ArgInfo { name: "confirmed", kind: "string", required: false, cli: false, description: "For an automatic mode: typed or yes." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.balanceFree",
+        area: "chats",
+        grant: "control",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's balance card only"),
+        description: "Continue on a free model, on a balance card (an item of kind balance: a turn failed for want of balance or credit, in the agent's own words). Sets the card's free model (one the agent itself lists among its models) on the chat's running agent; when the agent takes it, the card's state is free, a notice balance_free_on names the model and the message the turn failed on (the card's retry) is sent again. When it does not, the card asks again and a notice balance_free_refused says so. A card with no free model: REFUSED; one answered already: CONFLICT; no such card: NOT_FOUND; a chat whose agent is not running: FAILED. Another account is chat.handover, which answers the card (state other).",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The balance card's id." },
         ],
         has_data: true,
     },
@@ -5309,6 +5476,28 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "personal", kind: "boolean", required: false, cli: false, description: "Keep the files in ~/.faustian/projects instead of the repository (false by default)." },
         ],
         has_data: false,
+    },
+    OpInfo {
+        name: "project.delete",
+        area: "projects",
+        grant: "projects",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the user's only, from the app (the Delete of the notice that an agent made a project)"),
+        description: "Deletes a project's own files, as Faustian 2 does after the user said yes: its .faustian/project in the repository (and the .faustian around it when nothing else is left in it), or a personal project's folder in the home, then its runtime folder in the home. The folder's other files, its worktrees and branches stay; no link is followed. The app's only: any other connection is refused project_delete_ui_only. Refused with detail {code, args}: project_missing {project} (no such project), project_delete_outside {project} (its files are not where Faustian keeps a project's; nothing is deleted).",
+        args: &[
+            ArgInfo { name: "project", kind: "string", required: true, cli: false, description: "The project: its id, folder or title." },
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look in as well (paths), as project.list's." },
+        ],
+        has_data: true,
     },
     OpInfo {
         name: "item.edit",
@@ -7621,6 +7810,7 @@ pub const OPS: &[OpInfo] = &[
             ArgInfo { name: "rows", kind: "integer", required: true, cli: false, description: "" },
             ArgInfo { name: "title", kind: "string", required: false, cli: false, description: "Shown on its tab; the program's name by default." },
             ArgInfo { name: "purpose", kind: "string", required: false, cli: false, description: "user (default) or signin (an account's sign-in card)." },
+            ArgInfo { name: "beside", kind: "string", required: false, cli: false, description: "Another terminal (its id): the new one shares its tab, side by side (the drawer's split, ⌘\\), and has its group in term.list. NOT_FOUND when there is no such terminal." },
         ],
         has_data: true,
     },
