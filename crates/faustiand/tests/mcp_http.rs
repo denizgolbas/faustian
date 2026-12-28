@@ -1,0 +1,370 @@
+//! HUB-31: a team chat's agent that takes MCP servers over HTTP (`mcpCapabilities.http`) is
+//! given the hub's one endpoint in its own `session/new` (and in the `session/load` that takes
+//! its chat up again), its token in its own `Authorization` header; any other agent keeps its own `faustiand mcp` over stdio, as before. The token is
+//! nowhere else: not in the hub's log, its events, a chat's page (items, tool cards, meta),
+//! what another chat reads of it, an error, or a file of the data root. The endpoint started
+//! again keeps its port, so the agents keep reaching it; when it cannot, the chats whose agents
+//! had the old address say so.
+
+use faustian_hub_client::{HubClient, HubOpts, HubProgram};
+use faustian_hub_life::Root;
+use faustian_hub_life::liveness::pid_alive;
+use faustian_link::{EventStream, Subscription};
+use serde_json::{Map, Value, json};
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+fn scratch() -> tempfile::TempDir {
+    // A short path: a Unix socket path has a length limit.
+    #[cfg(unix)]
+    return tempfile::Builder::new()
+        .prefix("fh")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(not(unix))]
+    return tempfile::tempdir().unwrap();
+}
+
+fn opts(root: &Root) -> HubOpts {
+    let mut o = HubOpts::new(root.clone(), "faustian-cli").may_start(true);
+    o.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
+    );
+    o
+}
+
+async fn stop(c: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+    c.close().await;
+    drop(c);
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
+}
+
+async fn page(c: &HubClient, chat: &str) -> Value {
+    c.call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap()
+}
+
+fn items(p: &Value) -> Vec<Value> {
+    p["items"].as_array().cloned().unwrap_or_default()
+}
+
+/// Reads the chat's page until `want` holds for it; that page.
+async fn page_until(c: &HubClient, chat: &str, want: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            last = page(c, chat).await;
+            if want(&last) {
+                return last.clone();
+            }
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time: {last}"))
+}
+
+/// Sends `text` and waits for the agent's answer to it (its echo), once the chat is idle.
+async fn said(c: &HubClient, chat: &str, text: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+        .await
+        .unwrap();
+    let start = format!("echo: {text}");
+    let is =
+        |i: &Value| i["kind"] == "agent" && i["text"].as_str().unwrap_or("").starts_with(&start);
+    let p = page_until(c, chat, |p| {
+        p["meta"]["state"] == "idle" && items(p).iter().any(is)
+    })
+    .await;
+    items(&p).iter().rev().find(|i| is(i)).unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Starts a team chat in `folder` and waits for its first answer.
+async fn start(c: &HubClient, folder: &Path) -> String {
+    std::fs::create_dir_all(folder).unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hello",
+                "team": true}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    page_until(c, &chat, |p| {
+        p["meta"]["state"] == "idle" && items(p).iter().any(|i| i["kind"] == "agent")
+    })
+    .await;
+    chat
+}
+
+/// The MCP servers the chat's agent was given, as the stand-in wrote them (its `mcp.json`, in
+/// its scratch folder).
+fn given(folder: &Path) -> Vec<Value> {
+    let text = std::fs::read_to_string(folder.join("mcp.json")).unwrap();
+    serde_json::from_str::<Value>(&text)
+        .unwrap()
+        .as_array()
+        .cloned()
+        .unwrap()
+}
+
+/// The endpoint the hub keeps: `run/mcp.json` once it names a live process other than `not`.
+async fn kept(root: &Root, not: Option<u64>) -> (u64, u16) {
+    let file = root.path().join("run").join("mcp.json");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let info = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            if let Some(i) = info {
+                let pid = i["pid"].as_u64().unwrap_or(0);
+                if Some(pid) != not && pid_alive(pid as u32) {
+                    return (pid, u16::try_from(i["port"].as_u64().unwrap()).unwrap());
+                }
+            }
+        }
+    })
+    .await
+    .expect("the hub's endpoint within 20 s")
+}
+
+fn kill(pid: u64) {
+    #[cfg(unix)]
+    let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill")
+        .args(["/F", "/PID", &pid.to_string()])
+        .status();
+}
+
+/// All that came on `stream` so far, as text.
+fn drained(stream: &mut EventStream) -> String {
+    let mut all = String::new();
+    while let Some(item) = stream.try_next() {
+        all.push_str(&format!("{item:?}\n"));
+    }
+    all
+}
+
+/// The text of every file under `dir`.
+fn files(dir: &Path, out: &mut Vec<(String, String)>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            files(&p, out);
+        } else if let Ok(bytes) = std::fs::read(&p) {
+            out.push((
+                p.display().to_string(),
+                String::from_utf8_lossy(&bytes).to_string(),
+            ));
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_that_takes_http_reaches_the_hubs_endpoint_and_its_token_is_nowhere_else() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (_, port) = kept(&root, None).await;
+    let (_, mut events) = c.subscribe(Subscription::events(Map::new())).await.unwrap();
+
+    // One that takes HTTP, one that does not.
+    let web = dir.path().join("w-mcp-http");
+    let plain = dir.path().join("w-plain");
+    let a = start(&c, &web).await;
+    let b = start(&c, &plain).await;
+    let (_, mut follow_a) = c.subscribe_chat(&a).await.unwrap();
+    let (_, mut follow_b) = c.subscribe_chat(&b).await.unwrap();
+
+    // The HTTP one: the hub's endpoint, its token in its own header, nothing to start.
+    let servers = given(&web);
+    assert_eq!(servers.len(), 1, "{servers:?}");
+    let s = &servers[0];
+    let mut keys: Vec<&String> = s.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["headers", "name", "type", "url"], "{s}");
+    assert_eq!(
+        (&s["type"], &s["name"], &s["url"]),
+        (
+            &json!("http"),
+            &json!("faustian"),
+            &json!(format!("http://127.0.0.1:{port}/mcp"))
+        )
+    );
+    let auth = s["headers"][0]["value"].as_str().unwrap();
+    assert_eq!(s["headers"][0]["name"], "Authorization");
+    let token_a = auth.strip_prefix("Bearer ").unwrap().to_string();
+    assert!(token_a.len() >= 32, "{token_a}");
+    // The other: its own `faustiand mcp`, the token in its environment, as before.
+    let servers = given(&plain);
+    assert_eq!(servers.len(), 1, "{servers:?}");
+    let s = &servers[0];
+    assert!(s.get("url").is_none() && s.get("type").is_none(), "{s}");
+    assert_eq!(s["args"], json!(["mcp"]));
+    let token_b = s["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "FAUSTIAN_TEAM_TOKEN")
+        .and_then(|e| e["value"].as_str())
+        .unwrap()
+        .to_string();
+    assert_ne!(token_a, token_b);
+
+    // Both reach the tools, each as itself.
+    for (chat, other) in [(&a, &b), (&b, &a)] {
+        let r = said(&c, chat, "team-call list_chats").await;
+        assert!(r.contains("[team list_chats: "), "{r}");
+        let own = format!("team-call stop {}", json!({"chat": chat}));
+        let r = said(&c, chat, &own).await;
+        assert!(
+            r.contains("[team stop refused: ") && r.contains("team_own_chat"),
+            "{r}"
+        );
+        let read = format!("team-call read_chat {}", json!({"chat": other}));
+        let r = said(&c, chat, &read).await;
+        assert!(r.contains("[team read_chat: "), "{r}");
+    }
+    let r = said(&c, &a, "team-tools").await;
+    assert!(r.contains("send_message"), "{r}");
+
+    // Nowhere else.
+    let mut seen = vec![
+        ("events".to_string(), drained(&mut events)),
+        ("chat a".to_string(), drained(&mut follow_a)),
+        ("chat b".to_string(), drained(&mut follow_b)),
+        ("page a".to_string(), page(&c, &a).await.to_string()),
+        ("page b".to_string(), page(&c, &b).await.to_string()),
+        (
+            "chats.list".to_string(),
+            c.call_raw("chats.list", json!({}))
+                .await
+                .unwrap()
+                .to_string(),
+        ),
+    ];
+    stop(c, &root).await;
+
+    // Taken up again by the next hub (`session/load`): the HTTP one is given the endpoint
+    // there too, with a new token.
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (_, port) = kept(&root, None).await;
+    let (_, mut follow_a) = c.subscribe_chat(&a).await.unwrap();
+    let r = said(&c, &a, "team-call list_chats {}").await;
+    assert!(r.contains("[team list_chats: "), "{r}");
+    assert_eq!(
+        std::fs::read_to_string(web.join("loaded")).unwrap(),
+        "stub-1",
+        "its session taken up"
+    );
+    let servers = given(&web);
+    let s = &servers[0];
+    assert_eq!(
+        (&s["type"], &s["url"]),
+        (
+            &json!("http"),
+            &json!(format!("http://127.0.0.1:{port}/mcp"))
+        )
+    );
+    let token_c = s["headers"][0]["value"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("Bearer ")
+        .unwrap()
+        .to_string();
+    assert_ne!(token_c, token_a, "a new token for the new session");
+    seen.push(("chat a again".to_string(), drained(&mut follow_a)));
+    seen.push(("page a again".to_string(), page(&c, &a).await.to_string()));
+    stop(c, &root).await;
+
+    files(root.path(), &mut seen);
+    assert!(
+        seen.iter().any(|(w, _)| w.ends_with("hub.log")),
+        "the hub's log is searched"
+    );
+    for (what, text) in &seen {
+        for token in [&token_a, &token_b, &token_c] {
+            assert!(!text.contains(token.as_str()), "a token in {what}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_endpoint_started_again_keeps_its_port_else_the_chat_says_its_tools_moved() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let (pid, port) = kept(&root, None).await;
+    let web = dir.path().join("w-mcp-http");
+    let a = start(&c, &web).await;
+    let r = said(&c, &a, "team-call list_chats").await;
+    assert!(r.contains("[team list_chats: "), "{r}");
+
+    // Ended, and started again at the same port: the agent reaches it as it did.
+    kill(pid);
+    let (pid, again) = kept(&root, Some(pid)).await;
+    assert_eq!(again, port, "the same port");
+    let r = said(&c, &a, "team-call list_chats").await;
+    assert!(r.contains("[team list_chats: "), "{r}");
+    let moved = |p: &Value| {
+        items(p)
+            .iter()
+            .any(|i| i["kind"] == "notice" && i["code"] == "team_mcp_moved")
+    };
+    assert!(!moved(&page(&c, &a).await), "nothing moved");
+
+    // Ended while something else holds its port: the next one listens elsewhere, and the
+    // chat says its agent lost the tools.
+    kill(pid);
+    let mut check = tokio::time::interval(Duration::from_millis(20));
+    let held = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            check.tick().await;
+            if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", port)) {
+                return l;
+            }
+        }
+    })
+    .await
+    .expect("the port is free once it ended");
+    let (_, elsewhere) = kept(&root, Some(pid)).await;
+    assert_ne!(elsewhere, port);
+    let p = page_until(&c, &a, moved).await;
+    let notice = items(&p)
+        .into_iter()
+        .find(|i| i["code"] == "team_mcp_moved")
+        .unwrap();
+    assert!(
+        notice["text"].as_str().unwrap().contains("next session"),
+        "{notice}"
+    );
+    // Nothing at the old address: its calls fail until its next session.
+    drop(held);
+    let r = said(&c, &a, "team-call list_chats").await;
+    assert!(r.contains("[team server did not answer]"), "{r}");
+    stop(c, &root).await;
+}
