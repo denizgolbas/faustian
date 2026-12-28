@@ -143,13 +143,10 @@ const KINDS: &[(&str, &[Via])] = &[
     // file.list maddesi yok.
     ("machineAccounts", &[Later("machine.")]),
     ("fileList", &[Later("file.list")]),
-    // Item: m9wvsn.
-    (
-        "machineMark",
-        &[Missing(
-            "a chat started from another computer counts its turns with that computer's name",
-        )],
-    ),
+    // A chat started from another computer counts its turns with that computer's name: only a
+    // caller from another computer marks them, and that comes with the computer links. Item:
+    // 2fv6gv (machine.*).
+    ("machineMark", &[Later("machine.")]),
 ];
 
 /// The message types a phone could post in v2 (`POSTABLE`) and where v3 has each.
