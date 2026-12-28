@@ -15,6 +15,7 @@
 
 pub mod agent;
 pub mod close;
+pub mod commit;
 pub mod create;
 pub mod edit;
 pub mod frontmatter;
@@ -39,7 +40,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 21] = [
+pub const OPS: [&str; 22] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -61,6 +62,7 @@ pub const OPS: [&str; 21] = [
     "plan.versions",
     "plan.saveVersion",
     "plan.dropVersion",
+    "project.commit",
 ];
 
 /// Lines of an item's log `item.get` gives.
@@ -943,6 +945,14 @@ pub fn call_seen(
             .cloned();
         return Err(e);
     }
+    // Committing is the user's, in v2's words (`project_commit_ui_only`).
+    if !ui && commit::OPS.contains(&op) {
+        let mut e = HubError::new(ErrorCode::Refused, "not allowed: only the user commits");
+        e.detail = json!({"code": "project_commit_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
     if !ui
         && (edit::OPS.contains(&op)
             || create::OPS.contains(&op)
@@ -972,6 +982,9 @@ pub fn call_seen(
         }
         r["seq"] = json!(seqs.of(&id));
         return Ok(r);
+    }
+    if commit::OPS.contains(&op) {
+        return commit::call(home, args);
     }
     if remove::OPS.contains(&op) {
         let r = remove::call(home, args)?;
