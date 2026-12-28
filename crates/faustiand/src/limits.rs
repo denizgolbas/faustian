@@ -664,6 +664,48 @@ pub fn shown(key: &str, kept: &[i64]) -> String {
     parts.join(", ")
 }
 
+/// [`shown`]'s value in parts, for a window to say in its own words: one entry per part (or per
+/// value of a list), `{value?, unit, name?, choice?}`. `value` is absent for "no limit"; a
+/// choice's `value` is its index and `choice` its word; `unit` is the registry's own word.
+pub fn shown_parts(key: &str, kept: &[i64]) -> Vec<Value> {
+    let Some(r) = registry::row_of(key) else {
+        return Vec::new();
+    };
+    let part = |p: &registry::Part, v: Option<i64>| {
+        let mut o = json!({"unit": p.unit});
+        if let Some(v) = v {
+            o["value"] = json!(v);
+            if let Some(w) = usize::try_from(v).ok().and_then(|i| p.choices.get(i)) {
+                o["choice"] = json!(w);
+            }
+        }
+        if !p.name.is_empty() {
+            o["name"] = json!(p.name);
+        }
+        o
+    };
+    if r.list_most > 0 {
+        let list = if kept.is_empty() {
+            r.list_default
+        } else {
+            kept
+        };
+        return list.iter().map(|v| part(&r.parts[0], Some(*v))).collect();
+    }
+    r.parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let v = if kept.is_empty() {
+                p.default
+            } else {
+                kept.get(i).copied()
+            };
+            part(p, v)
+        })
+        .collect()
+}
+
 /// The registry's rows as `limits.list` says them, each with its value in `src`: all of them,
 /// or `key`'s alone (`None` when there is no such row). A row's `set` is whether a value other
 /// than the default was set; a part's `value` is what applies now (its default when not set);
@@ -1155,5 +1197,36 @@ mod tests {
         );
         assert_eq!(shown(QUOTA_WARN.key, &[]), "80, 95 percent");
         assert_eq!(shown(QUOTA_WARN.key, &[70]), "70 percent");
+    }
+
+    #[test]
+    fn a_value_in_parts_has_its_number_unit_name_and_choice() {
+        assert_eq!(
+            shown_parts(SLEEP_AFTER.key, &[]),
+            [json!({"value": 15, "unit": "min"})]
+        );
+        assert_eq!(
+            shown_parts("crash.send", &[2]),
+            [json!({"value": 2, "unit": "choice", "choice": "never"})]
+        );
+        assert_eq!(
+            shown_parts(PARALLEL_PER_ACCOUNT.key, &[]),
+            [json!({"unit": "agents"})],
+            "no limit: no value"
+        );
+        assert_eq!(
+            shown_parts("phone.outbox", &[1024, 14]),
+            [
+                json!({"value": 1024, "unit": "KB", "name": "size"}),
+                json!({"value": 14, "unit": "days", "name": "age"})
+            ]
+        );
+        assert_eq!(
+            shown_parts(QUOTA_WARN.key, &[]),
+            [
+                json!({"value": 80, "unit": "percent"}),
+                json!({"value": 95, "unit": "percent"})
+            ]
+        );
     }
 }
