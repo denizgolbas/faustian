@@ -1058,7 +1058,24 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
 
         let t = d.last_seq()?;
         open_drawer(d)?;
-        d.event("chat_slots", t)?;
+        // The page's report once it is laid out for its new height. On macOS 15 a report for
+        // the old height can come first: its WebKit lays a page out again only in a frame (in a
+        // window that is never shown, when the driver runs the page's resize steps, drive.rs
+        // `resized`).
+        let mut at = t;
+        loop {
+            let got = d.call(
+                "wait_for",
+                json!({"cond": {"event": "chat_slots", "after": at}, "timeout_ms": WAIT_MS}),
+            )?;
+            let h = got["event"]["data"]["slots"][0]["h"].as_f64();
+            if h.is_some_and(|h| h < left[3]) {
+                break;
+            }
+            at = got["event"]["seq"]
+                .as_u64()
+                .ok_or("a chat_slots with no seq")?;
+        }
         let (l, r, shorter, term) = (
             place("chat")?,
             place("side")?,

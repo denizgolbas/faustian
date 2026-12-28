@@ -156,6 +156,65 @@ fn the_page_gets_the_whole_chat_once_both_the_page_and_the_chat_are_ready() {
 }
 
 #[test]
+fn the_page_is_told_chat_draft_max_when_it_opens_and_when_a_refusal_names_another() {
+    let mut pane = ChatPane::new(CHAT);
+    let start = pane.start();
+    let read = calls(&start)
+        .into_iter()
+        .find(|c| c.op == "limits.list")
+        .expect("limits.list");
+    assert_eq!(read.args, json!({ "key": "chat.draftMax" }));
+    let row = |most: u64| {
+        json!({ "limits": [{ "key": "chat.draftMax", "class": "neutral", "set": false,
+            "parts": [{ "unit": "characters", "default": 100_000, "min": 10_000,
+                "max": 1_000_000, "value": most }] }] })
+    };
+    // Read before the page is there: it is told once it is ready, and a page made again is
+    // told again.
+    assert!(pane.on_hub(HubIn::Limits(row(100_000))).is_empty());
+    let limits_in = |out: &[Out]| -> Vec<Value> {
+        posts(out)
+            .into_iter()
+            .filter(|e| e.t == "chat.limits")
+            .map(|e| e.b.clone().unwrap())
+            .collect()
+    };
+    assert_eq!(
+        limits_in(&pane.on_page_ready()),
+        vec![json!({ "draftMax": 100_000 })]
+    );
+    assert_eq!(
+        limits_in(&pane.on_page_ready()),
+        vec![json!({ "draftMax": 100_000 })]
+    );
+    // The same again tells nothing; a row with no value (none set, no default) neither.
+    assert!(pane.on_hub(HubIn::Limits(row(100_000))).is_empty());
+    let mut none = row(1);
+    none["limits"][0]["parts"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("value");
+    assert!(pane.on_hub(HubIn::Limits(none)).is_empty());
+    // A message refused as longer than another most (set since): the page says that one from
+    // now on, before the text comes back.
+    let send = Envelope::event(
+        "chat.send",
+        Some(json!({ "text": "x".repeat(10_001), "attachments": [], "mode": "queue" })),
+    );
+    let tag = calls(&pane.on_page(&send))[0].tag;
+    let back = pane.on_hub(HubIn::Refused {
+        op: "chat.send".into(),
+        tag,
+        msg: "too long".into(),
+        detail: json!({"code": "message_too_long",
+            "args": {"length": 10_001, "max": 10_000, "setting": "chat.draftMax"}}),
+    });
+    let said: Vec<&str> = posts(&back).iter().map(|e| e.t.as_str()).collect();
+    assert_eq!(said, ["chat.limits", "chat.draft"]);
+    assert_eq!(limits_in(&back), vec![json!({ "draftMax": 10_000 })]);
+}
+
+#[test]
 fn a_long_chat_goes_in_chunks_and_the_full_one_comes_last() {
     let items: Vec<Value> = (0..600).map(|n| item(n, "user", "x")).collect();
     let mut pane = ChatPane::new(CHAT);
@@ -520,6 +579,11 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         // …and taken out of the layout and put back once (macOS 15's WebKit keeps an element's
         // old style though its own style changed: a running subagent's mark stayed orange).
         "drawAgain(again)",
+        // A message typed past chat.draftMax (the host's chat.limits) is said beside the box
+        // while it is, and taken back at the limit.
+        "chat.limits",
+        "sayLength()",
+        "over(\"\")",
         // The agent's name and mark, from the chat's header (one page for every chat).
         "--agent-name",
         "--agent-av",

@@ -742,6 +742,12 @@ pub struct Projects {
     /// reviewer's) or continued: the page knows its own was answered though the state said in
     /// between was drawn with the answer's.
     pub start_answers: u32,
+    /// The shown project's files are being committed ("Proje değişikliklerini işle":
+    /// `project.commit` sent, not answered).
+    pub committing: bool,
+    /// What the last commit came to: `{project, ok, text}` ([`project_committed`], or why not,
+    /// [`project_commit_refusal`]), until another is asked for.
+    pub commit_note: Option<Value>,
 }
 
 impl Projects {
@@ -782,6 +788,8 @@ impl Projects {
             "createExists": self.create_exists,
             "created": self.created,
             "startAnswers": self.start_answers,
+            "committing": self.committing,
+            "commitNote": self.commit_note,
             "plans": self.plans_data(),
         })
     }
@@ -2071,6 +2079,9 @@ pub enum Ask {
     /// draft under the item to do) or "Taslakları sil", once asked (`planDiscard {item}`:
     /// `plan.discard`, each draft under it with what is under it).
     Plan { item: String, accept: bool },
+    /// The bar's "Proje değişikliklerini işle" (`projectCommit`): the hub's `project.commit` of
+    /// the project shown, only its own files (v2's "Commit Project Changes").
+    ProjectCommit,
     /// The new project's "Klasör seç…" (`projectFolder`): the window's folder picker, its
     /// answer the new project's folder ([`Projects::folder`]), not a new agent's.
     ProjectFolder,
@@ -2418,6 +2429,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("madeOpen") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeOpen),
                 Some("madeClose") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeClose),
                 Some("projectFolder") => Ask::ProjectFolder,
+                Some("projectCommit") => Ask::ProjectCommit,
                 Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
                     Some(item) => Ask::Plan {
                         item,
@@ -3141,6 +3153,64 @@ pub fn project_create_refusal_in(lang: Lang, detail: &Value, text: &str) -> Opti
         }
         .to_string(),
     )
+}
+
+/// What `project.commit` answered, in v2's words: "İşlendi: <the message's first line>", or
+/// "İşlenecek proje değişikliği yok." when nothing changed.
+pub fn project_committed(answer: &Value) -> String {
+    project_committed_in(language(), answer)
+}
+
+/// [`project_committed`] in `lang`.
+pub fn project_committed_in(lang: Lang, answer: &Value) -> String {
+    let head = answer["message"]
+        .as_str()
+        .and_then(|m| m.lines().next())
+        .unwrap_or("");
+    match (answer["committed"] == true, lang) {
+        (true, Lang::Tr) => format!("İşlendi: {head}"),
+        (true, Lang::En) => format!("Committed: {head}"),
+        (false, Lang::Tr) => "İşlenecek proje değişikliği yok.".to_string(),
+        (false, Lang::En) => "There are no project changes to commit.".to_string(),
+    }
+}
+
+/// Why `project.commit` did not commit, in the user's language, by its code: none for one the
+/// pane has no words for (the hub's are said then). A hook's or git's own last line (`said`)
+/// is said after the pane's words.
+pub fn project_commit_refusal(detail: &Value) -> Option<String> {
+    project_commit_refusal_in(language(), detail)
+}
+
+/// [`project_commit_refusal`] in `lang`.
+pub fn project_commit_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let words = match detail["code"].as_str()? {
+        "project_commit_identity" => {
+            "Git kimin işlediğini bilmiyor: adını ve e-postanı ayarla (git config user.name ve user.email), sonra yeniden dene. Hiçbir şey işlenmedi."
+        }
+        "project_commit_refused" => {
+            "Git proje dosyalarını işlemedi: deponun bir kancası (hook) ya da git kendisi durdurdu. Hiçbir şey işlenmedi."
+        }
+        "project_commit_no_repo" => {
+            "Bu projenin klasörü bir git deposunda değil; işlenecek bir şey yok."
+        }
+        "project_commit_personal" => {
+            "Kişisel proje deponun dışında tutulur; işlenecek bir şey yok."
+        }
+        "project_commit_ui_only" | "project_commit_user_only" => {
+            "Proje değişikliklerini yalnız kullanıcı, Faustian uygulamasından işler."
+        }
+        _ => return None,
+    };
+    let said = detail["args"]["said"].as_str().map(str::trim).unwrap_or("");
+    Some(if said.is_empty() {
+        words.to_string()
+    } else {
+        format!("{words} Git: {said}")
+    })
 }
 
 /// The fields of an item the page writes (`itemEdit`'s `fields`), as `item.edit` takes them:
