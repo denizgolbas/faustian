@@ -86,6 +86,11 @@
 //! `available_commands_update`: review and compact, with login and logout among them. One
 //! containing "mcp?" sends one with Claude Code's `mcp` (the composer's ↻ is drawn for it).
 //!
+//! A recorded turn: a prompt containing "play-subagent-start" plays the first part of
+//! `tests/fixtures/streams/subagent-turn.json` (Claude Code's adapter running a subagent, whose
+//! own session also says its settings, commands, words and usage), and leaves the subagent
+//! running; one containing "play-subagent-end" plays the rest.
+//!
 //! Subagents: a prompt containing "run-subagent" runs one, as Claude's adapter reports it when
 //! asked to: the Task tool call (`toolu_task`), the subagent starting (`subagent_update`, session
 //! "sub-1"), the task handed to it (`session_message`), its tool call (`toolu_sub_read`, from its
@@ -129,6 +134,24 @@ fn send(v: &Value) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+/// A turn of Claude Code's adapter that runs a subagent, as it streams it
+/// (`tests/fixtures/streams/subagent-turn.json`).
+const SUBAGENT_TURN: &str = include_str!("../../tests/fixtures/streams/subagent-turn.json");
+
+/// A recorded stream's `part` (its `session/update` params in order), its sessions named:
+/// `$main` the chat's, `$sub` the subagent's.
+fn recorded(stream: &str, part: &str, main: &str, sub: &str) -> Vec<Value> {
+    let all: Value = serde_json::from_str(stream).expect("a recorded stream is JSON");
+    let text = all[part]
+        .to_string()
+        .replace("$main", main)
+        .replace("$sub", sub);
+    match serde_json::from_str(&text) {
+        Ok(Value::Array(list)) => list,
+        _ => Vec::new(),
+    }
 }
 
 /// The stub's settings as ACP `configOptions` (in a folder whose name contains "with-effort",
@@ -605,6 +628,21 @@ fn main() {
                             json!({"sessionUpdate": "tool_call_update", "toolCallId": "toolu_task",
                             "status": "completed"}),
                         );
+                    }
+                }
+                // A recorded turn ([`SUBAGENT_TURN`]): its first part ("play-subagent-start") or
+                // its second ("play-subagent-end").
+                for (part, cue_word) in [
+                    ("start", "play-subagent-start"),
+                    ("end", "play-subagent-end"),
+                ] {
+                    if cue.contains(cue_word) {
+                        let me = sid.as_str().unwrap_or_default();
+                        for params in recorded(SUBAGENT_TURN, part, me, "sub-rec") {
+                            send(
+                                &json!({"jsonrpc": "2.0", "method": "session/update", "params": params}),
+                            );
+                        }
                     }
                 }
                 if cue.contains("make-plan") {
