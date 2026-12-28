@@ -367,6 +367,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                     args.as_object().unwrap(),
                     &counts,
                     &seqs,
+                    faustiand::projects::agent::Allowed::default(),
                 )
             })
             .map_err(|e| e.message),
@@ -3082,12 +3083,28 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
     answers_as_v2(&fixture().join("agent"), 19).await;
 }
 
+/// A hub whose cards wait `seconds` for the user's answer.
+#[cfg(unix)]
+fn asks_for(mut o: HubOpts, seconds: u64) -> HubOpts {
+    o.starter.program = o
+        .starter
+        .program
+        .map(|p| p.env("FAUSTIAN_REACH_ASK_SECONDS", seconds.to_string()));
+    o
+}
+
 /// What the agent of `chat` answers to `text` (sent to it), once its chat is idle again.
 #[cfg(unix)]
 async fn agent_says(c: &HubClient, chat: &str, text: &str) -> String {
     c.call_raw("chat.send", json!({"chat": chat, "text": text}))
         .await
         .unwrap();
+    agent_answers(c, chat, text).await
+}
+
+/// What the agent of `chat` answers to `text`, sent to it already, once its chat is idle again.
+#[cfg(unix)]
+async fn agent_answers(c: &HubClient, chat: &str, text: &str) -> String {
     let echo = format!("echo: {text}");
     let mut check = tokio::time::interval(Duration::from_millis(50));
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -3116,8 +3133,9 @@ async fn agent_says(c: &HubClient, chat: &str, text: &str) -> String {
 /// chat `item.start` bound to its item makes items under it (no owner, made by `agent`, its
 /// name in their logs); a team chat no item's runtime names is refused (`items_not_allowed`)
 /// and writes nothing. A list of changes with one the agent may not make writes none of them
-/// (v2 wrote those before it); a chat's items past 200 are refused (`items_chat_limit`), past
-/// 50 in one call too (`items_call_limit`), with nothing made.
+/// (v2 wrote those before it); a chat's items past 200, and more than 50 in one call, are
+/// refused when the user does not answer the card asking (`items_chat_limit`,
+/// `items_call_limit`, v2's words), with nothing made.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
@@ -3126,7 +3144,7 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
     let repo = in_git(&base);
     let items = repo.join(".faustian/project/items");
     let root = Root::from_flag(base.join("data"));
-    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+    let c = HubClient::connect(ui(asks_for(opts(&root, &base.join("home")), 1)))
         .await
         .unwrap();
     let started = c
@@ -3274,6 +3292,234 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
     );
     assert_eq!(made_after, made_then, "nothing made past the limits");
     assert_eq!(mine_last, mine.0, "nothing changed past the limits");
+}
+
+/// The open `more_items` card in `chat`, once it is there, and the chat's state then.
+#[cfg(unix)]
+async fn more_card(c: &HubClient, chat: &str) -> (Value, Value) {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            let p = c
+                .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+                .await
+                .unwrap();
+            let card = p["items"].as_array().unwrap().iter().rev().find(|i| {
+                i["kind"] == "permission" && i["code"] == "more_items" && i["state"] == "open"
+            });
+            if let Some(card) = card {
+                return (card.clone(), p["meta"]["state"].clone());
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no more_items card in {chat}"))
+}
+
+/// Past v2's limits an agent's call waits for the user (v2's `askMore`, the window's
+/// `moreItems`): a card in its own chat, `more_items {what, count, most, fromName}` with v2's
+/// words and two answers, the chat's state `permission` meanwhile. Allowed, the call goes
+/// through (51 items in one call; past 200 in the chat, whose count then starts again); denied,
+/// or not answered in time, it is refused with the limit's code and v2's words and makes
+/// nothing; its chat closed, the card goes (`cancelled`). Only the app answers a card
+/// (`more_items_answer_ui_only`).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_past_the_items_limits_waits_for_the_users_answer() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let items = repo.join(".faustian/project/items");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(asks_for(opts(&root, &base.join("home")), 5)))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let nickname = started["nickname"].as_str().unwrap().to_string();
+    let count = || {
+        std::fs::read_dir(&items)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "md")
+            })
+            .count()
+    };
+    let at_first = count();
+    let batch = |n: &str, k: usize| {
+        format!(
+            "team-call create_items {}",
+            json!({"items": (0..k).map(|i| json!({"title": format!("{n} {i}")})).collect::<Vec<_>>()})
+        )
+    };
+    let send = |text: String| {
+        let c = &c;
+        let chat = chat.clone();
+        async move {
+            c.call_raw("chat.send", json!({"chat": chat, "text": text}))
+                .await
+                .unwrap();
+        }
+    };
+    let answer =
+        |card: &Value, option: &str| json!({"chat": chat, "item": card["id"], "option": option});
+
+    // 51 in one call: asked; the CLI may not answer; the user allows it.
+    let big = batch("Big", 51);
+    send(big.clone()).await;
+    let (card, state) = more_card(&c, &chat).await;
+    let mut o = opts(&root, &base.join("home"));
+    o.link.role = Role::Cli;
+    let cli = HubClient::connect(o).await.unwrap();
+    let not_app = cli
+        .call_raw("permission.answer", answer(&card, "allow"))
+        .await;
+    cli.close().await;
+    c.call_raw("permission.answer", answer(&card, "allow"))
+        .await
+        .unwrap();
+    let allowed = agent_answers(&c, &chat, &big).await;
+    let after_allowed = count();
+
+    // Again: denied.
+    let again = batch("Again", 51);
+    send(again.clone()).await;
+    let (denied_card, _) = more_card(&c, &chat).await;
+    c.call_raw("permission.answer", answer(&denied_card, "reject"))
+        .await
+        .unwrap();
+    let denied = agent_answers(&c, &chat, &again).await;
+    let after_denied = count();
+
+    // 51 made: two fifties more is 151; the third would make 201 in the chat: asked, allowed.
+    for n in ["One", "Two"] {
+        let said = agent_says(&c, &chat, &batch(n, 50)).await;
+        assert!(said.contains("[team create_items: "), "{n}: {said}");
+    }
+    let third = batch("Three", 50);
+    send(third.clone()).await;
+    let (chat_card, _) = more_card(&c, &chat).await;
+    c.call_raw("permission.answer", answer(&chat_card, "allow"))
+        .await
+        .unwrap();
+    let past_chat = agent_answers(&c, &chat, &third).await;
+    // Its count started again with those fifty: 150 more go without asking.
+    for n in ["Four", "Five", "Six"] {
+        let said = agent_says(&c, &chat, &batch(n, 50)).await;
+        assert!(said.contains("[team create_items: "), "{n}: {said}");
+    }
+
+    // No answer within its time: refused.
+    let late = batch("Late", 51);
+    send(late.clone()).await;
+    let (late_card, _) = more_card(&c, &chat).await;
+    let unanswered = agent_answers(&c, &chat, &late).await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let late_now = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == late_card["id"])
+        .cloned()
+        .unwrap();
+    let made = count();
+    // Its chat closed while it asks: the card goes, nothing is made.
+    send(batch("Closing", 51)).await;
+    let (closing_card, _) = more_card(&c, &chat).await;
+    c.call_raw("chat.close", json!({"chat": chat, "stop": true}))
+        .await
+        .unwrap();
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    let closing_now = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == closing_card["id"])
+        .cloned()
+        .unwrap();
+    let made_closed = count();
+    stop(c, &root).await;
+
+    assert_eq!(closing_now["state"], json!("cancelled"), "{closing_now}");
+    assert_eq!(made_closed, made, "closed: nothing made");
+    assert_eq!(
+        card["args"],
+        json!({"what": "call", "count": 51, "most": 50, "fromName": nickname}),
+        "{card}"
+    );
+    assert_eq!(
+        card["title"],
+        json!(format!(
+            "{nickname} wants to change 51 work items in one go. Allow?"
+        ))
+    );
+    assert_eq!(
+        card["options"],
+        json!([{"id": "allow", "name": "Allow", "kind": "allow_once"},
+            {"id": "reject", "name": "Deny", "kind": "reject_once"}])
+    );
+    assert_eq!(state, json!("permission"), "the chat waits for the user");
+    match not_app {
+        Err(LinkError::Hub { detail, .. }) => assert_eq!(
+            detail.and_then(|d| d.get("code").cloned()),
+            Some(json!("more_items_answer_ui_only"))
+        ),
+        other => panic!("the CLI answered: {other:?}"),
+    }
+    assert!(allowed.contains("[team create_items: "), "{allowed}");
+    assert_eq!(after_allowed, at_first + 51);
+    assert!(
+        denied.contains(
+            "[team create_items refused: items_call_limit: more than 50 items in one call, and \
+             the user did not allow it]"
+        ),
+        "{denied}"
+    );
+    assert_eq!(after_denied, after_allowed, "denied: nothing made");
+    assert_eq!(
+        chat_card["args"],
+        json!({"what": "chat", "count": 201, "most": 200, "fromName": nickname}),
+        "{chat_card}"
+    );
+    assert_eq!(
+        chat_card["title"],
+        json!(format!(
+            "{nickname} is about to reach 201 work items created in this chat. Let it create more?"
+        ))
+    );
+    assert!(past_chat.contains("[team create_items: "), "{past_chat}");
+    assert!(
+        unanswered.contains("[team create_items refused: items_call_limit: "),
+        "{unanswered}"
+    );
+    assert_eq!(
+        (
+            &late_now["state"],
+            &late_now["decision"],
+            &late_now["decidedBy"]
+        ),
+        (&json!("expired"), &json!("reject_once"), &json!("timeout")),
+        "{late_now}"
+    );
+    assert_eq!(
+        made,
+        at_first + 51 + 100 + 50 + 150,
+        "nothing made unanswered"
+    );
 }
 
 /// The app makes a project in a folder as v2 makes one: the same refusals and words, the same

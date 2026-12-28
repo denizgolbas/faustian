@@ -4765,8 +4765,8 @@ impl Hub {
     }
 
     /// `permission.answer`: the user's choice for an open permission question.
-    /// A card asking whether an agent may reach the chat ([`team_ops::ask`]) is answered there:
-    /// by the app's own connection only.
+    /// A card asking whether an agent may reach the chat ([`team_ops::ask`]), or make more work
+    /// items ([`team_ops::more`]), is answered there: by the app's own connection only.
     fn answer_permission(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
         let s = |k: &str| {
             args.get(k)
@@ -4777,6 +4777,9 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::chat_of(&mut chats, name)?;
         if !e.session.perms.contains_key(item) {
+            if self.is_more_card(item) {
+                return self.answer_more(conn, e, item, option);
+            }
             return self.answer_reach(conn, e, item, option);
         }
         let &(_, n) = e.session.perms.get(item).ok_or_else(|| {

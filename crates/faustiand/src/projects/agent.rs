@@ -10,8 +10,9 @@
 //! - what it may do is [`model::may`]'s, against that item and role; refused in v2's words
 //!   (`not allowed: ...`, `items_not_allowed {action, item}`);
 //! - more than [`MAX_PER_CALL`] items in one call, or more than [`MAX_PER_CHAT`] made in one chat,
-//!   is refused at once in v2's words (`items_call_limit {count, most}`, `items_chat_limit
-//!   {count, most}`), where v2 asked the user first;
+//!   is refused in v2's words (`items_call_limit {count, most}`, `items_chat_limit {count,
+//!   most}`) unless the user allowed this call past it ([`Allowed`]: the hub asks the user on a
+//!   card, `more_items`, as v2 asked; past the chat's, its count starts again, as v2's did);
 //! - a refusal writes nothing: a list of changes is checked whole before any is written, and v2's
 //!   `refused` log line is not written either.
 
@@ -42,6 +43,11 @@ impl Counts {
     fn of(&self, chat: &str) -> usize {
         let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         m.get(chat).copied().unwrap_or(0)
+    }
+
+    fn reset(&self, chat: &str) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.remove(chat);
     }
 
     fn add(&self, chat: &str, n: usize) {
@@ -152,12 +158,22 @@ pub fn who(all: &Projects, me: &str) -> Who {
     }
 }
 
-/// v2's `askedMore` with nobody to ask: too many items in this call, or made in this chat.
+/// The limits the user let this call past (v2's `askMore` answered Allow).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Allowed {
+    /// More than [`MAX_PER_CALL`] in this call.
+    pub call: bool,
+    /// More than [`MAX_PER_CHAT`] in this chat: its count starts again with this call.
+    pub chat: bool,
+}
+
+/// v2's `askedMore`: too many items in this call, or made in this chat, unless `allowed`.
 fn limits(
     op: &str,
     args: &Map<String, Value>,
     me: &str,
     counts: &Counts,
+    allowed: Allowed,
 ) -> Result<usize, HubError> {
     let count = if op == "items.create" {
         create::count_batch(args.get("items"))?
@@ -173,7 +189,7 @@ fn limits(
             .cloned();
         e
     };
-    if count > MAX_PER_CALL {
+    if count > MAX_PER_CALL && !allowed.call {
         return Err(refused(
             "items_call_limit",
             count,
@@ -182,6 +198,10 @@ fn limits(
         ));
     }
     if op == "items.create" && counts.of(me) + count > MAX_PER_CHAT {
+        if allowed.chat {
+            counts.reset(me);
+            return Ok(count);
+        }
         return Err(refused(
             "items_chat_limit",
             counts.of(me) + count,
@@ -193,7 +213,8 @@ fn limits(
 }
 
 /// `items.create` or `items.update` from the agent of chat `me` (its chat's key), on the
-/// projects of the home and `folders` (the hub's, never the agent's).
+/// projects of the home and `folders` (the hub's, never the agent's), past the limits `allowed`.
+#[allow(clippy::too_many_arguments)]
 pub fn call(
     home: Option<&Path>,
     folders: &[String],
@@ -202,6 +223,7 @@ pub fn call(
     args: &Map<String, Value>,
     counts: &Counts,
     seqs: &Seqs,
+    allowed: Allowed,
 ) -> Result<Value, HubError> {
     if !OPS.contains(&op) {
         return Err(HubError::new(
@@ -223,7 +245,7 @@ pub fn call(
         Some(own) if named.is_none() => own,
         _ => all.project_of(named)?,
     };
-    let count = limits(op, args, me, counts)?;
+    let count = limits(op, args, me, counts, allowed)?;
     let r = if op == "items.create" {
         let r = create::create(p, args, Some(&who))?;
         counts.add(me, count);

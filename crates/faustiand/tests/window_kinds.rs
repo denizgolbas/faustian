@@ -30,10 +30,9 @@ enum Via {
     /// A step inside the hub: no client asks for it.
     Inside(&'static str),
     /// An op of the table (or every op with this prefix, ending in `.`) the hub does not serve
-    /// yet.
+    /// yet. (A kind with no op in the table at all is no longer left: `moreItems`, the last,
+    /// is the `more_items` card.)
     Later(&'static str),
-    /// No op in the table yet: what it was.
-    Missing(&'static str),
 }
 use Via::*;
 
@@ -128,12 +127,15 @@ const KINDS: &[(&str, &[Via])] = &[
     // The user's terminal brings a chat to the front. Item: maddesi yok.
     ("reveal", &[Later("chat.reveal")]),
     ("close", &[Op("chat.close")]),
-    // Item: dvvkc0.
+    // Asking the user before an agent makes more work items than usual: the `more_items` card
+    // in its chat, answered as a permission question. Item: dvvkc0.
     (
         "moreItems",
-        &[Missing(
-            "asking the user before an agent makes more work items than usual",
-        )],
+        &[
+            Tool("create_items"),
+            Tool("update_items"),
+            Op("permission.answer"),
+        ],
     ),
     // The user's terminal: automatic approval and a chat's setting.
     ("control", &[Op("chat.autoApprove"), Op("chat.option")]),
@@ -281,7 +283,7 @@ async fn every_kind_a_v2_window_answered_is_a_hub_op_a_tool_or_inside_the_hub() 
                         }
                     }
                 }
-                Inside(what) | Missing(what) => assert!(!what.is_empty(), "{kind}"),
+                Inside(what) => assert!(!what.is_empty(), "{kind}"),
             }
         }
     }

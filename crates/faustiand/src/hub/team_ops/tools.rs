@@ -44,20 +44,6 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The codes an agent's `create_items` or `update_items` is refused with as they are
-/// ([`Hub::team_items`]); any other refusal is `items_refused`, in its own words.
-const ITEM_CODES: [&str; 9] = [
-    "items_not_allowed",
-    "items_call_limit",
-    "items_chat_limit",
-    "items_not_a_list",
-    "items_too_deep",
-    "item_not_an_object",
-    "item_title_needed",
-    "item_no_parent",
-    "folders_ui_only",
-];
-
 /// What an agent sees of an account (`list_accounts`), as v2 gave it: its name and card, its
 /// plan and models, and its usage limits (percent used, when they reset). Never its folder
 /// (the sign-in command names it), the words its sign-in says (an email, say) or what this
@@ -385,49 +371,6 @@ impl Hub {
                 Some("project_exists") => "project_exists",
                 _ => "project_create_refused",
             };
-            let args = detail.get("args").cloned().unwrap_or_else(|| json!({}));
-            Notice::new(code, args, e.message)
-        })
-    }
-
-    /// `team.createItems {project?, parent?, items, draft?}` (`create_items`) and
-    /// `team.updateItems {project?, items}` (`update_items`): v2's `items.create` and
-    /// `items.update` from the calling chat's agent ([`crate::projects::agent`]), as the item its
-    /// chat works on and its role let it: a chat no item's runtime names changes none. The
-    /// projects looked in are the app's and the chat's item's. A refusal keeps its code (v2's
-    /// words: `items_not_allowed {action, item}`, `items_call_limit {count, most}`,
-    /// `items_chat_limit {count, most}`, and the app's own, `item_title_needed` say), and
-    /// `items_refused` for one with none; nothing is written on a refusal.
-    pub(in crate::hub) fn team_items(
-        &self,
-        me: &str,
-        op: &str,
-        args: &Map<String, Value>,
-    ) -> Result<Answer, Notice> {
-        let mut folders = self.projects_watch.lock().unwrap().folders.clone();
-        let bound = self.item_chats.lock().unwrap().get(me).cloned();
-        if let Some(b) = bound {
-            folders.push(b.folder().to_string_lossy().into_owned());
-        }
-        let home = crate::places::home();
-        let r = tokio::task::block_in_place(|| {
-            crate::projects::agent::call(
-                home.as_deref(),
-                &folders,
-                me,
-                op,
-                args,
-                &self.item_counts,
-                &self.projects_seq,
-            )
-        });
-        r.map(Answer::Now).map_err(|e| {
-            let detail = e.detail.unwrap_or_default();
-            let said = detail.get("code").and_then(Value::as_str);
-            let code = ITEM_CODES
-                .into_iter()
-                .find(|c| Some(*c) == said)
-                .unwrap_or("items_refused");
             let args = detail.get("args").cloned().unwrap_or_else(|| json!({}));
             Notice::new(code, args, e.message)
         })
