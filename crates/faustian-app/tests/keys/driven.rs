@@ -25,7 +25,22 @@ pub struct Driven<'a> {
 }
 
 impl Driven<'_> {
+    /// A driver call; one to a chat's page (named, or the one in front) or a pane's once the
+    /// window draws it ([`Driven::shown`]).
     pub fn call(&self, m: &str, p: Value) -> Result<Value, String> {
+        let page = matches!(
+            m,
+            "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
+        );
+        let name = p["island"].as_str().unwrap_or("chat");
+        if page && (name == "chat" || name.starts_with("side")) {
+            self.shown(name)?;
+        }
+        self.raw(m, p)
+    }
+
+    /// A driver call as it is.
+    pub fn raw(&self, m: &str, p: Value) -> Result<Value, String> {
         let island = p["island"].clone();
         self.c.call(m, p, CALL).map_err(|f| {
             // A click or typing that waited for its element to come into view and timed out:
@@ -62,6 +77,18 @@ impl Driven<'_> {
     /// Runs a function body in the chat page.
     pub fn chat(&self, js: &str) -> Result<Value, String> {
         self.call("island.eval", json!({"island": "chat", "js": js}))
+    }
+
+    /// Once `island` is drawn: the driver answers a call to one that is not at once ("hidden"),
+    /// and the window draws it a moment later (a chat shown again after another place of the
+    /// rail, or just started). An error when it stays hidden.
+    pub fn shown(&self, island: &str) -> Result<(), String> {
+        for _ in 0..2000 {
+            if self.raw("island.hidden", json!({"island": island}))? != true {
+                return Ok(());
+            }
+        }
+        Err(format!("the {island} island stays hidden"))
     }
 
     /// Waits for an element of `island`'s page.

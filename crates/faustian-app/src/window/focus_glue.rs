@@ -266,6 +266,31 @@ impl AppWindow {
         }
     }
 
+    /// Whether the island a driver call names is there but not drawn: the chat while the
+    /// shell's page has no room for it (another place of the rail is shown), a pane beside it
+    /// that the layout leaves out (the stack's and focus's others). A test's call to it is
+    /// answered at once (`drive.rs`); the app's own messages to it go as they always do.
+    #[cfg_attr(not(feature = "automation"), allow(dead_code))]
+    pub(crate) fn island_hidden(&self, name: Option<&str>) -> bool {
+        let side = |n: Option<usize>| n.is_some_and(|n| self.side_place(n).is_none());
+        match name {
+            Some("side") => self.island_named(name).is_some() && side(Some(0)),
+            Some(n) if n.starts_with("side:") => {
+                self.island_named(name).is_some()
+                    && side(
+                        n["side:".len()..]
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|n| n.checked_sub(1)),
+                    )
+            }
+            Some(focus::CHAT) | None => {
+                self.focus_island(focus::CHAT).is_some() && matches!(self.slot, Some(None))
+            }
+            _ => false,
+        }
+    }
+
     /// Once per timer tick, after the islands' messages were taken: the first focus, the top
     /// bar's stops, what the handover decided, and a click's focus change.
     pub(super) fn focus_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {

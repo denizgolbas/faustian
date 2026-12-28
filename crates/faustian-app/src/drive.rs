@@ -17,7 +17,11 @@
 //! 250 ms (`LOOK_AGAIN`): on macOS and Windows runners a hidden or unfocused page's observer was seen
 //! not to wake for a change a test's script made), `island.snapshot` (the web view's picture of an island,
 //! as PNG), `close` (the window, as its close button), `quit`. The island calls take
-//! `island: "shell" | "chat"`; without it they go to the chat once one is open.
+//! `island: "shell" | "chat"`; without it they go to the chat once one is open. On every system
+//! one to an island that is there but not drawn (the chat behind another place of the rail, a
+//! pane the layout leaves out) is answered at once with the error `hidden`, and
+//! `island.hidden` says whether one is: a hidden web view may never answer (WebView2's). The
+//! app's own messages to such an island go as they always do.
 
 #[cfg(feature = "automation")]
 pub use on::*;
@@ -421,7 +425,36 @@ mod on {
         let timeout = p["timeout_ms"]
             .as_u64()
             .map_or(DEFAULT_TIMEOUT, Duration::from_millis);
+        // A call to an island that is there but not drawn (`AppWindow::island_hidden`) is
+        // answered at once, the same on every system: a hidden web view may never answer one
+        // (WebView2's hidden page, its `CapturePreview`). A test shows the island first.
+        if matches!(
+            m.as_str(),
+            "island.query"
+                | "island.click"
+                | "island.type"
+                | "island.eval"
+                | "island.wait_for"
+                | "island.snapshot"
+        ) {
+            let name = p["island"]
+                .as_str()
+                .or((m == "island.snapshot").then_some("shell"));
+            if matches!(this.update(cx, |w, _| w.island_hidden(name)), Ok(true)) {
+                let msg = format!("{m}: the {} island is not drawn", name.unwrap_or("chat"));
+                with(|d| d.send(Response::err(re, "hidden", msg)));
+                return;
+            }
+        }
         let _ = match m.as_str() {
+            // Whether the island `{island}` is there but not drawn, at once: a test waits for
+            // one to be drawn before it calls its page.
+            "island.hidden" => {
+                let hidden = this
+                    .update(cx, |w, _| w.island_hidden(p["island"].as_str()))
+                    .unwrap_or(false);
+                with(|d| d.send(Response::ok(re, json!(hidden))))
+            }
             "query" => with(|d| {
                 let nodes = d.core.query(&p);
                 d.send(Response::ok(re, json!(nodes)));
@@ -530,16 +563,6 @@ mod on {
                     let Some(island) = w.island_named(Some(&name)) else {
                         return false;
                     };
-                    // A pane beside that is not drawn (the stack's and focus's others) has no
-                    // picture: its web view is hidden, and WebView2 never answers a hidden one's
-                    // `CapturePreview` (the Windows runner's call waited out its time). The
-                    // answer says it is not drawn, with no file.
-                    if name.starts_with("side") && place.is_none() {
-                        let answer = json!({"ok": {"path": null, "w": 0, "h": 0, "place": null}});
-                        answers.lock().unwrap().push((re, answer.to_string()));
-                        faustian_app::wake::wake();
-                        return true;
-                    }
                     island.snapshot(move |png| {
                         let answer = png
                             .and_then(|png| {

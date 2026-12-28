@@ -137,7 +137,24 @@ impl Run {
         }
     }
 
+    /// A driver call; one to a chat's page (named, or the one in front) or a pane's once the
+    /// window draws it ([`shown`]): the driver answers a call to one not drawn at once
+    /// ("hidden"), and the window draws a chat just started, or shown again after another
+    /// place of the rail, a moment later. [`Run::raw`] asks at once.
     fn call(&self, m: &str, p: Value) -> Result<Value, String> {
+        let page = matches!(
+            m,
+            "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
+        );
+        let island = p["island"].as_str().unwrap_or("chat");
+        if page && (island == "chat" || island.starts_with("side")) {
+            shown(self, island)?;
+        }
+        self.raw(m, p)
+    }
+
+    /// A driver call as it is.
+    fn raw(&self, m: &str, p: Value) -> Result<Value, String> {
         self.c
             .call(m, p, CALL)
             .map_err(|Fail { code, msg }| format!("{m}: {code}: {msg}"))
@@ -309,6 +326,18 @@ fn send(r: &Run, text: &str) -> Result<(), String> {
     assert_eq!(typed["value"], text);
     r.call("island.click", json!({"selector": "#go"}))?;
     Ok(())
+}
+
+/// Once the island `island` is drawn: the driver answers a call to one that is not at once
+/// ("hidden"), and the window draws it a moment later (a chat just started, with the shell's
+/// next layout; a pane put in its place). An error when it stays hidden.
+fn shown(r: &Run, island: &str) -> Result<(), String> {
+    for _ in 0..2000 {
+        if r.raw("island.hidden", json!({"island": island}))? != true {
+            return Ok(());
+        }
+    }
+    Err(format!("the {island} island stays hidden"))
 }
 
 /// Clicks the rail's place `route` ("chat", "review", "projects", "history") once the shell has
@@ -7129,6 +7158,8 @@ fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
 /// freezes, its web view goes, and the island made again has the draft back in the composer
 /// and the chat drawn again (from the same pane, which kept following the chat). A page too
 /// busy to answer in time (a loaded machine) still has it back: what it saved as it was typed.
+/// A page hidden behind another place answers the freeze too: the driver says a hidden island
+/// is hidden to a test's call at once, and holds back nothing the app sends it.
 #[test]
 fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
     let s = Scratch::new();
@@ -7183,6 +7214,51 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         assert_eq!(
             input[0]["value"],
             typed.as_str(),
+            "the draft is back: {input}"
+        );
+
+        // Hidden behind another place of the rail: the driver's calls to it are answered at
+        // once ("hidden"), the app's own message is not held back. Told it freezes, the page
+        // answers with its draft (`answered`), and has it back when shown again.
+        let hidden = format!("{draft}, gizliyken");
+        let got = r.call("island.type", json!({"selector": "#input", "text": hidden}))?;
+        assert_eq!(got["value"], hidden.as_str());
+        go_to(&r, "projects")?;
+        let mut call = Err(String::new());
+        for _ in 0..2000 {
+            let t = std::time::Instant::now();
+            call = r
+                .raw(
+                    "island.eval",
+                    json!({"island": "chat", "js": "return true;", "timeout_ms": 20000}),
+                )
+                .map(|_| t.elapsed());
+            if call.is_err() {
+                assert!(t.elapsed().as_millis() < 2000, "answered at once: {call:?}");
+                break;
+            }
+        }
+        assert!(
+            call.as_ref().is_err_and(|e| e.contains(": hidden: ")),
+            "the chat is hidden behind the projects: {call:?}"
+        );
+        let after = r.seq()?;
+        r.call("chat.freeze", json!({}))?;
+        let frozen = r.event("chat_frozen", after)?;
+        assert_eq!(
+            (&frozen["saved"], &frozen["answered"]),
+            (&json!(true), &json!(true)),
+            "the hidden page answered the freeze: {frozen}"
+        );
+        go_to(&r, "chat")?;
+        let after = r.seq()?;
+        r.call("chat.thaw", json!({}))?;
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(
+            input[0]["value"],
+            hidden.as_str(),
             "the draft is back: {input}"
         );
         Ok(())
@@ -10638,10 +10714,14 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                     .path()
                     .join(format!("{}.png", island.replace(':', ""))),
             };
-            let got = r.call(
+            // A pane not drawn: the driver says it is hidden (no picture, no place).
+            let got = match r.call(
                 "island.snapshot",
                 json!({"island": island, "path": path, "timeout_ms": 20000}),
-            )?;
+            ) {
+                Err(e) if e.contains(": hidden: ") => return Ok(None),
+                got => got?,
+            };
             Ok(got["place"].as_array().and_then(|p| {
                 let p: Vec<f64> = p.iter().filter_map(Value::as_f64).collect();
                 (p.len() == 4).then(|| [p[0], p[1], p[2], p[3]])
@@ -10827,16 +10907,23 @@ fn more_panes_share_the_window_as_a_grid_a_stack_or_one_in_focus() {
                 "{layout}: larger than a cell: {page_at:?} {a:?}"
             );
             assert_eq!(place("side", step)?, None, "{layout}: the others not drawn");
-            // One not drawn has no picture, and the driver says so at once: WebView2 never
-            // answers a hidden web view's `CapturePreview`.
+            // One not drawn has no picture, and the driver says so at once, as it does for any
+            // call to it: WebView2 never answers a hidden web view's `CapturePreview`.
             let none = r.call(
                 "island.snapshot",
                 json!({"island": "side", "path": s.dir.path().join("none.png"), "timeout_ms": 2000}),
-            )?;
-            assert_eq!(
-                (&none["path"], &none["place"]),
-                (&Value::Null, &Value::Null),
-                "{layout}: {none}"
+            );
+            assert!(
+                none.as_ref().is_err_and(|e| e.contains(": hidden: ")),
+                "{layout}: {none:?}"
+            );
+            let none = r.raw(
+                "island.eval",
+                json!({"island": "side", "js": "return 1;", "timeout_ms": 2000}),
+            );
+            assert!(
+                none.as_ref().is_err_and(|e| e.contains(": hidden: ")),
+                "{layout}: {none:?}"
             );
         }
         let after = r.seq()?;

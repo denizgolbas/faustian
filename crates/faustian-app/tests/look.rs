@@ -176,8 +176,32 @@ impl Look {
         }
     }
 
+    /// A driver call; one to the chat's page (named, or the one in front) once the chat is
+    /// drawn: the driver answers a call to a chat not drawn at once ("hidden"), and the window
+    /// draws it a moment later (just started, or shown again after another place of the rail).
     fn call(&self, m: &str, p: Value) -> Result<Value, String> {
+        let page = matches!(
+            m,
+            "island.wait_for" | "island.eval" | "island.click" | "island.type" | "island.query"
+        );
+        if page && matches!(p["island"].as_str(), None | Some("chat")) {
+            self.shown()?;
+        }
         self.c.call(m, p, CALL).map_err(|f| format!("{m}: {f:?}"))
+    }
+
+    /// Once the chat island is drawn; an error when it stays hidden.
+    fn shown(&self) -> Result<(), String> {
+        for _ in 0..2000 {
+            let hidden = self
+                .c
+                .call("island.hidden", json!({"island": "chat"}), CALL)
+                .map_err(|f| format!("island.hidden: {f:?}"))?;
+            if hidden != true {
+                return Ok(());
+            }
+        }
+        Err("the chat island stays hidden".into())
     }
 
     /// Waits for app event `event` after event seq `after`; its data.

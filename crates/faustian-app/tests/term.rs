@@ -1769,8 +1769,9 @@ fn the_first_screen_and_a_signed_out_card_sign_in_in_the_drawer() {
 /// Bekleyenler's answer keys (Y allow once, A always, N reject; UI-1.21) answer a permission only
 /// while Bekleyenler's queue or card has the keyboard. A question open, they are pressed in the
 /// chat's composer, in the terminal, and in the shell page's search box with Bekleyenler open:
-/// none answers it (the composer and the terminal get the letters as text). Then Y on
-/// Bekleyenler's queue (⌘I, from the terminal) allows it once: the agent says it was allowed,
+/// none answers it (the composer and the terminal get the letters as text), and back in the
+/// chat its card is still open. Then Y on Bekleyenler's queue (⌘I) allows it once: the agent
+/// says it was allowed,
 /// so nothing before answered it (an N would have rejected it, and Bekleyenler would have had
 /// no question left).
 #[test]
@@ -1840,21 +1841,29 @@ fn the_answer_keys_answer_no_permission_from_the_composer_the_terminal_or_a_text
             .filter(|e| e["data"]["method"] == "permission.answer")
             .collect();
         assert!(answered.is_empty(), "{answered:?}");
-        let open =
-            d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
-        assert_eq!(open, json!(1), "the card is still open");
         assert_eq!(
             d.shell(
                 "return document.querySelectorAll('#root .fa-wq .fa-wq-lb [role=option]').length;"
             )?,
             json!(1)
         );
+        // Back in the chat (Escape, hidden under Bekleyenler): its card is still open.
+        let back = "document.querySelector('#root .fa-wq').dispatchEvent(new KeyboardEvent('keydown', \
+               { key: 'Escape', bubbles: true, cancelable: true })); return true;";
+        d.shell(back)?;
+        let open =
+            d.chat("return document.querySelectorAll('button[data-act=\"decide\"].pri').length;")?;
+        assert_eq!(open, json!(1), "the card is still open");
 
-        // Y on the queue: allowed once.
+        // Y on the queue (⌘I again): allowed once.
+        d.key("cmd-i")?;
+        d.there("shell", "#root .fa-wq .fa-wq-lb [role=option]")?;
         d.shell(
             "document.querySelector('#root .fa-wq .fa-wq-lb').dispatchEvent(new KeyboardEvent('keydown', \
                { key: 'y', bubbles: true, cancelable: true })); return true;",
         )?;
+        d.there("shell", "#root .fa-wq .fa-wq-none")?;
+        d.shell(back)?;
         d.call(
             "island.wait_for",
             json!({"island": "chat", "selector": "#log", "text": "echo: permission one (allowed)",
