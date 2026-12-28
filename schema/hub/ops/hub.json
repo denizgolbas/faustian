@@ -152,6 +152,283 @@
       }
     },
     {
+      "name": "limits.set",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root and applied at once. An agent's change waits for the owner's card (not yet: agents only read).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "value": {
+            "type": "integer",
+            "description": "A row of one value."
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 16,
+            "description": "A row of parts (in order) or a list."
+          },
+          "choice": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "A choice's word."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "protective",
+                  "security"
+                ],
+                "description": "plan/18 §2: who may loosen it (N, K, G)."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "integer",
+                      "description": "Absent: none, or no limit."
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "description": "Absent: no upper bound."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A choice's words; its value is the word's index."
+                    },
+                    "value": {
+                      "type": "integer",
+                      "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "min"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "set": {
+                "type": "boolean",
+                "description": "A value other than the default was set."
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "required": [
+                  "most",
+                  "default",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "description": "A row whose value is a list of one to most values of its one part."
+              }
+            },
+            "required": [
+              "key",
+              "class",
+              "parts",
+              "set"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "limits.reset",
+      "grant": "control",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
+      },
+      "description": "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string",
+                "enum": [
+                  "neutral",
+                  "protective",
+                  "security"
+                ],
+                "description": "plan/18 §2: who may loosen it (N, K, G)."
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Its name in a row of more than one part (phone.outbox: size, age)."
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "default": {
+                      "type": "integer",
+                      "description": "Absent: none, or no limit."
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "description": "Absent: no upper bound."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A choice's words; its value is the word's index."
+                    },
+                    "value": {
+                      "type": "integer",
+                      "description": "What applies now: the value set, else the default; absent when neither is (no limit) and in a list's row."
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "min"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "set": {
+                "type": "boolean",
+                "description": "A value other than the default was set."
+              },
+              "list": {
+                "type": "object",
+                "properties": {
+                  "most": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "default": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "required": [
+                  "most",
+                  "default",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "description": "A row whose value is a list of one to most values of its one part."
+              }
+            },
+            "required": [
+              "key",
+              "class",
+              "parts",
+              "set"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "hub.status",
       "grant": "read",
       "agents": true,

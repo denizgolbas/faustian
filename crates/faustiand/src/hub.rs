@@ -1516,6 +1516,13 @@ impl Hub {
         test_ops: bool,
         say: Say,
     ) -> Arc<Hub> {
+        let (limits, unread) = crate::limits::load(root);
+        if let Some(why) = unread {
+            say(
+                "limits.unread",
+                json!({"file": crate::limits::FILE, "error": why}),
+            );
+        }
         Arc::new_cyclic(|me| Hub {
             root: root.to_path_buf(),
             epoch,
@@ -1569,7 +1576,7 @@ impl Hub {
             rate_told: Mutex::new(RateTold::default()),
             rate_reset: Mutex::new(None),
             renewals: Mutex::new(HashMap::new()),
-            limits: Mutex::default(),
+            limits: Mutex::new(limits),
             start_gate: Mutex::new(()),
             quota_told: Mutex::default(),
             clock_skew: std::sync::atomic::AtomicI64::new(0),
@@ -1684,6 +1691,63 @@ impl Hub {
             )
         })?;
         Ok(json!({"limits": rows}))
+    }
+
+    /// `limits.set {key, value | values | choice}` and `limits.reset {key}` (`reset`): checked
+    /// against the key's row (out of its range: refused, the words naming the range), kept in
+    /// the data root ([`crate::limits::save`]), applied at once; the row as `limits.list` says it.
+    /// Not saved: nothing changes.
+    fn limits_set(&self, args: &Map<String, Value>, reset: bool) -> Result<Value, HubError> {
+        use crate::limits::LimitError;
+        let key = args
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("limits.set needs key"))?;
+        let mut limits = self.limits.lock().unwrap();
+        let mut next = limits.clone();
+        let done = if reset {
+            next.reset(key)
+        } else {
+            let given: Vec<&str> = ["value", "values", "choice"]
+                .into_iter()
+                .filter(|a| args.get(*a).is_some_and(|v| !v.is_null()))
+                .collect();
+            match given.as_slice() {
+                ["value"] => {
+                    let v = args["value"]
+                        .as_i64()
+                        .ok_or_else(|| bad("limits.set's value is a whole number"))?;
+                    next.set(key, v)
+                }
+                ["values"] => {
+                    let list = args["values"]
+                        .as_array()
+                        .and_then(|a| a.iter().map(Value::as_i64).collect::<Option<Vec<_>>>())
+                        .ok_or_else(|| bad("limits.set's values are whole numbers"))?;
+                    next.set_list(key, list)
+                }
+                ["choice"] => {
+                    let word = args["choice"]
+                        .as_str()
+                        .ok_or_else(|| bad("limits.set's choice is a word"))?;
+                    next.set_choice(key, word)
+                }
+                _ => return Err(bad("limits.set takes one of value, values or choice")),
+            }
+        };
+        done.map_err(|e| match e {
+            LimitError::UnknownKey(_) => HubError::new(ErrorCode::NotFound, e.to_string()),
+            _ => bad(e.to_string()),
+        })?;
+        crate::limits::save(&self.root, &next)
+            .map_err(|why| HubError::new(ErrorCode::Failed, format!("not kept: {why}")))?;
+        *limits = next;
+        let row = crate::limits::list(&*limits, Some(key))
+            .and_then(|mut rows| rows.pop())
+            .unwrap_or_default();
+        drop(limits);
+        (self.say)("limits.set", json!({"key": key, "reset": reset}));
+        Ok(json!({"limit": row}))
     }
 
     fn test_limit(&self, args: &Map<String, Value>) -> Result<Value, HubError> {
@@ -4856,6 +4920,8 @@ impl Handler for Hub {
         let r = match call.op.as_str() {
             "whoami" => Ok(whoami(conn)),
             "limits.list" => self.limits_list(&args),
+            "limits.set" => self.limits_set(&args, false),
+            "limits.reset" => self.limits_set(&args, true),
             "hub.status" => Ok(json!({
                 "protocol": faustian_proto::PROTOCOL,
                 "version": env!("CARGO_PKG_VERSION"),
