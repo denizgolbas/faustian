@@ -1,7 +1,7 @@
 //! An agent makes a work-item project (`create_project`, v2's `createForAgent`): only while the
 //! user lets agents make projects (`mayCreateProjects`, off until the app turns it on; the CLI
-//! never does), and only in its own folder, one inside it, or a folder the user's chats work
-//! in; never the home itself, Faustian's own data, or a folder that is not there. What it makes
+//! never does), and only in its own folder, one inside it, or the folder of a chat it may reach
+//! (`crate::reach`; not that of one it may not); never the home itself, Faustian's own data, or a folder that is not there. What it makes
 //! names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent and its
 //! chat in the goal's log.
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -82,14 +82,19 @@ async fn answered(c: &HubClient, chat: &str, start: &str) -> String {
     got.unwrap_or_else(|_| panic!("not in time; the page: {last}"))
 }
 
-/// A new chat in `folder` with `prompt`: its key and nickname.
+/// A new team chat in `folder` with `prompt`: its key and nickname.
 async fn start(c: &HubClient, folder: &Path, prompt: &str) -> (String, String) {
+    start_on(c, folder, prompt, true).await
+}
+
+/// A new chat in `folder` with `prompt`, on the team or not: its key and nickname.
+async fn start_on(c: &HubClient, folder: &Path, prompt: &str, team: bool) -> (String, String) {
     std::fs::create_dir_all(folder).unwrap();
     let r = c
         .call_raw(
             "agent.start",
             json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": prompt,
-                "team": true}),
+                "team": team}),
         )
         .await
         .unwrap();
@@ -130,7 +135,7 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     let base = std::fs::canonicalize(dir.path()).unwrap();
     let home = base.join("home");
     let proj = home.join("work/proj");
-    for d in ["work/proj/sub", "other", "known"] {
+    for d in ["work/proj/sub", "other", "known", "apart"] {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     let root = Root::from_flag(base.join("data"));
@@ -138,8 +143,10 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         .await
         .unwrap();
     let (a, nickname) = start(&app, &proj, "hello").await;
-    // A folder the user's chats work in: a known project.
+    // The folder of a chat it may reach (on its team): a known project. One off the team, which
+    // the user lets agents reach only when asked, is not.
     start(&app, &home.join("known"), "hello known").await;
+    start_on(&app, &home.join("apart"), "hello apart", false).await;
     let proj_text = proj.to_string_lossy().into_owned();
 
     // Off until the user turns it on: nothing is made.
@@ -252,6 +259,15 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         "{echo}"
     );
     assert!(!other.join(".faustian").exists());
+    let apart = home.join("apart");
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": apart.to_string_lossy(), "title": "No"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_outside"), "{echo}");
+    assert!(!apart.join(".faustian").exists(), "a chat it may not reach");
     let echo = create(&app, &a, json!({"folder": "~", "title": "No"})).await;
     assert!(refused(&echo, "project_create_home"), "{echo}");
     let echo = create(

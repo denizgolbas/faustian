@@ -284,8 +284,8 @@ impl Hub {
     /// `team.createProject {folder, title, goal?, baseBranch?, personal?}` (`create_project`): a
     /// work-item project made by the calling chat's agent, as v2's `createForAgent` makes it
     /// ([`crate::projects::make::for_agent`]): only while the user lets agents make projects
-    /// (`mayCreateProjects`), in the caller's folder, one inside it, or a folder the hub's chats
-    /// work in. The answer is the project's snapshot; a refusal keeps its code
+    /// (`mayCreateProjects`), in the caller's folder, one inside it, or the folder of a chat it may
+    /// reach ([`crate::reach`]). The answer is the project's snapshot; a refusal keeps its code
     /// (`project_create_off`, `project_create_outside {folder, cwd}`, `project_create_home`,
     /// `project_create_data {folder}`, `project_create_removed`, and the app's own
     /// `project_folder_missing {folder}`, `project_title_needed`, `project_exists {folder, id}`),
@@ -296,17 +296,30 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         use crate::projects::make;
+        let seen = self.seen();
         let (key, nickname, cwd, known) = {
             let chats = self.chats.lock().unwrap();
             let (nickname, cwd) = chats
                 .get(me)
                 .map(|e| (e.chat.nickname.clone(), e.chat.folder.clone()))
                 .unwrap_or_default();
-            let known: Vec<String> = chats
-                .values()
-                .map(|e| e.chat.folder.clone())
-                .filter(|f| !f.is_empty())
-                .collect();
+            // The folders of the chats the caller may reach (crate::reach, or a pair the user
+            // let through), not every chat's: a chat it cannot reach is not its work.
+            let views: Vec<crate::reach::Chat> = chats.values().map(super::view).collect();
+            let known: Vec<String> = match chats.get(me).map(super::view) {
+                None => Vec::new(),
+                Some(mine) => chats
+                    .values()
+                    .filter(|e| e.chat.key != me)
+                    .filter(|e| {
+                        let to = super::view(e);
+                        crate::reach::can_message(seen.setting, &views, &mine, &to) == json!(true)
+                            || seen.open.contains(&crate::reach_file::pair(me, to.key))
+                    })
+                    .map(|e| e.chat.folder.clone())
+                    .filter(|f| !f.is_empty())
+                    .collect(),
+            };
             (me.to_string(), nickname, cwd, known)
         };
         let may = self.reach.lock().unwrap().saved.may_create_projects;
