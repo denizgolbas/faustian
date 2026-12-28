@@ -180,20 +180,26 @@ fn given(folder: &Path) -> Vec<Value> {
         .unwrap()
 }
 
-/// The endpoint the hub keeps: `run/mcp.json` once it names a live process other than `not`.
-async fn kept(root: &Root, not: Option<u64>) -> (u64, u16) {
+/// The endpoint the hub keeps, once the hub gives it to agents: the port `hub.status` says
+/// (the hub's own word, set when its endpoint said its port; an agent that starts before gets
+/// its own `faustiand mcp`), with the process `run/mcp.json` names there, other than `not`.
+async fn kept(c: &HubClient, root: &Root, not: Option<u64>) -> (u64, u16) {
     let file = root.path().join("run").join("mcp.json");
     let mut check = tokio::time::interval(Duration::from_millis(50));
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             check.tick().await;
+            let status = c.call_raw("hub.status", json!({})).await.unwrap();
+            let Some(port) = status["mcpPort"].as_u64() else {
+                continue;
+            };
             let info = std::fs::read_to_string(&file)
                 .ok()
                 .and_then(|t| serde_json::from_str::<Value>(&t).ok());
             if let Some(i) = info {
                 let pid = i["pid"].as_u64().unwrap_or(0);
-                if Some(pid) != not && pid_alive(pid as u32) {
-                    return (pid, u16::try_from(i["port"].as_u64().unwrap()).unwrap());
+                if i["port"] == port && Some(pid) != not && pid_alive(pid as u32) {
+                    return (pid, u16::try_from(port).unwrap());
                 }
             }
         }
@@ -240,7 +246,7 @@ async fn an_agent_that_takes_http_reaches_the_hubs_endpoint_and_its_token_is_now
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(opts(&root)).await.unwrap();
-    let (_, port) = kept(&root, None).await;
+    let (first, port) = kept(&c, &root, None).await;
     let (_, mut events) = c.subscribe(Subscription::events(Map::new())).await.unwrap();
 
     // One that takes HTTP, one that does not.
@@ -323,7 +329,8 @@ async fn an_agent_that_takes_http_reaches_the_hubs_endpoint_and_its_token_is_now
     // Taken up again by the next hub (`session/load`): the HTTP one is given the endpoint
     // there too, with a new token.
     let c = HubClient::connect(opts(&root)).await.unwrap();
-    let (_, port) = kept(&root, None).await;
+    // The new hub's endpoint, not the last one's (it may take a moment to end).
+    let (_, port) = kept(&c, &root, Some(first)).await;
     let (_, mut follow_a) = c.subscribe_chat(&a).await.unwrap();
     let r = said(&c, &a, "team-call list_chats {}").await;
     assert!(r.contains("[team list_chats: "), "{r}");
@@ -369,7 +376,7 @@ async fn the_endpoint_started_again_keeps_its_port_else_the_chat_says_its_tools_
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(opts(&root)).await.unwrap();
-    let (pid, port) = kept(&root, None).await;
+    let (pid, port) = kept(&c, &root, None).await;
     let web = dir.path().join("w-mcp-http");
     let a = start(&c, &web).await;
     let r = said(&c, &a, "team-call list_chats").await;
@@ -377,7 +384,7 @@ async fn the_endpoint_started_again_keeps_its_port_else_the_chat_says_its_tools_
 
     // Ended, and started again at the same port: the agent reaches it as it did.
     kill(pid);
-    let (pid, again) = kept(&root, Some(pid)).await;
+    let (pid, again) = kept(&c, &root, Some(pid)).await;
     assert_eq!(again, port, "the same port");
     let r = said(&c, &a, "team-call list_chats").await;
     assert!(r.contains("[team list_chats: "), "{r}");
@@ -402,7 +409,21 @@ async fn the_endpoint_started_again_keeps_its_port_else_the_chat_says_its_tools_
     })
     .await
     .expect("the port is free once it ended");
-    let (_, elsewhere) = kept(&root, Some(pid)).await;
+    // While the hub has no endpoint, an agent that starts gets its own stdio server, never the
+    // old address (once the next one is up, it gets that one's).
+    let late = dir.path().join("w2-mcp-http");
+    start(&c, &late).await;
+    let s = &given(&late)[0];
+    if s["type"] == "http" {
+        assert_ne!(
+            s["url"],
+            json!(format!("http://127.0.0.1:{port}/mcp")),
+            "the old address"
+        );
+    } else {
+        assert_eq!(s["args"], json!(["mcp"]), "{s}");
+    }
+    let (_, elsewhere) = kept(&c, &root, Some(pid)).await;
     assert_ne!(elsewhere, port);
     let p = page_until(&c, &a, moved).await;
     let notice = items(&p)
@@ -427,7 +448,7 @@ async fn a_chats_token_is_made_for_each_session_and_dropped_when_it_sleeps_or_cl
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(quick_sleep(&root)).await.unwrap();
-    let (_, port) = kept(&root, None).await;
+    let (_, port) = kept(&c, &root, None).await;
     let web = dir.path().join("w-mcp-http");
     let a = start(&c, &web).await;
     let first = http_token(&web);
