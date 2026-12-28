@@ -8615,8 +8615,10 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
                 .unwrap_or_default();
             Ok(made["id"].as_str().unwrap_or_default().to_string())
         };
-        let first_dir = s.dir.path().join("team/birinci");
-        let second_dir = s.dir.path().join("team/ikinci");
+        // Each part joined on its own: "team/birinci" is said as `…\team/birinci` on Windows,
+        // and the hub's notice has `…\team\birinci`.
+        let first_dir = s.dir.path().join("team").join("birinci");
+        let second_dir = s.dir.path().join("team").join("ikinci");
         let first = create(&first_dir, "Birinci iş")?;
         let second = create(&second_dir, "İkinci iş")?;
         assert!(!first.is_empty() && !second.is_empty() && first != second);
@@ -16016,10 +16018,8 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
+        go_to(&r, "review")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16115,10 +16115,8 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
         drawn(&r, "topla.py:1 — Türünü de yaz")?;
 
         // The review again; Esc on the page (no box being written in) leaves it for the chat.
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
+        go_to(&r, "review")?;
         r.call(
             "island.wait_for",
             json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
@@ -16206,10 +16204,8 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
             .map_err(|e| format!("{selector} with {text:?}: {e}"))
         };
         let place = |route: &str| format!("#root .ajan .fa-place[data-route=\"{route}\"]");
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
+        go_to(&r, "review")?;
         let page = "#root .ajan.rv.fa-rvpage";
         wait(
             &format!("{page} .rv-cen .aj-ph h1"),
@@ -16270,10 +16266,8 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
         // does not answer. Then the review again.
         go_to(&r, "chat")?;
         drawn(&r, "echo: topla.py:1 — Türünü de yaz")?;
-        r.call(
-            "island.click",
-            json!({"island": "shell", "selector": place("review")}),
-        )?;
+        // Once the rail is drawn: the chat may be ready before it is (Linux, a loaded runner).
+        go_to(&r, "review")?;
         wait(&format!("{page} .rv-cen .aj-ph .tag"), "YENİDEN AÇILDI")?;
         let note = shell(&format!(
             "const n = document.querySelector('{page} .fa-rv-note'); return n ? n.textContent : null;"
