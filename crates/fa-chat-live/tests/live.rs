@@ -172,14 +172,16 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             None,
         ));
 
-        // The page is ready: it gets the whole chat, and the draft back in its box.
+        // The page is ready: it gets the whole chat, the draft back in its box, and the most
+        // characters a message may have (the hub's chat.draftMax, read with limits.list).
         page_tx.send(PageIn::Ready).unwrap();
-        let (mut full, mut draft) = (false, false);
-        while !(full && draft) {
+        let (mut full, mut draft, mut limits) = (false, false, false);
+        while !(full && draft && limits) {
             let env = post(&mut post_rx).await;
             let b = env.b.as_ref().unwrap();
             full |= env.t == "chat.update" && b["full"] == true;
             draft |= env.t == "chat.draft" && b["text"] == "half a message";
+            limits |= env.t == "chat.limits" && b["draftMax"] == 100_000;
         }
 
         // v2's page sends; the answer streams back as partial updates.
@@ -241,6 +243,10 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
             texts.contains(&"hello pane") && texts.contains(&"echo: hello pane"),
             "{texts:?}"
         );
+        // …and the most characters a message may have, as the first page did.
+        let limits = post(&mut post_rx).await;
+        assert_eq!(limits.t, "chat.limits");
+        assert_eq!(limits.b.unwrap()["draftMax"], 100_000);
 
         // The shell's "Devret": the page is told once to open its account menu.
         page_tx.send(PageIn::PickAccount).unwrap();

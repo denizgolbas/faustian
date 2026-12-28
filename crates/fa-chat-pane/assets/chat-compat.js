@@ -54,7 +54,10 @@
 // itself (the page sees no `drop`): those come back by path too; on Windows the page reads them.
 // A paste that also has text pastes the text. A sent message's files are chips under it. A
 // message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
-// the user's language) said in the tray's line. The
+// the user's language) said in the tray's line. A message typed longer than chat.draftMax (the
+// host's chat.limits {draftMax}: when the page opens, and when a refusal names it) is said in that
+// line while it is: the words the hub would refuse it with. Nothing is cut and send still goes;
+// the hub's refusal is the last word. Back at the limit or under it, the line goes. The
 // tray itself is attach-tray.js (the shell's new agent dialog has it too), served before this.
 //
 // Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
@@ -81,6 +84,7 @@
     value: Object.freeze({
       take: tray.take,
       note: tray.note,
+      over: tray.over,
       added: (b) => {
         done();
         tray.added(b);
@@ -380,6 +384,7 @@
         B.send("chat.send", { text: String(m.text || ""), attachments: A ? A.take() : [], mode: "steer" });
         // v2 empties the box before it posts: what is saved is empty again.
         keepDraft();
+        sayLength();
         return;
       }
       case "cancel":
@@ -676,6 +681,7 @@
   B.on("chat.insert", (env) => {
     deliverAfter({ type: "insert", ...env.b });
     keepDraft();
+    sayLength();
   });
   B.on("attach.added", (env) => {
     if (window.faustianAttach) window.faustianAttach.added(env.b);
@@ -685,6 +691,29 @@
     deliverAfter({ type: "draft", ...draft });
     keepDraft();
     if (typeof note === "string" && note && window.faustianAttach) window.faustianAttach.note(note);
+    sayLength();
+  });
+  // chat.draftMax: the most characters a message may have (null until the host says it). The
+  // hub counts characters (code points), not UTF-16 units: a text no longer in units than the
+  // most is never longer in characters, so only a longer one is counted again.
+  let draftMax = null;
+  const lengthOf = (text) => (draftMax !== null && text.length > draftMax ? [...text].length : text.length);
+  function sayLength() {
+    if (!window.faustianAttach || draftMax === null) return;
+    const n = lengthOf(draftNow());
+    if (n <= draftMax) return window.faustianAttach.over("");
+    const en = window.STR ? window.STR.lang === "en" : !(document.documentElement.lang || "tr").toLowerCase().startsWith("tr");
+    window.faustianAttach.over(
+      en
+        ? `The message has ${n} characters; it may have at most ${draftMax} (setting: chat.draftMax).`
+        : `Mesaj ${n} karakter; en çok ${draftMax} karakter olabilir (ayar: chat.draftMax).`,
+    );
+  }
+  B.on("chat.limits", (env) => {
+    const most = env.b && env.b.draftMax;
+    if (!Number.isInteger(most) || most < 1) return;
+    draftMax = most;
+    sayLength();
   });
   // sys.stateSave is at most 64 KB as JSON: 15 000 characters stay under it whatever they are.
   // A longer draft is not cut short there: the frozen page's state then carries none, and the
@@ -737,7 +766,10 @@
     }
   }
   document.addEventListener("input", (e) => {
-    if (e.target && e.target.id === "input") keepDraft();
+    if (e.target && e.target.id === "input") {
+      keepDraft();
+      sayLength();
+    }
   }, true);
   document.addEventListener("blur", (e) => {
     if (e.target && e.target.id === "input" && diskTimer) toDisk(draftNow());

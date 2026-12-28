@@ -82,6 +82,7 @@
     { "t": "chat.update", "dir": "h2p", "body": "ChatUpdate", "maxBytes": 4194304, "description": "Up to 4 MiB; the host splits larger updates into chunks of 256 items." },
     { "t": "chat.insert", "dir": "h2p", "body": "ChatText" },
     { "t": "chat.draft", "dir": "both", "body": "ChatDraft", "description": "The page also sends it (debounced 1 s and on blur), so a crash loses no typing." },
+    { "t": "chat.limits", "dir": "h2p", "body": "ChatLimits", "description": "The limits the page says before a message is sent (the hub reads them again at send and its refusal is the last word): when the page opens, and when one is known to have changed (a refusal that names it)." },
     { "t": "chat.skin", "dir": "h2p", "body": "ChatSkin" },
     { "t": "chat.send", "dir": "p2h", "body": "ChatSend" },
     { "t": "chat.cancel", "dir": "p2h", "body": "Empty" },
@@ -427,6 +428,13 @@
         "text": { "type": "string", "maxLength": 1000000, "description": "At most chat.draftMax (plan/18)." },
         "prepend": { "type": "boolean" },
         "note": { "type": "string", "maxLength": 2000, "description": "Host → page only: why the text came back (the hub refused the message), in the user's language; the page says it beside the message box and to a screen reader. Without it, the text alone comes back." }
+      }
+    },
+    "ChatLimits": {
+      "type": "object",
+      "required": ["draftMax"],
+      "properties": {
+        "draftMax": { "type": "integer", "minimum": 1, "maximum": 1000000, "description": "chat.draftMax (plan/18): the most characters a message may have. Past it the page says so beside the box while it is typed; it cuts nothing and still sends." }
       }
     },
     "ChatSkin": {
