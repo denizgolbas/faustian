@@ -3898,7 +3898,8 @@ fn the_dialogs_pick_folder_reaches_the_window() {
 
 /// A message waiting for a running turn goes into it with its ↑ (faustiand's `chat.steer`,
 /// #342) when the agent can take one (the meta's `canSteer`): it leaves the queue and the agent
-/// answers it within the turn.
+/// answers it within the turn. (One typed on the page joins the turn by itself; this one was
+/// sent to wait, `chat.send {queue: true}`.)
 /// One with an image has no ↑ (the hub does not take it into the turn, the meta's
 /// `queuedAttachments`); one without it beside it keeps its own.
 #[test]
@@ -3911,10 +3912,22 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
     let folder = folder.display().to_string();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     let steps = (|| {
         let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
         r.event("hub_ready", 0)?;
         r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let wait = |chat: &str, text: &str| {
+            rt.block_on(hub.call_raw(
+                "chat.send",
+                json!({"chat": chat, "text": text, "queue": true}),
+            ))
+            .map_err(|e| format!("chat.send: {e}"))
+        };
         new_agent(&r)?;
         let after = r.seq()?;
         let pressed = shell(
@@ -3941,13 +3954,16 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
              return 'started';",
         )?;
         assert_eq!(started, "started");
-        r.event("chat_started", after)?;
+        let chat = r.event("chat_started", after)?["chat"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
         r.event("chat_ready", after)?;
         drawn(&r, "echo: merhaba")?;
 
         send(&r, "slow")?;
         drawn(&r, "slow line 1")?;
-        send(&r, "araya gir")?;
+        wait(&chat, "araya gir")?;
         r.call(
             "island.wait_for",
             json!({"selector": "#queue .q button[data-act=\"steerQueued\"]", "timeout_ms": 10000}),
@@ -3988,7 +4004,11 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
                 "timeout_ms": 20000}),
         )?;
         send(&r, "resimli")?;
-        send(&r, "düz")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#queue .q", "text": "resimli", "timeout_ms": 20000}),
+        )?;
+        wait(&chat, "düz")?;
         let ups = r
             .call(
                 "island.wait_for",
@@ -4003,6 +4023,116 @@ fn a_waiting_messages_up_arrow_sends_it_into_the_running_turn() {
             ups["text"], "resimli:false,düz:true",
             "no ↑ on the one with an image: {ups}"
         );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A message typed while a turn runs joins that turn when the agent can take it in (v2's
+/// `send`, faustiand's `chat.send` without `queue`): it never waits in the queue, its line shows
+/// once, and the agent answers it within the same turn. One the agent does not take waits with
+/// its ↑ and goes in a turn of its own after it.
+#[test]
+fn a_message_typed_while_a_turn_runs_joins_it() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // The stand-in takes messages into a running turn only in a folder named so; it does not
+    // take one whose text says "decline".
+    let folder = s.work().join("can-steer");
+    std::fs::create_dir_all(&folder).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        let a = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": folder.display().to_string(),
+                    "prompt": "merhaba"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        rt.block_on(hub.close());
+        let name = a["nickname"].as_str().unwrap_or("").to_string();
+        assert!(!name.is_empty(), "{a}");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .list .it .l1 .nm", "text": name,
+                "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        let shown = shell(&format!(
+            "const it = [...document.querySelectorAll('#root .ajan .list .it')]\
+               .find(i => i.querySelector('.l1 .nm').textContent === {}); \
+             if (!it) return 'none'; it.click(); return 'shown';",
+            json!(name)
+        ))?;
+        assert_eq!(shown, "shown");
+        r.event("chat_ready", after)?;
+        drawn(&r, "echo: merhaba")?;
+
+        send(&r, "slow")?;
+        drawn(&r, "slow line 1")?;
+        // The queue shows what waits: watched from now on, it never shows this one.
+        r.call(
+            "island.eval",
+            json!({"js": "window.__queued = []; \
+                new MutationObserver(() => { const t = document.getElementById('queue').textContent; \
+                  if (t) window.__queued.push(t); }) \
+                  .observe(document.getElementById('queue'), {childList: true, subtree: true, characterData: true}); \
+                return true;"}),
+        )?;
+        send(&r, "araya gir")?;
+        drawn(&r, "steered: araya gir")?;
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "return {queued: window.__queued, \
+                running: !!document.querySelector('#go[data-act=\"cancel\"]'), \
+                lines: [...document.querySelectorAll('#log .user')] \
+                  .filter((u) => u.textContent.includes('araya gir')).length};"}),
+        )?;
+        assert_eq!(
+            seen,
+            json!({"queued": [], "running": true, "lines": 1}),
+            "it joined the running turn"
+        );
+        if let Ok(dir) = std::env::var("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": dir.join("message-joins-turn.png")}),
+            )?;
+        }
+
+        // Not taken in: it waits, with its ↑, and goes after the turn in one of its own.
+        send(&r, "decline bu")?;
+        r.call(
+            "island.wait_for",
+            json!({"until": "const q = [...document.querySelectorAll('#queue .q')]; \
+                return q.length === 1 && q[0].textContent.includes('decline bu') \
+                  && !!q[0].querySelector('button[data-act=\"steerQueued\"]') || null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the message the agent did not take does not wait: {e}"))?;
+        r.call(
+            "island.eval",
+            json!({"js": "const b = document.querySelector('#go[data-act=\"cancel\"]'); \
+                if (!b) return 'ended'; b.click(); return 'stopped';"}),
+        )?;
+        drawn(&r, "echo: decline bu")?;
+        let echoed = r.call(
+            "island.eval",
+            json!({"js": "return document.getElementById('log').textContent.includes('echo: araya gir');"}),
+        )?;
+        assert_eq!(echoed, false, "what joined is not sent again");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -4433,8 +4563,12 @@ fn a_team_agents_message_waits_saying_who_sent_it_and_without_its_up_arrow() {
         )?;
         assert_eq!(ups, 0, "no ↑ on another agent's message");
 
-        // The user's own, beside it, has its ↑.
-        send(&r, "araya gir")?;
+        // The user's own, beside it (sent to wait: typed, it would join the turn), has its ↑.
+        rt.block_on(hub.call_raw(
+            "chat.send",
+            json!({"chat": key, "text": "araya gir", "queue": true}),
+        ))
+        .map_err(|e| format!("chat.send: {e}"))?;
         r.call(
             "island.wait_for",
             json!({"until": "const q = [...document.querySelectorAll('#queue .q')]; \
