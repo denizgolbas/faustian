@@ -132,3 +132,77 @@ async fn a_failed_chat_starts_again_and_takes_up_its_session() {
     .await;
     stop(c, &root).await;
 }
+
+/// A chat whose agent never started (no session to take up) and failed: unlike v2, which refused
+/// it, it is started anew, but only when the user asks (`chat.restart`, or a message sent);
+/// nothing starts it by itself. Failing again says so again, the same way, not hidden behind
+/// another start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_that_never_started_starts_anew_only_when_asked_and_says_a_new_failure() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    // The stub exits at start while this file is there (a broken install).
+    std::fs::write(folder.join("exit-at-start"), "").unwrap();
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let r = c
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap();
+    let chat = r["chat"].as_str().unwrap().to_string();
+    let failures = |p: &Value| -> Vec<Value> {
+        p["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "notice" && i["code"] == "agent_did_not_start")
+            .cloned()
+            .collect()
+    };
+    let failed =
+        |n: usize| move |p: &Value| p["meta"]["state"] == "failed" && failures(p).len() == n;
+    let first = failures(&page_until(&c, &chat, failed(1)).await)[0].clone();
+
+    // Nothing starts it again by itself.
+    // sleep-ok: a "nothing happens meanwhile" check, no loop starts the agent again
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
+        .await
+        .unwrap();
+    assert_eq!(page["meta"]["state"], "failed");
+    assert_eq!(failures(&page).len(), 1, "no start but the user's");
+
+    // "Başlat" (chat.restart): it starts anew and fails again, said again the same way.
+    let r = c
+        .call_raw("chat.restart", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"chat": chat, "state": "starting"}));
+    let again = failures(&page_until(&c, &chat, failed(2)).await)[1].clone();
+    assert_eq!(
+        (&again["code"], &again["args"]["kind"]),
+        (&first["code"], &first["args"]["kind"])
+    );
+
+    // Mended, a message sent starts it anew too: no session to take up, a new one.
+    std::fs::remove_file(folder.join("exit-at-start")).unwrap();
+    c.call_raw("chat.send", json!({"chat": chat, "text": "hello"}))
+        .await
+        .unwrap();
+    page_until(&c, &chat, |p| {
+        p["meta"]["state"] == "idle"
+            && p["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["kind"] == "agent" && i["text"] == "echo: hello")
+    })
+    .await;
+    assert!(!folder.join("loaded").exists(), "no session was taken up");
+    stop(c, &root).await;
+}
