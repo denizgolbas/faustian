@@ -5884,10 +5884,13 @@ impl Hub {
             .find(|r| r["id"] == id)
             .and_then(|r| r["label"].as_str().map(str::to_string))
             .unwrap_or_else(|| id.to_string());
+        // What to type is read from the folder before the program starts: Claude Code writes its
+        // .claude.json as it opens, which would make a fresh folder look used (and say /login).
+        let then = agent::sign_in_then(&dir).filter(|_| tool.id == agent::CLAUDE.id);
         let mut answer = self
             .terms
             .open_sign_in(id, program, list, env, size, label)?;
-        if let Some(then) = agent::sign_in_then(&dir).filter(|_| tool.id == agent::CLAUDE.id) {
+        if let Some(then) = then {
             answer["then"] = json!(then);
         }
         Ok(answer)
