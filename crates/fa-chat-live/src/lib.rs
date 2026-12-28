@@ -188,7 +188,7 @@ async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
 fn in_order(op: &str) -> bool {
     !matches!(
         op,
-        "chat.subscribe" | "chat.page" | "accounts.list" | "chat.option"
+        "chat.subscribe" | "chat.page" | "accounts.list" | "limits.list" | "chat.option"
     )
 }
 
@@ -219,6 +219,7 @@ fn back(op: &str, tag: Option<u32>, got: Result<Value, LinkError>) -> Option<Hub
     Some(match (got, tag) {
         (Ok(page), Some(tag)) if op == "chat.page" => HubIn::Paged { tag, page },
         (Ok(list), _) if op == "accounts.list" => HubIn::Accounts(list),
+        (Ok(list), _) if op == "limits.list" => HubIn::Limits(list),
         (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
         (Ok(done), _) if op == "chat.unqueue" => HubIn::Unqueued(done),
         (Ok(_), _) => return None,

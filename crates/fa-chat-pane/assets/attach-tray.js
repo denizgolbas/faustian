@@ -9,7 +9,8 @@
 // refusal (`refusal(code)`) say in the page's language.
 // `window.faustianAttachTray({ place, focus })` makes the chat page's tray: a chip per file,
 // with ✕ to take it off (the host is told, attach.cancel); `note(text)` says why a message came
-// back; `take()` gives the ready ones' tokens for the message going out and
+// back; `over(text)` says the message typed is too long (and, "", takes back only that, not
+// another note said since); `take()` gives the ready ones' tokens for the message going out and
 // clears them; `added({files, refused})` shows the files the host took by their path (the
 // chat's "+", attach.added), ready at once. `place()` gives where the tray goes, `{parent, before}`, or null while there is
 // no such place; `focus()` is where the focus goes after a chip is taken off. (The new agent
@@ -143,6 +144,17 @@
       said = text;
       draw();
     };
+    // What over() said last, so that taking it back leaves any other note in place.
+    let overSaid = "";
+    const over = (text) => {
+      if (text) {
+        overSaid = text;
+        if (said !== text) say(text);
+      } else if (overSaid) {
+        if (said === overSaid) say("");
+        overSaid = "";
+      }
+    };
     async function add(f) {
       const name = f.name || W().pasted;
       const no = check(f) || (kept.length >= MOST ? W().many : null);
@@ -186,6 +198,8 @@
       },
       // Why a message came back (the host's chat.draft {note}), beside the box.
       note: say,
+      // The message typed is longer than it may be (the chat page's chat.limits), or "": no more.
+      over,
       // The ready ones' tokens, for the message going out; they leave the tray.
       take() {
         const ready = kept.filter((k) => k.state === "ready");
