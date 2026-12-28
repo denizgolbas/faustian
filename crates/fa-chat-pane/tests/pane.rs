@@ -922,6 +922,72 @@ fn a_more_items_question_is_said_in_the_users_words() {
     );
 }
 
+/// 0zx3k0's limit question (`code: "set_limit"`, fa_chat_pane::limit) as the card draws it: what
+/// the agent wants as its head in the user's words (a security limit's saying only the user
+/// allows it), the more-items card's answers ("İzin Ver", "Reddet"), the chosen one once
+/// answered, and why it closed when no one answered.
+#[test]
+fn a_limit_question_is_said_in_the_users_words() {
+    use fa_chat_pane::pane::page_item;
+    let ask = json!({ "id": "l1", "n": 1, "rev": 0, "kind": "permission", "code": "set_limit",
+        "title": "Uşak 1 wants to change a protective limit: team.sendRate from 30 messages/h to 60 messages/h. Allow?",
+        "args": { "key": "team.sendRate", "class": "protective", "old": "30 messages/h",
+            "new": "60 messages/h", "fromName": "Uşak 1" },
+        "options": [
+            { "id": "allow", "name": "Allow", "kind": "allow_once" },
+            { "id": "reject", "name": "Deny", "kind": "reject_once" }
+        ],
+        "state": "open" });
+    let card = page_item(&ask);
+    assert_eq!(
+        card["ask"],
+        "Uşak 1 koruyucu bir limiti değiştirmek istiyor: team.sendRate, 30 messages/h → 60 \
+         messages/h. İzin verilsin mi?"
+    );
+    assert_eq!(card["title"], "", "the hub's English title is not said");
+    assert!(card["decision"].is_null(), "open: the buttons");
+    let labels: Vec<&Value> = card["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| &o["label"])
+        .collect();
+    assert_eq!(labels, [&json!("İzin Ver"), &json!("Reddet")]);
+    assert!(card.get("openFrom").is_none(), "its own chat asks");
+
+    let mut security = ask.clone();
+    security["args"]["class"] = "security".into();
+    assert_eq!(
+        page_item(&security)["ask"],
+        "Uşak 1 bir güvenlik limitini değiştirmek istiyor: team.sendRate, 30 messages/h → 60 \
+         messages/h. Bunu yalnız sen onaylayabilirsin. İzin verilsin mi?"
+    );
+
+    let mut answered = ask.clone();
+    answered["state"] = "decided".into();
+    answered["chosenId"] = "allow".into();
+    assert_eq!(page_item(&answered)["decision"], "İzin Ver");
+    let mut late = ask.clone();
+    late["state"] = "expired".into();
+    late["decidedBy"] = "timeout".into();
+    assert_eq!(page_item(&late)["decision"], "Reddedildi (cevap gelmedi)");
+    late["decidedBy"] = "restart".into();
+    assert_eq!(
+        page_item(&late)["decision"],
+        "Reddedildi (Faustian yeniden başladı)"
+    );
+    let mut closed = ask.clone();
+    closed["state"] = "cancelled".into();
+    assert_eq!(page_item(&closed)["decision"], "İptal (sohbet kapatıldı)");
+
+    // A class not known here: the hub's title stays.
+    let mut other = ask.clone();
+    other["args"]["class"] = "else".into();
+    let card = page_item(&other);
+    assert!(card.get("ask").is_none());
+    assert_eq!(card["title"], ask["title"]);
+}
+
 /// A frozen island: once the page is gone the pane keeps the chat (deltas into the model)
 /// and posts nothing; the next page's `sys.ready` gets it all in one full update, with no new
 /// subscription; an earlier page the old page asked for is dropped.

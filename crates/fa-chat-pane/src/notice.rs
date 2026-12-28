@@ -714,6 +714,12 @@ pub fn words_at(
     if code == "more_items" {
         return more_items_asks(lang, args);
     }
+    // The card of an agent that would loosen a protective or security limit (0zx3k0's
+    // `set_limit {key, class, old, new, fromName}`, a permission item): the limit and its
+    // values as the hub says them. Its options are [`reach_option_in`]'s too.
+    if code == "set_limit" {
+        return set_limit_asks(lang, args);
+    }
     let s = |key: &str| args[key].as_str();
     // A mode the agent named, as the dialog and the chip name it.
     let mode = |key: &str| s(key).map(|m| mode_name(lang, m));
@@ -1137,12 +1143,40 @@ fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
     })
 }
 
+/// A `set_limit` card's question in `lang`: the agent (`fromName`) would change the limit `key`
+/// (its `label` when the hub names it) from `old` to `new`, values the hub writes with their
+/// units; a security limit (`class`) only the user allows. None with a part missing or a class
+/// not known (the hub's `title` is said then).
+fn set_limit_asks(lang: Lang, args: &Value) -> Option<String> {
+    let s = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
+    let (name, old, new) = (s("fromName")?, s("old")?, s("new")?);
+    let key = s("label").or(s("key"))?;
+    Some(match (lang, s("class")?) {
+        (Lang::Tr, "protective") => format!(
+            "{name} koruyucu bir limiti değiştirmek istiyor: {key}, {old} → {new}. İzin verilsin \
+             mi?"
+        ),
+        (Lang::Tr, "security") => format!(
+            "{name} bir güvenlik limitini değiştirmek istiyor: {key}, {old} → {new}. Bunu yalnız \
+             sen onaylayabilirsin. İzin verilsin mi?"
+        ),
+        (Lang::En, "protective") => {
+            format!("{name} wants to change a protective limit: {key} from {old} to {new}. Allow?")
+        }
+        (Lang::En, "security") => format!(
+            "{name} wants to change a security limit: {key} from {old} to {new}. Only you can \
+             allow it. Allow?"
+        ),
+        _ => return None,
+    })
+}
+
 /// A card's option in `lang`, by its code and the option's `kind`; `None` for one this pane
 /// does not know (the hub's `name` is said then). A `reach_ask` card's "Allow" lets the two
 /// reach each other for an hour, so it says so; a `more_items` card's are v2's
-/// (`mcpReachAllow`, `mcpReachDeny`).
+/// (`mcpReachAllow`, `mcpReachDeny`), and a `set_limit` card's the same.
 pub fn reach_option_in(lang: Lang, code: &str, kind: &str) -> Option<&'static str> {
-    if code == "more_items" {
+    if code == "more_items" || code == "set_limit" {
         return Some(match (lang, kind) {
             (Lang::Tr, "allow_once") => "İzin Ver",
             (Lang::Tr, "reject_once") => "Reddet",

@@ -459,8 +459,15 @@ pub fn page_item(item: &Value) -> Value {
     // dvvkc0's more-items question ([`crate::more`]) is drawn as that card: its head and its
     // answers in the user's words, and the reach card's line when no one answered.
     let more = item["code"] == crate::more::CODE;
+    // 0zx3k0's limit question ([`crate::limit`]) is drawn as the more-items card too.
+    let limit = item["code"] == crate::limit::CODE;
     let lang = outcome::language();
-    if more && let Some(ask) = crate::more::ask(lang, &item["args"]) {
+    let asks = match (more, limit) {
+        (true, _) => crate::more::ask(lang, &item["args"]),
+        (_, true) => crate::limit::ask(lang, &item["args"]),
+        _ => None,
+    };
+    if let Some(ask) = asks {
         out.insert("ask".into(), json!(ask));
         out.insert("title".into(), json!(""));
     }
@@ -489,9 +496,10 @@ pub fn page_item(item: &Value) -> Value {
             o.insert("label".into(), name);
         }
         let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
-        let words = match (reach, more) {
-            (true, _) => crate::reach::answer(lang, kind),
-            (_, true) => crate::more::answer(lang, kind),
+        let words = match (reach, more, limit) {
+            (true, _, _) => crate::reach::answer(lang, kind),
+            (_, true, _) => crate::more::answer(lang, kind),
+            (_, _, true) => crate::limit::answer(lang, kind),
             _ => None,
         };
         if let Some(words) = words {
@@ -524,11 +532,12 @@ pub fn page_item(item: &Value) -> Value {
         }
         // A reach question no one answered, or one whose chat was closed: why it is closed,
         // with no buttons.
-        Some(state @ ("expired" | "cancelled")) if reach || more => {
+        Some(state @ ("expired" | "cancelled")) if reach || more || limit => {
             let by = item["decidedBy"].as_str().unwrap_or("timeout");
-            let said = match more {
-                true => crate::more::closed(lang, state, by),
-                false => crate::reach::closed(lang, state, by),
+            let said = match (more, limit) {
+                (true, _) => crate::more::closed(lang, state, by),
+                (_, true) => crate::limit::closed(lang, state, by),
+                _ => crate::reach::closed(lang, state, by),
             };
             (Some(json!(said)), None)
         }
