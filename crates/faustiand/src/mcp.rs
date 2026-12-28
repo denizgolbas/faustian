@@ -3,6 +3,7 @@
 //! socket with the chat's token ([`crate::team::TOKEN_ENV`]); the hub applies every rule. Its
 //! errors never carry the token.
 
+pub mod keep;
 pub mod serve;
 
 use crate::team::{self, LINE_MAX};
