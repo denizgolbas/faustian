@@ -276,9 +276,10 @@ fn an_app_closing_during_its_first_start_starts_no_hub() {
 
 /// The app closing while its connection redials a crashed hub starts no hub behind it. The
 /// redial waits for `start.lock` (another starter's, held here); the window asks the hub thread
-/// to close, whose `hub.stop` connection then hangs on a socket that never answers (5 s, the
-/// welcome's time), and the lock goes meanwhile. The starter is closed first, so the redial
-/// spawns nothing; before, it spawned a hub that stayed after the app.
+/// to close, and the lock goes meanwhile. The starter is closed first, so the redial spawns
+/// nothing; before, it spawned a hub that stayed after the app. `hub.stop` is asked on the
+/// app's own connection, which has no hub now: the close dials nothing more, so it does not
+/// hang on the socket in the hub's place that never answers (5 s, the welcome's time).
 #[cfg(unix)]
 #[test]
 fn an_app_closing_while_it_redials_starts_no_hub_behind_it() {
@@ -315,16 +316,16 @@ fn an_app_closing_while_it_redials_starts_no_hub_behind_it() {
     let silent = std::os::unix::net::UnixListener::bind(&path).unwrap();
     let asked = Instant::now();
     t.ask(ToHub::Close);
-    std::thread::sleep(Duration::from_millis(300)); // sleep-ok: the close's hub.stop connection is on the silent socket by then
+    std::thread::sleep(Duration::from_millis(300)); // sleep-ok: the close is under way by then, the redial still waiting for the lock
     drop(lock);
     loop {
-        if let FromHub::Closed = next("closed") {
+        if let FromHub::Closed(_) = next("closed") {
             break;
         }
     }
     assert!(
-        asked.elapsed() >= Duration::from_secs(1),
-        "the close did not wait on the silent socket: {:?}",
+        asked.elapsed() < Duration::from_secs(5),
+        "the close waited on the silent socket: {:?}",
         asked.elapsed()
     );
     drop(silent);
