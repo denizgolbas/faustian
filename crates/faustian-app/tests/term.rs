@@ -805,6 +805,25 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         );
         tabs(d, 1, 0)?;
         assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+
+        // The window's `term.reset` (a terminal shown in a side's place) clears what was written
+        // before it, also what the emulator has not drawn yet: on a slow machine the closed one's
+        // last output, which is not drawn after it over the new one. (Its lines, then the reset
+        // and a line after it, at once: the emulator draws them later, in order.)
+        in_term(
+            d,
+            "const f = window.faustianTerm; const t = f.term; t.write('eski\\r\\n'.repeat(300)); \
+             window.__faustian.receive({ v: 1, t: 'term.reset', b: { term: f.ids()[0], \
+               data: btoa('yeni\\r\\n'), cols: t.cols, rows: t.rows } }); \
+             t.write('son\\r\\n'); return true;",
+        )?;
+        shows(d, "son")?;
+        let now = in_term(d, TEXT_JS)?;
+        let now = now.as_str().unwrap_or_default();
+        assert!(
+            now.contains("yeni") && !now.contains("eski"),
+            "the reset cleared what was written before it: {now}"
+        );
         Ok(())
     });
 }
