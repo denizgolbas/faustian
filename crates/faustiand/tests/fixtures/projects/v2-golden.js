@@ -141,6 +141,15 @@ async function answer(dir) {
   try {
     for (const c of cases) {
       const args = JSON.parse(JSON.stringify(c.args).split('@REPO@').join(inJson(path.join(root, 'repo'))));
+      // Where v3 differs from v2 on purpose (`v3: {why, before}`): v2's own ops doing by hand,
+      // just before the case's op, what v3 does in it, so v2's answers are v3's.
+      // They are not changes of their own in v3: each project's count (`seq`) is set back.
+      const seqs = new Map([...svc.projects].map(([id, p]) => [id, p.seq]));
+      for (const b of (c.v3 && c.v3.before) || []) {
+        const done = await svc.run({ kind: 'user' }, b.op, b.args);
+        if (!done.ok) { throw new Error(`v3.before ${b.op}: ${done.error}`); }
+      }
+      if (c.v3 && c.v3.before) { for (const [id, seq] of seqs) { svc.projects.get(id).seq = seq; } }
       const planned = [];
       const r = c.op === 'turn.end'
         ? { ok: true, data: { said: await turnEnded(svc, c.as, args.reply, planned) } }
@@ -175,7 +184,7 @@ async function answer(dir) {
         ? { file: c.file, text: c.file.map((id) => hide(itemFile(id))) }
         : { file: c.file, text: hide(itemFile(c.file)) };
       const files = c.files ? { texts: made.map((id) => hide(itemFile(fresh.get(id)))) } : {};
-      out.push({ op: c.op, ...(c.as ? { as: c.as } : {}), args: c.args, ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files, ...(c.paths ? { paths: c.paths } : {}), ...saved });
+      out.push({ op: c.op, ...(c.as ? { as: c.as } : {}), args: c.args, ...(c.v3 ? { v3: c.v3 } : {}), ...(r.ok ? { data: JSON.parse(hide(JSON.stringify(normal(r.data, root, ['items.create', 'items.update'].includes(c.op), since)))) } : { error: r.error }), ...file, ...files, ...(c.paths ? { paths: c.paths } : {}), ...saved });
     }
   } finally {
     svc.close();

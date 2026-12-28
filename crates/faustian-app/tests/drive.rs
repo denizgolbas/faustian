@@ -14748,8 +14748,9 @@ fn the_projects_view_makes_a_project_in_a_folder() {
 /// "Hepsi" says how many drafts the project has over the list; a phase in view says its own,
 /// with v2's "Planı kabul et" (each to do) and "Taslakları sil", which asks first (v2's "…
 /// altındaki bütün taslaklar silinsin mi?"; "İptal" deletes nothing), then deletes each draft
-/// with what is under it. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set
-/// (`projects-plan.png`).
+/// with the drafts under it; an item that is no draft under one ("Kept under a draft") moves up
+/// to the phase, not deleted (v3's, not v2's). A picture goes to `FAUSTIAN_LOOK_DIR` when it is
+/// set (`projects-plan.png`).
 #[test]
 fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
     let s = Scratch::new();
@@ -14837,10 +14838,15 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
         click(format!("{plan} .fa-pj-discard"))?;
         click(format!("{plan} .fa-pj-go"))?;
         gone(plan.clone())?;
-        for id in ["pd0001", "pd0002", "pd0004", "pk0003"] {
+        for id in ["pd0001", "pd0002", "pd0004"] {
             assert_eq!(draft(id), None, "{id} deleted");
         }
         assert_eq!(draft("pn0005"), Some(false), "not a draft: kept");
+        let kept = std::fs::read_to_string(items.join("pk0003.md")).unwrap_or_default();
+        assert!(
+            kept.contains("\nparent: pa0001\n"),
+            "not a draft under one: moved up to the phase, not deleted: {kept}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
@@ -14850,11 +14856,10 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts_as_files() {
 /// `plan.versions`, `plan.saveVersion`, `plan.dropVersion`), as v2's Planla keeps them: Phase A's
 /// drafts are its first version ("1. sürüm"); a draft written meanwhile (as a planner writes
 /// one) makes the second, marked "YENİ" in the list and in "önceki sürümle karşılaştır"; "Geri
-/// al" puts the drafts back as they were in the first, and the second is forgotten. Unlike v2,
-/// an item that is no draft under a draft ("Kept under a draft") is never deleted unasked:
-/// "Geri al" asks first ("İptal" keeps it, on disk); only drafts (Phase B's) go back unasked.
-/// Pictures go to `FAUSTIAN_LOOK_DIR` when it is set (`projects-plan-versions.png`,
-/// `projects-plan-undo-ask.png`).
+/// al" puts the drafts back as they were in the first, and the second is forgotten, unasked as
+/// v2's: an item that is no draft under a draft ("Kept under a draft") is not deleted but moves
+/// up to the phase (v3's, not v2's). Pictures go to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`projects-plan-versions.png`).
 #[test]
 fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
     let s = Scratch::new();
@@ -14962,32 +14967,21 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
             json!({"island": "shell", "path": look.join("projects-plan-versions.png")}),
         )?;
 
-        // "Geri al" would delete "Kept under a draft", no draft: asked first; "İptal" keeps it.
+        // "Geri al", unasked though "Kept under a draft", no draft, is under one: as they were in
+        // the first; the second forgotten; it moves up to the phase.
         let kept = items.join("pk0003.md");
-        wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
-        click(format!("{plan} .fa-pj-undo"))?;
-        wait(
-            format!("{plan} .fa-pj-q"),
-            "Geri al, altındaki taslak olmayan 1 işi de siler. Devam edilsin mi?",
-        )?;
-        r.call(
-            "island.snapshot",
-            json!({"island": "shell", "path": look.join("projects-plan-undo-ask.png")}),
-        )?;
-        click(format!("{plan} .fa-pj-no"))?;
-        gone(format!("{plan} .fa-pj-q"))?;
-        wait(format!("{plan} .fa-pj-ver"), "2. sürüm")?;
-        assert!(kept.is_file(), "İptal deletes nothing");
         assert_eq!(drafts(), ["Draft one", "Draft three", "Draft two"]);
-        // Asked and answered: as they were in the first; the second forgotten.
         wait(format!("{plan} .fa-pj-undo:not([disabled])"), "Geri al")?;
         click(format!("{plan} .fa-pj-undo"))?;
-        click(format!("{plan} .fa-pj-go"))?;
         wait(format!("{plan} .fa-pj-ver"), "1. sürüm")?;
         gone(format!("{plan} .fa-pj-undo"))?;
         gone(format!("{pj} tbody tr[data-item=\"pd0009\"]"))?;
         assert_eq!(drafts(), ["Draft one", "Draft two"]);
-        assert!(!kept.exists(), "deleted once asked");
+        let text = std::fs::read_to_string(&kept).unwrap_or_default();
+        assert!(
+            text.contains("\nparent: pa0001\n"),
+            "not a draft under one: moved up, not deleted: {text}"
+        );
 
         // Phase B's: only drafts, gone back unasked (as v2's).
         click(format!("{pj} [data-view=\"phase:pb0001\"]"))?;
@@ -16945,8 +16939,9 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
 /// and the question with its lines. Y answers it "Evet": the row goes, the hub's `item.answer`
 /// gives the answer to the item's chat under the item's title ("▣ …"), and its agent answers.
 /// A second question is answered in its box: "Gönder" stays off while the answer is empty or
-/// over 4000 (its white space around it not counted, as it is sent trimmed), and ⌘↵ sends it. The item's log has the two answers, no more. A picture goes to
-/// `FAUSTIAN_LOOK_DIR` when it is set (`pending-question.png`).
+/// over 4000 (its white space around it not counted, as it is sent trimmed), and ⌘↵ sends it.
+/// The item's log has the two answers, no more. A picture goes to `FAUSTIAN_LOOK_DIR` when it is
+/// set (`pending-question.png`).
 #[test]
 fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() {
     let s = Scratch::new();

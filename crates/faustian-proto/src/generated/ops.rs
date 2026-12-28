@@ -6157,7 +6157,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("agents' work-item tools and the app in v2"),
-        description: "Remove every draft under an item.",
+        description: "Remove every draft under an item. An item under a draft that is not a draft moves up first, with everything under it, to the nearest parent that stays, at the end of its children there (its log says move).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },

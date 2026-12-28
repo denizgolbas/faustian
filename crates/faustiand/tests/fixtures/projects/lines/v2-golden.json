@@ -409,6 +409,18 @@
     "args": {
       "reply": "Here is the plan.\n```faustian-items\nStray words first.\n- Login page\n  Email and password sign-in.\n  On the web app.\n  - [ ] A wrong password shows an error.\n  - [x] It remembers the email.\n  size: m\n  after: Auth API, nothing such\n  - Form validation\n- Auth API\n```\nAccept it in Faustian."
     },
+    "v3": {
+      "why": "kullanıcının işi taslakla silinmez: k3ag00, not a draft, moves up out of the draft d1ag00 to p1ag00",
+      "before": [
+        {
+          "op": "item.move",
+          "args": {
+            "item": "k3ag00",
+            "parent": "p1ag00"
+          }
+        }
+      ]
+    },
     "data": {
       "said": [
         "3 draft items were added to the project. Accept the plan in the Projects view.",
@@ -418,23 +430,27 @@
     "file": [
       "p1ag00",
       "a1ag00",
-      "s1ag00"
+      "s1ag00",
+      "k3ag00"
     ],
     "text": [
       "---\nid: p1ag00\nparent: g0ag00\norder: \"n\"\ntitle: The planner's item\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nPlan the export.\n",
       "---\nid: a1ag00\nparent: p1ag00\norder: t\ntitle: An accepted part of the plan\nstatus: accepted\nflags: []\nowner: user\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nRead the old CSV.\n",
-      "---\nid: s1ag00\nparent: p1ag00\norder: u\ntitle: A started part of the plan\nstatus: running\nflags: []\nowner: agent Starter\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nWrite the new CSV.\n"
+      "---\nid: s1ag00\nparent: p1ag00\norder: u\ntitle: A started part of the plan\nstatus: running\nflags: []\nowner: agent Starter\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nWrite the new CSV.\n",
+      "---\nid: k3ag00\nparent: p1ag00\norder: x\ntitle: Kept by the user under the draft\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nKeep this.\n"
     ],
     "texts": [
-      "---\nid: @ID1@\nparent: p1ag00\norder: x\ntitle: Login page\nstatus: todo\nflags: []\nblockedBy: [@ID3@]\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\nsize: M\n---\nEmail and password sign-in.\nOn the web app.\n\n## Acceptance\n\n- [ ] A wrong password shows an error.\n- [ ] It remembers the email.\n",
+      "---\nid: @ID1@\nparent: p1ag00\norder: \"y\"\ntitle: Login page\nstatus: todo\nflags: []\nblockedBy: [@ID3@]\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 2\nsize: M\n---\nEmail and password sign-in.\nOn the web app.\n\n## Acceptance\n\n- [ ] A wrong password shows an error.\n- [ ] It remembers the email.\n",
       "---\nid: @ID2@\nparent: @ID1@\norder: \"n\"\ntitle: Form validation\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n",
-      "---\nid: @ID3@\nparent: p1ag00\norder: \"y\"\ntitle: Auth API\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n"
+      "---\nid: @ID3@\nparent: p1ag00\norder: z\ntitle: Auth API\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\n"
     ],
     "paths": [
-      "repo/.faustian/project/items/p1ag00.log.jsonl"
+      "repo/.faustian/project/items/p1ag00.log.jsonl",
+      "repo/.faustian/project/items/k3ag00.log.jsonl"
     ],
     "saved": [
-      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n"
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"plan discarded\",\"items\":1}\n",
+      "{\"at\":\"@NOW@\",\"by\":\"user\",\"kind\":\"move\",\"from\":\"d1ag00\",\"to\":\"p1ag00\"}\n"
     ]
   },
   {
@@ -452,7 +468,7 @@
       ]
     },
     "texts": [
-      "---\nid: @ID4@\nparent: p1ag00\norder: x\ntitle: Login page\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\nsize: L\n---\n## Acceptance\n\n- [ ] Errors show under the field.\n"
+      "---\nid: @ID4@\nparent: p1ag00\norder: \"y\"\ntitle: Login page\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\nsize: L\n---\n## Acceptance\n\n- [ ] Errors show under the field.\n"
     ],
     "paths": [
       "repo/.faustian/project/items/p1ag00.log.jsonl"
@@ -477,7 +493,7 @@
       ]
     },
     "texts": [
-      "---\nid: @ID5@\nparent: p1ag00\norder: x\ntitle: Second\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\nIts words.\n"
+      "---\nid: @ID5@\nparent: p1ag00\norder: \"y\"\ntitle: Second\nstatus: todo\nflags: []\ncreatedBy: planner\ndraft: true\ncreated: @NOW@\nupdated: @NOW@\nrev: 1\n---\nIts words.\n"
     ],
     "paths": [
       "repo/.faustian/project/items/p1ag00.log.jsonl"
@@ -590,11 +606,13 @@
     },
     "file": [
       "a1ag00",
-      "s1ag00"
+      "s1ag00",
+      "k3ag00"
     ],
     "text": [
       "---\nid: a1ag00\nparent: p1ag00\norder: t\ntitle: An accepted part of the plan\nstatus: accepted\nflags: []\nowner: user\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 3\n---\nRead the old CSV.\n",
-      "---\nid: s1ag00\nparent: p1ag00\norder: u\ntitle: A started part of the plan\nstatus: running\nflags: []\nowner: agent Starter\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nWrite the new CSV.\n"
+      "---\nid: s1ag00\nparent: p1ag00\norder: u\ntitle: A started part of the plan\nstatus: running\nflags: []\nowner: agent Starter\ncreatedBy: planner\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 4\n---\nWrite the new CSV.\n",
+      "---\nid: k3ag00\nparent: p1ag00\norder: x\ntitle: Kept by the user under the draft\nstatus: todo\nflags: []\nowner: user\ncreatedBy: user\ncreated: 2026-12-27T09:00:00Z\nupdated: @NOW@\nrev: 2\n---\nKeep this.\n"
     ],
     "paths": [
       "repo/.faustian/project/items/p1ag00.log.jsonl"

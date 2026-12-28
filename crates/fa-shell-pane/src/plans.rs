@@ -270,39 +270,6 @@ pub fn undo(versions: &[Value], cur: &Value) -> Option<(Value, bool)> {
     prev.map(|p| (p["items"].clone(), same))
 }
 
-/// How many items under `id` that are no drafts sit under a draft (at any depth, the draft
-/// under `id`): the hub's `plan.discard` deletes them with it, so "Geri al" asks before (v3's,
-/// not v2's: v2 deleted them unasked).
-pub fn kept_under_drafts(snap: &Value, id: &str) -> usize {
-    let items: Vec<&Value> = snap["items"]
-        .as_array()
-        .map(|l| l.iter().filter(|i| i["error"].is_null()).collect())
-        .unwrap_or_default();
-    let by_id: BTreeMap<&str, &Value> = items
-        .iter()
-        .filter_map(|i| Some((i["id"].as_str()?, *i)))
-        .collect();
-    items
-        .iter()
-        .filter(|i| i["draft"] != true && i["id"] != id)
-        .filter(|i| {
-            // Up to `id`: whether a draft is on the way.
-            let mut draft = false;
-            let mut at = i["parent"].as_str();
-            for _ in 0..64 {
-                let Some(p) = at else { return false };
-                if p == id {
-                    return draft;
-                }
-                let Some(up) = by_id.get(p) else { return false };
-                draft |= up["draft"] == true;
-                at = up["parent"].as_str();
-            }
-            false
-        })
-        .count()
-}
-
 /// A version's items as `items.create` makes them (v2's `undoPlan`'s `spec`): each with its
 /// title, criteria and children, its description, size and what it waits for when it has them.
 pub fn spec(items: &Value) -> Value {
@@ -419,26 +386,38 @@ mod tests {
         assert_eq!(view(&kept, &again)["version"], 2);
     }
 
-    /// The items no draft under a draft under the item, at any depth; none under it otherwise.
+    /// The items no draft under a draft under the item, at any depth: counted out of its drafts'
+    /// version, so "Geri al" never makes them again as drafts (the hub's `plan.discard` moves
+    /// them up, v3's, not v2's); a draft under them neither.
     #[test]
     fn the_items_no_draft_under_a_draft_are_counted() {
         let snap = json!({"items": [
             {"id": "r", "title": "Goal"},
             {"id": "a", "parent": "r", "title": "Phase"},
-            {"id": "d", "parent": "a", "title": "Draft", "draft": true},
-            {"id": "k", "parent": "d", "title": "Kept"},
+            {"id": "d", "parent": "a", "title": "Draft", "draft": true, "order": "a"},
+            {"id": "k", "parent": "d", "title": "Kept", "order": "b"},
             {"id": "k2", "parent": "k", "title": "Kept, too"},
-            {"id": "d2", "parent": "d", "title": "Draft under", "draft": true},
+            {"id": "d3", "parent": "k", "title": "Draft under kept", "draft": true},
+            {"id": "d2", "parent": "d", "title": "Draft under", "draft": true, "order": "c"},
             {"id": "n", "parent": "a", "title": "Not under a draft"},
             {"id": "e", "error": "bad"}]});
-        assert_eq!(kept_under_drafts(&snap, "a"), 2);
-        assert_eq!(kept_under_drafts(&snap, "r"), 2);
+        let titles = |v: &Value| -> Vec<(String, usize)> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|i| {
+                    let kids = i["children"].as_array().map_or(0, Vec::len);
+                    (i["title"].as_str().unwrap().to_string(), kids)
+                })
+                .collect()
+        };
+        let tree = draft_tree(&snap, "a");
+        assert_eq!(titles(&tree), [("Draft".to_string(), 1)]);
         assert_eq!(
-            kept_under_drafts(&snap, "d"),
-            0,
-            "under it, not under a draft under it"
+            titles(&tree[0]["children"]),
+            [("Draft under".to_string(), 0)]
         );
-        assert_eq!(kept_under_drafts(&snap, "n"), 0);
+        assert_eq!(draft_tree(&snap, "n"), json!([]));
     }
 
     /// `items.create`'s shape: no empty description, size, `after` or children.

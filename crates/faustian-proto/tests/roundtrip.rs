@@ -169,6 +169,15 @@ fn the_op_table_is_complete() {
         "{}",
         item_answer.description
     );
+    // A plan's discard deletes only drafts: the user's item under one moves up (dvvkc0, v3's).
+    let plan_discard = op("plan.discard").unwrap();
+    assert!(
+        plan_discard
+            .description
+            .contains("An item under a draft that is not a draft moves up first"),
+        "{}",
+        plan_discard.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

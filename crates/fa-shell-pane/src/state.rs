@@ -2141,12 +2141,11 @@ pub enum Ask {
     /// The projects view's drafts under an item: its versions read (`planVersions {item}`,
     /// the hub's `plan.versions`), once; then kept after each of its planner's turns.
     PlanVersions { item: String },
-    /// v2's "Geri al" (`planUndo {item, confirmed}`): the drafts under the item go back to the
-    /// version before (`plan.discard`, `items.create` of that version, then `plan.dropVersion`
-    /// when the drafts were the last one kept). Where that deletes items that are no drafts
-    /// (under a draft), only `confirmed` (the page asked: "Geri al, altındaki taslak olmayan N
-    /// işi de siler. Devam edilsin mi?"); v2 deleted them unasked.
-    PlanUndo { item: String, confirmed: bool },
+    /// v2's "Geri al" (`planUndo {item}`): the drafts under the item go back to the version
+    /// before (`plan.discard`, `items.create` of that version, then `plan.dropVersion` when the
+    /// drafts were the last one kept). An item that is no draft under a draft is not deleted:
+    /// `plan.discard` moves it up (v3's, not v2's).
+    PlanUndo { item: String },
     /// The projects view's detail: an item's title, description, acceptance criteria, flags or
     /// what it waits for written (`itemEdit {item, fields, rev}`): the hub's `item.edit` with
     /// those fields. `fields` holds only what the page may change, as the hub keeps it: a title
@@ -2507,10 +2506,7 @@ pub fn ask(m: &Value) -> Ask {
                     None => Ask::Nothing,
                 },
                 Some("planUndo") => match text(&a["item"]) {
-                    Some(item) => Ask::PlanUndo {
-                        item,
-                        confirmed: a["confirmed"] == true,
-                    },
+                    Some(item) => Ask::PlanUndo { item },
                     None => Ask::Nothing,
                 },
                 Some(op @ ("planStart" | "reviewStart")) => {
