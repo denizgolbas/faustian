@@ -884,26 +884,23 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
     l.end(steps);
 }
 
-/// Every place of the rail in turn, as a user goes through them (UI-1.18: each page with its own
-/// scene): Bekleyenler, Ajanlar, İnceleme, Projeler, Geçmiş, then the rail's foot (Hesaplar)
-/// and Faustian > "Ayarlar…". Each is the shell page's one page, drawn as its own (its root and
-/// what it shows), the rail saying where the user is; the chat island is hidden on every page
-/// but Ajanlar, and shown there again in its place. A chat edited a file (İnceleme has it) and
-/// asks a permission (Bekleyenler has it):
+/// Every place of the rail in turn, as a user goes through them (UI-1.18: each page opens with
+/// its own scene, [`common::scene`]): Bekleyenler, Ajanlar, İnceleme, Projeler, Geçmiş, then
+/// the rail's foot (Hesaplar) and Faustian > "Ayarlar…". Each is the shell page's one page,
+/// drawn as its own (its root) with the scene's data in it, the rail saying where the user is;
+/// the chat island is hidden on every page but Ajanlar, and shown there again in its place. A
+/// chat of the test's own edited a file (İnceleme has it) and asks a permission (Bekleyenler
+/// has it):
 /// - `10-pending.png`: Bekleyenler with the chat's question;
 /// - `11-review.png`: İnceleme with the chat's changed file;
-/// - `12-accounts.png`: Hesaplar with the two accounts;
-/// - `13-settings.png`: Ayarlar.
+/// - `12-accounts.png`: Hesaplar with the scene's two accounts;
+/// - `13-settings.png`: Ayarlar with the scene's reach and its pair of chats;
+/// - `14-history.png`: Geçmiş with the scene's closed chats and what their turns cost;
+/// - `15-projects.png`: Projeler with the scene's project and its items.
 #[test]
 fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
     let s = Scratch::new();
-    s.sign_in("claude");
-    s.sign_in("claude-2");
-    common::copy_tree(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../faustiand/tests/fixtures/projects/repo/.faustian"),
-        &s.user().join(".faustian"),
-    );
+    common::scene(&s);
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let mut l = Look::start(&s, &drv);
     let steps = (|| {
@@ -1018,7 +1015,7 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
         l.in_shell("#root > .ajan.fa-rvpage", "topla.py")?;
         l.look("11-review.png")?;
 
-        // Projeler: the project the hub read from the app's folder.
+        // Projeler: the scene's project, read by the hub from the app's folder, and its items.
         let after = go("projects")?;
         hidden(
             after,
@@ -1027,10 +1024,28 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
             "Tasarım sistemi",
             Some("projects"),
         )?;
+        l.in_shell(
+            "#root > .ajan.fa-pjpage .fa-pj",
+            "Read only: list, overview, item",
+        )?;
+        l.look("15-projects.png")?;
 
-        // Geçmiş: no rail; its back button to the chats.
+        // Geçmiş: no rail; the scene's closed chats, newest first, and what their turns cost
+        // today; its back button to the chats.
         let after = go("history")?;
         hidden(after, ".hs", ".hs-cen", "", None)?;
+        l.in_shell("#root > .hs .hs-list .items", common::SCENE_CHATS[1].2)?;
+        let listed = l.shell(
+            "return [...document.querySelectorAll('#root .hs-list .items .hc .n')].map((n) => n.textContent);",
+        )?;
+        assert_eq!(
+            listed,
+            json!([common::SCENE_CHATS[0].2, common::SCENE_CHATS[1].2]),
+            "the history's chats"
+        );
+        let cost = format!("{:.2}", common::SCENE_COST).replace('.', ",");
+        l.in_shell("#root > .hs .hs-cen .tiles", &cost)?;
+        l.look("14-history.png")?;
         l.call(
             "island.click",
             json!({"island": "shell", "selector": "#root .hs-cen .aj-ph .iconbtn"}),
@@ -1050,12 +1065,33 @@ fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
             "",
             Some("accounts"),
         )?;
+        l.in_shell("#root > .ajan.fa-acpage .fa-ac", "claude-2")?;
+        let cards =
+            l.shell("return document.querySelectorAll('#root .fa-ac .fa-ac-card').length;")?;
+        assert_eq!(cards, 2, "the scene's two accounts");
         l.look("12-accounts.png")?;
 
-        // Ayarlar: Faustian > "Ayarlar…"; no place of the rail is it.
+        // Ayarlar: Faustian > "Ayarlar…"; no place of the rail is it. The scene's reach, its
+        // pair of closed chats and agents not starting agents.
         let after = l.seq()?;
         l.call("menu.run", json!({"name": "Ayarlar…"}))?;
         hidden(after, ".ajan.fa-sxpage", ".fa-sx h1", "Ayarlar", None)?;
+        let pair = format!(
+            "{} (kapalı) ↔ {} (kapalı)",
+            common::SCENE_CHATS[0].0,
+            common::SCENE_CHATS[1].0
+        );
+        l.in_shell("#root > .ajan.fa-sxpage .fa-sx .fa-sx-pair", &pair)?;
+        let reach = l.shell(
+            "const c = document.querySelector('#root .fa-sx input[name=\"fa-sx-reach\"]:checked'); \
+             return c ? c.value : null;",
+        )?;
+        assert_eq!(reach, "linked", "the scene's reach");
+        let may_start = l.shell(
+            "const s = document.querySelector('#root .fa-sx .fa-sx-start [role=switch]'); \
+             return s ? s.getAttribute('aria-checked') : null;",
+        )?;
+        assert_eq!(may_start, "false", "the scene's agents do not start agents");
         l.look("13-settings.png")?;
 
         // Back to Ajanlar: the chat in its place again.
