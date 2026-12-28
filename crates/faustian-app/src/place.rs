@@ -43,21 +43,19 @@ pub fn path(root: &Path) -> PathBuf {
     root.join("app").join("window.json")
 }
 
-/// Keeps `place` (a temporary file, then a rename: a crash leaves the old one or the new one).
+/// Keeps `place` ([`crate::kept::write`]).
 pub fn save(root: &Path, place: &Place) -> std::io::Result<()> {
-    let file = path(root);
-    let dir = file.parent().expect("the file has a folder");
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("window.json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(place).expect("plain numbers"))?;
-    std::fs::rename(&tmp, &file)
+    crate::kept::write(
+        &path(root),
+        &serde_json::to_vec(place).expect("plain numbers"),
+    )
 }
 
 /// The kept place, if there is a readable one that [`Place::fits`] `displays`. One that cannot
 /// be read is moved aside to `window.json.bak` ([`crate::kept::read`]): the window opens at the
 /// first run's place. One that does not fit stays (its display may come back).
 pub fn load(root: &Path, displays: &[Display]) -> Option<Place> {
-    let place: Place = crate::kept::read(&path(root))?;
+    let place: Place = crate::kept::read(&path(root)).ok()?;
     place.fits(displays).then_some(place)
 }
 
