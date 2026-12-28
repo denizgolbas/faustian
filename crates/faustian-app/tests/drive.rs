@@ -17157,6 +17157,113 @@ fn bekleyenler_answers_a_work_items_question_and_the_answer_goes_to_its_agent() 
     r.end(steps, "quit");
 }
 
+/// A reviewer agent's verdict, its reply's closing `ITEM: verdict: reopen: …` line (dvvkc0's
+/// `review.submit`), against the real hub: its own chat says "İnceleme uygulandı: Geri
+/// gönderildi." (v2's words), the item goes back, and the comment is in the worker's chat as
+/// Faustian's message, labelled "Review → <the worker's nickname>", which its agent answers. The
+/// item's log keeps the review, applied.
+#[test]
+fn the_review_verdict_of_an_items_reviewer_reopens_it_and_its_comment_goes_to_the_worker() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    let file = s.work().join(".faustian/project/items/h7j8k9.md");
+    let item = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        item.replace("draft: true\n", "")
+            .replace("status: todo", "status: toReview"),
+    )
+    .unwrap();
+    let status = || {
+        std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .lines()
+            .find_map(|l| l.strip_prefix("status: ").map(str::to_string))
+    };
+    let log = s.work().join(".faustian/project/items/h7j8k9.log.jsonl");
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let worker = open_chat(&r)?;
+        send(&r, "first")?;
+        drawn(&r, "echo: first")?;
+        let reviewer = open_chat(&r)?;
+        // The item's worker and its reviewer, who may accept or reopen it (as `item.start` and
+        // `review.start` write them).
+        let mut rt: Value =
+            serde_json::from_str(&std::fs::read_to_string(&runtime).unwrap()).unwrap();
+        rt["items"]["h7j8k9"] = json!({"machine": "local", "account": "", "worktree": "",
+            "base": "", "chats": [
+                {"sessionId": "", "account": "", "nickname": "Yapan", "role": "worker",
+                 "started": 1, "ended": null, "chat": worker},
+                {"sessionId": "", "account": "", "nickname": "Bakan", "role": "reviewer",
+                 "started": 2, "ended": null, "chat": reviewer, "mayAccept": true}],
+            "question": null, "queued": false, "auto": false});
+        std::fs::write(&runtime, rt.to_string()).unwrap();
+
+        // The reviewer's reply ends with its verdict.
+        send(
+            &r,
+            "Bak.\nITEM: verdict: reopen: Hata alanın altında görünsün.",
+        )?;
+        drawn(&r, "İnceleme uygulandı: Geri gönderildi.")?;
+
+        // The worker's chat has the comment under its label, and its agent's answer.
+        go_to(&r, "chat")?;
+        let after = r.seq()?;
+        let clicked = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const t = [...document.querySelectorAll('#root .ajan .list .it')] \
+                .find((x) => x.querySelector('.nm').textContent === 'Sohbet 1'); \
+              if (!t) return 'none'; t.click(); return 'clicked';"}),
+        )?;
+        assert_eq!(clicked, "clicked");
+        let shown = r.event("chat_ready", after)?;
+        assert_eq!(shown["chat"].as_str(), Some(worker.as_str()), "{shown}");
+        drawn(&r, "Review → Yapan")?;
+        drawn(&r, "echo: Hata alanın altında görünsün.")?;
+        // Taken up by its worker: running again once its turn is over (each look a call to the
+        // page, no fixed wait).
+        let until = Instant::now() + Duration::from_secs(20);
+        while status().as_deref() != Some("running") && Instant::now() < until {
+            r.call("island.eval", json!({"js": "return true;"}))?;
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+    assert_eq!(status().as_deref(), Some("running"));
+    let said: Vec<Value> = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let review = said.iter().rfind(|e| e["kind"] == "review").unwrap();
+    assert_eq!(
+        (&review["verdict"], &review["comment"], &review["applied"]),
+        (
+            &json!("reopen"),
+            &json!("Hata alanın altında görünsün."),
+            &json!(true)
+        )
+    );
+    let kinds: Vec<&str> = said.iter().filter_map(|e| e["kind"].as_str()).collect();
+    assert!(
+        kinds.ends_with(&["review", "status", "status"]),
+        "{kinds:?}"
+    );
+}
+
 /// F-PERM (UI-1.21): a permission question is in its chat as a card and in Bekleyenler (⌘I) at
 /// once, and answering it in either one closes the other. ⌘I opens Bekleyenler with the keyboard
 /// on its list, the question there in design/'s words ("Dosya yazmak istiyor") with its chat,
