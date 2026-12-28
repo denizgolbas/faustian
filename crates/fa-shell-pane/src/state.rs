@@ -2955,6 +2955,8 @@ fn run_errors_in(lang: Lang, args: &Value) -> Option<Vec<(String, String)>> {
                     "effort" => "efor",
                     "mode" => "mod",
                     "account" => "hesap",
+                    "reviewModel" => "inceleme modeli",
+                    "reviewAccount" => "inceleme hesabı",
                     _ => "model",
                 };
                 match (e["field"].as_str(), value) {
@@ -2962,15 +2964,15 @@ fn run_errors_in(lang: Lang, args: &Value) -> Option<Vec<(String, String)>> {
                     (Some("tool"), v) => format!(
                         "araç \"{v}\": maddenin ajanı şimdilik yalnız Claude Code ile çalışır"
                     ),
-                    (Some("account"), v) if allowed.is_empty() => {
-                        format!("hesap \"{v}\" kullanılamaz")
+                    (Some("account" | "reviewAccount"), v) if allowed.is_empty() => {
+                        format!("{name} \"{v}\" kullanılamaz")
                     }
-                    (Some("account"), v) => format!(
-                        "hesap \"{v}\" kullanılamaz; olabilecekler: {}",
+                    (Some("account" | "reviewAccount"), v) => format!(
+                        "{name} \"{v}\" kullanılamaz; olabilecekler: {}",
                         allowed.join(", ")
                     ),
-                    (Some("model"), v) => format!(
-                        "model \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
+                    (Some("model" | "reviewModel"), v) => format!(
+                        "{name} \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
                          adı (claude-opus-5-5 gibi)",
                         allowed.join(", ")
                     ),
@@ -3907,6 +3909,23 @@ mod tests {
                  (claude-opus-5-5 gibi); efor \"turbo\" bu araçta yok; olabilecekler: low, high; \
                  mod yazı olmalı; hesap \"nobody\" kullanılamaz; olabilecekler: claude; hesap \
                  \"x\" kullanılamaz. Maddenin dosyasında düzelt ya da sil."
+            )
+        );
+        // A reviewer's own (`review.start`): its model and account by their own names.
+        assert_eq!(
+            say(
+                "item_run_invalid",
+                json!({"errors": [
+                    {"field": "reviewModel", "value": "gpt-9", "allowed": ["opus"]},
+                    {"field": "reviewAccount", "value": "nobody", "allowed": ["claude"]}]}),
+                "x"
+            )
+            .as_deref(),
+            Some(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: inceleme modeli \
+                 \"gpt-9\" bu araçta yok; olabilecekler: opus, ya da tam bir model adı \
+                 (claude-opus-5-5 gibi); inceleme hesabı \"nobody\" kullanılamaz; \
+                 olabilecekler: claude. Maddenin dosyasında düzelt ya da sil."
             )
         );
         assert_eq!(say("item_run_invalid", json!({"errors": []}), "x"), None);

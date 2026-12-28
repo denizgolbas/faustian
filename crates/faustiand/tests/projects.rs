@@ -310,7 +310,16 @@ fn v3_adds_off(snapshot: &mut Value) {
             assert!(!set.is_empty(), "{set:?}");
             for k in set.keys() {
                 assert!(
-                    ["tool", "model", "effort", "mode", "account"].contains(&k.as_str()),
+                    [
+                        "tool",
+                        "model",
+                        "effort",
+                        "mode",
+                        "account",
+                        "reviewModel",
+                        "reviewAccount"
+                    ]
+                    .contains(&k.as_str()),
                     "{k}"
                 );
             }
@@ -1576,6 +1585,128 @@ async fn an_item_starts_its_agent_on_its_own_settings() {
     );
 }
 
+/// An item's reviewer starts on its own settings, written in its front matter (7yk7kf's
+/// contract for a reviewer): its `reviewModel` set before its first message goes, its own
+/// `reviewAccount` the one it starts with when none is given. None given and none written: today's
+/// refusal (`account_missing`). Settings that are not right are refused before anything is
+/// started, each saying which and why, all in one (`item_run_invalid {errors}`), and nothing is
+/// written. A reviewer on the worker's model and account starts all the same, its log's start
+/// saying so in one line (plan/15 asks for another).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reviewer_starts_on_its_items_own_review_settings() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let repo = in_git(&base);
+    let file = repo.join(".faustian/project/items/m0n1p2.md");
+    let plain = std::fs::read_to_string(&file).unwrap();
+    // The stand-in agent says its mode and model in its answer to a message asking "options?":
+    // the reviewer's first message names the item's title.
+    let with = |lines: &str| {
+        let text = plain
+            .replacen("\nstatus: done\n", &format!("\nstatus: done\n{lines}"), 1)
+            .replacen("Write the status", "Write the status options?", 1);
+        std::fs::write(&file, text).unwrap();
+    };
+    let log = || std::fs::read_to_string(file.with_extension("log.jsonl")).unwrap_or_default();
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let review = |args: Value| c.call_raw("review.start", args);
+    let answer_of = |page: &Value| -> String {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|i| i["kind"] == "agent")
+            .and_then(|i| i["text"].as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+
+    with("reviewModel: gpt-9\nreviewAccount: nobody\n");
+    let before = (files(&base.join("home")), log());
+    let wrong = review(json!({"item": "m0n1p2"})).await;
+    with("");
+    let missing = review(json!({"item": "m0n1p2"})).await;
+    let after = (files(&base.join("home")), log());
+    let none = c.call_raw("chats.list", json!({})).await.unwrap();
+
+    // Its own model and account.
+    with("reviewModel: haiku\nreviewAccount: claude\n");
+    let started = review(json!({"item": "m0n1p2"})).await.unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let (snap, mut events) = c.subscribe_chat(&chat).await.unwrap();
+    answered(&snap, &mut events, "echo: You are reviewing item").await;
+    let page = c
+        .call_raw("chat.page", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let own_log = log();
+
+    // On the worker's account and model (neither writes one): started, and said.
+    with("account: claude\n");
+    let same = review(json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let same_log = log();
+    stop(c, &root).await;
+
+    match &wrong {
+        Err(LinkError::Hub {
+            code: Some(ErrorCode::BadArgs),
+            message,
+            detail: Some(d),
+            ..
+        }) if d["code"] == "item_run_invalid" => {
+            let fields: Vec<&Value> = d["args"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| &e["field"])
+                .collect();
+            assert_eq!(fields, [&json!("reviewModel"), &json!("reviewAccount")]);
+            for said in [
+                "reviewModel \"gpt-9\" does not fit the tool claude",
+                "reviewAccount \"nobody\"",
+            ] {
+                assert!(message.contains(said), "{said}: {message}");
+            }
+        }
+        other => panic!("not refused for its settings: {other:?}"),
+    }
+    assert_eq!(
+        code_of(&missing),
+        Some(json!("account_missing")),
+        "{missing:?}"
+    );
+    assert!(before == after, "nothing is started or written");
+    assert_eq!(none, json!([]), "no chat");
+
+    assert_eq!(started["account"], "claude");
+    assert!(
+        answer_of(&page).contains("model=haiku]"),
+        "{}",
+        answer_of(&page)
+    );
+    let reviews = |text: &str| -> Vec<Value> {
+        text.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["kind"] == "review started")
+            .collect()
+    };
+    let first = reviews(&own_log);
+    assert_eq!(first.len(), 1, "{own_log}");
+    assert_eq!(first[0]["account"], "claude");
+    assert!(first[0].get("warnings").is_none(), "{}", first[0]);
+    assert_eq!(same["account"], "claude");
+    assert_eq!(
+        reviews(&same_log).last().unwrap()["warnings"],
+        json!(["the reviewer runs with the same model and account as the writer"])
+    );
+}
+
 /// An item's own agent settings set by the app (`item.set`), checked as `item.start` checks
 /// them: written in place (each line where it is, a new one after v2's, every other byte the
 /// same; t6v7w8's CRLF kept), then a `settings` line in its log; an empty one taken out (`null`
@@ -1583,6 +1714,7 @@ async fn an_item_starts_its_agent_on_its_own_settings() {
 /// (`item_run_invalid`), with the item's others too (a model written by hand is checked when
 /// the effort is set), and so is no setting (`item_set_nothing`), a stale revision (CONFLICT)
 /// and any connection but the app's (`item_set_ui_only`): none of them writes anything. The
+/// reviewer's (`reviewModel`, `reviewAccount`) are checked as `review.start` checks them. The
 /// project's snapshot shows an item's settings (`settings`, v3's) for the page to set them.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_settings_are_set_as_its_start_checks_them() {
@@ -1614,6 +1746,16 @@ async fn an_items_settings_are_set_as_its_start_checks_them() {
     let after_same = (read("m0n1p2"), log("m0n1p2"));
     let out = set(json!({"item": "m0n1p2", "effort": ""})).await.unwrap();
     let after_out = (read("m0n1p2"), log("m0n1p2"));
+    // The reviewer's: checked as review.start checks them.
+    let review_wrong = set(json!({"item": "m0n1p2", "reviewModel": "gpt-9"})).await;
+    let review = set(json!({"item": "m0n1p2", "reviewModel": "haiku", "reviewAccount": "claude"}))
+        .await
+        .unwrap();
+    let after_review = read("m0n1p2");
+    set(json!({"item": "m0n1p2", "reviewModel": "", "reviewAccount": ""}))
+        .await
+        .unwrap();
+    let after_back = (read("m0n1p2"), log("m0n1p2"));
     let shown = c
         .call_raw("project.snapshot", json!({"project": "fixt01"}))
         .await
@@ -1738,7 +1880,24 @@ async fn an_items_settings_are_set_as_its_start_checks_them() {
     for (role, c) in &said {
         assert_eq!(c, &Some(json!("item_set_ui_only")), "{role}");
     }
-    assert!(after_refused == after_out, "nothing written when refused");
+    assert!(after_refused == after_back, "nothing written when refused");
+    assert_eq!(errors(&review_wrong), [json!("reviewModel")]);
+    assert!(
+        !after_back.0.contains("reviewModel:") && !after_back.0.contains("reviewAccount:"),
+        "taken out again: {}",
+        after_back.0
+    );
+    assert_eq!(
+        review["settings"],
+        json!({"model": "opus", "mode": "plan", "account": "claude", "reviewModel": "haiku",
+            "reviewAccount": "claude"})
+    );
+    for line in ["reviewModel: haiku", "reviewAccount: claude"] {
+        assert!(
+            after_review.lines().any(|l| l == line),
+            "{line}: {after_review}"
+        );
+    }
     assert_eq!(errors(&checked), [json!("model")]);
     assert_eq!(after_hand, by_hand, "nothing written");
     assert!(
@@ -3639,11 +3798,11 @@ async fn agent_answers(c: &HubClient, chat: &str, text: &str) -> String {
 /// `create_items` and `update_items`, the team tools of a chat's agent, as its item lets it: the
 /// chat `item.start` bound to its item makes items under it (no owner, made by `agent`, its
 /// name in their logs); a team chat no item's runtime names is refused (`items_not_allowed`)
-/// and writes nothing. Its item settings (`tool`, `model`, `effort`, `mode`, `account`) are
-/// not read in either and never written. A list of changes with one the agent may not make writes none of them
-/// (v2 wrote those before it); a chat's items past 200, and more than 50 in one call, are
-/// refused when the user does not answer the card asking (`items_chat_limit`,
-/// `items_call_limit`, v2's words), with nothing made.
+/// and writes nothing. Its item settings (`tool`, `model`, `effort`, `mode`, `account`,
+/// `reviewModel`, `reviewAccount`) are not read in either and never written. A list of changes
+/// with one the agent may not make writes none of them (v2 wrote those before it); a chat's
+/// items past 200, and more than 50 in one call, are refused when the user does not answer the
+/// card asking (`items_chat_limit`, `items_call_limit`, v2's words), with nothing made.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
@@ -3701,7 +3860,8 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
         &call(
             "create_items",
             json!({"items": [{"title": "From the agent", "tool": "deepseek", "model": "opus",
-                "effort": "max", "mode": "bypassPermissions", "account": "other"}]}),
+                "effort": "max", "mode": "bypassPermissions", "account": "other",
+                "reviewModel": "haiku", "reviewAccount": "other"}]}),
         ),
     )
     .await;
@@ -3712,7 +3872,8 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
             "update_items",
             json!({"items": [{"item": "m0n1p2", "appendDescription": "Noted by the agent.",
                 "tool": "deepseek", "model": "opus", "effort": "max",
-                "mode": "bypassPermissions", "account": "other"}]}),
+                "mode": "bypassPermissions", "account": "other",
+                "reviewModel": "haiku", "reviewAccount": "other"}]}),
         ),
     )
     .await;
@@ -3774,7 +3935,15 @@ async fn an_items_chat_makes_items_with_the_team_tools_as_its_item_lets_it() {
     assert!(!text.lines().any(|l| l.starts_with("owner:")), "{text}");
     // An agent never sets an item's agent settings (`item.set` is the user's): the keys
     // are not read, as v2 read none it did not know, and no line of them is written.
-    let settings = ["tool:", "model:", "effort:", "mode:", "account:"];
+    let settings = [
+        "tool:",
+        "model:",
+        "effort:",
+        "mode:",
+        "account:",
+        "reviewModel:",
+        "reviewAccount:",
+    ];
     for (name, text) in [("made", &text), ("its own", &mine.0)] {
         assert!(
             !text

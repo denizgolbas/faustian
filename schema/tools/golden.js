@@ -47,9 +47,12 @@ const DIVERGES = {
   inherited: 'v2 check() takes a name Object.prototype has (toString, __proto__, …) for a known argument; v3 refuses it as unknown',
   notObject: 'v2 check() reads a string or a list given as args by its indices ("unknown argument 0"); v3 says the args must be an object',
   v3Arg: 'an argument v3 adds to a v2 op on purpose (V3_ADDS in schema/tools/ops-parity.test.js): v2 check() does not know it; v3 takes it',
+  v3Optional: 'an argument v2 requires that v3 may leave out on purpose (V3_CHANGES in schema/tools/ops-parity.test.js, e.g. review.start\'s account: the item\'s own reviewAccount): v2 check() says it is required; v3 takes the args without it',
 };
 /** The arguments v3 has and v2's row of the op does not: v3's own additions. */
 const v3Args = (op) => (v2.byName[op] ? Object.keys(gen.byName[op].args).filter((n) => !(n in v2.byName[op].args)) : []);
+/** The arguments v2's row of the op requires and v3's does not: v3 lets them be left out. */
+const v3Optional = (op) => (v2.byName[op] ? Object.keys(v2.byName[op].args).filter((n) => v2.byName[op].args[n].required && gen.byName[op].args[n] && !gen.byName[op].args[n].required) : []);
 /** A long string, kept short in the file. */
 const text = (op, input, arg, t, count, tail) => ({ kind: 'args', op, input, fill: { arg, text: t, count, ...(tail ? { tail } : {}) } });
 
@@ -286,6 +289,9 @@ for (const c of cases) {
         if (theirs !== mine) { c.v2 = theirs; } else { delete c.diverges; }
       } else if (theirs !== mine && v3Args(c.op).some((n) => theirs === `${c.op}: unknown argument ${n}`)) {
         c.diverges = 'v3Arg';
+        c.v2 = theirs;
+      } else if (theirs !== mine && v3Optional(c.op).some((n) => theirs === `${c.op}: ${n} is required`)) {
+        c.diverges = 'v3Optional';
         c.v2 = theirs;
       } else if (theirs !== mine) {
         disagree.push({ op: c.op, input: c.fill ? `(filled ${c.fill.count})` : input, v2: theirs, gen: mine });

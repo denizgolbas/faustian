@@ -197,6 +197,23 @@ fn the_op_table_is_complete() {
         "{}",
         item_set.description
     );
+    // A reviewer starts on the item's own reviewModel and reviewAccount: the account may be left
+    // out for the item's own (dvvkc0).
+    let review_start = op("review.start").unwrap();
+    assert!(
+        review_start
+            .description
+            .contains("the item's own reviewModel and reviewAccount"),
+        "{}",
+        review_start.description
+    );
+    assert!(
+        item_set
+            .description
+            .contains("the reviewModel and reviewAccount review.start starts its reviewer on"),
+        "{}",
+        item_set.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),

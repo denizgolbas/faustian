@@ -404,8 +404,18 @@ pub fn forget_items(file: &Path, folder: &Path, ids: &[String]) -> Result<(), Hu
     Ok(())
 }
 
-/// The fields of an item's front matter its agent starts with (7yk7kf's contract).
-pub(super) const RUN_FIELDS: [&str; 5] = ["tool", "model", "effort", "mode", "account"];
+/// The fields of an item's front matter its agents start with (7yk7kf's contract): its worker's
+/// (`tool`, `model`, `effort`, `mode`, `account`) and its reviewer's (`reviewModel`,
+/// `reviewAccount`; the tool is the same).
+pub(super) const RUN_FIELDS: [&str; 7] = [
+    "tool",
+    "model",
+    "effort",
+    "mode",
+    "account",
+    "reviewModel",
+    "reviewAccount",
+];
 
 /// The one tool an item's agent runs with, as a chat's (the hub's `claude_account`).
 const RUN_TOOL: &str = "claude";
@@ -549,24 +559,169 @@ pub(super) fn contract(
     accounts: &[Value],
 ) -> Result<Value, HubError> {
     tool_ok(fields)?;
-    let mut rows: Vec<Value> = accounts
-        .iter()
-        .map(|a| json!({"id": a["id"], "label": a["label"], "tool": a["tool"]}))
-        .collect();
+    let answer = contract_of(faustian_item_run::Kind::Start, fields, own, accounts);
+    if answer["ok"] != true {
+        return Err(refused_by(&answer));
+    }
+    Ok(answer)
+}
+
+/// The contract's answer for `kind` on an item's own `fields`, as [`contract`] asks it: for a
+/// reviewer, its `reviewAccount` is the account looked for (`own`) or stood for.
+fn contract_of(
+    kind: faustian_item_run::Kind,
+    fields: &Map<String, Value>,
+    own: bool,
+    accounts: &[Value],
+) -> Value {
+    let field = match kind {
+        faustian_item_run::Kind::Start => "account",
+        faustian_item_run::Kind::Review => "reviewAccount",
+    };
+    let mut rows = account_rows(accounts);
     let mut item = fields.clone();
     if !own {
         rows = vec![json!({"id": STAND_IN, "tool": RUN_TOOL})];
-        item.insert("account".into(), json!(STAND_IN));
+        item.insert(field.into(), json!(STAND_IN));
     }
     let input = json!({"item": item, "accounts": rows, "project": {}});
-    let answer = faustian_item_run::resolve(faustian_item_run::Kind::Start, &input);
-    if answer["ok"] != true {
-        let message = answer["message"]
-            .as_str()
-            .unwrap_or("the item's settings are not right");
-        return Err(refused(answer["errors"].clone(), message));
+    faustian_item_run::resolve(kind, &input)
+}
+
+/// The hub's `accounts.list` rows as the contract reads them: id, name and tool.
+fn account_rows(accounts: &[Value]) -> Vec<Value> {
+    accounts
+        .iter()
+        .map(|a| json!({"id": a["id"], "label": a["label"], "tool": a["tool"]}))
+        .collect()
+}
+
+/// The contract's refusal (`{ok: false, errors, message}`) as the hub's.
+fn refused_by(answer: &Value) -> HubError {
+    let message = answer["message"]
+        .as_str()
+        .unwrap_or("the item's settings are not right");
+    refused(answer["errors"].clone(), message)
+}
+
+/// An item's own settings as `item.set` writes them, checked for both its agents: its worker's
+/// as [`run`] takes them, its reviewer's as [`review`] takes them, each account looked for only
+/// when the item writes it. Each field not right is named once, all of them in one refusal.
+pub(super) fn settings_ok(fields: &Map<String, Value>, accounts: &[Value]) -> Result<(), HubError> {
+    tool_ok(fields)?;
+    let own = |k: &str| fields.get(k).is_some_and(|v| !v.is_null());
+    let mut errors: Vec<Value> = Vec::new();
+    for (kind, account) in [
+        (faustian_item_run::Kind::Start, "account"),
+        (faustian_item_run::Kind::Review, "reviewAccount"),
+    ] {
+        let answer = contract_of(kind, fields, own(account), accounts);
+        for e in answer["errors"].as_array().into_iter().flatten() {
+            if !errors.iter().any(|x| x["field"] == e["field"]) {
+                errors.push(e.clone());
+            }
+        }
     }
-    Ok(answer)
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let message = errors
+        .iter()
+        .filter_map(|e| e["message"].as_str())
+        .collect::<Vec<_>>()
+        .join(". ");
+    Err(refused(Value::Array(errors), &message))
+}
+
+/// What an item's reviewer starts with ([`review`]).
+#[derive(Debug, PartialEq)]
+pub struct Review {
+    /// The account's id.
+    pub account: String,
+    /// The model, as the item writes it (`reviewModel`); none written, the account's card's or
+    /// the agent's own, as before.
+    pub start_with: Vec<(&'static str, String)>,
+    /// What the contract warns of (the reviewer on the worker's model and account), said in
+    /// the item's log; the reviewer starts all the same.
+    pub warnings: Vec<String>,
+}
+
+/// What the item `file` (its text) starts its reviewer with: its own `reviewModel` and
+/// `reviewAccount` (and `tool`), checked by 7yk7kf's contract for a reviewer. The account:
+/// `given`, else the item's `reviewAccount` (looked for in `accounts` by its id or its name);
+/// neither, today's refusal (`account_missing`). Each one that is not right is refused, naming
+/// it (`item_run_invalid {errors}`); nothing is put in its place. `worker`: the account the
+/// item's worker used last, for when the item writes none: a reviewer on the worker's model and
+/// account is warned of (plan/15 asks for another), not refused.
+pub fn review(
+    file: &str,
+    given: &str,
+    worker: &str,
+    accounts: &[Value],
+) -> Result<Review, HubError> {
+    let fields = run_fields(file);
+    tool_ok(&fields)?;
+    let given = frontmatter::js_trim(given).to_string();
+    let own = fields.get("reviewAccount").is_some_and(|v| !v.is_null());
+    if given.is_empty() && !own {
+        return Err(coded(
+            bad("which account? give account"),
+            "account_missing",
+            json!({}),
+        ));
+    }
+    // The accounts the contract looks in: the hub's, and one given or the worker's (the hub's
+    // to check, as before) when they are not among them.
+    let mut rows = account_rows(accounts);
+    let mut item = fields.clone();
+    let writer = match fields.get("account") {
+        Some(Value::String(a)) if !frontmatter::js_trim(a).is_empty() => a.clone(),
+        _ => worker.to_string(),
+    };
+    for id in [&given, &writer] {
+        if !id.is_empty() && !rows.iter().any(|r| r["id"] == id.as_str()) {
+            rows.push(json!({"id": id, "tool": RUN_TOOL}));
+        }
+    }
+    if !writer.is_empty() {
+        item.insert("account".into(), json!(writer));
+    }
+    let mut input = json!({"item": item, "accounts": rows, "project": {}});
+    if !given.is_empty() {
+        input["args"] = json!({"account": given});
+    }
+    let answer = faustian_item_run::resolve(faustian_item_run::Kind::Review, &input);
+    if answer["ok"] != true {
+        return Err(refused_by(&answer));
+    }
+    let options = &answer["options"];
+    let account = options["account"].as_str().unwrap_or_default().to_string();
+    if options["tool"] != RUN_TOOL {
+        let tool = options["tool"].as_str().unwrap_or_default();
+        let message = format!(
+            "reviewAccount \"{account}\" is a {tool} account: only {RUN_TOOL} (Claude Code) runs \
+             chats in Faustian so far"
+        );
+        let errors = json!([{"field": "reviewAccount", "value": account, "allowed": [],
+            "message": message}]);
+        return Err(refused(errors, &message));
+    }
+    let start_with = options["model"]
+        .as_str()
+        .filter(|m| written(&fields, "reviewModel") == *m)
+        .map(|m| vec![("model", m.to_string())])
+        .unwrap_or_default();
+    let warnings = answer["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w["message"].as_str().map(str::to_string))
+        .collect();
+    Ok(Review {
+        account: if given.is_empty() { account } else { given },
+        start_with,
+        warnings,
+    })
 }
 
 /// Step 1: whether the item may start (see the module), with nothing written or made.
@@ -930,7 +1085,7 @@ mod tests {
         ]
     }
 
-    fn errors(r: Result<Run, HubError>) -> (String, Vec<(String, String)>) {
+    fn errors<T: std::fmt::Debug>(r: Result<T, HubError>) -> (String, Vec<(String, String)>) {
         let e = r.expect_err("refused");
         let d = e.detail.expect("a code");
         assert_eq!(d["code"], "item_run_invalid", "{}", e.message);
@@ -1036,6 +1191,83 @@ mod tests {
         );
         let (message, list) = errors(run(&item("tool: codex\n"), &none, "x", &accounts()));
         assert_eq!(list, [("tool".into(), "codex".into())]);
+        assert!(message.contains("only claude (Claude Code)"), "{message}");
+    }
+
+    /// 7yk7kf's contract on an item's reviewer: its `reviewModel` taken as it is right, its
+    /// `reviewAccount` by its id or its name when none is given; neither given nor written,
+    /// today's refusal. What is not right refused, naming each; the worker's own settings are
+    /// not the reviewer's. A reviewer on the worker's model and account is warned of.
+    #[test]
+    fn a_reviewers_own_settings_are_taken_only_as_they_are_right() {
+        let plain = item("");
+        assert_eq!(
+            review(&plain, "any", "", &accounts()).unwrap(),
+            Review {
+                account: "any".into(),
+                start_with: vec![],
+                warnings: vec![]
+            }
+        );
+        let missing = review(&plain, "", "last", &accounts()).unwrap_err();
+        assert_eq!(missing.detail.unwrap()["code"], "account_missing");
+        // Its own, the account by its name; the worker's model and effort are not its.
+        let own =
+            item("model: sonnet\neffort: high\nreviewModel: opus\nreviewAccount: İŞ hesabı\n");
+        assert_eq!(
+            review(&own, "", "claude", &accounts()).unwrap(),
+            Review {
+                account: "work-1".into(),
+                start_with: vec![("model", "opus".into())],
+                warnings: vec![]
+            }
+        );
+        // One given goes first.
+        assert_eq!(
+            review(&item("reviewAccount: work-1\n"), "picked", "", &accounts())
+                .unwrap()
+                .account,
+            "picked"
+        );
+        // On the worker's model and account: warned of, started all the same.
+        let same = item("model: opus\naccount: work-1\nreviewModel: opus\nreviewAccount: work-1\n");
+        assert_eq!(
+            review(&same, "", "", &accounts()).unwrap().warnings,
+            ["the reviewer runs with the same model and account as the writer"]
+        );
+        // The worker's account as the item used it last, when the item writes none.
+        assert_eq!(
+            review(&plain, "claude", "claude", &accounts())
+                .unwrap()
+                .warnings,
+            ["the reviewer runs with the same model and account as the writer"]
+        );
+        // Not right: each one said, all in one refusal.
+        let (message, list) = errors(review(
+            &item("reviewModel: gpt-9\nreviewAccount: nobody\n"),
+            "",
+            "",
+            &accounts(),
+        ));
+        assert_eq!(
+            list,
+            [
+                ("reviewModel".into(), "gpt-9".into()),
+                ("reviewAccount".into(), "nobody".into())
+            ]
+        );
+        assert!(
+            message.starts_with("reviewModel \"gpt-9\" does not fit the tool claude"),
+            "{message}"
+        );
+        // Another tool's account, as the worker's.
+        let (_, list) = errors(review(&item("reviewAccount: cx\n"), "", "", &accounts()));
+        assert_eq!(list, [("reviewAccount".into(), "cx".into())]);
+        // An account of a tool the contract knows but that runs no chat here.
+        let mut more = accounts();
+        more.push(json!({"id": "ds", "label": "DeepSeek", "tool": "deepseek"}));
+        let (message, list) = errors(review(&item("reviewAccount: ds\n"), "", "", &more));
+        assert_eq!(list, [("reviewAccount".into(), "ds".into())]);
         assert!(message.contains("only claude (Claude Code)"), "{message}");
     }
 }
