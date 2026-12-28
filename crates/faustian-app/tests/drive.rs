@@ -5345,6 +5345,22 @@ fn a_sign_in_in_a_terminal_turns_the_open_dialogs_sign_in_into_start() {
             )
         };
         foot("Giriş yap").map_err(|e| format!("the dialog does not ask to sign in: {e}"))?;
+        // ⌘⏎ (Ctrl+Enter elsewhere) with the account signed out starts nothing: the dialog says
+        // why (v2's words), its button still "Giriş yap".
+        let after = r.seq()?;
+        shell(
+            "document.querySelector('.na-modal').dispatchEvent(new KeyboardEvent('keydown', \
+               { key: 'Enter', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true })); \
+             return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal .foot .err",
+                "text": "Bu hesabın oturumu kapalı: önce giriş yap.", "timeout_ms": 20000}),
+        )?;
+        foot("Giriş yap")?;
+        let since = r.call("events", json!({ "after": after }))?;
+        assert!(!since.to_string().contains("chat_call"), "{since}");
         let after = r.seq()?;
         s.sign_in("claude");
         foot("Başlat").map_err(|e| format!("the open dialog still asks to sign in: {e}"))?;
@@ -14570,7 +14586,8 @@ fn the_top_bars_gear_asks_the_shell_for_its_settings_page() {
 /// the open chats' `chat.page`): a chat whose agent edited a file in its folder is in the
 /// queue, its changes drawn line by line within its folder; a note left on a line goes to its
 /// agent with "Ajana gönder" (`chat.send`), and "Sohbete dön" shows the chat again, the note in
-/// its transcript. A picture of the review goes to `FAUSTIAN_LOOK_DIR` when it is set
+/// its transcript. Esc in a note's box closes the box only; Esc on the page leaves the review
+/// for the chat (v2's keys). A picture of the review goes to `FAUSTIAN_LOOK_DIR` when it is set
 /// (`review.png`).
 #[test]
 fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
@@ -14627,11 +14644,35 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
             "island.click",
             json!({"island": "shell", "selector": format!("{page} .rv-cen .diff .code .add")}),
         )?;
+        let note_box = || {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{page} .thread.edit textarea"),
+                    "timeout_ms": 20000}),
+            )
+        };
+        note_box()?;
+        // Esc in the note's box closes the box only: the review stays.
+        shell(&format!(
+            "const t = document.querySelector('{page} .thread.edit textarea'); t.focus(); \
+             t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape', bubbles: true, cancelable: true }})); \
+             return true;"
+        ))?;
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": format!("{page} .thread.edit textarea"),
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("return document.querySelector('{page} .thread.edit textarea') ? null : true;")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
                 "timeout_ms": 20000}),
         )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{page} .rv-cen .diff .code .add")}),
+        )?;
+        note_box()?;
         let added = shell(&format!(
             "const t = document.querySelector('{page} .thread.edit textarea'); \
              t.value = 'Türünü de yaz'; \
@@ -14667,6 +14708,27 @@ fn the_review_shows_a_chats_changes_and_sends_a_note_to_its_agent() {
                 "timeout_ms": 20000}),
         )?;
         drawn(&r, "topla.py:1 — Türünü de yaz")?;
+
+        // The review again; Esc on the page (no box being written in) leaves it for the chat.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": place("review")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("review")),
+                "timeout_ms": 20000}),
+        )?;
+        shell(
+            "if (document.activeElement) document.activeElement.blur(); \
+             document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); \
+             return true;",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{}[aria-current=\"page\"]", place("chat")),
+                "timeout_ms": 20000}),
+        )?;
         Ok(())
     })();
     r.end(steps, "quit");
