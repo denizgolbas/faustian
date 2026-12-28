@@ -33,6 +33,12 @@
 //!     folder (faustiand's fixture): its phase, its items, the two it could not read;
 //!   - `9-projects.png`: the same view with the design's sample (`common::PROJECTS`): the
 //!     phases and views, every status, the items' table, the picked one's details.
+//! - every place of the rail in turn, each its own page with the chat island hidden but on
+//!   Ajanlar, a chat having edited a file and asking a permission:
+//!   - `10-pending.png`: Bekleyenler with the chat's question;
+//!   - `11-review.png`: İnceleme with the chat's changed file;
+//!   - `12-accounts.png`: Hesaplar with the two accounts;
+//!   - `13-settings.png`: Ayarlar.
 //!
 //! The pictures go to `FAUSTIAN_LOOK_DIR` when it is set (to look at them); only then is each
 //! look put together, which is most of a run's time in a debug build (PNGs read, laid over each
@@ -874,6 +880,183 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
         ))?;
         l.in_shell("#root .fa-pj .fa-pj-det h2", "Sepet toplamı tek yuvarlama")?;
         l.look("9-projects.png")
+    })();
+    l.end(steps);
+}
+
+/// Every place of the rail in turn, as a user goes through them (UI-1.18: each page with its own
+/// scene): Bekleyenler, Ajanlar, İnceleme, Projeler, Geçmiş, then the rail's foot (Hesaplar)
+/// and Faustian > "Ayarlar…". Each is the shell page's one page, drawn as its own (its root and
+/// what it shows), the rail saying where the user is; the chat island is hidden on every page
+/// but Ajanlar, and shown there again in its place. A chat edited a file (İnceleme has it) and
+/// asks a permission (Bekleyenler has it):
+/// - `10-pending.png`: Bekleyenler with the chat's question;
+/// - `11-review.png`: İnceleme with the chat's changed file;
+/// - `12-accounts.png`: Hesaplar with the two accounts;
+/// - `13-settings.png`: Ayarlar.
+#[test]
+fn every_place_of_the_rail_opens_its_own_page_and_hides_the_chat() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    common::copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../faustiand/tests/fixtures/projects/repo/.faustian"),
+        &s.user().join(".faustian"),
+    );
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let mut l = Look::start(&s, &drv);
+    let steps = (|| {
+        let hub = l.ready()?;
+        let account = hub["accounts"][0].as_str().unwrap_or("claude").to_string();
+        let before = l.seq()?;
+        l.call("chat.start", json!({"account": account}))?;
+        l.event("chat_ready", before)?;
+        let send = |text: &str| -> Result<(), String> {
+            l.call("island.type", json!({"selector": "#input", "text": text}))?;
+            l.call("island.click", json!({"selector": "#go"}))?;
+            Ok(())
+        };
+        send("edit-here")?;
+        l.in_shell("#root .ctxp .file", "topla.py")?;
+        l.in_shell("#root .list", "Bitti")?;
+        send("permission one")?;
+        l.call(
+            "island.wait_for",
+            json!({"selector": "button[data-act=\"decide\"].pri", "timeout_ms": 20000}),
+        )?;
+        l.in_shell(
+            "#root .ajan .fa-place[data-route=\"pending\"] .fa-count",
+            "1",
+        )?;
+
+        // The chat island's place as the driver has it: none while it is hidden (the driver
+        // says so, `island.hidden`, and draws no picture of it then).
+        let chat_place = || -> Result<Option<Value>, String> {
+            if l.call("island.hidden", json!({"island": "chat"}))? == true {
+                return Ok(None);
+            }
+            let got = l.call(
+                "island.snapshot",
+                json!({"island": "chat", "path": l.dir.join("rail-chat.png"), "timeout_ms": 20000}),
+            )?;
+            Ok(Some(got["place"].clone()).filter(|p| p.is_array()))
+        };
+        // The shell page now: its one page's classes, the rail's place said current (the
+        // foot's use for Hesaplar), and whether the chat's panel is there.
+        let page = || -> Result<Value, String> {
+            l.shell(
+                "const r = document.querySelector('#root'); \
+                 const on = document.querySelector('#root .fa-place[aria-current=page]'); \
+                 const use = document.querySelector('#root .fa-use[aria-current=page]'); \
+                 return [r.children.length, r.firstElementChild.className, \
+                   on ? on.dataset.route : (use ? 'accounts' : null), \
+                   !!document.querySelector('#root section.panel.chat')];",
+            )
+        };
+        // A place of the rail clicked; the event seq before it.
+        let go = |route: &str| -> Result<u64, String> {
+            let after = l.seq()?;
+            l.call(
+                "island.click",
+                json!({"island": "shell", "selector": format!("#root .ajan .fa-place[data-route=\"{route}\"]")}),
+            )?;
+            Ok(after)
+        };
+        // The page `root` drawn with `what` in it, the rail at `on`, the chat hidden (once the
+        // app has taken its place away, when it had one: its `chat_slot` after `after`).
+        let hidden = |after: u64,
+                      root: &str,
+                      what: &str,
+                      text: &str,
+                      on: Option<&str>|
+         -> Result<(), String> {
+            l.in_shell(&format!("#root > {root} {what}"), text)?;
+            let now = page()?;
+            assert_eq!(
+                (&now[0], &now[2], &now[3]),
+                (&json!(1), &json!(on), &json!(false)),
+                "{root}: {now}"
+            );
+            if chat_place()?.is_some() {
+                l.event("chat_slot", after)?;
+            }
+            assert_eq!(chat_place()?, None, "the chat is shown over {root}");
+            Ok(())
+        };
+
+        // Bekleyenler: the chat's question.
+        let after = go("pending")?;
+        hidden(
+            after,
+            ".ajan.fa-wqpage",
+            ".fa-wq .fa-wq-lb .fa-wq-it",
+            "Dosya yazmak istiyor",
+            Some("pending"),
+        )?;
+        l.look("10-pending.png")?;
+
+        // Ajanlar: the chat again, in its place.
+        let after = go("chat")?;
+        l.event("chat_slot", after)?;
+        l.in_shell("#root > .ajan section.panel.chat", "")?;
+        let now = page()?;
+        assert_eq!((&now[0], &now[2]), (&json!(1), &json!("chat")), "{now}");
+        l.shown()?;
+        assert!(chat_place()?.is_some(), "the chat is not shown on Ajanlar");
+
+        // İnceleme: the chat's changed file.
+        let after = go("review")?;
+        hidden(after, ".ajan.fa-rvpage", ".rv-list .qi", "", Some("review"))?;
+        l.in_shell("#root > .ajan.fa-rvpage", "topla.py")?;
+        l.look("11-review.png")?;
+
+        // Projeler: the project the hub read from the app's folder.
+        let after = go("projects")?;
+        hidden(
+            after,
+            ".ajan.fa-pjpage",
+            ".fa-pj .fa-pj-det h2",
+            "Tasarım sistemi",
+            Some("projects"),
+        )?;
+
+        // Geçmiş: no rail; its back button to the chats.
+        let after = go("history")?;
+        hidden(after, ".hs", ".hs-cen", "", None)?;
+        l.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .hs-cen .aj-ph .iconbtn"}),
+        )?;
+        l.in_shell("#root > .ajan section.panel.chat", "")?;
+
+        // Hesaplar: the rail's foot.
+        let after = l.seq()?;
+        l.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .fa-use"}),
+        )?;
+        hidden(
+            after,
+            ".ajan.fa-acpage",
+            ".fa-ac .fa-ac-card",
+            "",
+            Some("accounts"),
+        )?;
+        l.look("12-accounts.png")?;
+
+        // Ayarlar: Faustian > "Ayarlar…"; no place of the rail is it.
+        let after = l.seq()?;
+        l.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        hidden(after, ".ajan.fa-sxpage", ".fa-sx h1", "Ayarlar", None)?;
+        l.look("13-settings.png")?;
+
+        // Back to Ajanlar: the chat in its place again.
+        let after = go("chat")?;
+        l.event("chat_slot", after)?;
+        l.shown()?;
+        assert!(chat_place()?.is_some(), "the chat is not shown again");
+        Ok(())
     })();
     l.end(steps);
 }
