@@ -163,11 +163,7 @@ const POST: &[(&str, &[Via])] = &[
     ("autoApprove", &[Op("chat.autoApprove")]),
     ("signin", &[Op("accounts.signIn")]),
     ("link", &[Op("reach.set")]),
-    // Item: 9m2nc5 (MCP refresh).
-    (
-        "mcpRefresh",
-        &[Missing("the chat's agent reads its MCP servers again")],
-    ),
+    ("mcpRefresh", &[Op("chat.mcpRefresh")]),
     ("restart", &[Op("chat.restart")]),
     // Item: m9wvsn. Words only from what the agent says, else "bilinmiyor" (the limits rule).
     (
