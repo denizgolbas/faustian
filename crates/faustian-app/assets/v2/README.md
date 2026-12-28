@@ -246,7 +246,12 @@ again. v2 itself (`main`) is not touched.
   menu is open, so the rail is wide again then; under 960 px the body has `fa-narrowrail` (from
   `innerWidth`, on `resize` and on the query's `change`: a page not on screen has the query's
   answer only with a rendering update), which rail.css's rules hang on. v2's rail went to a row above the chat under
-  900 px.
+  900 px. Where either body class changes, the agents' grid (`.ajanlar.ajan`) is taken out of the
+  layout and put back in the same task (`regrid`): macOS 15's WebKit restyled the grid's children
+  but kept its columns as they were (the rail stayed 56 px in a window widened past 960 px, and
+  with its search in use, a shown window too); the element with the keyboard in it keeps it and
+  every list in it keeps its scroll, read before the class changes (macOS 15 laid the page out
+  with the new class first, the list at its top).
 - `areas/ajanlar.js`, `columns`: the rail drawn anew (any chat's state changes its key) keeps its
   list where it was scrolled to; v2's new list started at its top, so with many agents the list
   jumped back up whenever one of them started or finished. Where only its list changed, the rail

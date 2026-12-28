@@ -16319,6 +16319,117 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
     r.end(steps, "quit");
 }
 
+/// The window crossing 960 px while the rail's search has the keyboard (the grid around the rail
+/// laid out anew, as macOS 15's WebKit needs: `ajanlar.js` `regrid`): the search keeps it and its
+/// words, and the rail's list stays where it was scrolled to, narrowed and widened again.
+#[test]
+fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_line() {
+    const N: usize = 14;
+    let s = Scratch::new();
+    s.sign_in("claude");
+    std::fs::create_dir_all(s.work()).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        r.event("hub_ready", 0)?;
+        r.event("ready", 0)?;
+        let hub = s.client(&rt);
+        for i in 1..=N {
+            rt.block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": s.work().display().to_string(),
+                    "prompt": format!("ajan {i}")}),
+            ))
+            .map_err(|e| format!("agent.start {i}: {e}"))?;
+        }
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("#root .ajan .inbox .list .it:nth-child({N} of .it)"),
+                "timeout_ms": 60000}),
+        )?;
+        let was = r.call("window.place", json!({}))?;
+        // The window at `w` px, the page's width read again until it is the new one, and the
+        // rail drawn for it (its places named only when narrow).
+        let at = |w: f64| -> Result<(), String> {
+            r.call("window.resize", json!({"w": w, "h": 520.0}))?;
+            let narrow = w < 960.0;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "until": format!(
+                    "return Math.abs(innerWidth - {w}) < 1 && document.body.classList.contains('fa-narrowrail') === {narrow};"),
+                    "timeout_ms": 20000}),
+            )
+            .map(|_| ())
+        };
+        // Narrow, the list scrolled half way, then the search given the keyboard: the rail is wide
+        // again with no list drawn anew (`fa-railwide`, the grid laid out anew alone).
+        at(900.0)?;
+        let set = shell(
+            "const l = document.querySelector('#root .ajan .inbox .list'); \
+             if (l.scrollHeight <= l.clientHeight + 40) return { short: [l.scrollHeight, l.clientHeight] }; \
+             l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 2); \
+             const top = l.scrollTop; \
+             const i = document.querySelector('#root .ajan .search input'); \
+             i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); \
+             return { top, same: l === document.querySelector('#root .ajan .inbox .list'), \
+               wide: document.body.classList.contains('fa-railwide') };",
+        )?;
+        assert_eq!(
+            (&set["same"], &set["wide"]),
+            (&json!(true), &json!(true)),
+            "{set}"
+        );
+        let top = set["top"]
+            .as_f64()
+            .ok_or(format!("the list does not scroll: {set}"))?;
+        let now = "const l = document.querySelector('#root .ajan .inbox .list'); \
+            const a = document.activeElement; \
+            return { top: l ? l.scrollTop : null, search: !!(a && a.matches('#root .ajan .search input')), \
+              words: a && a.value, \
+              rail: Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width) };";
+        let check = |at_w: &str, words: &str| -> Result<(), String> {
+            let seen = shell(now)?;
+            assert_eq!(
+                seen["search"], true,
+                "the search keeps the keyboard {at_w}: {seen}"
+            );
+            assert_eq!(seen["words"], words, "and its words {at_w}: {seen}");
+            assert_eq!(
+                seen["top"].as_f64(),
+                Some(top),
+                "the list keeps its scroll {at_w}: {seen}"
+            );
+            assert_eq!(
+                seen["rail"], 240,
+                "the rail is wide with its search in use {at_w}: {seen}"
+            );
+            Ok(())
+        };
+        check("as it is given the keyboard", "")?;
+        // Words typed in the search (every chat still found), the list where it was.
+        shell(
+            "const top = document.querySelector('#root .ajan .inbox .list').scrollTop; \
+             const i = document.querySelector('#root .ajan .search input'); \
+             i.value = 'a'; i.dispatchEvent(new Event('input', { bubbles: true })); \
+             document.querySelector('#root .ajan .inbox .list').scrollTop = top;",
+        )?;
+        check("with words typed", "a")?;
+        for w in [1000.0, 900.0] {
+            at(w)?;
+            check(&format!("at {w} px"), "a")?;
+        }
+        r.call("window.resize", json!({"w": was["w"], "h": was["h"]}))?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A window under 960 px wide has design/'s narrow rail (`assets/shell/rail.css`): a 56 px strip
 /// with "+ Yeni ajan" as its +, the places as their icons (their words are their names), each chat
 /// as its avatar with its state's dot, and the chat beside it. A click in its search widens it
