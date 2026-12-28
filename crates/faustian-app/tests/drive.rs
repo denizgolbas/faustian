@@ -7729,14 +7729,46 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
 /// A chat page loaded again in the same web view, as one is when its web content process
 /// ended (fa-island-host loads its start page again), has the half-written message back: the
 /// page saves it as it changes, not only when it freezes. A message sent is not put back.
+///
+/// The driver types and reloads through the web view's script channel; the page saves
+/// through its message channel, and the two are not in order (Windows reloaded before the
+/// saves came, drive.rs:7762:9 in run 52268615706). Before each reload the test waits for an
+/// answer that comes on the message channel after them: all the page saved is then with the
+/// host. (A test cannot hold the page's messages back to make the race happen: the web view's
+/// `window.ipc` cannot be changed.)
 #[test]
 fn a_chat_page_loaded_again_has_its_draft_back_and_not_a_message_sent() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
+    // Everything the page sent so far is with the host: an answer it sends on the same channel
+    // after a change it makes itself (island.wait_for answers so when it is not met at once).
+    let synced = std::cell::Cell::new(0);
+    let sent = || -> Result<(), String> {
+        let n = synced.get() + 1;
+        synced.set(n);
+        let until = format!(
+            "const d = document.documentElement; \
+             if (!window.faSync{n}) {{ window.faSync{n} = true; \
+               setTimeout(() => d.setAttribute('data-fa-sync', '{n}'), 0); return null; }} \
+             return d.getAttribute('data-fa-sync') === '{n}' ? 'sent' : null;"
+        );
+        let got = r.call(
+            "island.wait_for",
+            json!({"until": until, "timeout_ms": 20000}),
+        )?;
+        // Not met at once: the answer came through the page's message channel.
+        if got["evals"].as_u64() < Some(2) {
+            return Err(format!(
+                "the wait was met at once, not on the channel: {got}"
+            ));
+        }
+        Ok(())
+    };
     // Loads the page again and waits until the new one said ready and has drawn the chat; its
     // box's text. (A request to the old page while it goes gets no answer.)
     let again = |seen: &str| -> Result<String, String> {
+        sent()?;
         let after = r.seq()?;
         r.call(
             "island.eval",
