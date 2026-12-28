@@ -14325,6 +14325,18 @@ fn the_projects_detail_writes_an_items_status_into_its_file() {
             "island.wait_for",
             json!({"island": "shell", "selector": "#fa-pj-reason", "timeout_ms": 10000}),
         )?;
+        // Where a user sees it, the keyboard in it: in the window as it opens the panel's fold
+        // is above where it opens.
+        let seen = shell(
+            "const t = document.querySelector('#fa-pj-reason'); const b = t.getBoundingClientRect(); \
+             const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); \
+             return [at === t, document.activeElement === t];",
+        )?;
+        assert_eq!(
+            seen,
+            json!([true, true]),
+            "the reason's box: [seen, focused]"
+        );
         let go = format!("{det} .fa-pj-ask .fa-pj-go");
         assert_eq!(
             shell(&format!("return document.querySelector('{go}').disabled;"))?,
