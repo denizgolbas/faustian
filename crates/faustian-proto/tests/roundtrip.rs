@@ -1101,12 +1101,14 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         (
             changed.code.as_deref(),
             &args["approval"],
-            &args["newParts"][0]["n"]
+            &args["newParts"][0]["n"],
+            &args["newParts"][0]["unit"]
         ),
         (
             Some("limit_set_by_agent"),
             &serde_json::json!("none"),
-            &serde_json::json!(15)
+            &serde_json::json!(15),
+            &serde_json::json!("px")
         )
     );
     // A turn out of balance: the agent's words, the message again and the free model it lists.
