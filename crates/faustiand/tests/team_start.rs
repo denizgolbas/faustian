@@ -123,8 +123,14 @@ async fn start(c: &HubClient, folder: &Path, prompt: &str) -> String {
     chat
 }
 
-/// A prompt that has the stand-in call `start_agent` with `args`.
-fn start_agent(args: Value) -> String {
+/// A prompt that has the stand-in call `start_agent` with `args`: with its own account and
+/// folder (`claude`, `.`: the caller's) when they do not name others, as v2's tool needs both.
+fn start_agent(mut args: Value) -> String {
+    for (k, v) in [("account", "claude"), ("folder", ".")] {
+        if args.get(k).is_none() {
+            args[k] = json!(v);
+        }
+    }
     format!("team-call start_agent {args}")
 }
 
@@ -706,6 +712,56 @@ async fn a_team_agent_is_told_when_an_account_has_as_many_agents_at_work_as_it_m
     assert_eq!(
         meta(&c, &started(&r)).await["account"],
         json!("claude-home")
+    );
+    stop(c, &root).await;
+}
+
+/// `start_agent` takes what v2's took: the account and the folder named (each refused in v2's
+/// words when it is not), and the first message only when there is one: without it the chat
+/// starts and waits, its agent told nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_names_its_account_and_folder_and_may_leave_out_its_first_message() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w");
+    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let a = start(&c, &work, "hello a").await;
+
+    for (args, why) in [
+        (
+            json!({"folder": ".", "prompt": "x"}),
+            "agent.start: account is required",
+        ),
+        (
+            json!({"account": "claude", "prompt": "x"}),
+            "agent.start: folder is required",
+        ),
+    ] {
+        let r = said(&c, &a, &format!("team-call start_agent {args}")).await;
+        assert!(
+            r.contains(&format!("[team start_agent refused: team_bad_args: {why}]")),
+            "{args}: {r}"
+        );
+    }
+
+    let r = said(
+        &c,
+        &a,
+        &format!(
+            "team-call start_agent {}",
+            json!({"account": "claude", "folder": ".", "nickname": "Quiet"})
+        ),
+    )
+    .await;
+    let child = started(&r);
+    assert!(r.contains("\"nickname\":\"Quiet\""), "{r}");
+    assert!(!r.contains("messageId"), "no message went: {r}");
+    let p = page_until(&c, &child, |p| p["meta"]["state"] == "idle").await;
+    assert!(
+        !items(&p)
+            .iter()
+            .any(|i| matches!(i["kind"].as_str(), Some("user" | "agent"))),
+        "nothing said in it: {p}"
     );
     stop(c, &root).await;
 }

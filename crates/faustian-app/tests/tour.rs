@@ -1883,7 +1883,10 @@ fn team_tour(w: &Words) {
 
         // 4. Its agent starts a third chat: folded under it, which a reader hears as a button
         // that opens, without the arrow drawn before it.
-        say_team(d, "team-call start_agent {\"prompt\": \"yardım\"}")?;
+        say_team(
+            d,
+            "team-call start_agent {\"account\": \"claude\", \"folder\": \".\", \"prompt\": \"yardım\"}",
+        )?;
         text_in(d, "chat", "#log", "[team start_agent")?;
         text_in(
             d,

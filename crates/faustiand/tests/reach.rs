@@ -329,7 +329,13 @@ async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() 
     );
     // What an agent outside the team starts is outside it too: it does not bring itself onto
     // the team's work that way.
-    let started = tool(&app, &far, "start_agent", json!({"prompt": "child words"})).await;
+    let started = tool(
+        &app,
+        &far,
+        "start_agent",
+        json!({"account": "claude", "folder": ".", "prompt": "child words"}),
+    )
+    .await;
     let at = started.find("\"chat\":\"").expect("a chat") + 8;
     let child = &started[at..at + started[at..].find('"').unwrap()];
     let page = app

@@ -6110,7 +6110,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
         drawn(&r, "[team list_chats refused: team_off")
             .map_err(|e| format!("the agent's team tools still open: {e}"))?;
 
-        start(r#"team-call start_agent {"prompt": "yardım"}"#)?;
+        start(r#"team-call start_agent {"account": "claude", "folder": ".", "prompt": "yardım"}"#)?;
         drawn(&r, "[team start_agent: ")?;
         // The helper its agent started is on the team: it may write to that one.
         pick("Konuşabilir: 1 ajan", "Ekibi durdur")?;
@@ -6174,7 +6174,9 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
                .find(b => b.textContent.trim().startsWith('Başlat')); \
              ta.value = {}; ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
              return 'started';",
-            json!(r#"team-call start_agent {"prompt": "yardım"}"#)
+            json!(
+                r#"team-call start_agent {"account": "claude", "folder": ".", "prompt": "yardım"}"#
+            )
         );
         assert_eq!(shell(&js)?, "started");
         r.event("chat_started", after)?;
@@ -8256,7 +8258,7 @@ fn the_settings_switch_keeps_agents_from_starting_agents() {
             n += 1;
             let ask = format!(
                 "team-call start_agent {}",
-                json!({"prompt": format!("{what} {n}")})
+                json!({"account": "claude", "folder": ".", "prompt": format!("{what} {n}")})
             );
             rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
                 .map_err(|e| format!("chat.send: {e}"))?;

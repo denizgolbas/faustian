@@ -38,12 +38,14 @@
 //! `reach_no_answer`, `reach_asking` ([`ask`]); one that does not exist `team_unknown_chat
 //! {chat}`.
 //!
-//! - `team.start {prompt, folder?, account?, nickname?, model?, effort?, mode?, wait?,
-//!   timeoutSeconds?}` → `{messageId, chat, nickname, status}` as `team.send`: a new chat named
+//! - `team.start {account, folder, prompt?, nickname?, model?, effort?, mode?, wait?,
+//!   timeoutSeconds?}` (v2's `start_agent`: the account and the folder named) → `{messageId,
+//!   chat, nickname, status}` as `team.send`, or `{chat, nickname}` without a first message (the
+//!   chat starts and waits): a new chat named
 //!   `nickname` (Chat N when not given), on `model`, `effort` and `mode` (set before its first
 //!   message, as `agent.start` sets them: one its agent does not offer, and a mode that acts
-//!   without asking, is said in the new chat and not set), with the caller's account, or
-//!   `account` (its id or name) when it is of the caller's own account group (v2's rule), on the
+//!   without asking, is said in the new chat and not set), with `account` (its id or name) when
+//!   it is of the caller's own account group (v2's rule), on the
 //!   team when the caller is, in its folder or one inside it, or in a known project (a folder the hub's chats work
 //!   in) itself (`folder`: a full path, or one inside the caller's folder; checked on the real
 //!   paths), never in Faustian's data, nor in the computer's root or the home unless it works
@@ -258,7 +260,7 @@ fn check_text(text: &str) -> Result<(), Notice> {
             "The message has no text.",
         ));
     }
-    if text.chars().count() > limits::TEXT_MAX {
+    if text.encode_utf16().count() > limits::TEXT_MAX {
         let max = limits::TEXT_MAX;
         return Err(Notice::new(
             "team_too_long",
@@ -267,6 +269,15 @@ fn check_text(text: &str) -> Result<(), Notice> {
         ));
     }
     Ok(())
+}
+
+/// A start's first message (`prompt`), checked as a message is; none when it is not given, or
+/// says nothing: the chat starts and waits, as v2's `agent.start` without one.
+fn first_message(args: &Map<String, Value>) -> Result<Option<&str>, Notice> {
+    match args.get("prompt").and_then(Value::as_str) {
+        Some(text) if !text.trim().is_empty() => check_text(text).map(|()| Some(text)),
+        _ => Ok(None),
+    }
 }
 
 /// Counts a message (or a start) of `e`, or refuses it past the rate.
@@ -1240,8 +1251,7 @@ impl Hub {
                 "The user has set Faustian not to let agents start agents (Settings › Agents and accounts). Do the work in this chat, or ask the user to turn it on.",
             ));
         }
-        let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
-        check_text(text)?;
+        let text = first_message(args)?;
         let asked = args.get("folder").and_then(Value::as_str).unwrap_or("");
         let (account, base, name, depth, hops, team, known) = {
             let mut chats = self.chats.lock().unwrap();
@@ -1328,7 +1338,7 @@ impl Hub {
             .into_iter()
             .filter_map(|k| given(k).map(|v| (k, v.to_string())))
             .collect();
-        let (key, _, _) = self
+        let (key, nickname, _) = self
             .new_chat(
                 &account,
                 &folder,
@@ -1353,7 +1363,10 @@ impl Hub {
                 format!("{name} started this chat: an agent of the team, with its account, in its folder."),
             ));
         });
-        self.deliver(me, &key, text, hops, wait_of(args))
+        match text {
+            Some(text) => self.deliver(me, &key, text, hops, wait_of(args)),
+            None => Ok(Answer::Now(json!({"chat": key, "nickname": nickname}))),
+        }
     }
 
     /// `team.permission` from the outside client `c` (its permissions grant checked): an agent's
@@ -1425,8 +1438,7 @@ impl Hub {
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
         let me = client_key(&c.id);
-        let text = args.get("prompt").and_then(Value::as_str).unwrap_or("");
-        check_text(text)?;
+        let text = first_message(args)?;
         let given = |k: &str| {
             args.get(k)
                 .and_then(Value::as_str)
@@ -1472,7 +1484,7 @@ impl Hub {
             .into_iter()
             .filter_map(|k| given(k).map(|v| (k, v.to_string())))
             .collect();
-        let (key, _, _) = self
+        let (key, nickname, _) = self
             .new_chat(
                 &account,
                 &plain(real),
@@ -1492,7 +1504,10 @@ impl Hub {
                 format!("{name} started this chat with {shown}: an MCP client outside Faustian."),
             ));
         });
-        self.deliver(&me, &key, text, 0, wait_of(args))
+        match text {
+            Some(text) => self.deliver(&me, &key, text, 0, wait_of(args)),
+            None => Ok(Answer::Now(json!({"chat": key, "nickname": nickname}))),
+        }
     }
 
     /// The account `asked` (its id, its name, or "<tool> · <name>", any case), as an agent of

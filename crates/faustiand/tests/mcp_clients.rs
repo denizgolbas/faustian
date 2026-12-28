@@ -959,8 +959,8 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
         "its words as written: {started}"
     );
     assert!(
-        text(&r[2]).starts_with("team_no_account: "),
-        "{}",
+        text(&r[2]).ends_with(": agent.start: account is required"),
+        "v2's words: {}",
         text(&r[2])
     );
     assert!(
