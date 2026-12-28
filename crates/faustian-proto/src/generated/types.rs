@@ -1076,6 +1076,9 @@ pub struct ChatMeta {
     /// Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
+    /// Said only while a chat that slept wakes: its next message started its agent again and it is not ready yet (any state after starting ends it); the page says waking, not starting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waking: Option<bool>,
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatMetaUsage>,
