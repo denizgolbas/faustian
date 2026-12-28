@@ -65,7 +65,9 @@ pub enum FromHub {
     /// chats is in the hub) or `no_list` (`chats.list` did not answer). No path, no chat.
     NoPanes { why: &'static str },
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
-    Closed,
+    /// What `hub.stop` answered (`{stopping}`, and when it stays up `clients`, `working`,
+    /// `terminals`: counts only), none when it was not answered.
+    Closed(Option<serde_json::Value>),
     /// [`ToHub::Shown`]: the chat's project and branch (none when the hub does not list it).
     Shown {
         chat: String,
@@ -309,11 +311,15 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                         // the hub stopping could start another), then hub.stop on one that
                         // cannot.
                         app.close().await;
+                        let mut answer = None;
                         if let Ok(c) = HubClient::connect(stop_opts).await {
-                            let _ = c.call_raw("hub.stop", json!({"ifIdle": if_idle})).await;
+                            answer = c
+                                .call_raw("hub.stop", json!({"ifIdle": if_idle}))
+                                .await
+                                .ok();
                             c.close().await;
                         }
-                        let _ = tx.send(FromHub::Closed);
+                        let _ = tx.send(FromHub::Closed(answer));
                         return;
                     }
                     let (app, tx, root) = (app.clone(), tx.clone(), root.clone());

@@ -318,7 +318,7 @@ fn an_app_closing_while_it_redials_starts_no_hub_behind_it() {
     std::thread::sleep(Duration::from_millis(300)); // sleep-ok: the close's hub.stop connection is on the silent socket by then
     drop(lock);
     loop {
-        if let FromHub::Closed = next("closed") {
+        if let FromHub::Closed(_) = next("closed") {
             break;
         }
     }

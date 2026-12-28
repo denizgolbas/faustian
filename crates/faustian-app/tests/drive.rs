@@ -10293,16 +10293,29 @@ fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
             .collect::<Vec<_>>();
         format!("{}: {names:?}", d.display())
     });
-    r.end(key.map(drop), "quit");
+    let quit = key.and_then(|_| r.call("quit", json!({})).map(drop));
+    let lines = r.exited(quit);
     let agent = agent.unwrap_or_else(|| panic!("the agent wrote no pid: {folders:?}"));
     let hub = hub.expect("the hub runs");
+    // What the hub answered to stopping (on the closed line): with the hub up, it says whether
+    // another client or an agent at work kept it.
+    let closed = lines
+        .iter()
+        .find(|l| l.contains("\"closed\""))
+        .cloned()
+        .unwrap_or_default();
     assert!(
-        ends_within(agent, Duration::from_secs(10)),
-        "agent {agent} still runs 10 s after the app quit"
+        closed.contains("\"stopping\":true"),
+        "the hub did not stop: {closed}"
     );
+    // The hub first: a hub that stays up keeps its agent too.
     assert!(
         ends_within(hub, Duration::from_secs(10)),
-        "hub {hub} still runs 10 s after the app quit"
+        "hub {hub} still runs 10 s after the app quit: {closed}"
+    );
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after the app quit, its hub gone: {closed}"
     );
 }
 
