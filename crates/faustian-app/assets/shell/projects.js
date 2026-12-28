@@ -1373,9 +1373,29 @@
     const scroll = el('div', 'fa-pj-scroll');
     scroll.append(rows.length ? table(groups, sh, sel && sel.id) : empty('Bu görünümde madde yok', ''));
     main.append(scroll);
-    body.append(tree(sh, all), main, detail(sel, sh, pj, post));
+    const det = detail(sel, sh, pj, post);
+    body.append(tree(sh, all), main, det);
     col.append(body);
+    keepScroll(scroll, `${pj.pick || ''}\n${view}`, det, sel ? sel.id : '');
     return col;
+  }
+
+  /** Drawn again in the same view (the project read again while an agent works, a choice made),
+   *  the list stays where it was scrolled to, and the item's panel too on the same item; another
+   *  view or item starts at its top. The drawn ones are still in the page while the new ones are
+   *  built; the new ones are put in this same task, so they are scrolled once it is over. */
+  function keepScroll(list, listKey, panel, item) {
+    const wasList = document.querySelector('#root .fa-pj .fa-pj-scroll');
+    const wasPanel = document.querySelector('#root .fa-pj .fa-pj-det');
+    list.dataset.at = listKey;
+    panel.dataset.at = item;
+    const listTop = wasList && wasList.dataset.at === listKey ? wasList.scrollTop : 0;
+    const panelTop = wasPanel && item && wasPanel.dataset.at === item ? wasPanel.scrollTop : 0;
+    if (!listTop && !panelTop) { return; }
+    Promise.resolve().then(() => {
+      if (list.isConnected) { list.scrollTop = listTop; }
+      if (panel.isConnected) { panel.scrollTop = panelTop; }
+    });
   }
 
   /** The page's own choices: the projects are drawn again when they change (an editor's text

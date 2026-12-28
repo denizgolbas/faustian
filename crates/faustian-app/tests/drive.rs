@@ -12749,6 +12749,120 @@ fn the_projects_view_follows_an_items_file_changed_by_hand() {
     r.end(steps, "quit");
 }
 
+/// The projects view drawn again while the user is down its list (the project read again: an
+/// item's file changed, as an agent at work changes it) keeps the list where it was scrolled to,
+/// and the item's panel too; another view starts at its top.
+#[test]
+fn the_projects_list_keeps_its_scroll_when_the_project_is_read_again() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects/plan");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/plid01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    // A list longer than the window: twenty more items to do in phase A, each with a long
+    // description (the item's panel scrolls too).
+    let items = s.work().join(".faustian/project/items");
+    let one = std::fs::read_to_string(items.join("pn0005.md")).unwrap();
+    let long = "Bir satır daha. ".repeat(80);
+    for n in 0..20 {
+        let id = format!("pz{n:04}");
+        let text = one
+            .replace("id: pn0005", &format!("id: {id}"))
+            .replace("title: Not a draft", &format!("title: Long list {n:02}"))
+            .replace("order: x", &format!("order: z{n:02}"));
+        assert_ne!(text, one, "the fixture is as this test reads it");
+        std::fs::write(items.join(format!("{id}.md")), format!("{text}\n{long}\n")).unwrap();
+    }
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        opening_size(&r)?;
+        let pj = "#root .ajan.fa-pjpage .fa-pj";
+        let shell = |js: String| r.call("island.eval", json!({"island": "shell", "js": js}));
+        go_to(&r, "projects")?;
+        let last = format!("{pj} tbody tr[data-item=\"pz0019\"]");
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": last, "text": "Long list 19", "timeout_ms": 20000}),
+        )?;
+        let first = format!("{pj} tbody tr[data-item=\"pz0000\"] .nm");
+        shell(format!(
+            "document.querySelector({}).scrollIntoView({{block: 'center'}}); return true;",
+            json!(first)
+        ))?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": first}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{pj} .fa-pj-det h2"), "text": "Long list 00",
+                "timeout_ms": 20000}),
+        )?;
+        // Down the list and down the item's panel; the elements marked, to know them drawn anew.
+        let down = shell(format!(
+            "const l = document.querySelector('{pj} .fa-pj-scroll'), d = document.querySelector('{pj} .fa-pj-det'); \
+             l.scrollTop = l.scrollHeight; d.scrollTop = d.scrollHeight; l.dataset.old = d.dataset.old = '1'; \
+             return [l.scrollHeight > l.clientHeight + 100, d.scrollHeight > d.clientHeight + 100, l.scrollTop, d.scrollTop];"
+        ))?;
+        assert_eq!(
+            (&down[0], &down[1]),
+            (&json!(true), &json!(true)),
+            "both scroll: {down}"
+        );
+        let (list_at, det_at) = (down[2].as_f64().unwrap(), down[3].as_f64().unwrap());
+        assert!(list_at > 100.0 && det_at > 100.0, "{down}");
+
+        // An item's file changed (another than the one picked): the project read again.
+        let file = items.join("pz0010.md");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("Long list 10", "Long list ten")).unwrap();
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{pj} tbody tr[data-item=\"pz0010\"]"),
+                "text": "Long list ten", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the list did not follow the file: {e}"))?;
+        let now = shell(format!(
+            "const l = document.querySelector('{pj} .fa-pj-scroll'), d = document.querySelector('{pj} .fa-pj-det'); \
+             return [l.dataset.old || null, d.dataset.old || null, l.scrollTop, d.scrollTop];"
+        ))?;
+        assert_eq!(
+            (&now[0], &now[1]),
+            (&Value::Null, &Value::Null),
+            "drawn anew: {now}"
+        );
+        assert!(
+            (now[2].as_f64().unwrap() - list_at).abs() < 2.0
+                && (now[3].as_f64().unwrap() - det_at).abs() < 2.0,
+            "kept where they were ({list_at}, {det_at}): {now}"
+        );
+
+        // Another view ("Yapılacak" in the tree) and another item: from their tops.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!("{pj} [data-view=\"phase:pa0001\"]")}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!("const l = document.querySelector('{pj} .fa-pj-scroll'); return l && !l.dataset.old && l.scrollTop === 0 ? true : null;")}),
+        )
+        .map_err(|e| format!("another view did not start at its top: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's title, description and acceptance
 /// criteria through the real hub (dvvkc0's `item.edit`), into the item's file, each opened by a
 /// click on it and saved with "Kaydet": the title (not with none), the description where there
@@ -14017,30 +14131,21 @@ fn the_projects_view_starts_an_items_planner_and_reviewer() {
             )
             .map_err(|e| format!("{sel} with {text:?}: {e}"))
         };
-        // Scrolled to and seen where it is (no other part over its middle), then clicked. A page
-        // drawn again between the two puts the list back at its top, the row under the item's
-        // panel; then it is scrolled to again.
+        // Scrolled to and seen where it is (no other part over its middle), then clicked.
         let click = |sel: String| {
-            let mut last = String::new();
-            for _ in 0..3 {
-                r.call(
-                    "island.wait_for",
-                    json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
-                        "until": format!(
-                            "const e = document.querySelector({}); if (!e) return null; \
-                             e.scrollIntoView({{block: 'center'}}); const b = e.getBoundingClientRect(); \
-                             const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); \
-                             return at && (at === e || e.contains(at)) ? true : null;",
-                            json!(sel)
-                        )}),
-                )
-                .map_err(|e| format!("{sel} not seen: {e}"))?;
-                match r.call("island.click", json!({"island": "shell", "selector": sel})) {
-                    Err(e) if e.contains("cannot see") => last = e,
-                    done => return done,
-                }
-            }
-            Err(last)
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": 20000,
+                "until": format!(
+                    "const e = document.querySelector({}); if (!e) return null; \
+                     e.scrollIntoView({{block: 'center'}}); const b = e.getBoundingClientRect(); \
+                     const at = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); \
+                     return at && (at === e || e.contains(at)) ? true : null;",
+                    json!(sel)
+                )}),
+            )
+            .map_err(|e| format!("{sel} not seen: {e}"))?;
+            r.call("island.click", json!({"island": "shell", "selector": sel}))
         };
         let gone = |sel: String| {
             r.call(
