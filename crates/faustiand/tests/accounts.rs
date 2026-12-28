@@ -991,6 +991,8 @@ async fn an_account_is_signed_in_in_a_terminal_of_the_hub() {
     let size = json!({"id": "claude-work", "cols": 80, "rows": 24});
     let r = c.call_raw("accounts.signIn", size.clone()).await.unwrap();
     let term = r["term"].as_str().expect("its terminal").to_string();
+    // The script writes the account's .claude.json as soon as it starts (Claude Code does too):
+    // what to type is read from the folder before that, so a fresh one is said to need none.
     assert!(
         r.get("then").is_none(),
         "a fresh folder signs in by itself: {r}"
@@ -1072,6 +1074,8 @@ async fn an_account_is_signed_in_in_a_terminal_of_the_hub() {
     };
     let c = ends(c, term.clone()).await;
     let second = c.call_raw("accounts.signIn", size.clone()).await.unwrap();
+    // The folder has been used by now: Claude Code opens without its sign-in, so /login.
+    assert_eq!(second["then"], "/login", "{second}");
     let second = second["term"].as_str().expect("another").to_string();
     assert_ne!(second, term);
     let given = c
