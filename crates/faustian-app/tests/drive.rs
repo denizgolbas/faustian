@@ -16742,7 +16742,8 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// them, each step laid out well within a frame (16.7 ms; the median of three tries of the
 /// step, as one try may be held up by the machine) and the page doing nothing else as it
 /// scrolls. An agent that starts working while the list is scrolled to its end shows it in its
-/// row in the same turn of the page as the hub's word comes (well within a frame), and the
+/// row in the same turn of the page as the hub's word comes (well within a frame: the median
+/// of three agents, one after the other, as one may be held up by the machine), and the
 /// list stays where it was scrolled to (it is drawn anew for a row's state). Only the rows that
 /// changed are built for it (`FaustianRail.rowsBuilt`): the fifty built anew took longer than
 /// a frame on Linux' CI.
@@ -16840,40 +16841,84 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         // One of them works again while the list is at its end: the hub's word (the shell's
         // state with that chat running) and its row's change are timed in the page, from the
         // page's own receipt of the word. The keyboard is on another row in view (the list's last),
-        // which is not drawn again (the same element after it) and keeps focus.
-        let (chat, name) = agents[N / 2].clone();
-        shell(&format!(
-            "window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
-             const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
-             addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
-               if (window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
-                 {{ window.__st.word = performance.now(); }} }}, true); \
-             let before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; \
-             window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
-               const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
-               if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
-                 window.__st.built = window.FaustianRail.rowsBuilt() - before.built; \
-                 window.__st.changed = [...lines()].filter(([n, t]) => before.lines.get(n) !== t).length; }} \
-               else {{ before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; }} }}); \
-             window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
-             window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
-             window.__kept.focus({{ preventScroll: true }}); \
-             return true;",
-            chat = json!(chat),
-            name = json!(name)
-        ))?;
-        rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
-            .map_err(|e| format!("chat.send: {e}"))?;
-        r.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan .inbox .list .it:has(.l3 .dot.run) .nm",
-                "text": name, "timeout_ms": 20000}),
-        )?;
-        let st = shell(
-            "const l = document.querySelector('#root .ajan .inbox .list'); \
-             return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
-               focused: document.activeElement === window.__kept };",
-        )?;
+        // which is not drawn again (the same element after it) and keeps focus. Three of them,
+        // one after the other (each stopped before the next), as the scroll's steps are tried
+        // three times: the median of the
+        // three is held to a frame (one alone is the runner's: on Linux CI the same draw took 5
+        // to 26 ms at a load of 4 to 7), and each of the three is drawn as one row's change.
+        let mut tries = Vec::new();
+        for (k, (chat, name)) in agents[N / 2..N / 2 + 3].iter().cloned().enumerate() {
+            shell(&format!(
+                "if (window.__stObs) {{ window.__stObs.disconnect(); }} \
+                 const tok = {k}; window.__stTok = tok; \
+                 window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
+                 const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
+                 addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
+                   if (window.__stTok === tok && window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
+                     {{ window.__st.word = performance.now(); }} }}, true); \
+                 let before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; \
+                 window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
+                   const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
+                   if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
+                     window.__st.built = window.FaustianRail.rowsBuilt() - before.built; \
+                     window.__st.changed = [...lines()].filter(([n, t]) => before.lines.get(n) !== t).length; }} \
+                   else {{ before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; }} }}); \
+                 window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
+                 window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
+                 window.__kept.focus({{ preventScroll: true }}); \
+                 return true;",
+                chat = json!(chat),
+                name = json!(name)
+            ))?;
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": "slow"})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .inbox .list .it:has(.l3 .dot.run) .nm",
+                    "text": name, "timeout_ms": 20000}),
+            )?;
+            let st = shell(
+                "const l = document.querySelector('#root .ajan .inbox .list'); \
+                 return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
+                   focused: document.activeElement === window.__kept };",
+            )?;
+            eprintln!("state {k}: {st}");
+            let (Some(word), Some(row)) = (st["word"].as_f64(), st["row"].as_f64()) else {
+                return Err(format!("no word or no row change: {st}"));
+            };
+            assert!(row >= word, "the row changed before the hub's word: {st}");
+            // Built in the draw that showed it: its row, and any other whose words changed in that
+            // draw (a time that went from "şimdi" to "1 dk"); none the same as it was (a row that
+            // only moved, as one at work goes to its project's top, is the same row). Counted from
+            // the page's last change before that draw, not from the word's receipt: on Windows the
+            // shell hears the word, and draws it, before a listener the test adds.
+            assert!(
+                st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
+                "rows built for one row's change: {st}"
+            );
+            assert_eq!(
+                st["top"], end,
+                "the list stays where it was scrolled to: {st}"
+            );
+            assert_eq!(
+                st["kept"], true,
+                "a row that did not change was drawn again: {st}"
+            );
+            assert_eq!(
+                st["focused"], true,
+                "the row with the keyboard lost it: {st}"
+            );
+            tries.push(row - word);
+            // Its turn stopped, and its row no longer at work, before the next one starts: one
+            // row at work at a time, as the first try has it.
+            rt.block_on(hub.call_raw("chat.stop", json!({"chat": chat})))
+                .map_err(|e| format!("chat.stop: {e}"))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .inbox .list:not(:has(.it .l3 .dot.run))",
+                    "timeout_ms": 20000}),
+            )?;
+        }
         shell("window.__stObs.disconnect(); return true;")?;
         rt.block_on(hub.close());
         if let Some(l) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
@@ -16883,36 +16928,12 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 json!({"island": "shell", "path": l.join("fifty-shell.png"), "timeout_ms": 20000}),
             )?;
         }
-        eprintln!("state: {st}");
-        let (word, row) = (st["word"].as_f64(), st["row"].as_f64());
-        let (Some(word), Some(row)) = (word, row) else {
-            return Err(format!("no word or no row change: {st}"));
-        };
+        let mut sorted = tries.clone();
+        sorted.sort_by(f64::total_cmp);
         assert!(
-            row >= word && row - word < 16.7,
-            "the row changed {} ms after the hub's word: {st}",
-            row - word
-        );
-        // Built in the draw that showed it: its row, and any other whose words changed in that
-        // draw (a time that went from "şimdi" to "1 dk"); none the same as it was (a row that
-        // only moved, as one at work goes to its project's top, is the same row). Counted from
-        // the page's last change before that draw, not from the word's receipt: on Windows the
-        // shell hears the word, and draws it, before a listener the test adds.
-        assert!(
-            st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
-            "rows built for one row's change: {st}"
-        );
-        assert_eq!(
-            st["top"], end,
-            "the list stays where it was scrolled to: {st}"
-        );
-        assert_eq!(
-            st["kept"], true,
-            "a row that did not change was drawn again: {st}"
-        );
-        assert_eq!(
-            st["focused"], true,
-            "the row with the keyboard lost it: {st}"
+            sorted[1] < 16.7,
+            "a row changed {} ms after the hub's word (the median of the three, {tries:?})",
+            sorted[1]
         );
         Ok(())
     })();
