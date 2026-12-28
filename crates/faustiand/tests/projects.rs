@@ -5784,3 +5784,198 @@ async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
     }
     stop(c, &root).await;
 }
+
+/// `project.commit`, as v2's `commit` commits a project: only its `.faustian/project/`, with a
+/// message naming what changed (an item's new status, items added), and nothing else of the
+/// user's: a change they staged stays staged and out of the commit, one they did not stage
+/// stays unstaged. Nothing changed is `committed: false`, no commit. Git runs as the user runs
+/// it: their hooks run, and a hook that stops it, or git not knowing who commits, is refused in
+/// plain words (`project_commit_refused` with git's last line as `said`,
+/// `project_commit_identity`), the index left as it was. The user's only, in v2's words
+/// (`project_commit_ui_only` on a hub connection, `project_commit_user_only` on an agent's);
+/// a personal project is `project_commit_personal`, one in no repository
+/// `project_commit_no_repo`. Faustian makes no commit by itself.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_projects_files_are_committed_as_v2_commits_them_and_nothing_else() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let (repo, home) = (base.join("repo"), base.join("home"));
+    let items = repo.join(".faustian/project/items");
+    std::fs::write(repo.join("README.md"), "first\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    // The repository's own identity, as the user's: the hub reads no settings of the machine's.
+    git(&repo, &["config", "user.email", "t@example.invalid"]);
+    git(&repo, &["config", "user.name", "Tester"]);
+    let commits = || git(&repo, &["rev-list", "--count", "HEAD"]);
+    let staged = || git(&repo, &["diff", "--cached", "--name-only"]);
+    let unstaged = || git(&repo, &["diff", "--name-only"]);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    c.call_raw("project.list", json!({"folders": [repo.to_string_lossy()]}))
+        .await
+        .unwrap();
+    let refused = |r: Result<Value, LinkError>| match r {
+        Err(LinkError::Hub {
+            message, detail, ..
+        }) => (message, Value::Object(detail.unwrap_or_default())),
+        other => panic!("not refused: {other:?}"),
+    };
+    let commit = || c.call_raw("project.commit", json!({"project": "fixt01"}));
+
+    // Nothing changed: nothing to commit, no commit.
+    assert_eq!(
+        commit().await.unwrap(),
+        json!({"committed": false, "message": ""})
+    );
+    assert_eq!(commits(), "1");
+
+    // An item's status changed, an item added; the user staged a file of their own and changed
+    // another without staging it.
+    let status = items.join("m0n1p2.md");
+    let text = std::fs::read_to_string(&status).unwrap();
+    std::fs::write(&status, text.replace("status: done", "status: accepted")).unwrap();
+    std::fs::write(
+        items.join("n3w001.md"),
+        "---\nid: n3w001\nparent: g0al00\norder: zz\ntitle: \"New\"\nstatus: todo\n---\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("unrelated.txt"), "mine\n").unwrap();
+    git(&repo, &["add", "unrelated.txt"]);
+    std::fs::write(repo.join("README.md"), "changed\n").unwrap();
+
+    // Only the user commits: the CLI and another client on the hub, an agent's MCP connection.
+    for (role, code) in [
+        (Role::Cli, "project_commit_ui_only"),
+        (Role::Client, "project_commit_ui_only"),
+        (Role::Mcp, "project_commit_user_only"),
+    ] {
+        let mut o = opts(&root, &home);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let (message, d) = refused(
+            other
+                .call_raw("project.commit", json!({"project": "fixt01"}))
+                .await,
+        );
+        assert_eq!(
+            (message.as_str(), d["code"].as_str()),
+            ("not allowed: only the user commits", Some(code)),
+            "{role:?}"
+        );
+        other.close().await;
+    }
+    assert_eq!(commits(), "1");
+
+    // A hook of the repository's that stops it: git's own last line beside plain words, no
+    // commit, the index as it was.
+    let hooks = repo.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let hook = hooks.join("pre-commit");
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\necho 'no commits on Fridays' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (message, d) = refused(commit().await);
+    assert!(
+        message.starts_with("git did not commit the project's files: a hook"),
+        "{message}"
+    );
+    assert_eq!(
+        d,
+        json!({"code": "project_commit_refused",
+            "args": {"project": "fixt01", "said": "no commits on Fridays"}})
+    );
+    assert_eq!(commits(), "1");
+    let before = (
+        "unrelated.txt".to_string(),
+        ".faustian/project/items/m0n1p2.md\nREADME.md".to_string(),
+    );
+    assert_eq!((staged(), unstaged()), before);
+
+    // Git not knowing who commits: said so, the index as it was.
+    std::fs::remove_file(&hook).unwrap();
+    git(&repo, &["config", "user.name", ""]);
+    let (message, d) = refused(commit().await);
+    assert!(
+        message.starts_with("git does not know who commits here"),
+        "{message}"
+    );
+    assert_eq!(
+        d,
+        json!({"code": "project_commit_identity", "args": {"project": "fixt01"}})
+    );
+    assert_eq!(commits(), "1");
+    assert_eq!((staged(), unstaged()), before);
+
+    // Committed, its hooks run: only the project's files, with v2's message; the user's staged
+    // file stays staged, their other change unstaged.
+    git(&repo, &["config", "user.name", "Tester"]);
+    let ran = base.join("hook-ran");
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\ntouch '{}'\n", ran.to_string_lossy()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let done = commit().await.unwrap();
+    assert_eq!(
+        done,
+        json!({"committed": true, "message": "Write the status: accepted; 1 item added\n\n\
+            Work items of \"Örnek proje: v2 ile aynı okuma\", committed from Faustian.\n\n\
+            - Write the status: accepted\n- 1 item added"})
+    );
+    assert!(ran.is_file(), "the repository's hook ran");
+    assert_eq!(commits(), "2");
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%B"]),
+        done["message"].as_str().unwrap()
+    );
+    let files = git(&repo, &["show", "--name-only", "--format=", "HEAD"]);
+    assert_eq!(
+        files,
+        ".faustian/project/items/m0n1p2.md\n.faustian/project/items/n3w001.md"
+    );
+    assert_eq!(
+        (staged(), unstaged()),
+        ("unrelated.txt".into(), "README.md".into())
+    );
+    assert_eq!(
+        git(&repo, &["status", "--porcelain", "--", ".faustian"]),
+        ""
+    );
+
+    // Again: nothing to commit.
+    assert_eq!(
+        commit().await.unwrap(),
+        json!({"committed": false, "message": ""})
+    );
+    assert_eq!(commits(), "2");
+
+    // A personal project, one in no repository: nothing to commit there, said so.
+    let (solo, loose) = (base.join("solo"), base.join("loose"));
+    for (folder, personal, code) in [
+        (&solo, true, "project_commit_personal"),
+        (&loose, false, "project_commit_no_repo"),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+        let made = c
+            .call_raw(
+                "project.create",
+                json!({"folder": folder.to_string_lossy(), "title": "Made", "personal": personal}),
+            )
+            .await
+            .unwrap();
+        let id = made["id"].as_str().unwrap();
+        let (_, d) = refused(c.call_raw("project.commit", json!({"project": id})).await);
+        assert_eq!(d["code"], code, "{d}");
+    }
+    assert_eq!(commits(), "2");
+    stop(c, &root).await;
+}

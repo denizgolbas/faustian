@@ -440,6 +440,10 @@ pub fn user_only(op: &str) -> Option<(&'static str, &'static str)> {
             "item_answer_user_only",
             "not allowed: only the user answers",
         )),
+        "project.commit" => Some((
+            "project_commit_user_only",
+            "not allowed: only the user commits",
+        )),
         _ => None,
     }
 }
