@@ -4,8 +4,12 @@
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   /** Web addresses in already-escaped text become links; stray punctuation after them stays text. */
-  function linkify(html, hold = (x) => x) {
-    return html
+  function linkify(html, given) {
+    // A link made here is set aside until the end (as inline() sets its own aside), so the bare
+    // address in an <…> link's href is not made a link again.
+    const kept = [];
+    const hold = given || ((x) => `\u0000${kept.push(x) - 1}\u0000`);
+    const out = html
       .replace(/&lt;(https?:\/\/(?:[^\s&<]|&amp;)+)&gt;/g, (all, url) => hold(`<a href="${url}">${url}</a>`))
       .replace(/\bhttps?:\/\/(?:[^\s&<\u0000]|&amp;)+/g, (url) => {
         let tail = '';
@@ -17,6 +21,7 @@
         }
         return hold(`<a href="${url}">${url}</a>`) + tail;
       });
+    return given ? out : out.replace(/\u0000(\d+)\u0000/g, (all, n) => kept[n]);
   }
 
   /** Inline formats: code, bold, italic, link, bare web address. */

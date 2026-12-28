@@ -47,6 +47,9 @@ again. v2 itself (`main`) is not touched.
 - `chat.js`, a notice: when it has a `detail` (an agent that did not start: the agent's own
   words), that goes under the line, closed, as the MCP line's reasons do (`.thought` with
   `toggle-thought`, its label `detailLabel`: "Ayrıntı"). #551
+- `md.js`, `linkify` with no `hold` of the caller's (a message's own line, `chat.js`): it sets
+  its links aside itself until the end, as `inline()` does for it, so an address in `<…>` is one
+  link; v2 made the address in that link's `href` a link again (`<a href="<a href=…`). 9m2nc5
 - `chat.js`, a web link's menu: no "Önizlemede aç". The app has no preview beside the chat, so it
   opened the browser as "Tarayıcıda aç" above it does. #556
 - `chat.js`, an update that is not the whole chat draws the composer's bar again only when what
