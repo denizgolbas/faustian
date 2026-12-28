@@ -7294,7 +7294,22 @@ fn a_plain_web_address_is_a_link_that_asks_before_it_opens_and_no_other_scheme_i
              [dosya](file:///tmp/notlar.txt) `https://example.com/satir-ici`\n\
              ```\nhttps://example.com/blok\n```",
         )?;
-        drawn(&r, "https://example.com/blok")?;
+        // The agent's echo whole: its last address drawn in its own answer, not only in the
+        // message sent (Windows read the answer while it was still coming, run 52256288664).
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log", "timeout_ms": 20000, "until":
+                "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
+                 return md && md.textContent.includes('https://example.com/blok') ? 'whole' : null;"}),
+        )
+        .map_err(|e| {
+            let now = r.raw(
+                "island.eval",
+                json!({"js": "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
+                    return md ? md.textContent.slice(-300) : null;"}),
+            );
+            format!("the agent's answer is not whole: {e}; it ends {now:?}")
+        })?;
         let seen = r.call(
             "island.eval",
             json!({"js": "const md = [...document.querySelectorAll('#log .step .md')].pop(); \
