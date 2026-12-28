@@ -897,6 +897,66 @@ async fn a_hub_that_closes_the_first_connections_is_tried_again_a_few_times() {
     assert!(scratch.starter.spawned().is_empty(), "nothing started");
 }
 
+/// A hub that answers `bye V3_OWNS` (what v3's hub tells a v2 window, HUB-15): the client is
+/// told so and stops there. It does not dial again and starts no hub, neither on its first
+/// connection nor when it redials after its hub went (as the app's redial must not either:
+/// `an_app_closing_while_it_redials_starts_no_hub_behind_it`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hub_that_says_v3_owns_is_not_dialled_again_and_none_is_started() {
+    use std::sync::atomic::Ordering;
+    let bye = r#"{"t":"bye","code":"V3_OWNS","error":"This data is now managed by Faustian 3"}"#;
+    let owns = |e: &LinkError| {
+        matches!(
+            e,
+            LinkError::Hub {
+                code: Some(faustian_proto::ErrorCode::V3Owns),
+                ..
+            }
+        )
+    };
+
+    // The first connection.
+    let scratch = Scratch::new();
+    let (fake, seen) = Fake::closing(&scratch.root(), 0, bye.into()).await;
+    let err = fails(ensure_running(&scratch.opts(true)).await);
+    assert!(matches!(&err, ConnectError::Link(e) if owns(e)), "{err:?}");
+    assert_eq!((err.word().as_str(), err.exit()), ("v3-owns", 10));
+    // sleep-ok: nothing happens on purpose; longer than the reconnect wait (100–400 ms)
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(seen.load(Ordering::Relaxed), 1, "dialled once");
+    assert!(scratch.starter.spawned().is_empty(), "nothing started");
+    drop(fake);
+
+    // A redial: the hub's address is taken over by one that says V3_OWNS, then the hub goes.
+    #[cfg(unix)]
+    {
+        let scratch = Scratch::new();
+        let a = HubClient::connect(scratch.opts(true)).await.unwrap();
+        let first = scratch.hub_pid().unwrap();
+        let spawned = scratch.starter.spawned().len();
+        let faustian_link::discover::Address::Socket(path) = scratch.root().address() else {
+            unreachable!()
+        };
+        std::fs::remove_file(&path).unwrap();
+        let (_fake, seen) = Fake::closing(&scratch.root(), 0, bye.into()).await;
+        kill(first);
+        wait_until("the redial meets it", Duration::from_secs(10), || {
+            seen.load(Ordering::Relaxed) >= 1
+        })
+        .await;
+        // sleep-ok: nothing happens on purpose; longer than the reconnect wait (100–400 ms)
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        assert_eq!(seen.load(Ordering::Relaxed), 1, "no dial after the bye");
+        assert_eq!(scratch.starter.spawned().len(), spawned, "nothing started");
+        assert!(!pid_alive(first));
+        // A call says why, at once.
+        let r = timeout(Duration::from_secs(3), a.call_raw("hub.status", json!({})))
+            .await
+            .expect("the call fails at once");
+        assert!(matches!(&r, Err(e) if owns(e)), "{r:?}");
+    }
+}
+
 /// A stale `hub.json` naming another process (pid 1) beside a silent listener: the report names
 /// no pid, so `faustian hub stop --kill` is never offered for a process that is not the hub.
 #[tokio::test]

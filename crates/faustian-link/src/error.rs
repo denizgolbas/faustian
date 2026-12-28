@@ -253,6 +253,10 @@ mod tests {
         assert!(!bye.may_retry(), "a refused cookie is refused again");
         let proto = LinkError::from_bye(ErrorCode::Protocol, Some("old".into()));
         assert_eq!(proto.exit(), 10);
+        // A v2 window met the v3 hub (HUB-15): no dialling again, it would hear the same.
+        let owns = LinkError::from_bye(ErrorCode::V3Owns, Some("managed by Faustian 3".into()));
+        assert!(!owns.may_retry());
+        assert_eq!((owns.word(), owns.exit()), ("v3-owns".into(), 10));
         let mut detail = Map::new();
         detail.insert("what".into(), "chat".into());
         let nf = LinkError::Hub {

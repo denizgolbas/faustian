@@ -139,7 +139,9 @@ async fn a_window_or_an_old_protocol_gets_bye_protocol() {
             };
             assert_eq!(
                 b.error.as_deref(),
-                Some("This data is managed by Faustian 3")
+                Some(
+                    "This data is now managed by Faustian 3: close this window and open Faustian 3 instead."
+                )
             );
         }
     }
