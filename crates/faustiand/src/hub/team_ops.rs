@@ -659,12 +659,12 @@ fn can_message(
     }
 }
 
-/// Each open chat's peers (its page's "⇄ Şununla konuşur"): the nicknames of the other open
-/// chats its agent may write to without the user being asked (`list_chats`' `canMessage: true`),
-/// in the list's order. Only nicknames: no key, folder or account goes to the page. Set again
-/// only when what the rules read changed since the last time (`last`, a hash of it), so the
-/// daemon's tick ([`Hub::publish_list`]) costs nothing while nothing changes; a chat whose peers
-/// changed sends its meta.
+/// Each open chat's peers (its `chats.list` row's `peers`, the app's "Konuşabilir: N ajan"): the
+/// other open chats its agent may write to (`list_chats`' `canMessage` `true`, or `"ask"`: the
+/// user is asked first), each by its nickname, in the list's order; a closed chat has none. Only
+/// nicknames: no key, folder or account. Made again only when what the rules read changed since
+/// the last time (`last`, a hash of it), so the daemon's tick ([`Hub::publish_list`]) costs
+/// nothing while nothing changes.
 pub(super) fn set_peers(
     chats: &mut BTreeMap<String, Entry>,
     seen: &ask::Seen,
@@ -691,22 +691,24 @@ pub(super) fn set_peers(
         .into_iter()
         .filter(|k| !chats[*k].chat.closed)
         .collect();
-    let peers: Vec<(String, Vec<String>)> = open
-        .iter()
-        .map(|me| {
-            let mine = view(&chats[*me]);
-            let names = open
-                .iter()
-                .filter(|to| can_message(seen, &views, &mine, &view(&chats[**to])) == json!(true))
-                .map(|to| chats[*to].chat.nickname.clone())
-                .collect();
-            ((*me).clone(), names)
-        })
-        .collect();
-    for (key, names) in peers {
-        if let Some(e) = chats.get_mut(&key) {
-            e.chat.set_peers(names);
-        }
+    let mut peers: BTreeMap<String, Vec<(String, bool)>> = BTreeMap::new();
+    for me in &open {
+        let mine = view(&chats[*me]);
+        let names = open
+            .iter()
+            .filter_map(|to| {
+                let ask = match can_message(seen, &views, &mine, &view(&chats[*to])) {
+                    Value::Bool(true) => false,
+                    Value::String(_) => true,
+                    _ => return None,
+                };
+                Some((chats[*to].chat.nickname.clone(), ask))
+            })
+            .collect();
+        peers.insert((*me).clone(), names);
+    }
+    for (key, e) in chats.iter_mut() {
+        e.chat.peers = peers.remove(key).unwrap_or_default();
     }
 }
 

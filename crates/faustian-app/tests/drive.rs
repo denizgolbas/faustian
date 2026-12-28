@@ -1714,13 +1714,12 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
     r.end(steps, "quit");
 }
 
-/// The bar's "⇄ Şununla konuşur" says the chats this one's agent writes to without the user
-/// being asked (the hub's reach rules, `meta.peers`): none while another chat's work asks, that
-/// chat's name once the user lets every chat be reached, and none again when the user takes it
-/// back. Its menu only says whom ("Sormadan yazabildiği kimse yok" for none): no tick is
-/// toggled there.
+/// The shown chat's header says whom its agent may write to, as v2's head did: "Konuşabilir: N
+/// ajan", the names in its tip, "(önce sana sorulur)" beside one the user is asked about first
+/// (the hub's reach rules, its row's `peers`); no chip with no one. It follows the user's
+/// setting. Outside the team its menu only lists them: nothing there is a button.
 #[test]
-fn the_bars_talks_with_says_whom_the_agent_writes_to_without_asking_and_follows_the_setting() {
+fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
@@ -1745,51 +1744,57 @@ fn the_bars_talks_with_says_whom_the_agent_writes_to_without_asking_and_follows_
             .map_err(|e| format!("agent.start: {e}"))?;
         let other = started["nickname"].as_str().unwrap_or("").to_string();
         assert!(!other.is_empty(), "{started}");
-        let pill = "const p = document.querySelector('#bar [data-act=\"links\"]'); \
-            const d = p && p.querySelector('.dim'); ";
-        let says = |want: &str| {
+        rt.block_on(hub.close());
+        // Only the app's own connection changes the user's setting.
+        let hub = {
+            let mut o =
+                faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(s.home()), "test");
+            o.link.role = faustian_proto::Role::Ui;
+            rt.block_on(faustian_hub_client::HubClient::connect(o))
+                .map_err(|e| format!("connect: {e}"))?
+        };
+        let chip = "const c = document.querySelector('#root .ajan .chead .fa-team'); ";
+        // The chip as it is once it says `text` with the tip `tip` (no chip: both empty).
+        let says = |text: &str, tip: &str| {
             r.call(
                 "island.wait_for",
-                json!({"until": format!("{pill} return p && (d ? d.textContent : '') === {} ? 'yes' : null;",
-                    json!(want)), "timeout_ms": 20000}),
+                json!({"island": "shell", "until": format!(
+                    "{chip} const t = c ? c.textContent : ''; const h = c ? c.title : ''; \
+                     return t === {} && h === {} ? 'yes' : null;", json!(text), json!(tip)),
+                    "timeout_ms": 20000}),
             )
-            .map_err(|e| format!("the pill does not say {want:?}: {e}"))
-        };
-        let menu = || -> Result<Value, String> {
-            let got = r.call(
-                "island.eval",
-                json!({"js": format!("{pill} p.click(); const m = document.getElementById('menu'); \
-                    const seen = {{ title: (m.querySelector('h6') || {{}}).textContent || '', \
-                      items: [...m.querySelectorAll('.it')].map((i) => i.textContent), \
-                      toggles: m.querySelectorAll('.it.tg').length }}; \
-                    const first = m.querySelector('.it'); if (first) first.click(); \
-                    seen.closed = m.hidden; if (!m.hidden) document.body.click(); \
-                    return JSON.stringify(seen);")}),
-            )?;
-            serde_json::from_str(got.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {got}"))
+            .map(|_| ())
+            .map_err(|e| format!("the header does not say {text:?} ({tip:?}): {e}"))
         };
 
-        // The user is asked about other work (the default): no one to say.
-        says("")?;
-        assert_eq!(
-            menu()?,
-            json!({"title": "Sormadan yazabildiği kimse yok", "items": [], "toggles": 0,
-                "closed": true})
-        );
-        // Every chat may be reached: the other one is said, and its line only says so.
+        // The user is asked about other work (the default): the other one, asked first.
+        says(
+            "Konuşabilir: 1 ajan",
+            &format!("{other} (önce sana sorulur)"),
+        )?;
+        // Only its own work: no one, no chip.
+        rt.block_on(hub.call_raw("reach.set", json!({"reach": "linked"})))
+            .map_err(|e| format!("reach.set: {e}"))?;
+        says("", "")?;
+        // Every chat without asking.
         rt.block_on(hub.call_raw("reach.set", json!({"reach": "all"})))
             .map_err(|e| format!("reach.set: {e}"))?;
-        says(&other)?;
-        let seen = menu()?;
-        assert_eq!(seen["title"], "Şununla konuşur", "{seen}");
-        assert_eq!(seen["items"], json!([format!("✓{other}")]), "{seen}");
-        assert_eq!(seen["toggles"], 0, "{seen}");
-        assert_eq!(seen["closed"], true, "{seen}");
-        says(&other)?;
-        // Taken back: no one again.
-        rt.block_on(hub.call_raw("reach.set", json!({"reach": "ask"})))
-            .map_err(|e| format!("reach.set: {e}"))?;
-        says("")?;
+        says("Konuşabilir: 1 ajan", &other)?;
+        // Its menu lists them only.
+        let menu = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("{chip} c.click(); \
+                const m = document.querySelector('.fa-team-menu'); \
+                const seen = m ? {{ names: [...m.querySelectorAll('.o')].map((o) => o.textContent), \
+                  buttons: m.querySelectorAll('button').length }} : null; \
+                c.click(); return JSON.stringify({{ seen, closed: !document.querySelector('.fa-team-menu') }});")}),
+        )?;
+        let menu: Value = serde_json::from_str(menu.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {menu}"))?;
+        assert_eq!(
+            menu,
+            json!({"seen": {"names": [other], "buttons": 0}, "closed": true})
+        );
         rt.block_on(hub.close());
         Ok(())
     })();

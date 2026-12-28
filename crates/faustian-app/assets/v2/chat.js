@@ -748,8 +748,7 @@
         break;
       case 'links':
         e.stopPropagation();
-        // Only says whom (the hub's reach rules): a link is not made or cut here.
-        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noReach'), items: meta.peers.map((p) => ({ label: p.title, hint: p.label ? `${p.nickname} · ${p.label}` : '', checked: p.linked, pick: () => {} })) }]);
+        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.title, hint: `${p.nickname} · ${p.label}`, checked: p.linked, toggle: true, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
         break;
       case 'settings':
         e.stopPropagation();

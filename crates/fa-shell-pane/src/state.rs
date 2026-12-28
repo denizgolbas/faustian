@@ -1119,6 +1119,9 @@ pub fn chat_row(c: &Value) -> Value {
         "important": c["important"] == true,
         // Its team is on ("Ekip"; `assets/shell/team.js` says so in its header). Not v2's.
         "team": c["team"] == true,
+        // Whom its agent may write to (the hub's `peers`, nicknames only: `{nick, ask}`), for its
+        // header's "Konuşabilir: N ajan" (`assets/shell/team.js`). Not v2's (v2 asked the list).
+        "peers": peers(c),
         "trail": [],
         // How many of its subagents run now (v2 writes "· N alt ajan" for a truthy one).
         "subagents": c["subagents"].as_u64().unwrap_or(0),
@@ -1130,6 +1133,20 @@ pub fn chat_row(c: &Value) -> Value {
         "kidsWaiting": 0,
         "kidsRunning": 0,
     })
+}
+
+/// A row's `peers` as the hub says them: `{nick, ask}` each, nothing else; none for a row with
+/// none.
+fn peers(c: &Value) -> Value {
+    let rows = c["peers"].as_array().map(Vec::as_slice).unwrap_or_default();
+    Value::Array(
+        rows.iter()
+            .filter_map(|p| {
+                let nick = p["nick"].as_str().filter(|n| !n.is_empty())?;
+                Some(json!({ "nick": nick, "ask": p["ask"] == true }))
+            })
+            .collect(),
+    )
 }
 
 /// The accounts the page offers: the hub's, or `claude` on a new root (the folder agent.start

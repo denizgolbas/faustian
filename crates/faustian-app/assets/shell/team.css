@@ -7,3 +7,5 @@
 .fa-team-menu .o:hover, .fa-team-menu .o:focus-visible { background: var(--bg4); }
 .fa-team-menu .fa-t-name { font-size: 12.5px; color: var(--tx); }
 .fa-team-menu .fa-t-why { font-size: 11px; color: var(--tx3); white-space: normal; }
+.fa-team-menu .o.fa-t-peer { cursor: default; }
+.fa-team-menu .o.fa-t-peer:hover { background: none; }

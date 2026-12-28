@@ -198,10 +198,10 @@ pub struct Chat {
     pub handed_from: Option<Value>,
     /// The chat it was handed over to: `{chat, name, account}`; saved with it.
     pub handed_to: Option<Value>,
-    /// The nicknames of the open chats its agent may write to without the user being asked
-    /// (`list_chats`' `canMessage: true`), set by the hub as they change ([`Chat::set_peers`]);
-    /// not saved.
-    pub peers: Vec<String>,
+    /// The open chats its agent may write to (`list_chats`' `canMessage` `true` or `"ask"`):
+    /// each one's nickname, and whether the user is asked first; set by the hub as they change
+    /// (its `set_peers`), said in its `chats.list` row only; not saved.
+    pub peers: Vec<(String, bool)>,
     /// The team chat whose agent started it (`start_agent`, [`crate::team`]): `{chat, name}`,
     /// with `closed: true` while that chat is closed or deleted; saved with it.
     pub started_by: Option<Value>,
@@ -433,10 +433,6 @@ impl Chat {
         if self.auto_approve {
             m["autoApprove"] = json!(true);
         }
-        // Said only while there are some: the page's "⇄ Şununla konuşur".
-        if !self.peers.is_empty() {
-            m["peers"] = json!(self.peers);
-        }
         // Said only while it sleeps, as in its row: the page marks the chat ("☾ Uyuyor").
         if self.sleeping() {
             m["sleeping"] = json!(true);
@@ -506,14 +502,6 @@ impl Chat {
     /// The meta changed but nothing happened in the chat: a delta with it, `lastActivity` kept.
     fn meta_changed(&mut self) {
         self.emit(Vec::new(), true);
-    }
-
-    /// Its peers (the hub's [`crate::hub`] `set_peers`); the meta goes out when they changed.
-    pub fn set_peers(&mut self, peers: Vec<String>) {
-        if self.peers != peers {
-            self.peers = peers;
-            self.meta_changed();
-        }
     }
 
     /// Something happened in the chat, as its user sees it: a message, an answer, a step of the
@@ -671,6 +659,16 @@ impl Chat {
         }
         if self.team {
             row["team"] = json!(true);
+        }
+        // Whom its agent may write to (the app's header: "Konuşabilir: N ajan"); said only while
+        // there are some, nicknames only.
+        if !self.peers.is_empty() {
+            let peers: Vec<Value> = self
+                .peers
+                .iter()
+                .map(|(nick, ask)| json!({"nick": nick, "ask": ask}))
+                .collect();
+            row["peers"] = json!(peers);
         }
         if let Some(by) = &self.started_by {
             row["startedBy"] = by.clone();
