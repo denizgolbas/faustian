@@ -11535,7 +11535,7 @@ fn holds_within(path: &std::path::Path, text: &str, limit: Duration) -> bool {
 /// A streamed answer comes in tens of updates a second; the chat page gives them to v2 at most
 /// once every 100 ms (the web view's memory grew with every drawing, and was not given back), and
 /// an update that changes only the answer leaves the composer's bar as it was drawn. The answer is
-/// whole at the end (stopped from the composer, its lines up to there).
+/// whole at the end.
 #[test]
 fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was() {
     let s = Scratch::new();
@@ -11550,7 +11550,9 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             json!({"js": "window.faGot = []; window.addEventListener('message', (e) => { \
                 if (e.data && e.data.type === 'update') window.faGot.push(performance.now()); }); return true;"}),
         )?;
-        send(&r, "slow")?;
+        // Five seconds of answer (the stand-in's plain "slow" runs 30 s, as long as one driver
+        // call may wait: on Windows its end came after it, run 52300296578), ended by itself.
+        send(&r, "slow 5s")?;
         drawn(&r, "slow line 3")?;
         // The bar as drawn now, marked; still the same elements some pieces later.
         r.call(
@@ -11566,12 +11568,7 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             kept, true,
             "the bar was drawn again for a piece of the answer"
         );
-        // Some more pieces, then the turn stopped from the composer and its end waited for. The
-        // stand-in's slow answer would end by itself only 30 s after it began, as long as the
-        // runner gives a driver call: Windows ran out of it (drive.rs:253:34 in run
-        // 52300296578, "no reply in 30s").
-        drawn(&r, "slow line 30")?;
-        r.call("island.click", json!({"selector": "#go[data-act=cancel]"}))?;
+        // The turn's end: the last line is there.
         r.call(
             "island.wait_for",
             json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),

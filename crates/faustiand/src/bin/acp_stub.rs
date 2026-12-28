@@ -19,7 +19,8 @@
 //! (as a broken adapter install does); in one containing "no-answer",
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
-//! 30 s, until a `session/cancel` comes; it then ends its turn with `stopReason` "cancelled".
+//! 30 s (or the n seconds that "slow <n>s" says, 1 to 30), until a `session/cancel` comes; it
+//! then ends its turn with `stopReason` "cancelled".
 //! One containing "no-balance" fails its turn with a provider's "402 Insufficient Balance",
 //! unless the model is "zen-free": a free model that a folder whose name contains "with-free"
 //! adds to the models.
@@ -870,7 +871,7 @@ fn main() {
                     if compacting {
                         compaction("in_progress");
                     }
-                    let stop = slow(&sid, &lines, &mut held);
+                    let stop = slow(&sid, &lines, &mut held, slow_for(cue));
                     if compacting {
                         compaction(if stop == "cancelled" {
                             "cancelled"
@@ -1015,14 +1016,31 @@ fn write_in_scratch(dir: &str, name: &str, body: &str) {
     }
 }
 
+/// How long a slow answer runs: "slow <n>s" in the prompt, 1 to 30 s; else 30 s (a test's
+/// answer that should end by itself well within a driver call says how short).
+fn slow_for(cue: &str) -> Duration {
+    let secs = cue
+        .match_indices("slow ")
+        .find_map(|(at, w)| {
+            let rest = &cue[at + w.len()..];
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            let n: u64 = digits.parse().ok()?;
+            rest[digits.len()..].starts_with('s').then_some(n)
+        })
+        .filter(|n| (1..=30).contains(n))
+        .unwrap_or(30);
+    Duration::from_secs(secs)
+}
+
 /// A long answer: a numbered line every 50 ms until `session/cancel` for `sid` (then
-/// "cancelled") or 30 s (then "end_turn"). Other lines are kept for the main loop.
+/// "cancelled") or `long` has passed (then "end_turn"). Other lines are kept for the main loop.
 fn slow(
     sid: &Value,
     lines: &mpsc::Receiver<String>,
     held: &mut std::collections::VecDeque<String>,
+    long: Duration,
 ) -> &'static str {
-    let until = Instant::now() + Duration::from_secs(30);
+    let until = Instant::now() + long;
     let mut n = 0u32;
     while Instant::now() < until {
         n += 1;
@@ -1211,4 +1229,29 @@ fn http_call(s: &Value, method: &str, params: Value) -> Option<Value> {
         return None;
     }
     serde_json::from_str(&body).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_answer_runs_as_long_as_its_prompt_says_else_30_s() {
+        assert_eq!(slow_for("slow 3s"), Duration::from_secs(3));
+        assert_eq!(
+            slow_for("please be slow 12s, thanks"),
+            Duration::from_secs(12)
+        );
+        for long in [
+            "slow",
+            "slow please",
+            "slow 0s",
+            "slow 31s",
+            "slow 3",
+            "slow xs",
+            "compact-slow",
+        ] {
+            assert_eq!(slow_for(long), Duration::from_secs(30), "{long}");
+        }
+    }
 }
