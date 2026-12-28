@@ -6899,7 +6899,10 @@ fn the_mcp_refresh_button_reconnects_the_servers_after_the_running_turn() {
                 json!({"selector": "#log > .working.compaction", "timeout_ms": 20000}),
             )
             .map_err(|e| format!("no compaction shown: {e}"))?;
-        assert_eq!(compacting["text"], "✱Sohbet sıkıştırılıyor…", "{compacting}");
+        assert_eq!(
+            compacting["text"], "✱Sohbet sıkıştırılıyor…",
+            "{compacting}"
+        );
         r.call("island.click", json!({"selector": button}))?;
         let waits = r
             .call(

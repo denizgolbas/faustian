@@ -769,7 +769,11 @@ fn main() {
                     }
                     let stop = slow(&sid, &lines, &mut held);
                     if compacting {
-                        compaction(if stop == "cancelled" { "cancelled" } else { "completed" });
+                        compaction(if stop == "cancelled" {
+                            "cancelled"
+                        } else {
+                            "completed"
+                        });
                     }
                     send(&json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": stop}}));
                     continue;
