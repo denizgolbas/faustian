@@ -484,16 +484,24 @@ fn main() {
             #[cfg(windows)]
             if std::env::args().any(|a| a == "--focus") {
                 for (give, wanted, word) in [(true, "true", "in"), (false, "false", "out")] {
+                    // Out: the window must say it has the keyboard back (`GetFocus`).
                     let asked = window.update(cx, |smoke, _, _| {
                         let island = &smoke.pages[smoke.shown].island;
                         if give {
                             island.focus();
+                            true
                         } else {
-                            island.unfocus();
+                            island.unfocus()
                         }
                     });
-                    if asked.is_err() {
-                        fail("the window is gone");
+                    match asked {
+                        Err(_) => fail("the window is gone"),
+                        Ok(false) => fail(format!(
+                            "focus {word}: the window says it did not take the keyboard back; \
+                             the window is the foreground one: {}",
+                            foreground(&window, cx)
+                        )),
+                        Ok(true) => {}
                     }
                     let (tx, rx) = std::sync::mpsc::channel::<String>();
                     let since = Instant::now();
