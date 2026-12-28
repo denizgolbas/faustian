@@ -2000,6 +2000,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "jiff",
  "objc2 0.6.5",
  "s1-bridge",
  "s1-focus",
