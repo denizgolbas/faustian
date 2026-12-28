@@ -1714,6 +1714,88 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
     r.end(steps, "quit");
 }
 
+/// The bar's "⇄ Şununla konuşur" says the chats this one's agent writes to without the user
+/// being asked (the hub's reach rules, `meta.peers`): none while another chat's work asks, that
+/// chat's name once the user lets every chat be reached, and none again when the user takes it
+/// back. Its menu only says whom ("Sormadan yazabildiği kimse yok" for none): no tick is
+/// toggled there.
+#[test]
+fn the_bars_talks_with_says_whom_the_agent_writes_to_without_asking_and_follows_the_setting() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "hello")?;
+        drawn(&r, "echo: hello")?;
+        // Another chat, on another work (a folder beside this one's).
+        let far = s.work().join("peers-far");
+        std::fs::create_dir_all(&far).unwrap();
+        let hub = s.client(&rt);
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": "claude", "folder": far.display().to_string(),
+                    "prompt": "merhaba"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        let other = started["nickname"].as_str().unwrap_or("").to_string();
+        assert!(!other.is_empty(), "{started}");
+        let pill = "const p = document.querySelector('#bar [data-act=\"links\"]'); \
+            const d = p && p.querySelector('.dim'); ";
+        let says = |want: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"until": format!("{pill} return p && (d ? d.textContent : '') === {} ? 'yes' : null;",
+                    json!(want)), "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the pill does not say {want:?}: {e}"))
+        };
+        let menu = || -> Result<Value, String> {
+            let got = r.call(
+                "island.eval",
+                json!({"js": format!("{pill} p.click(); const m = document.getElementById('menu'); \
+                    const seen = {{ title: (m.querySelector('h6') || {{}}).textContent || '', \
+                      items: [...m.querySelectorAll('.it')].map((i) => i.textContent), \
+                      toggles: m.querySelectorAll('.it.tg').length }}; \
+                    const first = m.querySelector('.it'); if (first) first.click(); \
+                    seen.closed = m.hidden; if (!m.hidden) document.body.click(); \
+                    return JSON.stringify(seen);")}),
+            )?;
+            serde_json::from_str(got.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {got}"))
+        };
+
+        // The user is asked about other work (the default): no one to say.
+        says("")?;
+        assert_eq!(
+            menu()?,
+            json!({"title": "Sormadan yazabildiği kimse yok", "items": [], "toggles": 0,
+                "closed": true})
+        );
+        // Every chat may be reached: the other one is said, and its line only says so.
+        rt.block_on(hub.call_raw("reach.set", json!({"reach": "all"})))
+            .map_err(|e| format!("reach.set: {e}"))?;
+        says(&other)?;
+        let seen = menu()?;
+        assert_eq!(seen["title"], "Şununla konuşur", "{seen}");
+        assert_eq!(seen["items"], json!([format!("✓{other}")]), "{seen}");
+        assert_eq!(seen["toggles"], 0, "{seen}");
+        assert_eq!(seen["closed"], true, "{seen}");
+        says(&other)?;
+        // Taken back: no one again.
+        rt.block_on(hub.call_raw("reach.set", json!({"reach": "ask"})))
+            .map_err(|e| format!("reach.set: {e}"))?;
+        says("")?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A subagent is one box with its head line ("Alt ajan · Find the start", its type, how it
 /// ended); clicked, it opens in the chat with its task and its report (v2 showed it in a
 /// preview panel). The bar counts the chat's subagents. One still running when its agent

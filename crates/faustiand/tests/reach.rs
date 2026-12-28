@@ -359,3 +359,71 @@ async fn tool(c: &HubClient, chat: &str, tool: &str, args: Value) -> String {
         .unwrap();
     answered(c, chat, &format!("echo: {text}")).await
 }
+
+/// A chat's `meta.peers`: the nicknames of the open chats its agent may write to without the
+/// user being asked, as `list_chats`' `canMessage: true` says, in the list's order; none said
+/// while there are none. It follows each change: the user's setting, a name, a chat closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chats_peers_are_whom_its_agent_writes_to_without_asking_and_follow_each_change() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let a = start(&app, &dir.path().join("a"), "hello a", false).await;
+    let near = start(&app, &dir.path().join("a").join("in"), "hello near", false).await;
+    let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    let name = |p: &Value| p["meta"]["nickname"].as_str().unwrap().to_string();
+    let nick = |c: &str| {
+        let c = c.to_string();
+        let app = &app;
+        async move {
+            name(
+                &app.call_raw("chat.page", json!({"chat": c, "tail": 1}))
+                    .await
+                    .unwrap(),
+            )
+        }
+    };
+    let (near_name, far_name) = (nick(&near).await, nick(&far).await);
+    let peers_are = |chat: String, want: Value| {
+        let app = &app;
+        async move {
+            page_until(app, &chat, |p| {
+                p["meta"].get("peers").cloned().unwrap_or(json!(null)) == want
+            })
+            .await;
+        }
+    };
+
+    // Asked about any other work (the default): the chat in its folder only, each way.
+    peers_are(a.clone(), json!([near_name])).await;
+    peers_are(far.clone(), json!(null)).await;
+    assert_eq!(can_message(&app, &a, &near).await, true);
+    assert_eq!(can_message(&app, &a, &far).await, "ask");
+
+    // Every chat without asking: the other two, in the list's order.
+    app.call_raw("reach.set", json!({"reach": "all"}))
+        .await
+        .unwrap();
+    peers_are(a.clone(), json!([near_name, far_name])).await;
+    peers_are(far.clone(), json!([nick(&a).await, near_name])).await;
+
+    // A new name is said, and a closed chat is no one's peer.
+    app.call_raw(
+        "chat.rename",
+        json!({"chat": far, "nickname": "Uzak Recep"}),
+    )
+    .await
+    .unwrap();
+    peers_are(a.clone(), json!([near_name, "Uzak Recep"])).await;
+    app.call_raw("chat.close", json!({"chat": near}))
+        .await
+        .unwrap();
+    peers_are(a.clone(), json!(["Uzak Recep"])).await;
+
+    // Only its own work again: none to say.
+    app.call_raw("reach.set", json!({"reach": "linked"}))
+        .await
+        .unwrap();
+    peers_are(a.clone(), json!(null)).await;
+    stop(app, &root).await;
+}

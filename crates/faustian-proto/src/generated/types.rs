@@ -1076,6 +1076,9 @@ pub struct ChatMeta {
     /// Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
+    /// The nicknames of the other open chats this chat's agent may write to without the user being asked (list_chats' canMessage: true), in the list's order; said only while there are some. Only nicknames: no key, folder or account. The page's "Şununla konuşur".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peers: Option<Vec<String>>,
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatMetaUsage>,

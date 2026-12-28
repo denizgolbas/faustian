@@ -888,6 +888,13 @@
           "type": "boolean",
           "description": "Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it."
         },
+        "peers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The nicknames of the other open chats this chat's agent may write to without the user being asked (list_chats' canMessage: true), in the list's order; said only while there are some. Only nicknames: no key, folder or account. The page's \"Şununla konuşur\"."
+        },
         "usage": {
           "type": "object",
           "description": "How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.",

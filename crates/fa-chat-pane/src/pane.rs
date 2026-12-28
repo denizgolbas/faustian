@@ -198,6 +198,16 @@ pub fn page_meta(meta: &Value) -> Value {
             out.insert(k.into(), Value::Array(vec![]));
         }
     }
+    // faustiand's peers are nicknames (the chats this one's agent may write to without the user
+    // being asked); v2's page reads `{title, nickname, label, linked}` and draws the linked ones
+    // in its "⇄ Şununla konuşur". A v2 header's (the replay's) are objects already.
+    if let Some(Value::Array(peers)) = out.get_mut("peers") {
+        for p in peers.iter_mut() {
+            if let Some(name) = p.as_str() {
+                *p = json!({ "title": name, "nickname": name, "label": "", "linked": true });
+            }
+        }
+    }
     let account = match out.get("account") {
         Some(Value::Object(_)) => None,
         Some(Value::String(id)) => {
