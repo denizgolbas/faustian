@@ -459,7 +459,7 @@ pub fn tabs(list: &Value, shown: Option<&str>) -> Envelope {
 
 /// `term.ask` for closing `term` while its program runs, from a `term.list` answer read just
 /// now: none once the program has ended or when only the terminal's own program is in its
-/// foreground (`busy` false). Where the hub does not say (`busy` absent: Windows), or the list
+/// foreground (`busy` false). Where the hub does not say (`busy` absent), or the list
 /// could not be read, it asks; it names the foreground program when the hub gives it.
 fn asks(list: Option<&Value>, term: &str) -> Option<Envelope> {
     let row = list.and_then(|l| {

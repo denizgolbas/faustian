@@ -47,28 +47,31 @@ fn probe() {
         if line == "quit" {
             std::process::exit(0);
         }
-        // Hands the foreground to a child in a group of its own, as a shell running a program
-        // does, until it ends.
-        #[cfg(unix)]
+        // Runs a child as a shell runs a program, until it ends (on Unix: hands it the
+        // foreground, in a group of its own; Windows has no groups, the child is only started).
         if line == "fg" {
-            use std::os::unix::process::CommandExt;
-            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
                 .args(["probe", "--exact", "--nocapture", "--test-threads=1", "-q"])
-                .env("FT_PROBE", "stubborn")
-                .process_group(0)
-                .spawn()
-                .unwrap();
-            let pid = child.id() as libc::pid_t;
+                .env("FT_PROBE", "stubborn");
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut child, 0);
+            let mut child = child.spawn().unwrap();
+            let pid = child.id();
             // SAFETY: a signal disposition, and the foreground group of this process's own
             // terminal.
+            #[cfg(unix)]
             unsafe {
                 libc::signal(libc::SIGTTOU, libc::SIG_IGN);
-                libc::tcsetpgrp(0, pid);
+                libc::tcsetpgrp(0, pid as libc::pid_t);
             }
             println!("fg={pid};");
             let _ = child.wait();
             // SAFETY: as above.
-            unsafe { libc::tcsetpgrp(0, libc::getpgrp()) };
+            #[cfg(unix)]
+            unsafe {
+                libc::tcsetpgrp(0, libc::getpgrp())
+            };
             println!("back");
             continue;
         }
@@ -328,11 +331,8 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     assert!(row.get("exit").is_none(), "{row}");
     assert!(row["offset"].as_u64().unwrap() >= seen_up_to);
     serde_json::from_value::<faustian_proto::generated::types::TermInfo>(row.clone()).unwrap();
-    // At its prompt, nothing else in its foreground (Windows does not say).
-    #[cfg(unix)]
+    // At its prompt, nothing else in its foreground.
     assert_eq!(row["busy"], false, "{row}");
-    #[cfg(windows)]
-    assert!(row.get("busy").is_none(), "{row}");
 
     // A snapshot of its screen, then what comes next.
     let (again, mut events) = back.subscribe(subscription(&term, None)).await.unwrap();
@@ -350,14 +350,13 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     output_until(&mut events, String::new(), "got:again").await;
 
     // A program it runs in the foreground: busy, with its name, until it ends.
-    #[cfg(unix)]
     {
         back.call_raw("term.input", json!({"term": term, "data": "fg\r"}))
             .await
             .unwrap();
         // The whole pid: it ends with ";" (the echo of the input has none).
         let (text, _) = output_until(&mut events, String::new(), ";").await;
-        let child: i32 = text
+        let child: u32 = text
             .split("fg=")
             .nth(1)
             .unwrap()
@@ -377,8 +376,7 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
             "{name:?} of {exe:?}"
         );
         serde_json::from_value::<faustian_proto::generated::types::TermInfo>(row.clone()).unwrap();
-        // SAFETY: ends the child the probe started.
-        unsafe { libc::kill(child, libc::SIGKILL) };
+        end_process(child, true);
         output_until(&mut events, String::new(), "back").await;
         let list = back.call_raw("term.list", json!({})).await.unwrap();
         assert_eq!(list["terms"][0]["busy"], false, "{list}");

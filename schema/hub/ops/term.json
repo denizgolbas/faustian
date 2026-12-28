@@ -31,7 +31,7 @@
         },
         "busy": {
           "type": "boolean",
-          "description": "Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not). Not given where the system does not say it (Windows) and once the program has ended."
+          "description": "Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended."
         },
         "program": {
           "type": "string",

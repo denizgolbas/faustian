@@ -13,30 +13,32 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use portable_pty::{Child, ChildKiller, CommandBuilder, ExitStatus, MasterPty, PtySize};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, INVALID_HANDLE_VALUE, S_OK, WAIT_OBJECT_0,
+    CloseHandle, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE, S_OK, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::System::Console::{
     COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION,
-    ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+    PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 /// The pseudo console's flags, as portable-pty has always opened it here: the cursor where the
@@ -78,6 +80,74 @@ impl Job {
     pub fn terminate(&self) {
         // SAFETY: the handle is open while self lives.
         unsafe { TerminateJobObject(self.0, 1) };
+    }
+
+    /// The ids of the processes in the job now (the program and all it started that still
+    /// runs), at most [`LISTED`] of them, in the order the system lists them; `None` when it
+    /// does not say. The pseudo console's own host is the hub's child, not in the job.
+    pub fn processes(&self) -> Option<Vec<u32>> {
+        // JOBOBJECT_BASIC_PROCESS_ID_LIST with room for LISTED ids.
+        #[repr(C)]
+        struct List {
+            assigned: u32,
+            listed: u32,
+            ids: [usize; LISTED],
+        }
+        let mut list = List {
+            assigned: 0,
+            listed: 0,
+            ids: [0; LISTED],
+        };
+        // SAFETY: the handle is open while self lives; the buffer is as large as said.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0,
+                JobObjectBasicProcessIdList,
+                &mut list as *mut List as *mut _,
+                std::mem::size_of::<List>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        // More than fit: the first LISTED are there.
+        if ok == 0 && io::Error::last_os_error().raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+            return None;
+        }
+        let n = (list.listed as usize).min(LISTED);
+        Some(
+            list.ids[..n]
+                .iter()
+                .filter_map(|id| u32::try_from(*id).ok())
+                .collect(),
+        )
+    }
+}
+
+/// How many of a job's processes [`Job::processes`] reads.
+const LISTED: usize = 64;
+
+/// A process's name: its program file's, without the extension (`vim` for `vim.exe`); `None`
+/// when the system does not give it (the process ended, or is not this user's).
+pub fn process_name(pid: u32) -> Option<String> {
+    // SAFETY: the handle is checked and owned (closed on drop); the buffer's size is said.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let process = OwnedHandle::from_raw_handle(process as RawHandle);
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            process.as_raw_handle() as HANDLE,
+            PROCESS_NAME_WIN32,
+            buf.as_mut_ptr(),
+            &mut len,
+        );
+        if ok == 0 {
+            return None;
+        }
+        let path = PathBuf::from(OsString::from_wide(&buf[..(len as usize).min(buf.len())]));
+        Some(path.file_stem()?.to_string_lossy().into_owned())
     }
 }
 

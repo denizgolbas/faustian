@@ -916,7 +916,7 @@ export interface TermInfo {
   pid?: number;
   /** The account a sign-in terminal (purpose signin, accounts.signIn) signs in. */
   account?: string;
-  /** Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not). Not given where the system does not say it (Windows) and once the program has ended. */
+  /** Whether a program other than the terminal's own is in its foreground now (a shell running vim is, one at its prompt is not; on Windows, which has no foreground: whether a process it started still runs). Not given once the program has ended. */
   busy?: boolean;
   /** With busy true: that program's name, when the system gives it. */
   program?: string;
