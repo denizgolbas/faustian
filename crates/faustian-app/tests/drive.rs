@@ -671,6 +671,13 @@ fn the_chat_page_draws_the_agents_mark_hides_the_unwired_buttons_and_speaks_turk
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
+        // The turn's end, after its answer is drawn: while it runs the box says v2's busy words
+        // ("… sıraya girer"), read too early on Windows (drive.rs:691:9, run 52306526369).
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#go:not([data-act=cancel])", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the turn did not end: {e}"))?;
         let seen = r.call(
             "island.eval",
             json!({"js": "const css = getComputedStyle(document.documentElement); \
