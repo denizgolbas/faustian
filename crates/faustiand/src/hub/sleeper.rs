@@ -325,7 +325,7 @@ impl Hub {
         e.chat.commands.clear();
         e.chat.can_steer = false;
         e.chat.set_state("idle");
-        e.chat.asleep = true;
+        e.chat.fall_asleep();
         e.chat.keep();
         self.events.lock().unwrap().list(Self::summaries(&chats));
         drop(chats);
