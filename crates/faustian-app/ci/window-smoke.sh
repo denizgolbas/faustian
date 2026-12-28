@@ -59,10 +59,29 @@ step() {
   mkdir -p "$root/w"
   echo "== $name"
   mkdir -p "$root/h"
+  # Under a wrapper (Linux: dbus-run-session, xvfb-run) the command writes its own exit code to
+  # `app-exit` the moment it ends, and the step goes by that: xvfb-run's clean-up after it (its
+  # temporary folder, its Xvfb) can fail and put its own code (5) in place of the command's, as
+  # it did once for the 1 ms not-ready run. The wrapper's code is said beside it when it differs.
+  # No `app-exit` (the command never ran, or the time limit killed it): the wrapper's code.
+  local inner=("$@")
+  rm -f "$dir/app-exit"
+  if [ "${#wrap[@]}" -gt 0 ]; then
+    inner=(sh -c '"$@"; c=$?; echo "$c" >"$0"; exit "$c"' "$dir/app-exit" "$@")
+  fi
   ( cd "$root/w" && FAUSTIAN_HOME="$(native "$root/h")" FAUSTIAN_TEST_ACP="$(native "$stub")" \
-      /usr/bin/timeout --signal=KILL "$limit" "${wrap[@]}" "$@" >"$dir/stdout.txt" 2>"$dir/stderr.txt" )
-  local code=$?
+      /usr/bin/timeout --signal=KILL "$limit" "${wrap[@]}" "${inner[@]}" >"$dir/stdout.txt" 2>"$dir/stderr.txt" )
+  local outer=$?
+  local code="$outer"
+  if [ -s "$dir/app-exit" ]; then code="$(cat "$dir/app-exit")"; fi
   echo "$code" >"$dir/exit"
+  local note=""
+  if [ "$code" != "$outer" ]; then
+    note="${wrap[*]:0:1} exit $outer (app exit $code)"
+    [ "${#wrap[@]}" -gt 0 ] && grep -q "^xvfb-run: error" "$dir/stderr.txt" && note="xvfb-run cleanup exit $outer (app exit $code)"
+    echo "-- $name: $note"
+    tail -n 3 "$dir/stderr.txt"
+  fi
   cat "$dir/stdout.txt"
   local ok=yes
   [ "$code" = "$want" ] || ok=no
@@ -74,7 +93,7 @@ step() {
   else
     echo "-- $name: ok (exit $code)"
   fi
-  rows+=("| $name | $code | $want | $ok |")
+  rows+=("| $name | $code | $want | $ok${note:+ ($note)} |")
 }
 
 step host-swap 0 120 "picture " "$host" --swap --picture
