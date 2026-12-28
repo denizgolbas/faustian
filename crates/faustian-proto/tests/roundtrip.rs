@@ -158,6 +158,83 @@ fn the_op_table_is_complete() {
         "{}",
         nickname.description
     );
+    // Only the user answers an item's question (no tool of an agent's does), and never with an
+    // empty answer (dvvkc0).
+    let item_answer = op("item.answer").unwrap();
+    assert!(item_answer.tool.is_none());
+    assert!(
+        item_answer
+            .description
+            .contains("an empty answer is refused: the question stays open"),
+        "{}",
+        item_answer.description
+    );
+    // A plan's discard deletes only drafts: the user's item under one moves up (dvvkc0, v3's).
+    let plan_discard = op("plan.discard").unwrap();
+    assert!(
+        plan_discard
+            .description
+            .contains("An item under a draft that is not a draft moves up first"),
+        "{}",
+        plan_discard.description
+    );
+    // An item starts on its own settings, each refused when it is not right (dvvkc0, v3's).
+    let item_start = op("item.start").unwrap();
+    assert!(
+        item_start
+            .description
+            .contains("the item's own front matter writes (each that is not right refused"),
+        "{}",
+        item_start.description
+    );
+    // The app sets an item's own agent settings; an agent has no tool for it (dvvkc0).
+    let item_set = op("item.set").unwrap();
+    assert!(item_set.tool.is_none() && !item_set.agents);
+    assert!(
+        item_set
+            .description
+            .contains("one that is not right is refused, naming it"),
+        "{}",
+        item_set.description
+    );
+    // A reviewer starts on the item's own reviewModel and reviewAccount: the account may be left
+    // out for the item's own (dvvkc0).
+    let review_start = op("review.start").unwrap();
+    assert!(
+        review_start
+            .description
+            .contains("the item's own reviewModel and reviewAccount"),
+        "{}",
+        review_start.description
+    );
+    assert!(
+        item_set
+            .description
+            .contains("the reviewModel and reviewAccount review.start starts its reviewer on"),
+        "{}",
+        item_set.description
+    );
+    // Only the app commits a project's files, the user's other changes left as they were
+    // (dvvkc0).
+    let commit = op("project.commit").unwrap();
+    assert!(commit.tool.is_none());
+    assert!(
+        commit
+            .description
+            .contains("The user's other changes stay as they were")
+            && commit.description.contains("project_commit_ui_only"),
+        "{}",
+        commit.description
+    );
+    // Only the app takes a project off the list, its files kept (dvvkc0).
+    let forget = op("project.forget").unwrap();
+    assert!(forget.tool.is_none() && !forget.agents);
+    assert!(
+        forget.description.contains("no file is deleted")
+            && forget.description.contains("project_forget_ui_only"),
+        "{}",
+        forget.description
+    );
     // An agent makes and changes work items with its own tools (dvvkc0).
     for (name, tool) in [
         ("items.create", "create_items"),
@@ -1050,6 +1127,48 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         .unwrap();
     assert_eq!(stopped.code.as_deref(), Some("stopped_by"));
     assert_eq!(stopped.args.unwrap()["name"], "Chat 3");
+    // An item's agent ended its reply with an `ITEM:` line not read, or refused, its reviewer
+    // gave findings and a verdict, or its planner a block of items: v2's words.
+    for (code, args, text) in [
+        (
+            "item_line_not_read",
+            serde_json::json!({"problem": "not understood: ITEM: nonsense"}),
+            "Work item: not read: not understood: ITEM: nonsense",
+        ),
+        (
+            "item_line_refused",
+            serde_json::json!({"error": "not allowed: an agent may not set status done here"}),
+            "Work item: not allowed: an agent may not set status done here",
+        ),
+        // A reviewer's findings and verdict, sent together: v2's words for what came of them.
+        (
+            "item_review_applied",
+            serde_json::json!({"status": "reopened"}),
+            "Review applied: Reopened.",
+        ),
+        (
+            "item_review_recommended",
+            serde_json::json!({"verdict": "accept"}),
+            "Review recorded; the verdict \"accept\" is a recommendation for the user.",
+        ),
+        (
+            "item_findings_logged",
+            serde_json::json!({"count": 2}),
+            "2 findings recorded.",
+        ),
+        (
+            "item_drafts_made",
+            serde_json::json!({"count": 3}),
+            "3 draft items were added to the project. Accept the plan in the Projects view.",
+        ),
+    ] {
+        let said: faustian_proto::generated::types::NoticeItem =
+            serde_json::from_value(serde_json::json!({"kind": "notice", "id": "i-5f",
+                "text": text, "code": code, "args": args}))
+            .unwrap();
+        assert_eq!(said.code.as_deref(), Some(code));
+        assert_eq!(serde_json::Value::Object(said.args.unwrap()), args);
+    }
     // The hub's card asking whether an agent may reach the chat: a permission question with a
     // code and its words' values.
     let card: faustian_proto::generated::types::PermissionItem =
@@ -1366,6 +1485,12 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         assert!(
             attachments.description.contains("HEIC")
                 && attachments.description.contains("attachment_not_converted"),
+            "{name}"
+        );
+        // The user's message no longer than chat.draftMax, refused in words naming it.
+        let d = &op(name).unwrap().description;
+        assert!(
+            d.contains("chat.draftMax") && d.contains("message_too_long"),
             "{name}"
         );
     }

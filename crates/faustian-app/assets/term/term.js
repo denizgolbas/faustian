@@ -803,11 +803,16 @@
     }
     B.send("term.beside", { cols: s.term.cols, rows: s.term.rows });
     s.term.focus();
+    // The new side is the active one at once: a window without the system's keyboard (a test's,
+    // on Windows) gives the page no focus event for it.
+    activate(s.i);
   });
   // ⌥⌘→ / ⌥⌘← (the window's): the keyboard to the other side.
   B.on("term.other", () => {
     if (!split()) return;
-    slots[active === 0 ? 1 : 0].term.focus();
+    const o = slots[active === 0 ? 1 : 0];
+    o.term.focus();
+    activate(o.i);
   });
 
   B.on("term.output", (env) => {
@@ -817,11 +822,13 @@
   B.on("term.reset", (env) => {
     const s = slotFor(env.b);
     if (!s) return;
-    s.term.reset();
     s.noteAt = -1;
+    // In the emulator's write queue (ESC c, a full reset), not at once: what was written before
+    // it and is not drawn yet (the terminal shown before, on a slow machine) is drawn first and
+    // cleared by it, not after it over the new one.
     // The redraw is for an emulator of the hub's size; after it the page fits its own and
     // tells the hub, whose program draws again.
-    s.term.resize(env.b.cols, env.b.rows);
+    s.term.write("\x1bc", () => s.term.resize(env.b.cols, env.b.rows));
     s.sized = { cols: env.b.cols, rows: env.b.rows };
     s.term.write(bytes(env.b.data), () => refitSlot(s));
   });

@@ -1141,7 +1141,11 @@ fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
         (&json!(2), &Value::Null)
     );
     let out = pane.on_page(&area(json!({"op": "route", "route": "pending"})));
-    assert!(calls(&out).is_empty(), "nothing to read: the rows have it");
+    assert_eq!(
+        calls(&out).iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["project.list"],
+        "the rows have the permissions; only the work items' questions are read"
+    );
     let s = state_of(&out);
     assert_eq!(s["areaData"]["route"], "pending");
     let list = s["areaData"]["pending"].as_array().unwrap().clone();
@@ -1220,6 +1224,177 @@ fn bekleyenler_lists_the_open_questions_oldest_first_and_answers_one_there() {
         m["op"] = json!("pendingDecide");
         assert!(pane.on_page(&area(m)).is_empty(), "{bad}");
     }
+}
+
+/// A question a work item's agent asked (`ITEM: ask`, its `runtime.question`) is in Bekleyenler
+/// with the permissions, oldest first, read from the item's project as it opens; its answer
+/// (`pendingAnswer`, trimmed; none when empty or over 4000) is the hub's `item.answer`, once,
+/// and the row goes with its answer. Refused, the row says why and can be answered again.
+#[test]
+fn bekleyenler_lists_a_work_items_question_and_answers_it_with_item_answer() {
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let mut worker = summary();
+    worker["key"] = json!("hub:4");
+    worker["nickname"] = json!("Uşak 4");
+    worker["state"] = json!("idle");
+    pane.on_hub(HubIn::List(vec![
+        summary(),
+        worker,
+        asking("hub:5", "perm-1", 2_000),
+    ]));
+    let snapshot = |question: Value| {
+        json!({"id": "p1", "title": "Uygulama", "folder": "/w", "items": [
+            {"id": "ab12cd", "title": "Topla", "status": "running",
+                "runtime": {"question": question, "chats": [
+                    {"chat": "hub:9", "nickname": "Eski", "role": "worker", "started": 1},
+                    {"chat": "hub:2", "nickname": "Planlayan", "role": "planner", "started": 3},
+                    {"chat": "hub:4", "nickname": "Uşak 4", "role": "worker", "started": 2}]}},
+            {"id": "ef34gh", "title": "Çarp", "status": "running", "runtime": {"question":
+                {"text": "Hangisi?", "by": "x", "at": 3_000}, "chats": [
+                    {"chat": "hub:8", "nickname": "Kapalı sohbet", "role": "worker", "started": 1}]}},
+            {"id": "tt", "title": "Tarihli", "runtime": {"question":
+                {"text": "Ne zaman?", "at": "2026-12-25T09:00:00Z"}, "chats": []}},
+            {"id": "zz", "title": "Bozuk", "error": "no front matter",
+                "runtime": {"question": {"text": "Görünmez", "by": "x", "at": 1}, "chats": []}},
+        ]})
+    };
+    let asked = json!({"text": "Hangi dosyayı\nokusun?", "by": "hub:4", "at": 1_000});
+    let out = pane.on_page(&area(json!({"op": "route", "route": "pending"})));
+    let list = calls(&out)[0].clone();
+    assert_eq!(
+        (list.op, &list.args),
+        ("project.list", &json!({"folders": ["/w"]}))
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: list.tag.unwrap(),
+        result: Ok(json!([{"id": "p1", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].clone();
+    assert_eq!(snap.op, "project.snapshot");
+    let out = pane.on_hub(HubIn::Reply {
+        tag: snap.tag.unwrap(),
+        result: Ok(snapshot(asked.clone())),
+    });
+    let s = state_of(&out);
+    let list = s["areaData"]["pending"].as_array().unwrap().clone();
+    assert_eq!(
+        list.iter()
+            .map(|q| q["item"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["ab12cd", "perm-1", "ef34gh", "tt"],
+        "oldest first, both kinds (a time that is no number last); an item not read is not \
+         listed"
+    );
+    assert_eq!(list[3]["askedAt"], Value::Null, "v2: Number(q.at) || null");
+    assert_eq!(
+        list[0],
+        json!({"kind": "question", "chat": "hub:4", "name": "Uşak 4", "project": "p1",
+            "projectTitle": "Uygulama", "item": "ab12cd", "title": "Topla",
+            "text": "Hangi dosyayı\nokusun?", "askedAt": 1_000, "writing": false, "error": null})
+    );
+    assert!(list[1].get("kind").is_none(), "a permission has no kind");
+    // Its last worker's chat is not open: none, with the name the item has for it.
+    assert_eq!(
+        (&list[2]["chat"], &list[2]["name"]),
+        (&Value::Null, &json!("Kapalı sohbet"))
+    );
+    assert_eq!(s["areaData"]["pendingCount"], 4);
+
+    // Not an answer: empty, spaces, over 4000 (UTF-16, as v2's page counts), no item.
+    for bad in [
+        json!({"project": "p1", "item": "ab12cd", "text": ""}),
+        json!({"project": "p1", "item": "ab12cd", "text": "  \n "}),
+        json!({"project": "p1", "item": "ab12cd", "text": "x".repeat(4001)}),
+        json!({"project": "p1", "item": "ab12cd", "text": "😀".repeat(2001)}),
+        json!({"project": "p1", "text": "Evet"}),
+        json!({"item": "ab12cd", "text": "Evet"}),
+        json!({"project": "p1", "item": "ab12cd"}),
+    ] {
+        let mut m = bad.clone();
+        m["op"] = json!("pendingAnswer");
+        assert!(pane.on_page(&area(m)).is_empty(), "{bad}");
+    }
+
+    // Answered: item.answer, trimmed; the row waits, saying so; pressed again, nothing.
+    let answer = |text: &str| {
+        area(json!({"op": "pendingAnswer", "project": "p1", "item": "ab12cd", "text": text}))
+    };
+    // Up to 4000 as it is sent: the white space around it is not counted.
+    let out = pane.on_page(&answer(&format!("  {}  \n", "x".repeat(4000))));
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "item.answer"));
+    assert_eq!(c[0].args["answer"], "x".repeat(4000));
+    assert_eq!(state_of(&out)["areaData"]["pending"][0]["writing"], true);
+    assert!(pane.on_page(&answer("Evet")).is_empty(), "not sent twice");
+    // Refused: why, under the row; it can be answered again.
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Err("no such item".into()),
+    });
+    let q = state_of(&out)["areaData"]["pending"][0].clone();
+    assert_eq!(
+        (&q["item"], &q["writing"], &q["error"]),
+        (&json!("ab12cd"), &json!(false), &json!("no such item"))
+    );
+    // The project is read again either way.
+    let c = calls(&out);
+    assert_eq!(c[0].op, "project.snapshot");
+    pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(snapshot(asked.clone())),
+    });
+    let out = pane.on_page(&answer(" Evet "));
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        (
+            "item.answer",
+            &json!({"project": "p1", "item": "ab12cd", "answer": "Evet", "folders": ["/w"]})
+        )
+    );
+    assert_eq!(
+        state_of(&out)["areaData"]["pending"][0]["error"],
+        Value::Null
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"sent": {"chat": "hub:4", "resumed": "open"}})),
+    });
+    // The row goes at once; the project is read again.
+    assert_eq!(apps(&out), [&done("item.answer", "hub:4")]);
+    let s = state_of(&out);
+    let left: Vec<&str> = s["areaData"]["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["item"].as_str().unwrap())
+        .collect();
+    assert_eq!(left, ["perm-1", "ef34gh", "tt"]);
+    let again = calls(&out);
+    assert_eq!(
+        (again[0].op, &again[0].args),
+        (
+            "project.snapshot",
+            &json!({"project": "p1", "folders": ["/w"]})
+        )
+    );
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(snapshot(Value::Null)),
+    });
+    // The project changed, Bekleyenler shown: read again, a new question listed.
+    let out = pane.on_hub(HubIn::ProjectChanged("p1".into()));
+    let c = calls(&out);
+    assert_eq!(c[0].op, "project.snapshot");
+    let s = state_of(&pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(snapshot(
+            json!({"text": "Bir daha?", "by": "hub:4", "at": 5_000}),
+        )),
+    }));
+    let list = s["areaData"]["pending"].as_array().unwrap();
+    assert_eq!((list.len(), &list[2]["text"]), (4, &json!("Bir daha?")));
 }
 
 #[test]
@@ -5398,6 +5573,239 @@ fn the_projects_view_writes_an_items_title_description_and_criteria() {
     assert_eq!(rev, 9);
 }
 
+/// The projects view's detail writes an item's agent settings ("Ajan ayarları", `itemSet`):
+/// only the seven (`tool`, `model`, `effort`, `mode`, `account`, `reviewModel`,
+/// `reviewAccount`), each text trimmed and cut where the hub cuts it, an empty one kept (it
+/// takes the setting out), go to `item.set` with the project's folders and the revision shown;
+/// then the project is read again. Refused for a setting that is not right: why in Turkish, and
+/// each one by its field (`note.fields`), the page says it next to the field; nothing to set:
+/// said so; the next answer says no field.
+#[test]
+fn the_projects_view_sets_an_items_agent_settings() {
+    let a = |m: Value| ask(&area_msg(m));
+    let long = "c".repeat(250);
+    match a(json!({"op": "itemSet", "item": "k1", "rev": 4, "fields": {
+        "model": " opus ", "effort": "", "account": long, "title": "x", "mode": 3,
+        "reviewModel": " haiku ", "reviewAccount": ""}}))
+    {
+        Ask::ItemSet { item, fields, rev } => {
+            assert_eq!((item.as_str(), rev), ("k1", Some(4)));
+            assert_eq!(
+                Value::Object(fields),
+                json!({"model": "opus", "effort": "", "account": "c".repeat(200),
+                    "reviewModel": "haiku", "reviewAccount": ""})
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    // Nothing it may set, no item: nothing.
+    assert_eq!(
+        a(json!({"op": "itemSet", "item": "k1", "fields": {"title": "x"}})),
+        Ask::Nothing
+    );
+    assert_eq!(
+        a(json!({"op": "itemSet", "fields": {"model": "opus"}})),
+        Ask::Nothing
+    );
+
+    let mut p = showing();
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    let snap = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag: snap,
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1},
+            {"id": "k1", "parent": "r", "status": "todo", "title": "w", "rev": 4,
+                "settings": {"model": "sonnet"}}]})),
+    });
+    let out = p.on_page(&area(json!({"op": "itemSet", "item": "k1", "rev": 4,
+        "fields": {"model": "opus", "effort": ""}})));
+    assert_eq!(state_of(&out)["areaData"]["projects"]["writing"], "k1");
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "item.set",
+            &json!({"project": "p2", "item": "k1", "model": "opus", "effort": "",
+                "expectRev": 4, "folders": ["/w"]})
+        )
+    );
+    // While it is written, not another.
+    assert!(
+        p.on_page(&area(json!({"op": "itemSet", "item": "k1",
+            "fields": {"model": "haiku"}})))
+            .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c.tag.unwrap(),
+        result: Ok(json!({"item": "k1", "rev": 5, "settings": {"model": "opus"}})),
+    });
+    let pj = state_of(&out)["areaData"]["projects"].clone();
+    assert_eq!((&pj["writing"], &pj["note"]), (&Value::Null, &Value::Null));
+    assert_eq!(calls(&out)[0].op, "project.snapshot");
+
+    let refused = |p: &mut ShellPane, detail: Value, text: &str| -> Value {
+        let out = p.on_page(&area(json!({"op": "itemSet", "item": "k1",
+            "fields": {"model": "gpt-9"}})));
+        let c = calls(&out)[0];
+        let out = p.on_hub(HubIn::Refused {
+            tag: c.tag.unwrap(),
+            text: text.into(),
+            detail,
+        });
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["writing"], &pj["note"]["item"]),
+            (&Value::Null, &json!("k1")),
+            "{pj}"
+        );
+        pj["note"].clone()
+    };
+    let note = refused(
+        &mut p,
+        json!({"code": "item_run_invalid", "args": {"errors": [
+            {"field": "model", "value": "gpt-9", "allowed": ["fable", "opus"],
+                "message": "model \"gpt-9\" is not one of claude's"},
+            {"field": "account", "value": "nobody", "allowed": ["claude"],
+                "message": "no account \"nobody\""}]}}),
+        "model \"gpt-9\" is not one of claude's",
+    );
+    let model = "model \"gpt-9\" bu araçta yok; olabilecekler: fable, opus, ya da tam bir model \
+                 adı (claude-opus-5-5 gibi)";
+    let account = "hesap \"nobody\" kullanılamaz; olabilecekler: claude";
+    assert_eq!(
+        note,
+        json!({"item": "k1", "text": format!("Ayarlar kaydedilmedi: {model}; {account}."),
+            "fields": {"model": model, "account": account}})
+    );
+    // Nothing to set: said so, with no field named; the hub's own words for the rest.
+    let note = refused(
+        &mut p,
+        json!({"code": "item_set_nothing", "args": {}}),
+        "nothing to set",
+    );
+    assert_eq!(note, json!({"item": "k1", "text": "Değişen bir ayar yok."}));
+    assert_eq!(
+        refused(&mut p, json!({}), "disk full"),
+        json!({"item": "k1", "text": "disk full"})
+    );
+}
+
+/// The bar's "Değişiklikleri işle" commits the project shown (`project.commit`, its folders
+/// given as every projects call gives them), one at a time; what it came to is said for that
+/// project in v2's words ("İşlendi: …", "İşlenecek proje değişikliği yok."), and why not by its
+/// code, a hook's own line after the pane's words; the hub's words for one with no code.
+#[test]
+fn the_projects_view_commits_a_projects_own_files() {
+    assert_eq!(
+        ask(&area_msg(json!({"op": "projectCommit"}))),
+        Ask::ProjectCommit
+    );
+    let mut p = showing();
+    // No project shown: nothing.
+    assert!(p.on_page(&area(json!({"op": "projectCommit"}))).is_empty());
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1}]})),
+    });
+    let commit = |p: &mut ShellPane| {
+        let out = p.on_page(&area(json!({"op": "projectCommit"})));
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["committing"], &pj["commitNote"]),
+            (&json!(true), &Value::Null)
+        );
+        let c = calls(&out)[0];
+        assert_eq!(
+            (c.op, &c.args),
+            (
+                "project.commit",
+                &json!({"project": "p2", "folders": ["/w"]})
+            )
+        );
+        // While it commits, not again.
+        assert!(p.on_page(&area(json!({"op": "projectCommit"}))).is_empty());
+        c.tag.unwrap()
+    };
+    let note = |out: &[Out]| {
+        let pj = state_of(out)["areaData"]["projects"].clone();
+        assert_eq!(pj["committing"], false, "{pj}");
+        pj["commitNote"].clone()
+    };
+    let tag = commit(&mut p);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"committed": true,
+            "message": "Login: accepted; 1 item added\n\nWork items of \"w\", committed from Faustian."})),
+    });
+    assert_eq!(
+        note(&out),
+        json!({"project": "p2", "ok": true, "text": "İşlendi: Login: accepted; 1 item added"})
+    );
+    let tag = commit(&mut p);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"committed": false, "message": ""})),
+    });
+    assert_eq!(
+        note(&out),
+        json!({"project": "p2", "ok": true, "text": "İşlenecek proje değişikliği yok."})
+    );
+    let refused = |p: &mut ShellPane, detail: Value, text: &str| {
+        let tag = commit(p);
+        let out = p.on_hub(HubIn::Refused {
+            tag,
+            text: text.into(),
+            detail,
+        });
+        let n = note(&out);
+        assert_eq!(
+            (&n["project"], &n["ok"]),
+            (&json!("p2"), &json!(false)),
+            "{n}"
+        );
+        n["text"].as_str().unwrap().to_string()
+    };
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "project_commit_refused",
+                "args": {"project": "p2", "said": "no commits on Fridays"}}),
+            "git did not commit the project's files",
+        ),
+        "Git proje dosyalarını işlemedi: deponun bir kancası (hook) ya da git kendisi \
+         durdurdu. Hiçbir şey işlenmedi. Git: no commits on Fridays"
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "project_commit_identity", "args": {"project": "p2"}}),
+            "git does not know who commits here",
+        ),
+        "Git kimin işlediğini bilmiyor: adını ve e-postanı ayarla (git config user.name ve \
+         user.email), sonra yeniden dene. Hiçbir şey işlenmedi."
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "project_commit_no_repo", "args": {"project": "p2"}}),
+            "not in a git repository",
+        ),
+        "Bu projenin klasörü bir git deposunda değil; işlenecek bir şey yok."
+    );
+    assert_eq!(refused(&mut p, json!({}), "disk full"), "disk full");
+}
+
 /// The detail writes an item's flags and what it waits for too (v2's "Etiketler" and "Neyi
 /// Bekliyor…"): the flags with a letter or a digit, at most as many as the hub keeps (it writes
 /// them its way); the ids it waits for trimmed, each once; none of them: both emptied.
@@ -6894,8 +7302,9 @@ fn the_projects_view_accepts_or_discards_a_plans_drafts() {
 
 /// The detail's "Bir ajanla planla" / "Parçala" (`planStart`) and "Bir ajana incelet"
 /// (`reviewStart`) with the account picked: the hub's `plan.start` or `review.start` (a
-/// reviewer's `mayAccept` said either way); never with no account, for an item the project has
-/// not, nor while another write is under way. Started: its chat is shown and the project read
+/// reviewer's `mayAccept` said either way); a planner never with no account, a reviewer with
+/// none for the item's own `reviewAccount` (the hub's); never for an item the project has not,
+/// nor while another write is under way. Started: its chat is shown and the project read
 /// again; refused: why, by the item. Each answer is counted (`startAnswers`).
 #[test]
 fn the_projects_view_starts_an_items_planner_or_reviewer() {
@@ -6918,7 +7327,7 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
             may_accept: true
         }
     );
-    // A planner never decides; no account, nothing.
+    // A planner never decides; with no account, nothing; a reviewer, the item's own.
     assert_eq!(
         a(json!({"op": "planStart", "item": "r", "account": "w", "mayAccept": true})),
         Ask::HelperStart {
@@ -6931,7 +7340,12 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
     assert_eq!(a(json!({"op": "planStart", "item": "r"})), Ask::Nothing);
     assert_eq!(
         a(json!({"op": "reviewStart", "item": "r", "account": " "})),
-        Ask::Nothing
+        Ask::HelperStart {
+            item: "r".into(),
+            review: true,
+            account: String::new(),
+            may_accept: false
+        }
     );
 
     let mut p = showing();
@@ -7037,6 +7451,16 @@ fn the_projects_view_starts_an_items_planner_or_reviewer() {
     assert_eq!(pj["note"], json!({"item": "k1", "text": text}));
     assert_eq!(pj["startAnswers"], 2);
     assert_eq!(pj["writing"], Value::Null);
+    // A reviewer on the item's own reviewAccount: no account goes.
+    let out = p.on_page(&area(json!({"op": "reviewStart", "item": "k1"})));
+    let c = calls(&out)[0];
+    assert_eq!(
+        (c.op, &c.args),
+        (
+            "review.start",
+            &json!({"project": "p2", "item": "k1", "mayAccept": false, "folders": ["/w"]})
+        )
+    );
 }
 
 /// A planner's draft versions on the projects view (v2's Planla): an item's versions read once
@@ -7185,7 +7609,8 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
         p.on_page(&area(json!({"op": "planUndo", "item": "k1"})))
             .is_empty()
     );
-    // Not v2's: an item that is no draft under a draft is never deleted unasked.
+    // An item that is no draft under a draft: unasked all the same, as v2's (`plan.discard`
+    // moves it up, v3's, not v2's).
     let out = p.on_hub(HubIn::ProjectChanged("p2".into()));
     let mut kept = snap(
         vec![draft("n1", "One", "a"), draft("n2", "Two", "b")],
@@ -7208,14 +7633,7 @@ fn the_projects_view_keeps_a_plans_versions_and_goes_back_one() {
         tag: save.tag.unwrap(),
         result: Ok(json!({"versions": [{"at": "t1", "items": first}, {"at": "t3", "items": two}]})),
     });
-    assert!(
-        p.on_page(&area(json!({"op": "planUndo", "item": "k1"})))
-            .is_empty(),
-        "not unasked"
-    );
-    let out = p.on_page(&area(
-        json!({"op": "planUndo", "item": "k1", "confirmed": true}),
-    ));
+    let out = p.on_page(&area(json!({"op": "planUndo", "item": "k1"})));
     assert_eq!(calls(&out)[0].op, "plan.discard");
 }
 

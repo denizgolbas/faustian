@@ -428,7 +428,8 @@ pub enum Route {
     /// its changes line by line, its test commands and the notes left on its lines.
     Review,
     /// Bekleyenler (design/'s `bekleyenler`, ⌘I), beside the rail: the permission questions the
-    /// open chats wait on, oldest first, each answered there as on its card in the chat.
+    /// open chats wait on and the questions work items' agents asked (`ITEM: ask`), oldest
+    /// first, each answered there (a permission as on its card in the chat).
     Pending,
 }
 
@@ -436,20 +437,38 @@ pub enum Route {
 /// only what the page cannot read from them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PendingView {
-    /// The questions (their item ids) whose answer is on its way: each one's row says so and
-    /// waits, until the hub's chats list no longer has it open.
+    /// The questions whose answer is on its way, by their row's key ([`pending_key`]): each
+    /// one's row says so and waits, a permission until the hub's chats list no longer has it
+    /// open, an item's question until `item.answer` answered.
     pub writing: Vec<String>,
-    /// The last refused answer: `{item, error}`.
+    /// The last refused answer: `{item, error}`, `item` the row's key.
     pub note: Option<Value>,
 }
 
-/// The permission questions the open chats wait on, as Bekleyenler lists them, oldest first:
-/// each one's chat (`chat`, `name`, `project`), the question (`item`, `title`, `detail`,
-/// `toolKind`, `askedAt`, `options`; a hub card's `code` too, its title and option names in the
-/// user's words), whether its answer is on its way (`writing`) and why the
-/// last answer to it was refused (`error`). A row whose question has no option to answer with
-/// is not listed.
-pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
+/// A Bekleyenler row's key: a permission question's `item`, an item's question
+/// `q:<project>:<item>` (pending.js's `keyOf`; an item's id may be a permission's).
+pub fn pending_key(project: &str, item: &str) -> String {
+    format!("q:{project}:{item}")
+}
+
+/// The most an answer to an item's question may be, in UTF-16 units as v2's page counts
+/// (`m.text.length <= 4000`): a longer one is not sent.
+pub const ITEM_ANSWER_MAX: usize = 4000;
+
+/// What waits on the user, as Bekleyenler lists it, oldest first (`askedAt`).
+///
+/// The permission questions the open chats wait on: each one's chat (`chat`, `name`,
+/// `project`), the question (`item`, `title`, `detail`, `toolKind`, `askedAt`, `options`; a hub
+/// card's `code` too, its title and option names in the user's words), whether its answer is on
+/// its way (`writing`) and why the last answer to it was refused (`error`). A row whose question
+/// has no option to answer with is not listed.
+///
+/// The questions work items' agents asked (`ITEM: ask`, the item's `runtime.question` in its
+/// project's `project.snapshot`, `projects`), as v2's `questions` has them: `kind: "question"`,
+/// the project (`project`, `projectTitle`), the item (`item`, `title`), the question (`text`,
+/// `askedAt`, none unless a number, as v2's `Number(q.at) || null`), the chat of the item's last worker (`chat` when it is open, else none; `name`),
+/// `writing` and `error`. An item that could not be read (`error`) is not listed.
+pub fn pending_of(rows: &[Value], view: &PendingView, projects: &[(String, Value)]) -> Vec<Value> {
     let mut list: Vec<Value> = rows
         .iter()
         .filter_map(|c| {
@@ -498,6 +517,47 @@ pub fn pending_of(rows: &[Value], view: &PendingView) -> Vec<Value> {
             Some(row)
         })
         .collect();
+    let cut =
+        |v: &Value, n: usize| -> String { v.as_str().unwrap_or("").chars().take(n).collect() };
+    for (id, snap) in projects {
+        let project_title = cut(snap.get("title").unwrap_or(&json!(id)), 40);
+        for it in snap["items"].as_array().into_iter().flatten() {
+            let q = &it["runtime"]["question"];
+            let (Some(item), Some(text)) = (
+                it["id"].as_str(),
+                q["text"].as_str().filter(|t| !t.is_empty()),
+            ) else {
+                continue;
+            };
+            // v2: `if (… || it.error) continue`.
+            let e = &it["error"];
+            if !(e.is_null() || *e == false || *e == "" || *e == 0) {
+                continue;
+            }
+            let mut ran = it["runtime"]["chats"].as_array().into_iter().flatten();
+            let worker = ran.rfind(|c| c["role"] == "worker");
+            let open = worker
+                .and_then(|w| w["chat"].as_str())
+                .and_then(|k| rows.iter().find(|c| c["key"] == k));
+            let name = match open {
+                Some(c) => c["nickname"].clone(),
+                None => json!(cut(worker.map_or(&Value::Null, |w| &w["nickname"]), 40)),
+            };
+            let key = pending_key(id, item);
+            let error = view
+                .note
+                .as_ref()
+                .filter(|n| n["item"] == key.as_str())
+                .map_or(Value::Null, |n| n["error"].clone());
+            list.push(json!({
+                "kind": "question", "chat": open.map_or(Value::Null, |c| c["key"].clone()),
+                "name": name, "project": id, "projectTitle": project_title, "item": item,
+                "title": cut(&it["title"], 120), "text": text.chars().take(400).collect::<String>(),
+                "askedAt": q["at"].as_u64().map_or(Value::Null, Value::from),
+                "writing": view.writing.contains(&key), "error": error,
+            }));
+        }
+    }
     list.sort_by_key(|q| q["askedAt"].as_u64().unwrap_or(u64::MAX));
     list
 }
@@ -650,8 +710,12 @@ pub struct Projects {
     /// The item whose status is being written (the detail's buttons wait).
     pub writing: Option<String>,
     /// Why the last status written was refused: `{item, text}` (the item changed meanwhile, or
-    /// the hub's words), until another is written or another project is shown.
+    /// the hub's words), until another is written or another project is shown. An item's
+    /// settings refused (`item.set`) say each one by its field too (`fields {model: …}`).
     pub note: Option<Value>,
+    /// The settings `item.set` refused, by field ([`item_set_fields_refused`]), until its
+    /// answer makes them [`Projects::note`]'s `fields`.
+    pub refused_fields: Option<Value>,
     /// The id of the item made last (`items.create`'s answer): the page picks it once the
     /// project read again has it.
     pub made: Option<String>,
@@ -680,6 +744,12 @@ pub struct Projects {
     /// reviewer's) or continued: the page knows its own was answered though the state said in
     /// between was drawn with the answer's.
     pub start_answers: u32,
+    /// The shown project's files are being committed ("Proje değişikliklerini işle":
+    /// `project.commit` sent, not answered).
+    pub committing: bool,
+    /// What the last commit came to: `{project, ok, text}` ([`project_committed`], or why not,
+    /// [`project_commit_refusal`]), until another is asked for.
+    pub commit_note: Option<Value>,
 }
 
 impl Projects {
@@ -720,6 +790,8 @@ impl Projects {
             "createExists": self.create_exists,
             "created": self.created,
             "startAnswers": self.start_answers,
+            "committing": self.committing,
+            "commitNote": self.commit_note,
             "plans": self.plans_data(),
         })
     }
@@ -1156,10 +1228,11 @@ impl Shell {
                 // Bekleyenler's list while it is shown; its count beside it in the rail, on
                 // every page.
                 "pending": match self.route {
-                    Route::Pending => Value::Array(pending_of(&self.chats, &self.pending)),
+                    Route::Pending => Value::Array(pending_of(&self.chats, &self.pending,
+                        &self.review.projects)),
                     _ => Value::Null,
                 },
-                "pendingCount": pending_of(&self.chats, &self.pending).len(),
+                "pendingCount": pending_of(&self.chats, &self.pending, &self.review.projects).len(),
                 // The page lays the chats in panes out, each under its own head.
                 "panes": match (&self.route, &self.panes) {
                     (Route::Chat, Some(p)) => json!({"chats": p.chats, "focused": p.focused,
@@ -1920,6 +1993,13 @@ pub enum Ask {
         item: String,
         option: String,
     },
+    /// Answer the question a work item's agent asked (Bekleyenler's `pendingAnswer {project,
+    /// item, text}`; the hub's `item.answer`): the text trimmed, as v2's page sends it.
+    Answer {
+        project: String,
+        item: String,
+        text: String,
+    },
     /// The review, with this chat picked in its queue (`route: "review", chat?`).
     ReviewPick(Option<String>),
     /// The review's notes on a chat's lines, sent to its agent as one message (`reviewSend`).
@@ -2003,6 +2083,9 @@ pub enum Ask {
     /// draft under the item to do) or "Taslakları sil", once asked (`planDiscard {item}`:
     /// `plan.discard`, each draft under it with what is under it).
     Plan { item: String, accept: bool },
+    /// The bar's "Proje değişikliklerini işle" (`projectCommit`): the hub's `project.commit` of
+    /// the project shown, only its own files (v2's "Commit Project Changes").
+    ProjectCommit,
     /// The new project's "Klasör seç…" (`projectFolder`): the window's folder picker, its
     /// answer the new project's folder ([`Projects::folder`]), not a new agent's.
     ProjectFolder,
@@ -2067,7 +2150,8 @@ pub enum Ask {
     /// review), `reviewStart {item, account, mayAccept}`: the hub's `plan.start` or
     /// `review.start` starts the item's planner or reviewer with `account` (v2's "Hangi hesap
     /// planlasın?", "Hangi hesap incelesin?"); `may_accept`: the reviewer may accept or reopen
-    /// (v2's "Evet: kabul edebilir ya da geri gönderebilir"), else its verdict is advice.
+    /// (v2's "Evet: kabul edebilir ya da geri gönderebilir"), else its verdict is advice. A
+    /// reviewer's `account` empty: the item's own `reviewAccount` (the hub's, v3's).
     HelperStart {
         item: String,
         review: bool,
@@ -2077,12 +2161,11 @@ pub enum Ask {
     /// The projects view's drafts under an item: its versions read (`planVersions {item}`,
     /// the hub's `plan.versions`), once; then kept after each of its planner's turns.
     PlanVersions { item: String },
-    /// v2's "Geri al" (`planUndo {item, confirmed}`): the drafts under the item go back to the
-    /// version before (`plan.discard`, `items.create` of that version, then `plan.dropVersion`
-    /// when the drafts were the last one kept). Where that deletes items that are no drafts
-    /// (under a draft), only `confirmed` (the page asked: "Geri al, altındaki taslak olmayan N
-    /// işi de siler. Devam edilsin mi?"); v2 deleted them unasked.
-    PlanUndo { item: String, confirmed: bool },
+    /// v2's "Geri al" (`planUndo {item}`): the drafts under the item go back to the version
+    /// before (`plan.discard`, `items.create` of that version, then `plan.dropVersion` when the
+    /// drafts were the last one kept). An item that is no draft under a draft is not deleted:
+    /// `plan.discard` moves it up (v3's, not v2's).
+    PlanUndo { item: String },
     /// The projects view's detail: an item's title, description, acceptance criteria, flags or
     /// what it waits for written (`itemEdit {item, fields, rev}`): the hub's `item.edit` with
     /// those fields. `fields` holds only what the page may change, as the hub keeps it: a title
@@ -2093,6 +2176,16 @@ pub enum Ask {
     /// `blockedBy` (the ids of the items it waits for, each once). `rev`: the revision the page
     /// showed; another one is refused by the hub.
     ItemEdit {
+        item: String,
+        fields: Map<String, Value>,
+        rev: Option<u64>,
+    },
+    /// The projects view's detail: the item's agent settings written ("Ajan ayarları",
+    /// `itemSet {item, fields, rev}`): the hub's `item.set` with those fields, each of
+    /// [`ITEM_SETTINGS`] given as text (trimmed, at most [`ITEM_SETTING_MAX`] characters; an
+    /// empty one takes it out: the agent starts on the default). `rev`: the revision the page
+    /// showed; another one is refused by the hub.
+    ItemSet {
         item: String,
         fields: Map<String, Value>,
         rev: Option<u64>,
@@ -2283,6 +2376,27 @@ pub fn ask(m: &Value) -> Ask {
                         _ => Ask::Nothing,
                     }
                 }
+                // An item's question answered in Bekleyenler, as v2's page sends it (`answer`):
+                // trimmed; none when empty or longer than [`ITEM_ANSWER_MAX`] as it is sent (the
+                // white space around it not counted, as the page counts it).
+                Some("pendingAnswer") => {
+                    match (
+                        text(&a["project"]),
+                        text(&a["item"]),
+                        a["text"].as_str().map(str::trim),
+                    ) {
+                        (Some(project), Some(item), Some(t))
+                            if !t.is_empty() && t.encode_utf16().count() <= ITEM_ANSWER_MAX =>
+                        {
+                            Ask::Answer {
+                                project,
+                                item,
+                                text: t.to_string(),
+                            }
+                        }
+                        _ => Ask::Nothing,
+                    }
+                }
                 Some("reviewSend") => match (text(&a["chat"]), a["text"].as_str()) {
                     (Some(chat), Some(t)) if !t.trim().is_empty() => Ask::ReviewSend {
                         chat,
@@ -2320,6 +2434,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("madeClose") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeClose),
                 Some("madeDelete") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeDelete),
                 Some("projectFolder") => Ask::ProjectFolder,
+                Some("projectCommit") => Ask::ProjectCommit,
                 Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
                     Some(item) => Ask::Plan {
                         item,
@@ -2427,25 +2542,33 @@ pub fn ask(m: &Value) -> Ask {
                     None => Ask::Nothing,
                 },
                 Some("planUndo") => match text(&a["item"]) {
-                    Some(item) => Ask::PlanUndo {
-                        item,
-                        confirmed: a["confirmed"] == true,
-                    },
+                    Some(item) => Ask::PlanUndo { item },
                     None => Ask::Nothing,
                 },
                 Some(op @ ("planStart" | "reviewStart")) => {
-                    match (text(&a["item"]), text(&a["account"])) {
+                    let review = op == "reviewStart";
+                    // A reviewer with none: the item's own reviewAccount.
+                    let account = text(&a["account"]).or_else(|| review.then(String::new));
+                    match (text(&a["item"]), account) {
                         (Some(item), Some(account)) => Ask::HelperStart {
                             item,
-                            review: op == "reviewStart",
+                            review,
                             account,
-                            may_accept: op == "reviewStart" && a["mayAccept"] == true,
+                            may_accept: review && a["mayAccept"] == true,
                         },
                         _ => Ask::Nothing,
                     }
                 }
                 Some("itemEdit") => match (text(&a["item"]), item_fields(&a["fields"])) {
                     (Some(item), Some(fields)) => Ask::ItemEdit {
+                        item,
+                        fields,
+                        rev: a["rev"].as_u64(),
+                    },
+                    _ => Ask::Nothing,
+                },
+                Some("itemSet") => match (text(&a["item"]), item_settings(&a["fields"])) {
+                    (Some(item), Some(fields)) => Ask::ItemSet {
                         item,
                         fields,
                         rev: a["rev"].as_u64(),
@@ -2802,6 +2925,19 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
                 )
             }
         }
+        // The item's own settings (its front matter's tool, model, effort, mode, account): each
+        // one not right, what it may be.
+        "item_run_invalid" => {
+            let said: Vec<String> = run_errors_in(lang, args)?
+                .into_iter()
+                .map(|(_, words)| words)
+                .collect();
+            format!(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: {}. Maddenin dosyasında \
+                 düzelt ya da sil.",
+                said.join("; ")
+            )
+        }
         "item_worktree_failed" => {
             let t = text.trim();
             if t.is_empty() {
@@ -2812,6 +2948,65 @@ pub fn item_start_refusal_in(lang: Lang, detail: &Value, text: &str) -> Option<S
         }
         _ => return None,
     })
+}
+
+/// Each of an item's agent settings `item_run_invalid` names (its `args`' `errors`), in the
+/// page's words: the field, and what is wrong with it and what it may be. In English, the
+/// hub's own words for each. `None` when it names none.
+fn run_errors_in(lang: Lang, args: &Value) -> Option<Vec<(String, String)>> {
+    let said: Vec<(String, String)> = args["errors"]
+        .as_array()?
+        .iter()
+        .map(|e| {
+            let field = e["field"].as_str().unwrap_or("").to_string();
+            if lang == Lang::En {
+                let words = e["message"].as_str().unwrap_or("").trim().to_string();
+                return (field, words);
+            }
+            let words = {
+                let value = e["value"].as_str().unwrap_or("").trim();
+                let allowed: Vec<&str> = e["allowed"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                let name = match e["field"].as_str().unwrap_or("") {
+                    "tool" => "araç",
+                    "effort" => "efor",
+                    "mode" => "mod",
+                    "account" => "hesap",
+                    "reviewModel" => "inceleme modeli",
+                    "reviewAccount" => "inceleme hesabı",
+                    _ => "model",
+                };
+                match (e["field"].as_str(), value) {
+                    (_, "") => format!("{name} yazı olmalı"),
+                    (Some("tool"), v) => format!(
+                        "araç \"{v}\": maddenin ajanı şimdilik yalnız Claude Code ile çalışır"
+                    ),
+                    (Some("account" | "reviewAccount"), v) if allowed.is_empty() => {
+                        format!("{name} \"{v}\" kullanılamaz")
+                    }
+                    (Some("account" | "reviewAccount"), v) => format!(
+                        "{name} \"{v}\" kullanılamaz; olabilecekler: {}",
+                        allowed.join(", ")
+                    ),
+                    (Some("model" | "reviewModel"), v) => format!(
+                        "{name} \"{v}\" bu araçta yok; olabilecekler: {}, ya da tam bir model \
+                         adı (claude-opus-5-5 gibi)",
+                        allowed.join(", ")
+                    ),
+                    (_, v) => format!(
+                        "{name} \"{v}\" bu araçta yok; olabilecekler: {}",
+                        allowed.join(", ")
+                    ),
+                }
+            };
+            (field, words)
+        })
+        .collect();
+    (!said.is_empty()).then_some(said)
 }
 
 /// Why `items.create` or `item.delete` was refused, in the user's language: no title, no
@@ -2878,6 +3073,19 @@ pub const ITEM_CRITERIA_MAX: usize = 50;
 pub const ITEM_CRITERION_MAX: usize = 1000;
 /// The most flags of an item, as the hub keeps them.
 pub const ITEM_FLAGS_MAX: usize = 20;
+/// An item's agent settings the page writes (`item.set`'s): what its agent and its reviewer
+/// start with.
+pub const ITEM_SETTINGS: [&str; 7] = [
+    "tool",
+    "model",
+    "effort",
+    "mode",
+    "account",
+    "reviewModel",
+    "reviewAccount",
+];
+/// The most characters of one of an item's agent settings, as the hub takes it.
+pub const ITEM_SETTING_MAX: usize = 200;
 /// The most characters of a project's title, as the hub keeps it.
 pub const PROJECT_TITLE_MAX: usize = 200;
 /// The most characters of the branch a project's items start from, as the hub keeps it.
@@ -2978,6 +3186,64 @@ pub fn project_create_refusal_in(lang: Lang, detail: &Value, text: &str) -> Opti
     )
 }
 
+/// What `project.commit` answered, in v2's words: "İşlendi: <the message's first line>", or
+/// "İşlenecek proje değişikliği yok." when nothing changed.
+pub fn project_committed(answer: &Value) -> String {
+    project_committed_in(language(), answer)
+}
+
+/// [`project_committed`] in `lang`.
+pub fn project_committed_in(lang: Lang, answer: &Value) -> String {
+    let head = answer["message"]
+        .as_str()
+        .and_then(|m| m.lines().next())
+        .unwrap_or("");
+    match (answer["committed"] == true, lang) {
+        (true, Lang::Tr) => format!("İşlendi: {head}"),
+        (true, Lang::En) => format!("Committed: {head}"),
+        (false, Lang::Tr) => "İşlenecek proje değişikliği yok.".to_string(),
+        (false, Lang::En) => "There are no project changes to commit.".to_string(),
+    }
+}
+
+/// Why `project.commit` did not commit, in the user's language, by its code: none for one the
+/// pane has no words for (the hub's are said then). A hook's or git's own last line (`said`)
+/// is said after the pane's words.
+pub fn project_commit_refusal(detail: &Value) -> Option<String> {
+    project_commit_refusal_in(language(), detail)
+}
+
+/// [`project_commit_refusal`] in `lang`.
+pub fn project_commit_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let words = match detail["code"].as_str()? {
+        "project_commit_identity" => {
+            "Git kimin işlediğini bilmiyor: adını ve e-postanı ayarla (git config user.name ve user.email), sonra yeniden dene. Hiçbir şey işlenmedi."
+        }
+        "project_commit_refused" => {
+            "Git proje dosyalarını işlemedi: deponun bir kancası (hook) ya da git kendisi durdurdu. Hiçbir şey işlenmedi."
+        }
+        "project_commit_no_repo" => {
+            "Bu projenin klasörü bir git deposunda değil; işlenecek bir şey yok."
+        }
+        "project_commit_personal" => {
+            "Kişisel proje deponun dışında tutulur; işlenecek bir şey yok."
+        }
+        "project_commit_ui_only" | "project_commit_user_only" => {
+            "Proje değişikliklerini yalnız kullanıcı, Faustian uygulamasından işler."
+        }
+        _ => return None,
+    };
+    let said = detail["args"]["said"].as_str().map(str::trim).unwrap_or("");
+    Some(if said.is_empty() {
+        words.to_string()
+    } else {
+        format!("{words} Git: {said}")
+    })
+}
+
 /// The fields of an item the page writes (`itemEdit`'s `fields`), as `item.edit` takes them:
 /// the title trimmed (none when empty: the hub refuses it), the description as written, the
 /// criteria trimmed with the empty ones left out; each cut where the hub cuts it. The flags: the
@@ -3028,6 +3294,68 @@ fn item_fields(f: &Value) -> Option<Map<String, Value>> {
         out.insert("blockedBy".into(), json!(ids));
     }
     (!out.is_empty()).then_some(out)
+}
+
+/// The settings of an item the page writes (`itemSet`'s `fields`), as `item.set` takes them:
+/// each of [`ITEM_SETTINGS`] given as text, trimmed and cut where the hub cuts it; an empty one
+/// takes it out. `None` when it holds none of them.
+fn item_settings(f: &Value) -> Option<Map<String, Value>> {
+    let mut out = Map::new();
+    for k in ITEM_SETTINGS {
+        if let Some(v) = f[k].as_str() {
+            let v: String = v.trim().chars().take(ITEM_SETTING_MAX).collect();
+            out.insert(k.into(), json!(v));
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Why `item.set` was refused, in the user's language: the settings not right, each with what
+/// it may be (as "Ajan başlat" says them), or nothing to set. `None` for the rest ([`refusal`]
+/// then, else the hub's words).
+pub fn item_set_refusal(detail: &Value) -> Option<String> {
+    item_set_refusal_in(language(), detail)
+}
+
+/// [`item_set_refusal`] in `lang`.
+pub fn item_set_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(match detail["code"].as_str()? {
+        "item_run_invalid" => {
+            let said: Vec<String> = run_errors_in(lang, &detail["args"])?
+                .into_iter()
+                .map(|(_, words)| words)
+                .collect();
+            format!("Ayarlar kaydedilmedi: {}.", said.join("; "))
+        }
+        "item_set_nothing" => "Değişen bir ayar yok.".to_string(),
+        _ => return None,
+    })
+}
+
+/// Each setting `item.set` refused (`item_run_invalid`), by field, in the user's language: the
+/// page says it next to the field. `None` for another refusal.
+pub fn item_set_fields_refused(detail: &Value) -> Option<Value> {
+    item_set_fields_refused_in(language(), detail)
+}
+
+/// [`item_set_fields_refused`] in `lang`.
+pub fn item_set_fields_refused_in(lang: Lang, detail: &Value) -> Option<Value> {
+    if detail["code"] != "item_run_invalid" {
+        return None;
+    }
+    let mut out = Map::new();
+    for (field, words) in run_errors_in(lang, &detail["args"])? {
+        match out.get_mut(&field) {
+            Some(Value::String(w)) => *w = format!("{w}; {words}"),
+            _ => {
+                out.insert(field, json!(words));
+            }
+        }
+    }
+    Some(Value::Object(out))
 }
 
 /// Why `item.edit` was refused, in the user's language: no title, or the item would wait for
@@ -3675,6 +4003,46 @@ mod tests {
                  ajanı başlatabilirsin."
             )
         );
+        assert_eq!(
+            say(
+                "item_run_invalid",
+                json!({"errors": [
+                    {"field": "tool", "value": "codex", "allowed": ["claude"]},
+                    {"field": "model", "value": "gpt-9", "allowed": ["opus", "haiku"]},
+                    {"field": "effort", "value": "turbo", "allowed": ["low", "high"]},
+                    {"field": "mode", "value": "", "allowed": []},
+                    {"field": "account", "value": "nobody", "allowed": ["claude"]},
+                    {"field": "account", "value": "x", "allowed": []}]}),
+                "model \"gpt-9\" does not fit"
+            )
+            .as_deref(),
+            Some(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: araç \"codex\": \
+                 maddenin ajanı şimdilik yalnız Claude Code ile çalışır; model \"gpt-9\" bu \
+                 araçta yok; olabilecekler: opus, haiku, ya da tam bir model adı \
+                 (claude-opus-5-5 gibi); efor \"turbo\" bu araçta yok; olabilecekler: low, high; \
+                 mod yazı olmalı; hesap \"nobody\" kullanılamaz; olabilecekler: claude; hesap \
+                 \"x\" kullanılamaz. Maddenin dosyasında düzelt ya da sil."
+            )
+        );
+        // A reviewer's own (`review.start`): its model and account by their own names.
+        assert_eq!(
+            say(
+                "item_run_invalid",
+                json!({"errors": [
+                    {"field": "reviewModel", "value": "gpt-9", "allowed": ["opus"]},
+                    {"field": "reviewAccount", "value": "nobody", "allowed": ["claude"]}]}),
+                "x"
+            )
+            .as_deref(),
+            Some(
+                "Maddenin kendi ayarları uygun değil, ajan başlatılmadı: inceleme modeli \
+                 \"gpt-9\" bu araçta yok; olabilecekler: opus, ya da tam bir model adı \
+                 (claude-opus-5-5 gibi); inceleme hesabı \"nobody\" kullanılamaz; \
+                 olabilecekler: claude. Maddenin dosyasında düzelt ya da sil."
+            )
+        );
+        assert_eq!(say("item_run_invalid", json!({"errors": []}), "x"), None);
         assert_eq!(say("a_new_code", json!({}), "x"), None);
         let known = json!({"code": "item_draft", "args": {}});
         assert_eq!(

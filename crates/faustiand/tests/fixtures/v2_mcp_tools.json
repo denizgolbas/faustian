@@ -1,0 +1,593 @@
+{
+ "_about": "v2's MCP tools' input schemas (protocol 2025-06-18) without their words: what v2's mcp-server/server.js toolOf() built from v2's link/ops.js (every string at most 10000 unless the table says otherwise; machine where an op travels to another computer). For crate::mcp's test the_tools_v2_had_take_v2s_arguments.",
+ "tools": {
+  "list_chats": {
+   "type": "object",
+   "properties": {
+    "window": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "state": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "read_chat": {
+   "type": "object",
+   "properties": {
+    "chat": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "before": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    },
+    "maxChars": {
+     "type": "integer",
+     "minimum": 100,
+     "maximum": 20000
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "chat"
+   ],
+   "additionalProperties": false
+  },
+  "list_accounts": {
+   "type": "object",
+   "properties": {
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "list_projects": {
+   "type": "object",
+   "properties": {
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "send_message": {
+   "type": "object",
+   "properties": {
+    "chat": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 100000
+    },
+    "wait": {
+     "type": "boolean"
+    },
+    "timeoutSeconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "chat",
+    "text"
+   ],
+   "additionalProperties": false
+  },
+  "wait_reply": {
+   "type": "object",
+   "properties": {
+    "messageId": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "timeoutSeconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "messageId"
+   ],
+   "additionalProperties": false
+  },
+  "stop": {
+   "type": "object",
+   "properties": {
+    "chat": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "chat"
+   ],
+   "additionalProperties": false
+  },
+  "set_chat_flag": {
+   "type": "object",
+   "properties": {
+    "chat": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "flag": {
+     "type": "string",
+     "maxLength": 10000,
+     "enum": [
+      "starred",
+      "important"
+     ]
+    },
+    "on": {
+     "type": "boolean"
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "chat",
+    "flag",
+    "on"
+   ],
+   "additionalProperties": false
+  },
+  "answer_permission": {
+   "type": "object",
+   "properties": {
+    "chat": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "item": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "option": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "chat",
+    "item",
+    "option"
+   ],
+   "additionalProperties": false
+  },
+  "start_agent": {
+   "type": "object",
+   "properties": {
+    "account": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "folder": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "prompt": {
+     "type": "string",
+     "maxLength": 100000
+    },
+    "model": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "effort": {
+     "type": "string",
+     "maxLength": 100
+    },
+    "mode": {
+     "type": "string",
+     "maxLength": 100
+    },
+    "wait": {
+     "type": "boolean"
+    },
+    "timeoutSeconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600
+    },
+    "machine": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "account",
+    "folder"
+   ],
+   "additionalProperties": false
+  },
+  "set_chat_option": {
+   "type": "object",
+   "properties": {
+    "chat": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "model": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "effort": {
+     "type": "string",
+     "maxLength": 100
+    },
+    "mode": {
+     "type": "string",
+     "maxLength": 100
+    }
+   },
+   "required": [
+    "chat"
+   ],
+   "additionalProperties": false
+  },
+  "create_project": {
+   "type": "object",
+   "properties": {
+    "folder": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "goal": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "baseBranch": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "personal": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "folder",
+    "title"
+   ],
+   "additionalProperties": false
+  },
+  "list_machines": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "list_jobs": {
+   "type": "object",
+   "properties": {
+    "state": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "folder": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "create_job": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "job"
+   ],
+   "additionalProperties": false
+  },
+  "update_job": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "changes": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "job",
+    "changes"
+   ],
+   "additionalProperties": false
+  },
+  "run_job": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "input": {
+     "type": "string",
+     "maxLength": 20000
+    },
+    "wait": {
+     "type": "boolean"
+    },
+    "timeoutSeconds": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600
+    }
+   },
+   "required": [
+    "job"
+   ],
+   "additionalProperties": false
+  },
+  "job_history": {
+   "type": "object",
+   "properties": {
+    "job": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "outcome": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "before": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 200
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  },
+  "get_run": {
+   "type": "object",
+   "properties": {
+    "run": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "transcript": {
+     "type": "boolean"
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 200
+    }
+   },
+   "required": [
+    "run"
+   ],
+   "additionalProperties": false
+  },
+  "cancel_run": {
+   "type": "object",
+   "properties": {
+    "run": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "run"
+   ],
+   "additionalProperties": false
+  },
+  "open_browser_page": {
+   "type": "object",
+   "properties": {
+    "url": {
+     "type": "string",
+     "maxLength": 4096
+    },
+    "newPage": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "url"
+   ],
+   "additionalProperties": false
+  },
+  "list_browser_pages": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  },
+  "navigate_page": {
+   "type": "object",
+   "properties": {
+    "page": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "type": {
+     "type": "string",
+     "maxLength": 10000
+    },
+    "url": {
+     "type": "string",
+     "maxLength": 4096
+    }
+   },
+   "required": [
+    "page"
+   ],
+   "additionalProperties": false
+  },
+  "read_page": {
+   "type": "object",
+   "properties": {
+    "page": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "mode": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "page"
+   ],
+   "additionalProperties": false
+  },
+  "screenshot_page": {
+   "type": "object",
+   "properties": {
+    "page": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "fullPage": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "page"
+   ],
+   "additionalProperties": false
+  },
+  "click_element": {
+   "type": "object",
+   "properties": {
+    "page": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "ref": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "selector": {
+     "type": "string",
+     "maxLength": 2000
+    },
+    "element": {
+     "type": "string",
+     "maxLength": 300
+    },
+    "dblClick": {
+     "type": "boolean"
+    },
+    "button": {
+     "type": "string",
+     "maxLength": 10000
+    }
+   },
+   "required": [
+    "page"
+   ],
+   "additionalProperties": false
+  },
+  "type_in_page": {
+   "type": "object",
+   "properties": {
+    "page": {
+     "type": "string",
+     "maxLength": 64
+    },
+    "ref": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "selector": {
+     "type": "string",
+     "maxLength": 2000
+    },
+    "element": {
+     "type": "string",
+     "maxLength": 300
+    },
+    "text": {
+     "type": "string",
+     "maxLength": 100000
+    },
+    "key": {
+     "type": "string",
+     "maxLength": 100
+    },
+    "submit": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "page"
+   ],
+   "additionalProperties": false
+  },
+  "close_browser_page": {
+   "type": "object",
+   "properties": {
+    "page": {
+     "type": "string",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "page"
+   ],
+   "additionalProperties": false
+  }
+ }
+}

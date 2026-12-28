@@ -113,6 +113,7 @@ use crate::subagents;
 use crate::tools;
 
 mod finished;
+mod lines;
 mod renew;
 mod sleeper;
 mod team_ops;
@@ -1870,6 +1871,37 @@ impl Hub {
         })
     }
 
+    /// `chat.draftMax`: the most characters a message the user writes may have (a stored value
+    /// out of its range: the default, said).
+    fn draft_max(&self) -> usize {
+        crate::limits::draft_max(&*self.limits.lock().unwrap()).unwrap_or_else(|e| {
+            (self.say)("limits.unread", json!({"error": e.to_string()}));
+            crate::limits::DRAFT_MAX.default.unwrap_or(100_000) as usize
+        })
+    }
+
+    /// The user's own message (`chat.send`'s text, `agent.start`'s prompt) no longer than
+    /// `chat.draftMax`, read now: a longer one is refused, naming the limit (`message_too_long
+    /// {length, max, setting}`), never cut short.
+    fn fits_draft(&self, text: &str) -> Result<(), HubError> {
+        let max = self.draft_max();
+        let length = text.chars().count();
+        if length <= max {
+            return Ok(());
+        }
+        Err(refused(
+            ErrorCode::BadArgs,
+            Notice::new(
+                "message_too_long",
+                json!({"length": length, "max": max, "setting": crate::limits::DRAFT_MAX.key}),
+                format!(
+                    "The message has {length} characters; it may have at most {max} (setting: {}).",
+                    crate::limits::DRAFT_MAX.key
+                ),
+            ),
+        ))
+    }
+
     /// Whether another agent of `account` may start now: refused once as many of its agents are
     /// at work (starting, in a turn, or asking) as `accounts.parallelPerAccount` allows. While
     /// the limit is set, the gate it gives is held until the start's chat is in the list.
@@ -2299,6 +2331,9 @@ impl Hub {
             .collect();
         let worktree = args.get("worktree").and_then(Value::as_bool) == Some(true);
         let team = args.get("team").and_then(Value::as_bool) == Some(true);
+        if let Some(prompt) = s("prompt") {
+            self.fits_draft(prompt)?;
+        }
         // Checked before anything is made; kept in the chat's folder once it is known.
         let attachments = crate::attach::check(args.get("attachments"), self.drop_max())
             .map_err(attach_refused)?;
@@ -2344,7 +2379,7 @@ impl Hub {
         let all = tokio::task::block_in_place(|| {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
         });
-        let accounts = agent::list_accounts(&self.root);
+        let accounts = self.accounts();
         let tool_of = |account: &str| {
             accounts
                 .iter()
@@ -2359,7 +2394,7 @@ impl Hub {
         let account_ok = |account: &str| self.item_account_ok(account);
         // 1. Checked, nothing made. 2. Its worktree and branch, then its chat. 3. Its files.
         // A step that fails takes back the ones before it.
-        let plan = tokio::task::block_in_place(|| start::check(&all, args, account_ok))?;
+        let plan = tokio::task::block_in_place(|| start::check(&all, args, &accounts, account_ok))?;
         let made = tokio::task::block_in_place(|| start::worktree(&plan))?;
         let undo = || {
             if let Some(w) = &made {
@@ -2375,7 +2410,8 @@ impl Hub {
             Some(&started.prompt),
             Some(&started.label),
             Default::default(),
-            Vec::new(),
+            // The item's own model, effort and mode ([`start::run`]).
+            plan.start_with.clone(),
             None,
             |_| {},
         ) {
@@ -2396,6 +2432,27 @@ impl Hub {
         }
         self.bind_item_chat(&chat, plan.bound());
         Ok(started.answer(&chat, &nickname))
+    }
+
+    /// `item.set` ([`crate::projects::settings`]), the app's only for now: an agent does not set
+    /// its own item's model or account. Checked against the accounts as `item.start` checks
+    /// them, then written; read again after, so its own write counts once.
+    fn item_set(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "item_set_ui_only",
+                    json!({}),
+                    "Only the Faustian app sets an item's agent settings, for now.",
+                ),
+            ));
+        }
+        let home = places::home();
+        let accounts = self.accounts();
+        tokio::task::block_in_place(|| {
+            crate::projects::settings::call(home.as_deref(), args, &self.projects_seq, &accounts)
+        })
     }
 
     /// `plan.start` and `review.start` ([`crate::projects::roles`]), the app's only: the item
@@ -2430,8 +2487,10 @@ impl Hub {
         });
         let account_ok = |account: &str| self.item_account_ok(account);
         let context = self.item_limits().context;
-        let asked =
-            tokio::task::block_in_place(|| roles::check(&all, op, args, account_ok, context))?;
+        let accounts = self.accounts();
+        let asked = tokio::task::block_in_place(|| {
+            roles::check(&all, op, args, &accounts, account_ok, context)
+        })?;
         let (chat, nickname, _) = self.new_chat_with(
             &asked.account,
             &asked.cwd.to_string_lossy(),
@@ -2440,7 +2499,8 @@ impl Hub {
             Some(&asked.prompt),
             Some(&asked.label),
             Default::default(),
-            Vec::new(),
+            // A reviewer's own model ([`roles::check`]).
+            asked.start_with.clone(),
             None,
             |_| {},
         )?;
@@ -2575,9 +2635,9 @@ impl Hub {
         self: &Arc<Self>,
         op: &str,
         args: &Map<String, Value>,
-        mut answer: Value,
+        answer: Value,
     ) -> Value {
-        use crate::projects::{edit, frontmatter, start};
+        use crate::projects::{edit, frontmatter};
         let reopened =
             op == "item.reopen" || args.get("status").and_then(Value::as_str) == Some("reopened");
         if !reopened {
@@ -2589,6 +2649,46 @@ impl Hub {
         } else {
             edit::text(args.get("comment"), 10000)
         };
+        self.tell_worker(args, &comment, review_label, answer)
+    }
+
+    /// A reviewer's verdict reopened item `item` of `project` (its `ITEM: verdict:` line, v2's
+    /// `review.submit` deliver): `comment` goes to the item's last worker chat as
+    /// [`Hub::tell_reopened`] sends it. `folders`: where the hub looks for the project.
+    pub(super) fn tell_reviewed(
+        self: &Arc<Self>,
+        project: &str,
+        item: &str,
+        comment: &str,
+        folders: &[String],
+    ) {
+        let mut args = Map::new();
+        args.insert("project".into(), json!(project));
+        args.insert("item".into(), json!(item));
+        args.insert("folders".into(), json!(folders));
+        self.tell_worker(&args, comment, review_label, json!({}));
+    }
+
+    /// v2's `item.answer` delivered: the answer goes to the item's last worker chat, as
+    /// [`Hub::tell_reopened`] sends a comment, labelled `▣ <the item's title>`; none when the
+    /// answer is empty (v2 delivers none).
+    fn tell_answered(self: &Arc<Self>, args: &Map<String, Value>, answer: Value) -> Value {
+        let text = crate::projects::edit::text(args.get("answer"), 10000);
+        self.tell_worker(args, &text, |last| format!("▣ {}", last.title), answer)
+    }
+
+    /// `text` sent to the last worker chat of the item `args` names, as the user's message
+    /// labelled as `label` says: the chat taken up as [`Hub::item_chat`] takes it. `answer`
+    /// says where (`sent: {chat, resumed}`), or `sent: null` when the item has no worker chat,
+    /// or why it could not be sent (`notSent: {message, detail}`).
+    fn tell_worker(
+        self: &Arc<Self>,
+        args: &Map<String, Value>,
+        text: &str,
+        label: impl Fn(&crate::projects::start::Last) -> String,
+        mut answer: Value,
+    ) -> Value {
+        use crate::projects::start;
         let home = places::home();
         let all = tokio::task::block_in_place(|| {
             crate::projects::Projects::discover(home.as_deref(), &crate::projects::folders_of(args))
@@ -2605,17 +2705,11 @@ impl Hub {
             Err(e) if code_of(&e).as_deref() == Some("item_no_chat") => Ok(Value::Null),
             Err(e) => Err(e),
             Ok(last) => self.item_chat(&last).and_then(|(chat, _, resumed)| {
-                // v2's label: `Review → <the chat's nickname>`.
-                let nickname = if last.nickname.is_empty() {
-                    "agent"
-                } else {
-                    &last.nickname
-                };
                 self.chat_send_as(
-                    json!({"chat": chat, "text": comment})
+                    json!({"chat": chat, "text": text})
                         .as_object()
                         .expect("an object"),
-                    Some(&format!("Review → {nickname}")),
+                    Some(&label(&last)),
                 )?;
                 Ok(json!({"chat": chat, "resumed": resumed}))
             }),
@@ -2707,9 +2801,9 @@ impl Hub {
                         .then(|| crate::projects::folders_of(args)),
                 );
             }
-            // A project deleted: its files' watch sees no project to name, so the hub says it,
-            // with no items (read it all: it is gone).
-            if let (true, Ok(gone)) = (op == "project.delete", &r)
+            // A project deleted or taken off the list: its files' watch sees no project to name,
+            // so the hub says it, with no items (read it all: it is gone).
+            if let (true, Ok(gone)) = (matches!(op, "project.delete" | "project.forget"), &r)
                 && let Some(id) = gone["id"].as_str()
             {
                 self.events.lock().unwrap().projects(id, Vec::new());
@@ -4004,20 +4098,25 @@ impl Hub {
         }
         let steered = tokio::time::timeout(start_limit(), agent.steer(sid, &text, tag)).await;
         let taken = matches!(steered, Ok(Ok(true)));
-        // Still there: no answer came as an event.
-        let left = self
-            .with_chat(key, |e| e.session.steering.remove(&tag))
-            .flatten();
-        if let Some((waiting, index)) = left {
-            if taken {
-                self.with_chat(key, |e| {
+        // Still there: no answer came as an event. Taken out and shown (or put back) while the
+        // chat is held once, so the agent's next words cannot come between: the event of the
+        // answer, handled meanwhile, finds nothing to show (meta.rs:542 on Linux CI).
+        let put_back_one = self
+            .with_chat(key, |e| {
+                let (waiting, index) = e.session.steering.remove(&tag)?;
+                if taken {
                     e.chat.close_open();
                     show_waiting(e, &waiting);
-                });
-            } else {
-                self.with_chat(key, |e| put_back(e, waiting, index));
-                self.next_turn(key);
-            }
+                    Some(false)
+                } else {
+                    put_back(e, waiting, index);
+                    Some(true)
+                }
+            })
+            .flatten()
+            == Some(true);
+        if put_back_one {
+            self.next_turn(key);
         }
         taken
     }
@@ -4574,6 +4673,7 @@ impl Hub {
             self.team_answer(key, out);
         }
         if turn_over {
+            self.item_lines(key);
             self.next_turn(key);
             self.finished_turn(key);
         } else if put_back_one.get() {
@@ -4582,6 +4682,9 @@ impl Hub {
     }
 
     fn chat_send(self: &Arc<Self>, args: &Map<String, Value>) -> Result<Value, HubError> {
+        if let Some(text) = args.get("text").and_then(Value::as_str) {
+            self.fits_draft(text)?;
+        }
         self.chat_send_as(args, None)
     }
 
@@ -4849,6 +4952,7 @@ impl Hub {
         if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
             self.team_answer(key, out);
         }
+        self.item_lines(key);
         self.next_turn(key);
     }
 
@@ -4968,6 +5072,16 @@ impl Hub {
     }
 }
 
+/// v2's label of a review's comment sent to an item's agent: `Review → <the chat's nickname>`.
+fn review_label(last: &crate::projects::start::Last) -> String {
+    let nickname = if last.nickname.is_empty() {
+        "agent"
+    } else {
+        &last.nickname
+    };
+    format!("Review → {nickname}")
+}
+
 /// `whoami` on the hub's own socket: who is calling and what it may do, as v2 said it. Only
 /// processes of the same user reach this socket, and it checks no grant but `ui` (the app's
 /// own), so the app has every grant of the table and the user's terminal (`cli`, `client`) every
@@ -5075,6 +5189,7 @@ impl Handler for Hub {
             "chats.search" => self.search(&args),
             "places.list" => Ok(self.places(&args)),
             "item.start" => me.item_start(conn, &args),
+            "item.set" => me.item_set(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
             op @ ("plan.start" | "review.start") => me.helper_start(conn, op, &args),
             // A reopened item's comment goes to its agent too.
@@ -5084,6 +5199,21 @@ impl Handler for Hub {
             "item.accept" => self
                 .projects_op(conn, "item.accept", &args)
                 .map(|answer| me.tell_accepted(&args, answer)),
+            // Only the user answers ([`crate::mcp::user_only`]): the app, or the user's terminal
+            // (v2's `user` caller), not an agent's own MCP connection nor a runner.
+            op if !matches!(conn.role(), Role::Ui | Role::Cli | Role::Client)
+                && let Some((code, why)) = crate::mcp::user_only(op) =>
+            {
+                let mut e = HubError::new(ErrorCode::Refused, why);
+                e.detail = json!({"code": code, "args": {"op": op}})
+                    .as_object()
+                    .cloned();
+                Err(e)
+            }
+            // The answer to an item's question goes to its agent.
+            "item.answer" => self
+                .projects_op(conn, "item.answer", &args)
+                .map(|answer| me.tell_answered(&args, answer)),
             op if crate::projects::OPS.contains(&op) => self.projects_op(conn, op, &args),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),

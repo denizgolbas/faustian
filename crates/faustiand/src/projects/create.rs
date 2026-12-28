@@ -156,6 +156,7 @@ impl Batch<'_> {
                 criteria,
                 result: String::new(),
             },
+            settings: Map::new(),
         };
         // v2's `writeItem` of a new item: its fields in v2's order, the empty ones left out.
         let mut fields: Vec<(&str, Value)> = vec![
