@@ -3224,7 +3224,10 @@ async fn an_agent_makes_and_changes_items_as_v2_lets_it() {
 /// (`done` to review with its result, `review` with its note, `ask` the item's question,
 /// `flag`), judged by its role (a reviewer's done refused, in v2's words, and logged); a
 /// planner's and an unbound chat's lines do nothing; a malformed line is said; a reopened item
-/// running again once its agent answered. The same notices, files, logs and runtime as v2's.
+/// running again once its agent answered. A planner's `faustian-items` block makes its item's
+/// draft: the items it had made that are no drafts (accepted, running, done) stay as they were,
+/// and the user's item under a draft moves up (v3's). The same notices, files, logs and runtime
+/// as v2's.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_agent_acts_with_its_replys_item_lines_as_v2_reads_them() {
     answers_as_v2(&fixture().join("lines"), 29).await;
