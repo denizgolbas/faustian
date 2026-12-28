@@ -5320,8 +5320,14 @@ async fn a_planners_items_block_becomes_its_items_draft_within_the_users_limits(
         let mut titles: Vec<String> = std::fs::read_dir(&items)
             .unwrap()
             .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap_or_default())
-            // pb0001's drafts and those under them: the fixture's others (pd…) are another's.
-            .filter(|t| t.contains("\ndraft: true\n") && !t.contains("\nid: pd"))
+            // pb0001's drafts and those under them: the fixture's others are another's, by
+            // their ids (a new draft's id is random and may begin with theirs: "pd…").
+            .filter(|t| {
+                t.contains("\ndraft: true\n")
+                    && !["pd0001", "pd0002", "pd0004"]
+                        .iter()
+                        .any(|id| t.contains(&format!("\nid: {id}\n")))
+            })
             .map(|t| {
                 t.lines()
                     .find_map(|l| l.strip_prefix("title: "))

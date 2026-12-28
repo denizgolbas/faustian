@@ -716,7 +716,14 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const stop = working ? el('button', 'fa-stop') : null;
     if (stop) {
       stop.type = 'button';
-      stop.append(icon('stop', 12), document.createTextNode('Durdur'), el('span', 'k', MAC ? '⌘.' : 'Ctrl+.'));
+      // Its name is "Durdur" alone; the key is a hint beside it (title, aria-keyshortcuts), the
+      // chip seen but not read.
+      const key = MAC ? '⌘.' : 'Ctrl+.';
+      const hint = el('span', 'k', key);
+      hint.setAttribute('aria-hidden', 'true');
+      stop.title = `Durdur (${key})`;
+      stop.setAttribute('aria-keyshortcuts', MAC ? 'Meta+.' : 'Control+.');
+      stop.append(icon('stop', 12), document.createTextNode('Durdur'), hint);
       stop.addEventListener('click', () => post({ op: 'act', chat: c.id, act: 'stop' }));
     }
     r1.append(avatar(c.name, c.color, null, 'sm'), name, meta, ...(wt ? [wt] : []), headState(c), el('span', 'grow'), ...(stop ? [stop] : []), headFlags(c), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));

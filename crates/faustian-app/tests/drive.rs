@@ -3138,17 +3138,30 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
             )
             .map_err(|e| format!("shell {selector} {text:?}: {e}"))
         };
-        // The texts of the shown buttons under `selector`.
+        // The names of the shown buttons under `selector`, as a screen reader says them: without
+        // a key hint (a11y.js hides "⌘." / "Ctrl+." and gives it as aria-keyshortcuts).
         let shown = |selector: &str| -> Result<Vec<String>, String> {
             let v = shell(&format!(
                 "return [...document.querySelectorAll({})]\
-                   .filter(b => b.offsetParent !== null).map(b => b.textContent.trim());",
+                   .filter(b => b.offsetParent !== null).map(b => {{ const c = b.cloneNode(true); \
+                     c.querySelectorAll('[aria-hidden=\"true\"]').forEach(h => h.remove()); \
+                     return c.textContent.trim(); }});",
                 json!(selector)
             ))?;
             serde_json::from_value(v).map_err(|e| e.to_string())
         };
         chat(&r, "merhaba")?;
         in_shell("#root .ajan .chead h1", "")?;
+        // The turn over in the shell too: its "Durdur" (shown while the chat works) gone. The
+        // shell is told a moment after the page drew the answer (Windows read it before, run
+        // 52274678680).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead", "timeout_ms": 20000,
+                "until": "const s = document.querySelector('#root .ajan .chead .fa-stop'); \
+                    return s && s.offsetParent !== null ? null : 'idle';"}),
+        )
+        .map_err(|e| format!("the chat still works in the shell: {e}"))?;
         assert_eq!(
             shown("#root .ajan .chead > .row:first-child > button")?,
             ["Devret"]
@@ -10341,8 +10354,9 @@ fn the_auto_approval_is_turned_on_after_asking_and_each_answer_stays_in_the_chat
 }
 
 /// The chat's head as design/ draws it: the agent's mark and name (not the first message),
-/// "tool · account", its state as a badge; while the agent works, "Durdur" (with ⌘.) in it,
-/// which ends the turn (`chat.stop`) as the composer's stop button does.
+/// "tool · account", its state as a badge; while the agent works, "Durdur" (with ⌘. or Ctrl+.
+/// beside it: its title and aria-keyshortcuts, the chip not read as its name) in it, which ends
+/// the turn (`chat.stop`) as the composer's stop button does.
 #[test]
 fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
     let s = Scratch::new();
@@ -10353,8 +10367,13 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
             "island.eval",
             json!({"island": "shell", "js": "const h = document.querySelector('#root .ajan .chead'); \
                 const t = (s) => { const e = h && h.querySelector(s); return e ? e.textContent : null; }; \
+                const b = h && h.querySelector('.fa-stop'); \
+                const named = b && b.cloneNode(true); \
+                if (named) named.querySelectorAll('[aria-hidden=\"true\"]').forEach((e) => e.remove()); \
                 return JSON.stringify({ name: t('h1'), meta: t('.fa-meta'), state: t('.st'), \
-                  av: !!(h && h.querySelector('.av')), stop: t('.fa-stop') });"}),
+                  av: !!(h && h.querySelector('.av')), stop: t('.fa-stop'), \
+                  stopName: named && named.textContent.trim(), stopTitle: b && b.title, \
+                  stopKeys: b && b.getAttribute('aria-keyshortcuts') });"}),
         )?;
         serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
     };
@@ -10386,6 +10405,17 @@ fn the_chat_head_names_the_agent_says_its_state_and_its_durdur_ends_the_turn() {
                 .is_some_and(|t| t.starts_with("Durdur") && t.contains('.')),
             "{working}"
         );
+        let (key, keys) = if cfg!(target_os = "macos") {
+            ("⌘.", "Meta+.")
+        } else {
+            ("Ctrl+.", "Control+.")
+        };
+        assert_eq!(
+            working["stopName"], "Durdur",
+            "the key is no part of its name: {working}"
+        );
+        assert_eq!(working["stopTitle"], format!("Durdur ({key})"), "{working}");
+        assert_eq!(working["stopKeys"], keys, "{working}");
         // "Durdur" ends the turn: the composer takes a message again, the badge and the button go.
         r.call(
             "island.eval",

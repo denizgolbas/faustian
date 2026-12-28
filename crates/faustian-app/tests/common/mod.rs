@@ -389,6 +389,87 @@ pub fn events(out: &Output) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The pages' shared scene (UI-1.18: each page of the shell opens with its own data), laid in
+/// a scratch root before the app starts, as the hub and the app find it on disk:
+/// - Hesaplar: two accounts signed in, `claude` and `claude-2`;
+/// - Projeler: the hub's fixture project "Tasarım sistemi" with its items, in the home's
+///   `.faustian` (the app's folder);
+/// - Geçmiş: two closed chats ([`SCENE_CHATS`]: `hub:1` "Sepet hesabı" on `claude`, `hub:2`
+///   "Giriş sayfası" on `claude-2`), each with a message and its agent's answer, and a turn of
+///   each in the hub's token log, today ([`SCENE_COST`] dollars in all);
+/// - Ayarlar: whom agents may reach is "linked", the two closed chats are let reach each
+///   other for good, and agents may not start agents (`reach.json`).
+///
+/// A new chat of the test's own is `hub:3` (the hub numbers on from the saved chats).
+pub fn scene(s: &Scratch) {
+    s.sign_in("claude");
+    s.sign_in("claude-2");
+    copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../faustiand/tests/fixtures/projects/repo/.faustian"),
+        &s.user().join(".faustian"),
+    );
+    let chats = s.home().join("chats");
+    std::fs::create_dir_all(&chats).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let today = jiff::Zoned::now();
+    for (n, (nickname, account, asked, answered, cost)) in SCENE_CHATS.iter().enumerate() {
+        let n = n + 1;
+        let saved = serde_json::json!({
+            "v": 1, "key": format!("hub:{n}"), "nickname": nickname, "account": account,
+            "folder": s.user(), "lastActivity": now - (n as u64) * 60_000, "closed": true,
+            "items": [
+                {"kind": "user", "id": "u1", "text": asked},
+                {"kind": "agent", "id": "a1", "n": 1, "text": answered},
+            ],
+        });
+        std::fs::write(chats.join(format!("{n}.json")), saved.to_string()).unwrap();
+        faustiand::usage::record(
+            &s.home(),
+            &faustiand::usage::Turn {
+                account: account.to_string(),
+                chat: format!("hub:{n}"),
+                stop: "end_turn".into(),
+                tokens: Some(serde_json::json!({"input": 1000, "output": 200, "total": 1200})),
+                cost: Some((*cost, "USD".into())),
+            },
+            &today,
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        s.home().join("reach.json"),
+        serde_json::json!({"v": 1, "reach": "linked", "always": [["hub:1", "hub:2"]],
+            "mayStart": false})
+        .to_string(),
+    )
+    .unwrap();
+}
+
+/// The scene's closed chats: nickname, account, the message, its answer, what the turn cost.
+pub const SCENE_CHATS: [(&str, &str, &str, &str, f64); 2] = [
+    (
+        "Sepet hesabı",
+        "claude",
+        "sepet toplamını düzelt",
+        "toplam tek yerde yuvarlanıyor",
+        1.25,
+    ),
+    (
+        "Giriş sayfası",
+        "claude-2",
+        "giriş formunu sadeleştir",
+        "form iki alana indi",
+        0.5,
+    ),
+];
+
+/// What the scene's turns cost, in dollars.
+pub const SCENE_COST: f64 = 1.75;
+
 /// A project's view as the shell pane gives it (`areaData.projects`: the hub's `project.list`
 /// and `project.snapshot`): three phases, the seven statuses, an item that could not be read.
 pub const PROJECTS: &str = include_str!("project.json");
