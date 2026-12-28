@@ -3138,17 +3138,30 @@ fn the_shells_handover_buttons_are_shown_when_another_account_can_take_the_chat(
             )
             .map_err(|e| format!("shell {selector} {text:?}: {e}"))
         };
-        // The texts of the shown buttons under `selector`.
+        // The names of the shown buttons under `selector`, as a screen reader says them: without
+        // a key hint (a11y.js hides "⌘." / "Ctrl+." and gives it as aria-keyshortcuts).
         let shown = |selector: &str| -> Result<Vec<String>, String> {
             let v = shell(&format!(
                 "return [...document.querySelectorAll({})]\
-                   .filter(b => b.offsetParent !== null).map(b => b.textContent.trim());",
+                   .filter(b => b.offsetParent !== null).map(b => {{ const c = b.cloneNode(true); \
+                     c.querySelectorAll('[aria-hidden=\"true\"]').forEach(h => h.remove()); \
+                     return c.textContent.trim(); }});",
                 json!(selector)
             ))?;
             serde_json::from_value(v).map_err(|e| e.to_string())
         };
         chat(&r, "merhaba")?;
         in_shell("#root .ajan .chead h1", "")?;
+        // The turn over in the shell too: its "Durdur" (shown while the chat works) gone. The
+        // shell is told a moment after the page drew the answer (Windows read it before, run
+        // 52274678680).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead", "timeout_ms": 20000,
+                "until": "const s = document.querySelector('#root .ajan .chead .fa-stop'); \
+                    return s && s.offsetParent !== null ? null : 'idle';"}),
+        )
+        .map_err(|e| format!("the chat still works in the shell: {e}"))?;
         assert_eq!(
             shown("#root .ajan .chead > .row:first-child > button")?,
             ["Devret"]
