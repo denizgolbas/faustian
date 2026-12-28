@@ -117,63 +117,71 @@ fn tools(answer: &Value) -> &Vec<Value> {
         .unwrap_or_else(|| panic!("no tools: {answer}"))
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_server_speaks_mcp_as_v2s_does() {
+/// What `faustiand mcp` answers `lines`, as a chat's agent (`outside`: as an outside client), with
+/// a hub that answers every call with no chats.
+async fn talk(outside: bool, lines: Vec<String>) -> Vec<Value> {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     std::fs::create_dir_all(root.path().join("remote")).unwrap();
     let address = faustiand::team::address(root.path(), &root.address());
     answering(&address).await;
-    let agent_env = vec![
-        ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+    let (args, env) = if outside {
         (
-            "FAUSTIAN_TEAM_ADDRESS",
-            faustiand::team::address_text(&address),
-        ),
-    ];
-    let home = root.path().to_string_lossy().into_owned();
-    let sessions = tokio::task::spawn_blocking(move || {
-        let lines = |version: &str| vec![init(version), tools_list(), list_chats()];
-        let current = raw(&[], &agent_env, &lines("2025-06-18"));
-        let older = raw(&[], &agent_env, &lines("2024-11-05"));
-        let unknown = raw(
-            &[],
-            &agent_env,
-            &[
-                init("2099-01-01"),
-                tools_list(),
-                request(3, "ping", json!({})),
-                request(4, "nope/nothing", json!({})),
-                request(
-                    5,
-                    "tools/call",
-                    json!({"name": "delete_everything", "arguments": {}}),
-                ),
-                "{not json".to_string(),
-                "[1, 2]".to_string(),
-                request(6, "resources/list", json!({})),
-                request(7, "prompts/list", json!({})),
-                json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string(),
-                request(8, "ping", json!({})),
+            vec![
+                "--home".to_string(),
+                root.path().to_string_lossy().into_owned(),
             ],
-        );
-        let outside = raw(
-            &["--home", &home],
-            &[("FAUSTIAN_MCP_TOKEN", TOKEN.to_string())],
-            &[init("2025-06-18")],
-        );
-        (current, older, unknown, outside)
+            vec![("FAUSTIAN_MCP_TOKEN", TOKEN.to_string())],
+        )
+    } else {
+        (
+            Vec::new(),
+            vec![
+                ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
+                (
+                    "FAUSTIAN_TEAM_ADDRESS",
+                    faustiand::team::address_text(&address),
+                ),
+            ],
+        )
+    };
+    let answers = tokio::task::spawn_blocking(move || {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        raw(&args, &env, &lines)
     });
-    let (current, older, unknown, outside) =
-        tokio::time::timeout(Duration::from_secs(30), sessions)
-            .await
-            .expect("every session answers")
-            .unwrap();
+    let answers = tokio::time::timeout(Duration::from_secs(30), answers)
+        .await
+        .expect("the session answers")
+        .unwrap();
+    drop(dir);
+    answers
+}
 
-    // The version asked for, and with it structured results.
-    assert_eq!(current.len(), 3, "{current:?}");
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_server_speaks_mcp_as_v2s_does() {
+    let current = talk(false, vec![init("2025-06-18"), tools_list()]).await;
+    let unknown = talk(
+        false,
+        vec![
+            init("2099-01-01"),
+            request(3, "ping", json!({})),
+            request(4, "nope/nothing", json!({})),
+            "[1, 2]".to_string(),
+            request(6, "resources/list", json!({})),
+            request(7, "prompts/list", json!({})),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string(),
+            request(8, "ping", json!({})),
+        ],
+    )
+    .await;
+    let older = talk(false, vec![init("2024-11-05")]).await;
+    let outside = talk(true, vec![init("2025-06-18")]).await;
+
+    // The version asked for, as v2 has it.
+    assert_eq!(current.len(), 2, "{current:?}");
     let init = &current[0]["result"];
     assert_eq!(init["protocolVersion"], "2025-06-18", "{init}");
+    assert_eq!(older[0]["result"]["protocolVersion"], "2024-11-05");
     assert_eq!(init["serverInfo"]["name"], "faustian", "{init}");
     assert_eq!(init["serverInfo"]["title"], "Faustian", "{init}");
     assert_eq!(
@@ -191,11 +199,6 @@ async fn the_server_speaks_mcp_as_v2s_does() {
     for tool in listed {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(tool["description"].is_string(), "{tool}");
-        assert_eq!(
-            tool["outputSchema"],
-            json!({"type": "object", "additionalProperties": true}),
-            "{tool}"
-        );
         assert_eq!(tool["annotations"]["openWorldHint"], false, "{tool}");
         let read = matches!(
             tool["name"].as_str().unwrap(),
@@ -206,60 +209,24 @@ async fn the_server_speaks_mcp_as_v2s_does() {
             "read-only only with the read grant: {tool}"
         );
     }
-    let answer = &current[2]["result"];
-    assert_eq!(
-        answer["structuredContent"],
-        json!({"chats": []}),
-        "{answer}"
-    );
-
-    // An older one is spoken: no output schema, no structured content, the text alone.
-    assert_eq!(older.len(), 3, "{older:?}");
-    assert_eq!(older[0]["result"]["protocolVersion"], "2024-11-05");
-    for tool in tools(&older[1]) {
-        assert!(tool.get("outputSchema").is_none(), "{tool}");
-        assert!(tool["annotations"].is_object(), "{tool}");
-    }
-    let answer = &older[2]["result"];
-    assert!(answer.get("structuredContent").is_none(), "{answer}");
-    assert_ne!(answer["isError"], true, "{answer}");
-    let text = answer["content"][0]["text"].as_str().unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(text).unwrap(),
-        json!({"chats": []})
-    );
 
     // One it does not know: the newest. JSON-RPC's errors in v2's words; the notification gets
     // no answer.
-    assert_eq!(unknown.len(), 10, "{unknown:?}");
+    assert_eq!(unknown.len(), 7, "{unknown:?}");
     assert_eq!(unknown[0]["result"]["protocolVersion"], "2025-11-25");
-    assert!(
-        tools(&unknown[1])
-            .iter()
-            .all(|t| t["outputSchema"].is_object())
-    );
-    assert_eq!(unknown[2], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
+    assert_eq!(unknown[1], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
     assert_eq!(
-        unknown[3]["error"],
+        unknown[2]["error"],
         json!({"code": -32601, "message": "Method not found: nope/nothing"})
     );
     assert_eq!(
-        unknown[4]["error"],
-        json!({"code": -32602, "message": "Unknown tool: delete_everything"})
-    );
-    assert_eq!(
-        unknown[5],
-        json!({"jsonrpc": "2.0", "id": null,
-            "error": {"code": -32700, "message": "Parse error"}})
-    );
-    assert_eq!(
-        unknown[6],
+        unknown[3],
         json!({"jsonrpc": "2.0", "id": null,
             "error": {"code": -32600, "message": "Invalid request"}})
     );
-    assert_eq!(unknown[7]["result"], json!({"resources": []}));
-    assert_eq!(unknown[8]["result"], json!({"prompts": []}));
-    assert_eq!(unknown[9], json!({"jsonrpc": "2.0", "id": 8, "result": {}}));
+    assert_eq!(unknown[4]["result"], json!({"resources": []}));
+    assert_eq!(unknown[5]["result"], json!({"prompts": []}));
+    assert_eq!(unknown[6], json!({"jsonrpc": "2.0", "id": 8, "result": {}}));
 
     // An outside client is told what the server is for it.
     assert_eq!(
@@ -267,4 +234,100 @@ async fn the_server_speaks_mcp_as_v2s_does() {
         "See and steer the agent chats running in Faustian on this computer.",
         "{outside:?}"
     );
+}
+
+/// A tool it does not have is JSON-RPC's invalid params, in v2's words; not a tool's error.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_tool_is_a_json_rpc_error() {
+    let answers = talk(
+        false,
+        vec![
+            init("2025-06-18"),
+            request(
+                5,
+                "tools/call",
+                json!({"name": "delete_everything", "arguments": {}}),
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(
+        answers[1],
+        json!({"jsonrpc": "2.0", "id": 5,
+            "error": {"code": -32602, "message": "Unknown tool: delete_everything"}}),
+        "{answers:?}"
+    );
+}
+
+/// A line that is not JSON is answered with JSON-RPC's parse error, in v2's words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broken_line_is_a_parse_error() {
+    let answers = talk(false, vec![init("2025-06-18"), "{not json".to_string()]).await;
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert_eq!(
+        answers[1],
+        json!({"jsonrpc": "2.0", "id": null,
+            "error": {"code": -32700, "message": "Parse error"}})
+    );
+}
+
+/// A broken line ends nothing: the call after it is answered as ever, by the hub.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_broken_line_the_next_call_is_answered() {
+    let answers = talk(
+        false,
+        vec![init("2025-06-18"), "{not json".to_string(), list_chats()],
+    )
+    .await;
+    assert_eq!(answers.len(), 3, "{answers:?}");
+    let answer = &answers[2];
+    assert_eq!(answer["id"], 2, "{answer}");
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(answer["result"]["structuredContent"], json!({"chats": []}));
+}
+
+/// From 2025-06-18 (structured results) every tool has an output schema, for an agent and an
+/// outside client; the newest version too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tools_have_an_output_schema_from_2025_06_18() {
+    for (outside, version) in [
+        (false, "2025-06-18"),
+        (false, "2025-11-25"),
+        (true, "2025-06-18"),
+    ] {
+        let answers = talk(outside, vec![init(version), tools_list()]).await;
+        let listed = tools(&answers[1]);
+        assert!(!listed.is_empty(), "{version}");
+        for tool in listed {
+            assert_eq!(
+                tool["outputSchema"],
+                json!({"type": "object", "additionalProperties": true}),
+                "{version}, outside {outside}: {tool}"
+            );
+        }
+    }
+}
+
+/// Before 2025-06-18 there are no structured results: no output schema on a tool, and an answer
+/// is its text alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_structured_content_before_2025_06_18() {
+    for version in ["2024-11-05", "2025-03-26"] {
+        let answers = talk(false, vec![init(version), tools_list(), list_chats()]).await;
+        assert_eq!(answers.len(), 3, "{answers:?}");
+        for tool in tools(&answers[1]) {
+            assert!(tool.get("outputSchema").is_none(), "{version}: {tool}");
+        }
+        let answer = &answers[2]["result"];
+        assert!(
+            answer.get("structuredContent").is_none(),
+            "{version}: {answer}"
+        );
+        assert_ne!(answer["isError"], true, "{answer}");
+        let text = answer["content"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(text).unwrap(),
+            json!({"chats": []})
+        );
+    }
 }
