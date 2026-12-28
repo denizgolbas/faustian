@@ -610,41 +610,75 @@ pub fn call(all: &Projects, op: &str, args: &Map<String, Value>) -> Result<Value
 mod tests {
     use super::*;
 
+    /// Strings that may read as numbers, each with whether v2's `needsQuotes` quotes it (its
+    /// answers, from v2's frontmatter.js).
+    const V2_QUOTES: [(&str, bool); 23] = [
+        ("12e345", true),
+        ("0x7a9b", true),
+        ("e12345", true),
+        ("12345e", false),
+        ("1e2e34", false),
+        ("12ee34", false),
+        ("1.2.3", false),
+        ("1-2", false),
+        ("2026-12-28", false),
+        ("+", true),
+        ("1_000", true),
+        ("1.5", true),
+        ("1.5e-3", true),
+        (".5", true),
+        ("-1e+5", true),
+        ("1e", false),
+        ("e", false),
+        ("hjk2m3", false),
+        ("1234ab", false),
+        ("0o17", true),
+        ("+.inf", true),
+        ("1__2", true),
+        ("_12", false),
+    ];
+
     /// A string that reads as a number is quoted exactly where v2's `needsQuotes` quotes it (its
     /// answers, from v2's frontmatter.js): a random id may be one (`12e345`, `e12345`), and a
     /// date or version is not (`2026-12-28`, `1.2.3`).
     #[test]
     fn a_number_like_string_is_quoted_where_v2_quotes_it() {
-        let v2 = [
-            ("12e345", true),
-            ("0x7a9b", true),
-            ("e12345", true),
-            ("12345e", false),
-            ("1e2e34", false),
-            ("12ee34", false),
-            ("1.2.3", false),
-            ("1-2", false),
-            ("2026-12-28", false),
-            ("+", true),
-            ("1_000", true),
-            ("1.5", true),
-            ("1.5e-3", true),
-            (".5", true),
-            ("-1e+5", true),
-            ("1e", false),
-            ("e", false),
-            ("hjk2m3", false),
-            ("1234ab", false),
-            ("0o17", true),
-            ("+.inf", true),
-            ("1__2", true),
-            ("_12", false),
-        ];
+        let v2 = V2_QUOTES;
         let wrong: Vec<_> = v2
             .iter()
             .filter(|(s, quoted)| needs_quotes(s) != *quoted)
             .collect();
         assert!(wrong.is_empty(), "not as v2 quotes them: {wrong:?}");
+    }
+
+    /// Each of those strings, written into an item as its title, owner and a blocker, is read back
+    /// by v3's own item reader as the same string: one written plain (`2026-12-28`, `12345e`,
+    /// `1.2.3`) is not read as a date or a number.
+    #[test]
+    fn a_number_like_string_written_plain_is_read_back_as_written() {
+        let text = "---\nid: ab12cd\ntitle: T\nstatus: todo\n---\nBody\n";
+        let wrong: Vec<String> = V2_QUOTES
+            .iter()
+            .filter_map(|(s, _)| {
+                let out = set_fields(
+                    text,
+                    &[
+                        ("title", json!(s)),
+                        ("owner", json!(s)),
+                        ("blockedBy", json!([s, "hjk2m3"])),
+                    ],
+                )
+                .unwrap();
+                let entry = super::super::model::read_item(&out, "ab12cd", "ab12cd.md", "p");
+                let Some(it) = entry.item() else {
+                    return Some(format!("{s:?} not read: {entry:?}\n{out}"));
+                };
+                let back = (it.title.as_str(), it.owner.as_str(), it.blocked_by.clone());
+                (back != (*s, *s, vec![s.to_string(), "hjk2m3".into()]))
+                    .then(|| format!("{s:?} read back as {back:?} from\n{out}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// v2's writer: a list as `[a, b]`, quoted where YAML needs it; a line taken out where v2
