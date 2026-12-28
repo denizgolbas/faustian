@@ -95,6 +95,24 @@ mod on {
     /// A call's deadline when it gives none.
     const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
+    /// `window.activate`'s refusal: the window would come to the front of a desk.
+    const REFUSED_ACTIVATE: &str = "window.activate: only on a CI runner that allows it \
+        (CI=true and FAUSTIAN_TEST_MAY_ACTIVATE=1, not macOS); a test window never comes to \
+        the front of a desk";
+
+    /// Whether `window.activate` may make the window the active one: on a CI runner (GitHub
+    /// sets `CI=true`) whose workflow allows it, and never on macOS, where tests stay hidden.
+    fn may_activate() -> bool {
+        may_activate_with(
+            std::env::var("CI").ok().as_deref(),
+            std::env::var("FAUSTIAN_TEST_MAY_ACTIVATE").ok().as_deref(),
+        )
+    }
+
+    pub(super) fn may_activate_with(ci: Option<&str>, allowed: Option<&str>) -> bool {
+        !cfg!(target_os = "macos") && ci == Some("true") && allowed == Some("1")
+    }
+
     /// How often a page that waits (`island.wait_for`, a click or typing whose element is out of
     /// view) is asked to look again, besides its MutationObserver and `resize`.
     pub const LOOK_AGAIN: Duration = Duration::from_millis(250);
@@ -778,6 +796,23 @@ mod on {
                     })
                 })
             }
+            // The window made the active one for real, as a click on it does: for a test whose
+            // keys come from the OS (h5mf9j, UI-S1.7). Refused but on a CI runner that allows
+            // it ([`may_activate`]): on a desk it would bring a test window to the front.
+            "window.activate" => {
+                let done = if may_activate() {
+                    this.update_in(cx, |_, window, _| window.activate_window())
+                        .map_err(|e| ("window", e.to_string()))
+                } else {
+                    Err(("refused", REFUSED_ACTIVATE.to_string()))
+                };
+                with(|d| {
+                    d.send(match done {
+                        Ok(()) => Response::ok(re, json!({})),
+                        Err((code, e)) => Response::err(re, code, e),
+                    })
+                })
+            }
             // As if the window became the active one (a hidden window never does).
             "window.activated" => {
                 let done = this.update(cx, |w, _| w.activated());
@@ -1149,5 +1184,22 @@ mod on {
             };
             self.send(r);
         }
+    }
+}
+
+#[cfg(all(test, feature = "automation"))]
+mod activate_tests {
+    /// The window is made the active one only where both say so, and never on macOS: a test
+    /// run on a desk refuses `window.activate`.
+    #[test]
+    fn the_window_is_made_active_only_on_a_ci_runner_that_allows_it() {
+        use super::on::may_activate_with as may;
+        let anywhere = !cfg!(target_os = "macos");
+        assert_eq!(may(Some("true"), Some("1")), anywhere);
+        assert!(!may(None, Some("1")), "not on a CI runner");
+        assert!(!may(Some("false"), Some("1")));
+        assert!(!may(Some("true"), None), "the workflow did not allow it");
+        assert!(!may(Some("true"), Some("0")));
+        assert!(!may(None, None));
     }
 }
