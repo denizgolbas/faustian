@@ -346,6 +346,10 @@ export interface TermClose {
   /** The user said yes to term.ask: closed even while a program runs. */
   sure?: boolean;
 }
+export interface TermSized {
+  /** The drawer fills the window's page area. */
+  max: boolean;
+}
 export interface TermRename {
   term: string;
   /** The new name; empty for the one it was opened with. */
@@ -437,6 +441,7 @@ export interface PageToHost {
   "term.pick": TermPick;
   "term.close": TermClose;
   "term.new": Empty;
+  "term.max": Empty;
   "term.rename": TermRename;
   "test.event": Any;
 }
@@ -467,6 +472,7 @@ export interface HostToPage {
   "term.give": Empty;
   "term.tabs": TermTabs;
   "term.ask": TermAsk;
+  "term.sized": TermSized;
   "test.query": TestSelector;
   "test.click": TestSelector;
   "test.type": TestType;

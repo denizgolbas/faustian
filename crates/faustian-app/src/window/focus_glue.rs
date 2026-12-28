@@ -150,6 +150,12 @@ impl FocusState {
         self.focus.in_term()
     }
 
+    /// Whether the keyboard is in the terminal's page, on any platform (a maximised drawer goes
+    /// back to its height once it is not).
+    pub(super) fn holds_term(&self) -> bool {
+        matches!(self.focus.owner(), Owner::Island { island, .. } if island == focus::TERM)
+    }
+
     /// An island's page is ready: the envelope to post to it (`key.reserved`). A chat page
     /// is also given the keyboard, in its composer.
     pub(super) fn page_ready(&mut self, chat: bool) -> Envelope {
