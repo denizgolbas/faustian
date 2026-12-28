@@ -120,6 +120,21 @@ pub fn tools() -> Value {
     ])
 }
 
+/// The tools only an outside client lists, as its grants allow: answer_permission (v2's, with the
+/// permissions grant; agents never answer the user's questions).
+fn client_only_tools() -> Value {
+    json!([from_ops("permission.answer")])
+}
+
+/// Every tool: the agents' ([`tools`]) and the outside clients' own ([`client_only_tools`]).
+fn all_tools() -> Value {
+    let mut all = tools();
+    if let (Some(a), Value::Array(more)) = (all.as_array_mut(), client_only_tools()) {
+        a.extend(more);
+    }
+    all
+}
+
 /// The op table (`schema/ops.json`), as the hub's `hub.ops` gives it.
 const OPS_JSON: &str = include_str!("../../../schema/ops.json");
 
@@ -167,6 +182,7 @@ const TABLE_OPS: &[&str] = &[
     "projects.list",
     "chat.setOption",
     "project.create",
+    "permission.answer",
 ];
 
 /// The ops named `wanted` of the op table, read in one pass and each other op passed over
@@ -282,7 +298,7 @@ fn agents_words(op: &str) -> Option<&'static str> {
 /// 19). The hub checks it, not this server: an agent may call the team socket itself.
 pub fn bad_args(op: &str, args: &serde_json::Map<String, Value>) -> Option<String> {
     static TOOLS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let tools = TOOLS.get_or_init(tools);
+    let tools = TOOLS.get_or_init(all_tools);
     let tool = tools
         .as_array()?
         .iter()
@@ -366,6 +382,7 @@ fn op_of(tool: &str) -> Option<&'static str> {
         "list_projects" => Some("team.projects"),
         "set_chat_option" => Some("team.option"),
         "create_project" => Some("team.createProject"),
+        "answer_permission" => Some("team.permission"),
         _ => None,
     }
 }
@@ -557,7 +574,7 @@ fn client_tools(grants: &[String]) -> Value {
                 .is_some_and(|row| grants.iter().any(|g| g == row.grant))
     };
     Value::Array(
-        tools()
+        all_tools()
             .as_array()
             .into_iter()
             .flatten()
@@ -800,7 +817,8 @@ mod tests {
     /// made of, each once, and no other op: a chat's server does not hold the whole table.
     #[test]
     fn the_tools_keep_only_their_ops_of_the_table() {
-        let tools = tools();
+        // The agents' tools and the outside clients' own (answer_permission).
+        let tools = all_tools();
         let mut kept: Vec<&str> = kept_ops()
             .iter()
             .map(|o| o["name"].as_str().unwrap())

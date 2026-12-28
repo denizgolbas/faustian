@@ -494,6 +494,257 @@ fn shift_escape_maximises_the_drawer_and_gives_it_its_height_back() {
     });
 }
 
+/// The text of the shown terminal `i` (0 the first, 1 the one beside it), as [`TEXT_JS`].
+fn side_text_js(i: usize) -> String {
+    format!(
+        "const t = window.faustianTerm.terms()[{i}]; if (!t) return null; const b = t.buffer.active; \
+         const out = []; for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true)); \
+         return out.join('\\n');"
+    )
+}
+
+/// Waits until a line of the shown terminal `i` matches `re`; its text.
+fn on_side(d: &Driven, i: usize, re: &str) -> Result<String, String> {
+    let until = format!(
+        "const s = (() => {{ {} }})(); if (s === null) return null; const re = new RegExp({}); \
+         return s.split('\\n').some((l) => re.test(l)) ? s : null;",
+        side_text_js(i),
+        json!(re)
+    );
+    let got = d
+        .call(
+            "island.wait_for",
+            json!({"island": "term", "until": until, "timeout_ms": WAIT_MS}),
+        )
+        .map_err(|e| {
+            let so_far = in_term(d, &side_text_js(i)).unwrap_or_default();
+            format!("waiting for a line {re:?} in terminal {i}: {e}; it shows {so_far}")
+        })?;
+    Ok(got["text"].as_str().unwrap_or_default().to_string())
+}
+
+/// Types `line` and Enter where the keyboard is in the page (not a chosen terminal's text area).
+fn type_here(d: &Driven, line: &str) -> Result<(), String> {
+    let here = TYPE_JS.replacen(
+        "document.querySelector('.xterm-helper-textarea')",
+        "document.activeElement",
+        1,
+    );
+    in_term(
+        d,
+        &format!("{here} text({}); enter(); return true;", json!(line)),
+    )?;
+    Ok(())
+}
+
+/// Waits until the page says `js` (an expression) is true.
+fn page_says(d: &Driven, js: &str) -> Result<(), String> {
+    d.call(
+        "island.wait_for",
+        json!({"island": "term", "until": format!("return ({js}) ? 'yes' : null;"), "timeout_ms": WAIT_MS}),
+    )
+    .map_err(|e| format!("waiting for {js}: {e}"))?;
+    Ok(())
+}
+
+/// The `tty` line a shown terminal printed.
+fn tty_of(text: &str) -> Option<String> {
+    text.lines()
+        .find(|l| l.starts_with("/dev/"))
+        .map(|l| l.trim().to_string())
+}
+
+/// ⌘\ in the terminal splits it (KLAVYE.md screen 16, VS Code's split; Ctrl+Shift+\ on Windows
+/// and Linux): a second terminal beside the first in the same tab, each with its own program on
+/// its own PTY (`tty` differs), each narrower than the one was, the keyboard in the new one, and
+/// one tab with both names. ⌥⌘← and ⌥⌘→ move the keyboard between them (KLAVYE.md's next and
+/// previous pane); ⌘\ on a split tab does nothing (two at most). The app closes and opens
+/// again: the tab comes back split, with what each printed. The × on the second's head asks
+/// first while a program runs in it, as a tab's × does, then closes it alone, and the first has
+/// the drawer's whole width again. Split again, the tab's × closes both.
+#[test]
+fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ttys = (String::new(), String::new());
+    let mut whole = 0;
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(d, "$")?;
+        plain_prompt(d)?;
+        whole = in_term(d, "return window.faustianTerm.term.cols;")?
+            .as_u64()
+            .ok_or("no columns")?;
+
+        // ⌘\: two, the keyboard in the second, its own program.
+        d.key("cmd-\\")?;
+        page_says(d, "window.faustianTerm.terms().length === 2")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        on_side(d, 1, "\\$")?;
+        type_here(d, "PS1='$ '; clear; tty")?;
+        let right = tty_of(&on_side(d, 1, "^/dev/")?).ok_or("no tty on the right")?;
+
+        // ⌥⌘←: the keyboard to the first.
+        d.key("alt-cmd-left")?;
+        page_says(d, "window.faustianTerm.active() === 0")?;
+        type_here(d, "tty")?;
+        let left = tty_of(&on_side(d, 0, "^/dev/")?).ok_or("no tty on the left")?;
+        assert_ne!(left, right, "each its own PTY");
+        assert!(
+            !in_term(d, &side_text_js(1))?
+                .as_str()
+                .unwrap_or_default()
+                .contains(&left),
+            "the left's typing stayed on the left"
+        );
+        // ⌥⌘→: back to the second.
+        d.key("alt-cmd-right")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        // ⌘\ on a split tab: nothing, no error (⌥⌘← after it is answered after it); the second
+        // keeps its terminal and its lines.
+        let ids = in_term(d, "return window.faustianTerm.ids();")?;
+        d.key("cmd-\\")?;
+        d.key("alt-cmd-left")?;
+        page_says(d, "window.faustianTerm.active() === 0")?;
+        assert_eq!(
+            in_term(
+                d,
+                "return [window.faustianTerm.terms().length, document.getElementById('err').hidden];"
+            )?,
+            json!([2, true]),
+            "two at most"
+        );
+        assert_eq!(in_term(d, "return window.faustianTerm.ids();")?, ids);
+        on_side(d, 1, &format!("^{}$", regex_escape(&right)))?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
+        d.key("alt-cmd-right")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+
+        let cols = in_term(d, "return window.faustianTerm.terms().map((t) => t.cols);")?;
+        let (a, b) = (cols[0].as_u64().unwrap_or(0), cols[1].as_u64().unwrap_or(0));
+        assert!(
+            a < whole && b < whole && a + b <= whole,
+            "side by side: {cols} of {whole}"
+        );
+        assert_eq!(
+            in_term(d, TABS_JS)?,
+            json!([["sh | sh", true]]),
+            "one tab for both"
+        );
+        d.call(
+            "island.snapshot",
+            json!({"island": "term", "path": dir.join("term-17-split.png"), "timeout_ms": WAIT_MS}),
+        )?;
+        ttys = (left, right);
+        Ok(())
+    });
+
+    // The app again: the tab comes back split, each with what it printed.
+    driven_on_machine(&[], &s, &drv, None, &env, "quit", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        page_says(d, "window.faustianTerm.terms().length === 2")?;
+        on_side(d, 0, &format!("^{}$", regex_escape(&ttys.0)))?;
+        on_side(d, 1, &format!("^{}$", regex_escape(&ttys.1)))?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh | sh", true]]));
+
+        // `cat` in the second: its × asks first, naming it; "Vazgeç" keeps it.
+        in_term(d, "window.faustianTerm.terms()[1].focus(); return true;")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        type_here(d, "cat")?;
+        type_here(d, "merhaba")?;
+        page_says(
+            d,
+            &format!(
+                "(() => {{ {} }})().split('\\n').filter((l) => l.trim() === 'merhaba').length >= 2",
+                side_text_js(1)
+            ),
+        )?;
+        let side_x =
+            "document.querySelectorAll('.side')[1].querySelector('.side-x').click(); return true;";
+        let asked = "return [document.getElementById('ask').hidden, \
+             document.getElementById('ask-text').textContent];";
+        in_term(d, side_x)?;
+        page_says(d, "!document.getElementById('ask').hidden")?;
+        assert_eq!(
+            in_term(d, asked)?,
+            json!([false, "sh terminalinde cat çalışıyor. Kapatılsın mı?"])
+        );
+        in_term(d, "document.getElementById('ask-no').click(); return true;")?;
+        assert_eq!(in_term(d, asked)?[0], json!(true));
+        assert_eq!(
+            in_term(d, "return window.faustianTerm.terms().length;")?,
+            json!(2)
+        );
+
+        // Again, "Kapat": it alone closes, and the first has the whole width.
+        in_term(d, side_x)?;
+        page_says(d, "!document.getElementById('ask').hidden")?;
+        in_term(
+            d,
+            "document.getElementById('ask-yes').click(); return true;",
+        )?;
+        page_says(d, "window.faustianTerm.terms().length === 1")?;
+        page_says(d, &format!("window.faustianTerm.term.cols === {whole}"))?;
+        tabs(d, 1, 0)?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+        on_side(d, 0, &format!("^{}$", regex_escape(&ttys.0)))?;
+
+        // Split again, then the tab's ×: both close (at their prompts, no question), and a new
+        // terminal is shown in their place, neither of the two: it printed no `tty` line (a PTY's
+        // number is given again once free, so not the number itself).
+        // The second side again starts empty (not with the closed one's lines), and what is
+        // typed into it at once, before the window says which terminal it is, is kept for it:
+        // its own program runs it, not the first's.
+        d.key("cmd-\\")?;
+        page_says(d, "window.faustianTerm.terms().length === 2")?;
+        page_says(d, "window.faustianTerm.active() === 1")?;
+        assert!(
+            !in_term(d, &side_text_js(1))?
+                .as_str()
+                .unwrap_or_default()
+                .contains("/dev/"),
+            "the closed one's lines are gone"
+        );
+        type_here(d, "PS1='$ '; clear; tty")?;
+        page_says(d, "!!window.faustianTerm.ids()[1]")?;
+        on_side(d, 1, "^/dev/")?;
+        assert!(
+            !in_term(d, TEXT_JS)?
+                .as_str()
+                .unwrap_or_default()
+                .contains("clear; tty"),
+            "not typed into the first"
+        );
+        in_term(
+            d,
+            "document.querySelectorAll('#tabs [data-close]')[0].click(); return true;",
+        )?;
+        page_says(
+            d,
+            &format!(
+                "window.faustianTerm.terms().length === 1 && (() => {{ const s = (() => {{ {TEXT_JS} }})(); \
+                 return s.includes('$') && !s.split('\\n').some((l) => l.startsWith('/dev/')); }})()"
+            ),
+        )?;
+        assert_eq!(
+            in_term(d, "return window.faustianTerm.terms().length;")?,
+            json!(1)
+        );
+        tabs(d, 1, 0)?;
+        assert_eq!(in_term(d, TABS_JS)?, json!([["sh", true]]));
+        Ok(())
+    });
+}
+
 /// Starts a chat with the hub's first account and waits until its page is ready and shown in
 /// the list. Not for a focus event, as [`Driven::start_chat`] does: the keyboard's owner is
 /// reported only when it changes, and with a chat already shown it may stay "chat" all the

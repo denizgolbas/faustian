@@ -186,28 +186,47 @@
     true,
   );
 
-  // The tabs: [{term, title, ended}] and the shown one's id. Before the window says them, one
-  // tab for the terminal being opened.
+  // The tabs: [{term, title, ended, failed, group}] and the shown one's id. Before the window says
+  // them, one tab for the terminal being opened. The terminals of one group share a tab (the
+  // split): it is drawn once, where its first one is, with both names; it is its first one's.
   const tablist = $("tabs");
   tablist.setAttribute("aria-label", W.terminals);
   let tabs = [{ term: null, title: W.terminal, ended: false }];
   let shown = null;
+  // The tabs to draw: one per group, its members' names joined, ended or failed if one is.
+  function drawn() {
+    const out = [];
+    for (const t of tabs) {
+      const lead = t.group && out.find((o) => o.group === t.group);
+      if (lead) {
+        lead.members.push(t);
+        lead.label = lead.members.map((m) => m.title || W.terminal).join(" | ");
+        lead.ended = lead.ended || t.ended;
+        lead.failed = lead.failed || t.failed;
+        continue;
+      }
+      out.push({ ...t, members: [t], label: t.title || W.terminal });
+    }
+    return out;
+  }
   function drawTabs() {
-    const any = tabs.some((t) => t.term === shown);
+    const all = drawn();
+    const on = (t) => t.members.some((m) => m.term === shown);
+    const any = all.some(on);
     tablist.replaceChildren(
-      ...tabs.map((t, i) => {
-        const name = t.title || W.terminal;
+      ...all.map((t, i) => {
+        const name = t.label;
         const b = document.createElement("button");
         b.type = "button";
         b.className = "dr-tab";
         b.setAttribute("role", "tab");
         if (t.term) b.dataset.term = t.term;
-        const selected = t.term === shown;
+        const selected = on(t);
         b.setAttribute("aria-selected", selected ? "true" : "false");
         b.tabIndex = selected || (!any && i === 0) ? 0 : -1;
         const label = document.createElement("span");
         label.className = "ell";
-        label.textContent = t.title || W.terminal;
+        label.textContent = name;
         b.append(label);
         if (t.ended) {
           const dot = document.createElement("span");
@@ -219,7 +238,7 @@
           b.append(dot, said);
         }
         b.addEventListener("click", () => {
-          if (t.term && t.term !== shown) B.send("term.pick", { term: t.term });
+          if (t.term && !on(t)) B.send("term.pick", { term: t.term });
         });
         if (!t.term) return b;
         b.addEventListener("keydown", (e) => {
@@ -250,10 +269,11 @@
         return one;
       }),
     );
+    for (const s of slots) if (s) nameSide(s);
   }
 
   // Renaming a tab: a field in its place, its name selected. While it is open the tabs the window
-  // says are kept for after it.
+  // says are kept for after it. A shared tab's name is its first terminal's.
   let renaming = null;
   function rename(t) {
     const b = tablist.querySelector(`[role="tab"][data-term="${CSS.escape(t.term)}"]`);
@@ -278,7 +298,10 @@
       const title = field.value.replace(/[\x00-\x1f\x7f-\x9f]/g, "").trim();
       if (save && title !== t.title) {
         B.send("term.rename", { term: t.term, title });
-        if (title) t.title = title;
+        if (title) {
+          const own = tabs.find((x) => x.term === t.term);
+          if (own) own.title = title;
+        }
       }
       drawTabs();
       const back = tablist.querySelector(`[role="tab"][data-term="${CSS.escape(t.term)}"]`);
@@ -294,16 +317,22 @@
     field.addEventListener("blur", () => finish(true));
   }
 
-  // Closing a tab: the window closes it, or asks first (term.ask) while a program runs in it; the
-  // question is a line over the terminal.
+  // Closing a tab (every terminal of it: both sides of a split) or one side of a split (its
+  // head's ×, the other then has the drawer): the window closes each, or asks first (term.ask)
+  // while a program runs in it; the question is a line over the terminal, one at a time.
   const ask = $("ask");
   let asking = null;
+  const waiting = [];
   function closeTab(t) {
-    B.send("term.close", { term: t.term });
+    for (const m of [...t.members].reverse()) B.send("term.close", { term: m.term });
   }
-  B.on("term.ask", (env) => {
+  function asked(env) {
     const t = tabs.find((x) => x.term === env.b.term);
     if (!t) return;
+    if (asking) {
+      if (asking.term !== t.term && !waiting.some((w) => w.b.term === t.term)) waiting.push(env);
+      return;
+    }
     asking = t;
     // The tab asked about keeps its × in sight (more than one may have the same name).
     for (const x of tablist.querySelectorAll(".dr-x")) x.classList.toggle("asked", x.dataset.close === t.term);
@@ -312,14 +341,17 @@
     $("ask-text").textContent = program ? W.askProgram(name, program) : W.ask(name);
     ask.hidden = false;
     $("ask-no").focus();
-  });
+  }
+  B.on("term.ask", asked);
   function answer(yes) {
     const t = asking;
     asking = null;
     ask.hidden = true;
     for (const x of tablist.querySelectorAll(".dr-x.asked")) x.classList.remove("asked");
     if (yes && t) B.send("term.close", { term: t.term, sure: true });
-    else term.focus();
+    const next = waiting.shift();
+    if (next) asked(next);
+    else if (!yes) cur().term.focus();
   }
   $("ask-yes").textContent = W.yes;
   $("ask-no").textContent = W.no;
@@ -340,7 +372,6 @@
     e.preventDefault();
     all[(to + all.length) % all.length].focus();
   });
-  drawTabs();
 
   // A web address with a host: http or https, nothing before the scheme, no space or control
   // character (the window checks it again).
@@ -355,7 +386,7 @@
     if (menu.hidden) return;
     menu.hidden = true;
     menu.replaceChildren();
-    term.focus();
+    cur().term.focus();
   }
   // As in v2's terminal (VS Code's), a link follows only with ⌘ held (Ctrl on Windows and
   // Linux); a plain click stays the program's or the selection's, and opens nothing.
@@ -368,8 +399,8 @@
     ]);
   }
   // Pointing at a link says how it follows (the terminal's tooltip, as VS Code's hover does).
-  function linkTip(on) {
-    if (term.element) term.element.title = on ? W.linkHint(mac ? "⌘" : "Ctrl") : "";
+  function linkTip(t, on) {
+    if (t.element) t.element.title = on ? W.linkHint(mac ? "⌘" : "Ctrl") : "";
   }
   // A menu at the pointer: its title (cut at 60 characters, whole on hover) and [label, pick]s.
   function showMenu(e, heading, picks) {
@@ -444,7 +475,7 @@
     setTimeout(() => {
       if (st.textContent === W.linkCopied) st.textContent = was;
     }, 1500);
-    term.focus();
+    cur().term.focus();
   }
 
   const THEME = {
@@ -456,32 +487,6 @@
   // While the search box has the keyboard the terminal does not, so the match (the selection)
   // is drawn in the inactive colour: an ember one then, plain again once the search closes.
   const FINDING = { ...THEME, selectionInactiveBackground: "#7a3a24" };
-
-  const term = new window.Terminal({
-    allowProposedApi: false,
-    cursorBlink: true,
-    // v2's terminal (VS Code's "line" cursor and 1.25 line height).
-    cursorStyle: "bar",
-    fontFamily: 'ui-monospace, "SF Mono", Menlo, "Cascadia Mono", "DejaVu Sans Mono", monospace',
-    fontSize: 12,
-    lineHeight: 1.25,
-    scrollback: 5000,
-    // Option types the layout's third-level characters (@, €, …): no Meta from it.
-    macOptionIsMeta: false,
-    // An OSC 8 link asks as any web address does (below), instead of xterm.js's own question
-    // and window.open; one to anything but a web address does nothing.
-    linkHandler: {
-      activate: (e, url) => {
-        if (webUrl(url)) askLink(e, url);
-      },
-      hover: (_e, url) => linkTip(webUrl(url)),
-      leave: () => linkTip(false),
-      allowNonHttpProtocols: false,
-    },
-    theme: THEME,
-  });
-  const fit = new window.FitAddon.FitAddon();
-  term.loadAddon(fit);
 
   // The queries xterm.js answers itself, by the xterm.js 6.0.0 source (InputHandler.ts and
   // CoreBrowserTerminal.ts): device attributes (CSI c, CSI > c, CSI = c), device status and the
@@ -499,16 +504,8 @@
     { prefix: "?", intermediates: "$", final: "p" },
     { prefix: ">", final: "q" },
   ];
-  for (const id of CSI_QUERIES) term.parser.registerCsiHandler(id, quiet);
   // CSI t: the reports only (11, 13-21); the title stack (22, 23) stays xterm.js's.
   const WINDOW_REPORTS = [11, 13, 14, 15, 16, 18, 19, 20, 21];
-  term.parser.registerCsiHandler({ final: "t" }, (params) => WINDOW_REPORTS.includes(params[0]));
-  term.parser.registerDcsHandler({ intermediates: "$", final: "q" }, quiet);
-  for (const n of [4, 10, 11, 12]) {
-    term.parser.registerOscHandler(n, (data) => data.split(";").includes("?"));
-  }
-
-  term.open($("term"));
 
   // Copy and paste as in v2's terminal (VS Code's). On macOS ⌘C and ⌘V come through the app's
   // Edit menu as the page's copy and paste events, which xterm.js answers with the selection and
@@ -519,15 +516,6 @@
     if (onMac || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return null;
     return { KeyC: "copy", KeyV: "paste" }[e.code] || null;
   }
-  term.attachCustomKeyEventHandler((e) => {
-    const what = clipKey(e, mac);
-    if (!what) return true;
-    if (what === "copy" && e.type === "keydown") {
-      e.preventDefault();
-      if (term.hasSelection()) document.execCommand("copy");
-    }
-    return false;
-  });
 
   // A web address in the lines the program printed, found as the user points at it. A line the
   // terminal wrapped is read with the rows it goes on to, so an address over two rows is one
@@ -544,8 +532,8 @@
     }
   }
   // Each character of a line and the rows it wraps onto, with its cell: [col, row, width].
-  function logicalLine(row) {
-    const b = term.buffer.active;
+  function logicalLine(t, row) {
+    const b = t.buffer.active;
     let top = row;
     while (top > 0 && b.getLine(top) && b.getLine(top).isWrapped) top--;
     let text = "";
@@ -565,69 +553,6 @@
     }
     return { text, at };
   }
-  term.registerLinkProvider({
-    provideLinks(y, done) {
-      const row = y - 1;
-      const { text, at } = logicalLine(row);
-      const links = [];
-      for (const m of text.matchAll(ADDRESS)) {
-        const url = trimAddress(m[0]);
-        if (!webUrl(url)) continue;
-        const [sx, sy] = at[m.index];
-        const [ex, ey, ew] = at[m.index + url.length - 1];
-        if (ey < row || sy > row) continue;
-        links.push({
-          range: { start: { x: sx + 1, y: sy + 1 }, end: { x: ex + ew, y: ey + 1 } },
-          text: url,
-          activate: (e) => askLink(e, url),
-          hover: () => linkTip(true),
-          leave: () => linkTip(false),
-        });
-      }
-      done(links.length ? links : undefined);
-    },
-  });
-
-  let ended = false;
-  let sized = { cols: 0, rows: 0 };
-
-  const tell = () => {
-    if (term.cols === sized.cols && term.rows === sized.rows) return;
-    sized = { cols: term.cols, rows: term.rows };
-    B.send("term.resize", sized);
-  };
-  const refit = () => {
-    try {
-      fit.fit();
-    } catch (_) {
-      // A hidden page has no size to fit; the next resize fits it.
-    }
-    tell();
-  };
-  new ResizeObserver(refit).observe($("term"));
-  // The window says when it resized a page (a hidden one may not observe it).
-  window.addEventListener("resize", refit);
-
-  function input(data) {
-    for (let i = 0; i < data.length; ) {
-      let end = Math.min(i + PIECE, data.length);
-      // Not between the two halves of a character outside the BMP.
-      const last = data.charCodeAt(end - 1);
-      if (end < data.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
-      B.send("term.input", { data: data.slice(i, end) });
-      i = end;
-    }
-  }
-  term.onData((data) => {
-    if (ended) {
-      if (data === "\r") {
-        ended = false;
-        B.send("term.restart", {});
-      }
-      return;
-    }
-    input(data);
-  });
 
   const bytes = (b64) => {
     const s = atob(b64);
@@ -636,31 +561,284 @@
     return out;
   };
 
+  // ---- The terminals: one, or two side by side ----
+  // Each side has its emulator, the terminal it shows (`id`, from term.layout; null until the
+  // window says), its size as last told, whether its program ended (Enter then asks for a new
+  // one), where the page's own line after that begins, its state line and how it ended (for the
+  // band). `active` is the side with the keyboard: the band, the state line, the search, Give to
+  // an agent and Run again are its.
+  const sides = $("sides");
+  const slots = [];
+  let active = 0;
+  const cur = () => slots[active] || slots[0];
+  const split = () => !!(slots[1] && !slots[1].el.hidden);
+  function makeSlot(i) {
+    const el = document.createElement("div");
+    el.className = "side";
+    const head = document.createElement("div");
+    head.className = "term-h";
+    head.hidden = true;
+    const name = document.createElement("b");
+    name.className = "ell grow";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "ib side-x";
+    x.textContent = "✕";
+    head.append(name, x);
+    const xt = document.createElement("div");
+    xt.className = "xt";
+    el.append(head, xt);
+    sides.append(el);
+    const s = { i, el, head, name, x, xt, id: null, sized: { cols: 0, rows: 0 }, ended: false, noteAt: -1 };
+    s.state = "";
+    s.exit = null;
+    s.held = "";
+    s.writes = 0;
+    x.addEventListener("click", () => {
+      if (s.id) B.send("term.close", { term: s.id });
+    });
+    const t = new window.Terminal({
+      allowProposedApi: false,
+      cursorBlink: true,
+      // v2's terminal (VS Code's "line" cursor and 1.25 line height).
+      cursorStyle: "bar",
+      fontFamily: 'ui-monospace, "SF Mono", Menlo, "Cascadia Mono", "DejaVu Sans Mono", monospace',
+      fontSize: 12,
+      lineHeight: 1.25,
+      scrollback: 5000,
+      // Option types the layout's third-level characters (@, €, …): no Meta from it.
+      macOptionIsMeta: false,
+      // An OSC 8 link asks as any web address does (below), instead of xterm.js's own question
+      // and window.open; one to anything but a web address does nothing.
+      linkHandler: {
+        activate: (e, url) => {
+          if (webUrl(url)) askLink(e, url);
+        },
+        hover: (_e, url) => linkTip(t, webUrl(url)),
+        leave: () => linkTip(t, false),
+        allowNonHttpProtocols: false,
+      },
+      theme: THEME,
+    });
+    s.term = t;
+    s.fit = new window.FitAddon.FitAddon();
+    t.loadAddon(s.fit);
+    for (const id of CSI_QUERIES) t.parser.registerCsiHandler(id, quiet);
+    t.parser.registerCsiHandler({ final: "t" }, (params) => WINDOW_REPORTS.includes(params[0]));
+    t.parser.registerDcsHandler({ intermediates: "$", final: "q" }, quiet);
+    for (const n of [4, 10, 11, 12]) {
+      t.parser.registerOscHandler(n, (data) => data.split(";").includes("?"));
+    }
+    t.open(xt);
+    t.attachCustomKeyEventHandler((e) => {
+      const what = clipKey(e, mac);
+      if (!what) return true;
+      if (what === "copy" && e.type === "keydown") {
+        e.preventDefault();
+        if (t.hasSelection()) document.execCommand("copy");
+      }
+      return false;
+    });
+    t.registerLinkProvider({
+      provideLinks(y, done) {
+        const row = y - 1;
+        const { text, at } = logicalLine(t, row);
+        const links = [];
+        for (const m of text.matchAll(ADDRESS)) {
+          const url = trimAddress(m[0]);
+          if (!webUrl(url)) continue;
+          const [sx, sy] = at[m.index];
+          const [ex, ey, ew] = at[m.index + url.length - 1];
+          if (ey < row || sy > row) continue;
+          links.push({
+            range: { start: { x: sx + 1, y: sy + 1 }, end: { x: ex + ew, y: ey + 1 } },
+            text: url,
+            activate: (e) => askLink(e, url),
+            hover: () => linkTip(t, true),
+            leave: () => linkTip(t, false),
+          });
+        }
+        done(links.length ? links : undefined);
+      },
+    });
+    t.onData((data) => {
+      if (s.ended) {
+        if (data === "\r") {
+          s.ended = false;
+          B.send("term.restart", s.id ? { term: s.id } : {});
+        }
+        return;
+      }
+      input(s, data);
+    });
+    t.onWriteParsed(() => {
+      s.writes += 1;
+    });
+    // The side the keyboard went to is the active one.
+    t.textarea.addEventListener("focus", () => activate(i));
+    new ResizeObserver(() => refitSlot(s)).observe(xt);
+    slots[i] = s;
+    return s;
+  }
+  // A side's head: the name of the terminal it shows, and its × (closes that one only).
+  function nameSide(s) {
+    const t = tabs.find((x) => x.term === s.id);
+    const title = s.id ? (t && t.title) || W.terminal : W.opening;
+    s.name.textContent = title;
+    s.x.setAttribute("aria-label", W.closeTab(title));
+    s.x.title = W.closeTab(title);
+    s.x.hidden = !s.id;
+  }
+  function activate(i) {
+    if (!slots[i] || active === i) return;
+    active = i;
+    for (const s of slots) if (s) s.el.classList.toggle("on", split() && s.i === active);
+    drawBand();
+    $("state").textContent = cur().state;
+    if (!finder.hidden) runSearch();
+  }
+  // The side a message from the window is for: the one showing its terminal, the first one when
+  // it names none; none when it names one no side shows (an old one's).
+  function slotFor(b) {
+    if (!b || typeof b.term !== "string") return slots[0];
+    return slots.find((s) => s && s.id === b.term) || null;
+  }
+
+  const tell = (s) => {
+    const t = s.term;
+    if (t.cols === s.sized.cols && t.rows === s.sized.rows) return;
+    // The second side's terminal is opened at its size (term.beside); until then nothing to tell.
+    if (s.i > 0 && !s.id) return;
+    s.sized = { cols: t.cols, rows: t.rows };
+    B.send("term.resize", s.id ? { ...s.sized, term: s.id } : s.sized);
+  };
+  function refitSlot(s) {
+    if (s.el.hidden) return;
+    try {
+      s.fit.fit();
+    } catch (_) {
+      // A hidden page has no size to fit; the next resize fits it.
+    }
+    tell(s);
+  }
+  const refit = () => {
+    for (const s of slots) if (s) refitSlot(s);
+  };
+  // The window says when it resized a page (a hidden one may not observe it).
+  window.addEventListener("resize", refit);
+
+  // What is typed into the new side before the window says which terminal it is (term.layout):
+  // kept for it, not sent untagged to the first one.
+  const HELD = 65536;
+  function input(s, data) {
+    if (s.i !== 0 && !s.id) {
+      s.held = (s.held + data).slice(0, HELD);
+      return;
+    }
+    for (let i = 0; i < data.length; ) {
+      let end = Math.min(i + PIECE, data.length);
+      // Not between the two halves of a character outside the BMP.
+      const last = data.charCodeAt(end - 1);
+      if (end < data.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+      const piece = data.slice(i, end);
+      B.send("term.input", s.id ? { data: piece, term: s.id } : { data: piece });
+      i = end;
+    }
+  }
+
+  const first = makeSlot(0);
+  const term = first.term;
+
+  // Which terminals the drawer shows: the first side shows the first; a second, when there is
+  // one, the other side, which is drawn (with both heads) or hidden again.
+  B.on("term.layout", (env) => {
+    const terms = Array.isArray(env.b.terms) ? env.b.terms.filter((t) => typeof t === "string") : [];
+    if (!terms.length) return;
+    first.id = terms[0];
+    if (terms[1]) {
+      const s = slots[1] || makeSlot(1);
+      s.id = terms[1];
+      s.el.hidden = false;
+      const held = s.held;
+      s.held = "";
+      if (held) input(s, held);
+    } else if (slots[1]) {
+      slots[1].el.hidden = true;
+      slots[1].id = null;
+      slots[1].held = "";
+      slots[1].sized = { cols: 0, rows: 0 };
+      if (active === 1) {
+        active = 0;
+        if (document.activeElement === slots[1].term.textarea) term.focus();
+      }
+    }
+    for (const s of slots) {
+      if (!s) continue;
+      s.head.hidden = !split();
+      s.el.classList.toggle("on", split() && s.i === active);
+      nameSide(s);
+    }
+    refit();
+    drawBand();
+  });
+  // ⌘\ (the window's, while the terminal has the keyboard): room for a second terminal, at once,
+  // and the window is asked for it at that size. Nothing while two are shown.
+  B.on("term.split", () => {
+    if (split()) return;
+    const s = slots[1] || makeSlot(1);
+    s.id = null;
+    s.held = "";
+    // A side used before starts empty, not with the closed one's lines.
+    s.term.reset();
+    s.el.hidden = false;
+    for (const x of slots) {
+      x.head.hidden = false;
+      nameSide(x);
+    }
+    refit();
+    try {
+      s.fit.fit();
+    } catch (_) {
+      // Fitted once it has a size.
+    }
+    B.send("term.beside", { cols: s.term.cols, rows: s.term.rows });
+    s.term.focus();
+  });
+  // ⌥⌘→ / ⌥⌘← (the window's): the keyboard to the other side.
+  B.on("term.other", () => {
+    if (!split()) return;
+    slots[active === 0 ? 1 : 0].term.focus();
+  });
+
   B.on("term.output", (env) => {
-    term.write(bytes(env.b.data));
+    const s = slotFor(env.b);
+    if (s) s.term.write(bytes(env.b.data));
   });
   B.on("term.reset", (env) => {
-    term.reset();
-    noteAt = -1;
+    const s = slotFor(env.b);
+    if (!s) return;
+    s.term.reset();
+    s.noteAt = -1;
     // The redraw is for an emulator of the hub's size; after it the page fits its own and
     // tells the hub, whose program draws again.
-    term.resize(env.b.cols, env.b.rows);
-    sized = { cols: env.b.cols, rows: env.b.rows };
-    term.write(bytes(env.b.data), refit);
+    s.term.resize(env.b.cols, env.b.rows);
+    s.sized = { cols: env.b.cols, rows: env.b.rows };
+    s.term.write(bytes(env.b.data), () => refitSlot(s));
   });
   // A program that ended with an error: a band over the terminal says how, with Run again (the
-  // same program, folder and tab; the hub's term.rerun).
+  // same program, folder and tab; the hub's term.rerun). In a split, the band is the active
+  // side's.
   const err = $("err");
   $("rerun").textContent = W.rerun;
   $("rerun").addEventListener("click", () => {
     err.hidden = true;
-    B.send("term.rerun", {});
+    const s = cur();
+    s.exit = null;
+    B.send("term.rerun", s.id ? { term: s.id } : {});
   });
   // Give the error to an agent: the selected lines, or the last 100 (as v2's "Send To Chat"), in
   // a fenced block under a heading. The window puts it in the message box of the chat in front;
   // nothing is sent by itself: the user reads it and sends it.
-  // Where the page's own line after an ended program begins: not the program's, not given.
-  let noteAt = -1;
   $("toagent").textContent = W.toAgent;
   // The keys on the buttons: ⌘L is the app's "give to an agent" (agent.give), which the window
   // sends here as term.give; in the terminal on Windows/Linux it is Ctrl+Shift+L (Ctrl+L
@@ -676,13 +854,15 @@
     if (!$("err").hidden) $("toagent").click();
   });
   $("toagent").addEventListener("click", () => {
-    const name = (tabs.find((t) => t.term === shown) || {}).title || W.terminal;
-    let text = term.hasSelection() ? term.getSelection() : "";
+    const s = cur();
+    const t = s.term;
+    const name = (tabs.find((x) => x.term === (s.id || shown)) || {}).title || W.terminal;
+    let text = t.hasSelection() ? t.getSelection() : "";
     let heading = W.fromTerm(name);
     if (!text.trim()) {
-      const b = term.buffer.active;
+      const b = t.buffer.active;
       const lines = [];
-      const end = noteAt >= 0 ? Math.min(noteAt, b.length) : b.length;
+      const end = s.noteAt >= 0 ? Math.min(s.noteAt, b.length) : b.length;
       for (let i = 0; i < end; i++) lines.push(b.getLine(i).translateToString(true));
       while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
       text = lines.slice(-100).join("\n");
@@ -696,11 +876,13 @@
     const block = `${heading}\n${fence}\n${text}\n${fence}\n`;
     B.send("term.toChat", { text: block });
   });
-  // A signal's name, as the hub says it; with none (or nothing but marks) the band says "a signal".
-  function band(b) {
-    const stopped = typeof b.signal === "string";
+  // The band for the active side: how its program ended (a signal's name, as the hub says it;
+  // with none, or nothing but marks, "a signal"), or none.
+  function drawBand() {
+    const b = cur().exit;
+    const stopped = !!b && typeof b.signal === "string";
     const signal = stopped ? b.signal.replace(/[^\w-]/g, "") : "";
-    const code = typeof b.code === "number" ? b.code : 0;
+    const code = b && typeof b.code === "number" ? b.code : 0;
     err.hidden = !(stopped || code !== 0);
     if (!err.hidden) {
       $("err-text").textContent = signal ? W.stoppedBy(signal) : stopped ? W.stoppedAny : W.exitedWith(code);
@@ -708,20 +890,22 @@
   }
   B.on("term.state", (env) => {
     const b = env.b;
-    if (b.state === "exited") band(b);
-    else err.hidden = true;
+    const s = slotFor(b);
+    if (!s) return;
+    const t = s.term;
+    s.exit = b.state === "exited" ? b : null;
+    if (s === cur()) drawBand();
     // Until the window says the tabs, the one tab is named for the terminal being opened.
-    if (b.title && tabs.every((t) => t.term === null)) {
+    if (b.title && tabs.every((x) => x.term === null)) {
       tabs = [{ term: null, title: b.title, ended: false }];
       drawTabs();
     }
-    const st = $("state");
-    if (b.state === "opening") st.textContent = W.opening;
+    if (b.state === "opening") s.state = W.opening;
     else if (b.state === "failed") {
       // Nothing to type into: Enter asks for the user's terminal, as after a program ended.
-      st.textContent = W.failed;
-      if (!ended) {
-        ended = true;
+      s.state = W.failed;
+      if (!s.ended) {
+        s.ended = true;
         // No Claude Code to sign in with: what installs it, on a line of its own (the hub's
         // text, with no control character, so it cannot move the cursor or colour anything).
         const command = typeof b.command === "string" ? b.command.replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "";
@@ -730,30 +914,31 @@
         const tool = name(b.tool);
         const via = name(b.via);
         if (b.why === "sign_in_no_claude" && command) {
-          term.write(`\r\n\x1b[2m${W.noClaude}\x1b[0m\r\n\r\n  ${command}\r\n`);
+          t.write(`\r\n\x1b[2m${W.noClaude}\x1b[0m\r\n\r\n  ${command}\r\n`);
         } else if (b.why === "sign_in_no_program" && tool) {
           const said = via ? W.noProgramVia(tool, via) : W.noProgram(tool);
-          term.write(`\r\n${said}\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
+          t.write(`\r\n${said}\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
         } else {
-          term.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
+          t.write(`\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);
         }
       }
     } else if (b.state === "exited") {
-      st.textContent = typeof b.code === "number" ? W.exitedCode(b.code) : W.exited;
-      if (!ended) {
-        ended = true;
+      s.state = typeof b.code === "number" ? W.exitedCode(b.code) : W.exited;
+      if (!s.ended) {
+        s.ended = true;
         // Once what came before it is parsed: where the note begins.
-        term.write("", () => {
-          const b = term.buffer.active;
-          noteAt = b.baseY + b.cursorY + 1;
+        t.write("", () => {
+          const buf = t.buffer.active;
+          s.noteAt = buf.baseY + buf.cursorY + 1;
         });
-        term.write(`\r\n\x1b[2m${W.again}\x1b[0m\r\n`);
+        t.write(`\r\n\x1b[2m${W.again}\x1b[0m\r\n`);
       }
     } else {
-      st.textContent = "";
-      ended = false;
-      noteAt = -1;
+      s.state = "";
+      s.ended = false;
+      s.noteAt = -1;
     }
+    if (s === cur()) $("state").textContent = s.state;
   });
 
   B.on("term.tabs", (env) => {
@@ -766,6 +951,7 @@
         title: typeof t.title === "string" ? t.title : "",
         ended: t.ended === true,
         failed: t.failed === true,
+        group: typeof t.group === "string" ? t.group : null,
       }));
     if (!tabs.length) tabs = [{ term: null, title: W.terminal, ended: false }];
     // A tab being renamed is drawn anew when its field closes.
@@ -774,6 +960,7 @@
       drawTabs();
     }
   });
+  drawTabs();
 
   // ---- Searching the terminal, its scrollback too ----
   // A query as v2's log view reads it: /a regular expression/ with its flags, else plain text
@@ -806,7 +993,7 @@
     const rx = pattern(q);
     const hits = [];
     if (!rx) return hits;
-    const b = term.buffer.active;
+    const b = cur().term.buffer.active;
     for (let row = 0; row < b.length; ) {
       const rows = rowsOf(b, row);
       const text = rows.map((l, i) => l.translateToString(i === rows.length - 1)).join("");
@@ -837,7 +1024,7 @@
         index -= n;
       }
     }
-    return [row + rows.length - 1, Math.max(0, term.cols - 1), 1];
+    return [row + rows.length - 1, Math.max(0, cur().term.cols - 1), 1];
   }
   const finder = $("find");
   const findQ = $("find-q");
@@ -856,13 +1043,10 @@
   let hits = [];
   let hitAt = -1;
   let query = "";
-  // Bumped with each write xterm.js parsed: a search older than it is made again.
-  let writes = 0;
+  // The active side's writes when it was searched: a search older than its last is made again.
   let searchedAt = -1;
-  term.onWriteParsed(() => {
-    writes += 1;
-  });
   function show() {
+    const term = cur().term;
     if (!hits.length) {
       findN.textContent = query ? W.noMatch : "";
       term.clearSelection();
@@ -881,17 +1065,17 @@
   function runSearch() {
     query = findQ.value;
     hits = search(query);
-    searchedAt = writes;
+    searchedAt = cur().writes;
     hitAt = hits.length - 1;
     show();
   }
   // To the match above (`up`) or below, round; a search the output went past is made again,
   // from where it was.
   function step(up) {
-    if (searchedAt !== writes && query) {
+    if (searchedAt !== cur().writes && query) {
       const was = hits[hitAt];
       hits = search(query);
-      searchedAt = writes;
+      searchedAt = cur().writes;
       hitAt = was ? hits.findLastIndex((h) => h.row < was.row || (h.row === was.row && h.at <= was.at)) : -1;
       if (hitAt < 0) hitAt = hits.length - 1;
     }
@@ -900,7 +1084,7 @@
     show();
   }
   function openFind() {
-    term.options.theme = FINDING;
+    cur().term.options.theme = FINDING;
     finder.hidden = false;
     findQ.focus();
     findQ.select();
@@ -908,8 +1092,8 @@
   function closeFind() {
     if (finder.hidden) return;
     finder.hidden = true;
-    term.options.theme = THEME;
-    term.focus();
+    for (const s of slots) if (s) s.term.options.theme = THEME;
+    cur().term.focus();
   }
   let typing = null;
   findQ.addEventListener("input", () => {
@@ -957,8 +1141,18 @@
   );
 
   // The page's own handle for tests (automation builds drive it through island.eval).
+  // `term` is the first side's emulator; `terms()` the shown ones, left to right, `ids()` their
+  // terminals (null while the window has not said); `active()` the side with the keyboard.
   Object.defineProperty(window, "faustianTerm", {
-    value: Object.freeze({ term, refit, search: (q) => search(q).length, clipKey }),
+    value: Object.freeze({
+      term,
+      refit,
+      search: (q) => search(q).length,
+      clipKey,
+      terms: () => slots.filter((s) => s && !s.el.hidden).map((s) => s.term),
+      active: () => active,
+      ids: () => slots.filter((s) => s && !s.el.hidden).map((s) => s.id),
+    }),
   });
 
   B.hello({ kind: "term", page: "faustian-app-term-0.1.0", caps: [] }).then(

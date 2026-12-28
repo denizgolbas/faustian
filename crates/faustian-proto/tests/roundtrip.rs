@@ -182,6 +182,42 @@ fn hub_metrics_is_a_local_read_op_with_typed_data() {
     same::<HubMetricsData>(&sample, "hub.metrics");
 }
 
+/// `limits.list` (0zx3k0): a read op of the app and the CLI, not agents' (theirs is MCP
+/// `get_limits`); a row of one part, one of two named
+/// parts, a choice, a list, and one with no limit (no default, no value) read into the type and
+/// pass the check; an unknown field in a part is refused.
+#[test]
+fn limits_list_says_each_limit_with_its_parts() {
+    let m = op("limits.list").unwrap();
+    assert_eq!((m.grant, m.since, m.agents), ("read", "v3", false));
+    let sample = serde_json::json!({"limits": [
+        {"key": "agents.autoRelay", "class": "protective", "set": false,
+            "parts": [{"unit": "messages", "default": 8, "min": 1, "max": 50, "value": 8}]},
+        {"key": "phone.outbox", "class": "neutral", "set": false, "parts": [
+            {"name": "size", "unit": "KB", "default": 512, "min": 64, "max": 16384, "value": 512},
+            {"name": "age", "unit": "days", "default": 7, "min": 1, "max": 30, "value": 7}]},
+        {"key": "crash.send", "class": "security", "set": true, "parts": [{"unit": "choice",
+            "default": 0, "min": 0, "max": 2, "choices": ["ask", "always", "never"], "value": 2}]},
+        {"key": "accounts.quotaWarn", "class": "protective", "set": false,
+            "parts": [{"unit": "percent", "min": 50, "max": 99}],
+            "list": {"most": 4, "default": [80, 95], "value": [80, 95]}},
+        {"key": "accounts.parallelPerAccount", "class": "protective", "set": false,
+            "parts": [{"unit": "agents", "min": 1, "max": 32}]}
+    ]});
+    same::<LimitsListData>(&sample, "limits.list");
+    assert_eq!(check_data("limits.list", Some(&sample)), "");
+    let mut odd = sample.clone();
+    odd["limits"][0]["parts"][0]["extra"] = serde_json::json!(1);
+    assert_ne!(check_data("limits.list", Some(&odd)), "");
+    assert_eq!(
+        check_args(
+            "limits.list",
+            Some(&serde_json::json!({"key": "ui.fontSize"}))
+        ),
+        ""
+    );
+}
+
 /// `project.snapshot` (dvvkc0): what v2's own projects service sends its windows reads into the
 /// type and passes the check (the answer kept in faustiand's golden file, made by v2), a
 /// snapshot after writes with the seq that counts them; and the event that says when to read it

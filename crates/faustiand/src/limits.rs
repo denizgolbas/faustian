@@ -17,12 +17,18 @@
 //! ([`crate::limit::usage_windows`]), so the row is kept, set and checked like the others, and
 //! nothing uses it yet.
 //!
-//! The registry itself is item 0zx3k0 (not written yet). The hub reads it only through
+//! Every row of plan/18 is in [`registry::ROWS`] (its default, range, unit and class), and
+//! `limits.list` says them all with their values ([`list`]); the rows above are the ones the hub
+//! applies today. Setting them from everywhere, their history and the owner's approval are
+//! item 0zx3k0's next steps. The hub reads them only through
 //! [`LimitSource`], as the island manager does (`fa-islands`' `limits`), so the registry plugs in
 //! without a change to what reads it; [`MemLimits`] is the stand-in the hub keeps until then
 //! (empty: every default), set by the tests through `test.limit`. Plan/18 §1: a value out of its
 //! range is refused with the range, never clipped; a change applies at once, without a restart.
 
+pub mod registry;
+
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -287,9 +293,150 @@ impl LimitSource for MemLimits {
     }
 }
 
+/// The registry's rows as `limits.list` says them, each with its value in `src`: all of them,
+/// or `key`'s alone (`None` when there is no such row). A row's `set` is whether a value other
+/// than the default was set; a part's `value` is what applies now (its default when not set);
+/// what a part does not have (a default, an upper bound, a value) is left out.
+pub fn list(src: &dyn LimitSource, key: Option<&str>) -> Option<Vec<Value>> {
+    let rows: Vec<&registry::Row> = match key {
+        Some(k) => vec![registry::row_of(k)?],
+        None => registry::ROWS.iter().collect(),
+    };
+    Some(rows.into_iter().map(|r| row_json(src, r)).collect())
+}
+
+fn row_json(src: &dyn LimitSource, r: &registry::Row) -> Value {
+    let one = r.parts.len() == 1 && r.list_most == 0;
+    let value = if one { src.get(r.key) } else { None };
+    let list = (r.list_most > 0).then(|| src.get_list(r.key));
+    let parts: Vec<Value> = r
+        .parts
+        .iter()
+        .map(|p| {
+            // What is not there (no default, no upper bound, no value) is left out.
+            let mut part = json!({"unit": p.unit, "min": p.min});
+            if let Some(d) = p.default {
+                part["default"] = json!(d);
+            }
+            if let Some(m) = p.max {
+                part["max"] = json!(m);
+            }
+            if !p.name.is_empty() {
+                part["name"] = json!(p.name);
+            }
+            if !p.choices.is_empty() {
+                part["choices"] = json!(p.choices);
+            }
+            if r.list_most == 0
+                && let Some(v) = value.or(p.default)
+            {
+                part["value"] = json!(v);
+            }
+            part
+        })
+        .collect();
+    let mut out = json!({
+        "key": r.key,
+        "class": r.class.word(),
+        "parts": parts,
+        "set": value.is_some() || list.as_ref().is_some_and(Option::is_some),
+    });
+    if let Some(list) = list {
+        out["list"] = json!({
+            "most": r.list_most,
+            "default": r.list_default,
+            "value": list.unwrap_or_else(|| r.list_default.to_vec()),
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_row_the_hub_applies_is_the_registrys_row() {
+        for s in ALL {
+            let r = registry::row_of(s.key).unwrap_or_else(|| panic!("{} in the registry", s.key));
+            let p = r.parts[0];
+            assert_eq!(r.parts.len(), 1, "{}", s.key);
+            assert_eq!(
+                (p.default, p.min, p.max, p.unit),
+                (s.default, s.min, Some(s.max), s.unit),
+                "{}",
+                s.key
+            );
+        }
+        let r = registry::row_of(QUOTA_WARN.key).unwrap();
+        let p = r.parts[0];
+        assert_eq!(
+            (p.min, p.max, p.unit, r.list_most, r.list_default),
+            (
+                QUOTA_WARN.min,
+                Some(QUOTA_WARN.max),
+                QUOTA_WARN.unit,
+                QUOTA_WARN_MOST,
+                &QUOTA_WARN_DEFAULT[..]
+            )
+        );
+    }
+
+    #[test]
+    fn every_row_is_listed_with_its_range_class_and_value_or_its_default() {
+        let mut l = MemLimits::default();
+        let all = list(&l, None).unwrap();
+        assert_eq!(all.len(), registry::ROWS.len());
+        let keys: std::collections::HashSet<&str> =
+            all.iter().map(|r| r["key"].as_str().unwrap()).collect();
+        assert_eq!(keys.len(), all.len(), "one row per key");
+        let sleep = &list(&l, Some(SLEEP_AFTER.key)).unwrap()[0];
+        assert_eq!(
+            sleep,
+            &json!({"key": "chats.sleepAfterMinutes", "class": "neutral", "set": false,
+                "parts": [{"unit": "min", "default": 15, "min": 0, "max": 1440, "value": 15}]})
+        );
+        l.set(SLEEP_AFTER.key, 30).unwrap();
+        let sleep = &list(&l, Some(SLEEP_AFTER.key)).unwrap()[0];
+        assert_eq!(
+            (&sleep["set"], &sleep["parts"][0]["value"]),
+            (&json!(true), &json!(30))
+        );
+        // A choice, by its index; no limit, as null; two parts, by name; a list.
+        let crash = &list(&l, Some("crash.send")).unwrap()[0];
+        assert_eq!(crash["class"], "security");
+        assert_eq!(
+            crash["parts"][0]["choices"],
+            json!(["ask", "always", "never"])
+        );
+        assert_eq!(crash["parts"][0]["value"], 0);
+        let parallel = &list(&l, Some(PARALLEL_PER_ACCOUNT.key)).unwrap()[0];
+        assert_eq!(
+            parallel["parts"][0],
+            json!({"unit": "agents", "min": 1, "max": 32}),
+            "no limit: no default, no value"
+        );
+        let outbox = &list(&l, Some("phone.outbox")).unwrap()[0];
+        let names: Vec<&str> = outbox["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["size", "age"]);
+        let warn = &list(&l, Some(QUOTA_WARN.key)).unwrap()[0];
+        assert_eq!(
+            warn["list"],
+            json!({"most": 4, "default": [80, 95], "value": [80, 95]})
+        );
+        l.set_list(QUOTA_WARN.key, vec![70]).unwrap();
+        let warn = &list(&l, Some(QUOTA_WARN.key)).unwrap()[0];
+        assert_eq!(
+            (&warn["set"], &warn["list"]["value"]),
+            (&json!(true), &json!([70]))
+        );
+        assert_eq!(list(&l, Some("nope.nothing")), None);
+    }
 
     #[test]
     fn a_finished_items_chat_is_closed_until_the_user_turns_it_off() {
