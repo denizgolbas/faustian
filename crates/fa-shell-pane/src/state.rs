@@ -1955,6 +1955,9 @@ pub enum Ask {
     ReachUnlink(String, String),
     /// The settings' "Ajanlar ajan başlatabilsin" (`reachMayStart {on}`): `reach.set {mayStart}`.
     ReachMayStart(bool),
+    /// The settings' "Ajanlar proje açabilsin" (`reachMayCreate {on}`): `reach.set
+    /// {mayCreateProjects}`; off until the user turns it on here.
+    ReachMayCreate(bool),
     /// The settings' "Hesap başına varsayılan model": the model an account's new chats start on
     /// (`accountModel {id, model}`; `""`: the tool's own), its card's `defaultModel`.
     AccountModel(String, String),
@@ -2254,6 +2257,10 @@ pub fn ask(m: &Value) -> Ask {
                 },
                 Some("reachMayStart") => match a["on"].as_bool() {
                     Some(on) => Ask::ReachMayStart(on),
+                    None => Ask::Nothing,
+                },
+                Some("reachMayCreate") => match a["on"].as_bool() {
+                    Some(on) => Ask::ReachMayCreate(on),
                     None => Ask::Nothing,
                 },
                 Some("accountModel") => match (text(&a["id"]), a["model"].as_str()) {
@@ -2756,7 +2763,9 @@ pub const PROJECT_BRANCH_MAX: usize = 200;
 
 /// Why `project.create` was refused, in the user's language: no such folder, no title, a
 /// project there already (v2's English words, which the hub gives; their codes when it gives
-/// them). `None` for the rest ([`refusal`] then, else the hub's words).
+/// them); and an agent's refusals by their codes (agents may not make projects; a folder outside
+/// its own, the home folder, Faustian's data), which the user's own "Yeni proje" never gets but
+/// an agent's project is told in. `None` for the rest ([`refusal`] then, else the hub's words).
 pub fn project_create_refusal(detail: &Value, text: &str) -> Option<String> {
     project_create_refusal_in(language(), detail, text)
 }
@@ -2771,6 +2780,10 @@ pub fn project_create_refusal_in(lang: Lang, detail: &Value, text: &str) -> Opti
         Some("project_title_needed") => Some("title"),
         Some("project_exists") => Some("exists"),
         Some("project_create_ui_only") => Some("ui"),
+        Some("project_create_off") => Some("off"),
+        Some("project_create_outside") => Some("outside"),
+        Some("project_create_home") => Some("home"),
+        Some("project_create_data") => Some("data"),
         _ => None,
     };
     let by_text = match text.trim() {
@@ -2784,6 +2797,12 @@ pub fn project_create_refusal_in(lang: Lang, detail: &Value, text: &str) -> Opti
             "folder" => "Bu klasör yok. Başka bir klasör seç.",
             "title" => "Bir başlık gerekli.",
             "exists" => "Bu klasörde zaten bir proje var. Listeden seç ya da başka bir klasör seç.",
+            "off" => "Ajanların proje açması kapalı; Ayarlar'dan açılabilir.",
+            "outside" => {
+                "Bu klasör ajanın klasörünün dışında. Ajan yalnız kendi klasöründe, onun içindeki bir klasörde ya da ulaşabildiği bir sohbetin klasöründe proje açabilir."
+            }
+            "home" => "Ev klasörünün kendisi proje yapılamaz.",
+            "data" => "Bu klasör Faustian'ın kendi verisi; proje yapılamaz.",
             _ => "Proje yalnız Faustian uygulamasından açılabilir.",
         }
         .to_string(),

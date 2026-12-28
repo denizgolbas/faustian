@@ -5,7 +5,9 @@
 // "Ajanlar arası erişim": the hub's reach setting
 // (ask, linked, all; `reach.set`) and the pairs of chats the owner chose "Her zaman izin ver" for
 // on a card, each with "Kaldır" (`reach.unlink`). Then "Ajanlar ajan başlatabilsin" (v2's
-// switch; `reachMayStart {on}`, reach.set's `mayStart`). The data is the pane's `areaData.settings`
+// switch; `reachMayStart {on}`, reach.set's `mayStart`) and "Ajanlar proje açabilsin" (v2's
+// `faustian.projects.agentsMayCreate`; `reachMayCreate {on}`, reach.set's `mayCreateProjects`,
+// off until turned on here). The data is the pane's `areaData.settings`
 // ({reach: reach.get's {reach, always, chats}, error, busy, note}); a pair's names come from its
 // `chats`. Its words are in the page's language (`<html lang>`), as handover.js's are. Everything
 // is built with el()/textContent.
@@ -37,6 +39,8 @@
         modelSaved: (a, m) => m ? `Kaydedildi; ${a} hesabının yeni sohbetleri ${m} ile başlar.` : `Kaydedildi; ${a} hesabının yeni sohbetleri aracın varsayılanıyla başlar.`,
         notSaved: (why) => `Kaydedilemedi: ${why}`,
         mayStart: 'Ajanlar ajan başlatabilsin', mayStartHelp: 'Kendi klasörlerinde ya da bilinen bir projede',
+        mayCreate: 'Ajanlar proje açabilsin',
+        mayCreateHelp: 'Yalnız var olan bir klasörde: kendi klasöründe, onun içindeki bir klasörde ya da ulaşabildiği bir sohbetin klasöründe',
         on: 'Açık', off: 'Kapalı',
       }
     : {
@@ -60,6 +64,8 @@
         modelSaved: (a, m) => m ? `Saved; ${a}'s new chats start on ${m}.` : `Saved; ${a}'s new chats start on the tool's default.`,
         notSaved: (why) => `Could not save: ${why}`,
         mayStart: 'Agents may start agents', mayStartHelp: 'In their own folder or in a known project',
+        mayCreate: 'Agents may create projects',
+        mayCreateHelp: 'Only in a folder that exists: their own, one inside it, or the folder of a chat they may reach',
         on: 'On', off: 'Off',
       };
 
@@ -192,23 +198,26 @@
     return set;
   }
 
-  /** "Ajanlar ajan başlatabilsin": a switch (`reachMayStart {on}`); none while it is being read. */
-  function mayStart(reach, busy, post) {
-    const set = el('div', 'fa-sx-set fa-sx-start');
+  /** A switch of the reach setting (`key` in reach.get's answer, `op {on}` to the pane); none
+   *  while it is being read. On as the hub has it, else as `fallback`: "Ajanlar ajan
+   *  başlatabilsin" is on until turned off (v2), "Ajanlar proje açabilsin" off until turned on. */
+  function toggle(reach, busy, post, { key, op, name, help, cls, fallback }) {
+    const set = el('div', `fa-sx-set ${cls}`);
     set.setAttribute('role', 'group');
-    set.setAttribute('aria-label', W.mayStart);
+    set.setAttribute('aria-label', name);
     const text = el('span', 'fa-sx-optt');
-    text.append(el('span', 'nm', W.mayStart), el('span', 'hl', W.mayStartHelp));
-    const on = busy && typeof busy.mayStart === 'boolean' ? busy.mayStart : reach.mayStart !== false;
+    text.append(el('span', 'nm', name), el('span', 'hl', help));
+    const had = typeof reach[key] === 'boolean' ? reach[key] : fallback;
+    const on = busy && typeof busy[key] === 'boolean' ? busy[key] : had;
     const sw = el('button', `fa-sx-switch${on ? ' on' : ''}`);
     sw.type = 'button';
     sw.setAttribute('role', 'switch');
     sw.setAttribute('aria-checked', on ? 'true' : 'false');
-    sw.setAttribute('aria-label', W.mayStart);
-    sw.dataset.k = 'mayStart';
+    sw.setAttribute('aria-label', name);
+    sw.dataset.k = key;
     sw.disabled = !!busy;
     sw.append(el('i'));
-    sw.addEventListener('click', () => { sent = 'mayStart'; post({ op: 'reachMayStart', on: !on }); });
+    sw.addEventListener('click', () => { sent = key; post({ op, on: !on }); });
     const row = el('div', 'fa-sx-row');
     row.append(text, el('span', 'fa-sx-now', on ? W.on : W.off), sw);
     set.append(row);
@@ -281,7 +290,13 @@
       inner.append(m);
     }
     inner.append(set);
-    if (reach) { inner.append(pairs(reach, v.busy, post), mayStart(reach, v.busy, post)); }
+    if (reach) {
+      inner.append(
+        pairs(reach, v.busy, post),
+        toggle(reach, v.busy, post, { key: 'mayStart', op: 'reachMayStart', name: W.mayStart, help: W.mayStartHelp, cls: 'fa-sx-start', fallback: true }),
+        toggle(reach, v.busy, post, { key: 'mayCreateProjects', op: 'reachMayCreate', name: W.mayCreate, help: W.mayCreateHelp, cls: 'fa-sx-create', fallback: false }),
+      );
+    }
     if (note && !ofModels) { inner.append(note); }
     main.append(inner);
     body.append(nav, main);

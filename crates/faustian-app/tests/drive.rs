@@ -7589,6 +7589,128 @@ fn the_settings_switch_keeps_agents_from_starting_agents() {
     r.end(steps, "quit");
 }
 
+/// The settings' "Ajanlar proje açabilsin" with a real hub (v2's
+/// `faustian.projects.agentsMayCreate`): off until the user turns it on, and while it is off a
+/// team agent's `create_project` is refused `project_create_off`; on, the hub keeps it
+/// (`reach.set {mayCreateProjects: true}`) and the agent makes a project in a folder inside its
+/// own, but not in one outside it (`project_create_outside`); off again, refused again. A picture
+/// goes to `FAUSTIAN_LOOK_DIR` when it is set.
+#[test]
+fn the_settings_switch_lets_agents_create_projects() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        open_chat(&r)?;
+        let hub = s.client(&rt);
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        let inside = s.dir.path().join("team/inner");
+        let outside = s.dir.path().join("elsewhere");
+        for d in [&inside, &outside] {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        let wait = |selector: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? f.innerText : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector}: {e}; the view: {page}")
+            })
+        };
+        let switch = "#root .fa-sx .fa-sx-create button[role=switch]";
+        let mut n = 0;
+        let mut create = |folder: &std::path::Path| -> Result<String, String> {
+            n += 1;
+            let ask = format!(
+                "team-call create_project {}",
+                json!({"folder": folder.display().to_string(), "title": format!("İş {n}")})
+            );
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            hub_turn_answer(&rt, &hub, &a, &ask)
+        };
+        let refused = |answer: &str, code: &str| {
+            answer.contains(&format!("[team create_project refused: {code}: "))
+        };
+
+        // Off until turned on: its words, and an agent makes none.
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait(&format!("{switch}[aria-checked=false]:not(:disabled)"))?;
+        let words = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const g = document.querySelector('#root .fa-sx .fa-sx-create'); return [g.querySelector('.nm').textContent, g.querySelector('.hl').textContent, g.querySelector('.fa-sx-now').textContent];"}),
+        )?;
+        assert_eq!(
+            words,
+            json!([
+                "Ajanlar proje açabilsin",
+                "Yalnız var olan bir klasörde: kendi klasöründe, onun içindeki bir klasörde ya da ulaşabildiği bir sohbetin klasöründe",
+                "Kapalı"
+            ])
+        );
+        let answer = create(&inside)?;
+        assert!(refused(&answer, "project_create_off"), "{answer}");
+
+        // On: kept by the hub; a folder inside its own, yes; one outside it, no.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&format!("{switch}[aria-checked=true]:not(:disabled)"))?;
+        let got = rt
+            .block_on(hub.call_raw("reach.get", json!({})))
+            .map_err(|e| format!("reach.get: {e}"))?;
+        assert_eq!(
+            (&got["mayCreateProjects"], &got["mayStart"]),
+            (&json!(true), &json!(true)),
+            "{got}"
+        );
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-maycreate.png")}),
+            )?;
+        }
+        let answer = create(&inside)?;
+        assert!(
+            answer.contains("[team create_project: ") && !answer.contains("refused"),
+            "{answer}"
+        );
+        assert!(inside.join(".faustian/project/project.json").is_file());
+        let answer = create(&outside)?;
+        assert!(refused(&answer, "project_create_outside"), "{answer}");
+        assert!(!outside.join(".faustian").exists());
+
+        // Off again: refused again.
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": switch}),
+        )?;
+        wait(&format!("{switch}[aria-checked=false]:not(:disabled)"))?;
+        let other = s.dir.path().join("team/second");
+        std::fs::create_dir_all(&other).map_err(|e| e.to_string())?;
+        let answer = create(&other)?;
+        assert!(refused(&answer, "project_create_off"), "{answer}");
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A real hub's reach card left unanswered closes on the chat's page with no buttons, saying
 /// why; the agent is told no.
 #[test]
