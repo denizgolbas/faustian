@@ -805,8 +805,10 @@ async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
     let nonce = welcome.nonce.expect("a local hub asks for the cookie");
     let mac = faustian_link::auth::mac(&cookie, &nonce, name);
     let mut out = line(&Msg::Auth(Auth { mac }));
-    // Answers the client does not read yet: far more than a socket holds.
-    const HEAP: u64 = 2000;
+    // Answers the client does not read yet: far more than a socket holds (about 450 KB; a Unix
+    // socket holds some 200 KB at most), and no more, so reading them all takes little of the
+    // hub's bounded wait (2 s for its answer to be written) on a loaded machine too.
+    const HEAP: u64 = 500;
     for id in 1..=HEAP {
         out.extend(call(id, "hub.metrics"));
     }
@@ -826,9 +828,12 @@ async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
         }
     })
     .await
-    .expect("the hub stops");
+    .expect("the hub stops (hub.json says stopping within 10 s)");
+    // From here the hub waits at most 2 s for its answer to be written: each failure below says
+    // how much of that the read took.
+    let stopping = std::time::Instant::now();
     // sleep-ok: negative check: the hub used to end 100 ms after its answer was queued; reading only later shows it waits for the answer to be written
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
     // Read as fast as a client can: the bytes as they come, only the answer's line decoded (the
     // hub waits for its answer a bounded time, which decoding the heap one message at a time in
     // a debug build, on a loaded machine, could outlast).
@@ -836,13 +841,15 @@ async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
     let wanted = format!("\"id\":{}", HEAP + 1);
     // Nothing came after the welcome before the calls were sent: the read starts afresh.
     let mut rest: Vec<u8> = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
+    let mut read = 0usize;
+    let read_all = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let n = r.read(&mut buf).await.unwrap_or(0);
             if n == 0 {
                 break;
             }
             rest.extend_from_slice(&buf[..n]);
+            read += n;
             let mut from = 0;
             while let Some(end) = rest[from..].iter().position(|&b| b == b'\n') {
                 let one = &rest[from..from + end + 1];
@@ -863,9 +870,18 @@ async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
             }
         }
     })
-    .await
-    .expect("read to the end");
-    let answered = answered.expect("the answer to hub.stop came, behind the others");
+    .await;
+    let took = stopping.elapsed();
+    assert!(
+        read_all.is_ok(),
+        "read to the end within 20 s: {read} bytes in {took:?} since the hub stopped"
+    );
+    let answered = answered.unwrap_or_else(|| {
+        panic!(
+            "the answer to hub.stop came, behind the others: the connection ended after {read} \
+             bytes, {took:?} after the hub stopped"
+        )
+    });
     assert!(answered.ok, "{answered:?}");
     assert_eq!(answered.data, Some(json!({"stopping": true})));
     drop((r, w));
