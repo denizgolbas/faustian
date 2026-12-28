@@ -754,6 +754,17 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
         type_here(d, "PS1='$ '; clear; tty")?;
         page_says(d, "!!window.faustianTerm.ids()[1]")?;
         on_side(d, 1, "^/dev/")?;
+        // Its prompt again after the `tty` line: `tty` has ended and the shell has its terminal
+        // back, so the tab's × asks nothing (before, on a loaded machine, `tty` may still be in
+        // its foreground, and the window rightly asks).
+        page_says(
+            d,
+            &format!(
+                "(() => {{ const l = (() => {{ {} }})().split('\\n').map((x) => x.trim()).filter((x) => x); \
+                 return l.length >= 2 && l[l.length - 2].startsWith('/dev/') && l[l.length - 1] === '$'; }})()",
+                side_text_js(1)
+            ),
+        )?;
         assert!(
             !in_term(d, TEXT_JS)?
                 .as_str()
