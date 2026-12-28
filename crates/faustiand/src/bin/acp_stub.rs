@@ -712,7 +712,7 @@ fn main() {
                 if cue.contains("long-edit") {
                     let many = |w: &str| (0..700).map(|i| format!("{w} {i}\n")).collect::<String>();
                     up(
-                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_long", "title": "Edit long.md",
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_long_edit", "title": "Edit long.md",
                         "kind": "edit", "status": "completed",
                         "rawInput": {"file_path": "/work/long.md"},
                         "locations": [{"path": "/work/long.md"}],

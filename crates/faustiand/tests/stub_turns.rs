@@ -187,10 +187,10 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
     let mut kept = Kept::new(&page);
     let idle = |k: &Kept| k.meta["state"] == "idle";
 
-    // Thinking, a plan, tool calls (a command, an edit, one that fails, one with a long output)
-    // and the answer.
+    // Thinking, a plan, tool calls (a command, an edit, one that fails, one with a long output,
+    // an edit of two diffs whose lines are not said) and the answer.
     let from = kept.items.len();
-    let prompt = "think make-plan run-tools tool-error long-output";
+    let prompt = "think make-plan run-tools tool-error long-output long-edit";
     c.call_raw("chat.send", json!({"chat": chat, "text": prompt}))
         .await
         .unwrap();
@@ -200,7 +200,7 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
     assert_eq!(
         kept.turn(from),
         [
-            "user", "thought", "plan", "tool", "tool", "tool", "tool", "agent"
+            "user", "thought", "plan", "tool", "tool", "tool", "tool", "tool", "agent"
         ]
     );
     assert_eq!(kept.items[from + 1]["text"], "Let me look at the code.");
@@ -238,7 +238,17 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
         long.chars().count(),
         20_000 + "\n… (5000 more characters)".chars().count()
     );
-    assert_eq!(kept.items[from + 7]["text"], format!("echo: {prompt}"));
+    let unsaid = kept.tool("toolu_long_edit");
+    assert_eq!(
+        unsaid["locations"],
+        json!([{"path": "/work/long.md"}]),
+        "no line said"
+    );
+    let diffs = unsaid["diffs"].as_array().unwrap();
+    assert_eq!(diffs.len(), 2);
+    assert_eq!(diffs[0]["newText"].as_str().unwrap().lines().count(), 700);
+    assert_eq!(diffs[1]["path"], "/work/where.md");
+    assert_eq!(kept.items[from + 8]["text"], format!("echo: {prompt}"));
     assert_eq!(kept.meta["outcome"], "done");
     same_as_page(&c, &chat, &kept).await;
 
