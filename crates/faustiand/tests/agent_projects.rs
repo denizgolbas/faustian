@@ -1,6 +1,6 @@
 //! An agent makes a work-item project (`create_project`, v2's `createForAgent`): only while the
 //! user lets agents make projects (`mayCreateProjects`, off until the app turns it on; the CLI
-//! never does), and only in its own folder, one inside it, or the folder of an open chat it may
+//! never does; till then its tools/list does not list the tool), and only in its own folder, one inside it, or the folder of an open chat it may
 //! reach (`crate::reach`; not that of one it may not, nor of a closed one), as `start_agent`'s
 //! rule has it; never the home itself, Faustian's own data, or a folder that is not there. What
 //! it makes names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent
@@ -114,6 +114,14 @@ async fn create(c: &HubClient, chat: &str, args: Value) -> String {
     answered(c, chat, &format!("echo: {text}")).await
 }
 
+/// The tools the agent of `chat` lists when it is sent `cue` (one with "team-tools" in it).
+async fn tools(c: &HubClient, chat: &str, cue: &str) -> String {
+    c.call_raw("chat.send", json!({"chat": chat, "text": cue}))
+        .await
+        .unwrap();
+    answered(c, chat, &format!("echo: {cue} [tools ")).await
+}
+
 /// The project the echo carries.
 fn made(echo: &str) -> Value {
     let key = "[team create_project: ";
@@ -187,6 +195,10 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         app.call_raw("reach.get", json!({})).await.unwrap()["mayCreateProjects"],
         false
     );
+    // Nor is the tool listed (v2's server: an op's `agentsIf` the user has not turned on).
+    let listed = tools(&app, &a, "team-tools off").await;
+    assert!(listed.contains("list_projects"), "{listed}");
+    assert!(!listed.contains("create_project"), "{listed}");
     let echo = create(&app, &a, json!({"folder": proj_text, "title": "Shop"})).await;
     assert!(refused(&echo, "project_create_off"), "{echo}");
     assert!(
@@ -216,6 +228,11 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         .await
         .unwrap();
     assert_eq!(on["mayCreateProjects"], true);
+    let listed = tools(&app, &a, "team-tools on").await;
+    assert!(
+        listed.contains(",create_project,"),
+        "listed once on: {listed}"
+    );
     let kept: Value =
         serde_json::from_slice(&std::fs::read(base.join("data/reach.json")).unwrap()).unwrap();
     assert_eq!(kept["mayCreateProjects"], true, "kept in reach.json");

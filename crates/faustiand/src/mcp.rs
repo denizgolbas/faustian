@@ -14,8 +14,19 @@ use crate::team::{self, LINE_MAX};
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 
-/// MCP versions spoken, newest first.
+/// MCP versions spoken, newest first (v2's server). One not among them gets the newest.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// Whether `protocol` has structured results (`outputSchema`, `structuredContent`): they came
+/// with 2025-06-18.
+fn structured(protocol: &str) -> bool {
+    matches!(protocol, "2025-11-25" | "2025-06-18")
+}
+
+/// What `initialize` tells an agent, and an outside client, the server is for (v2's words).
+const AGENT_INSTRUCTIONS: &str = "Reach the other agents open in Faustian: list them, read their chats, message them and wait for their replies, start agents.";
+const OUTSIDE_INSTRUCTIONS: &str =
+    "See and steer the agent chats running in Faustian on this computer.";
 
 const NOT_RUNNING: &str = "Faustian's hub is not reachable (it stopped or started again); the team tools work again in the chat's next session.";
 
@@ -421,11 +432,20 @@ async fn serve(token: String, address: String, outside: bool) {
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut stdout = tokio::io::stdout();
     let mut hub: Option<Conn> = None;
+    let mut protocol = VERSIONS[0];
     while let Ok(Some(line)) = team::read_line(&mut stdin, LINE_MAX).await {
-        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+        if line.trim().is_empty() {
             continue;
+        }
+        // A line that is not one JSON-RPC message is answered as v2's server answers it.
+        let answered = match serde_json::from_str::<Value>(&line) {
+            Err(_) => Some(rpc_error(Value::Null, -32700, "Parse error")),
+            Ok(m) if !m.is_object() => Some(rpc_error(Value::Null, -32600, "Invalid request")),
+            Ok(m) => answer(&m, &mut hub, &mut protocol, &token, &address, outside)
+                .await
+                .map(|(a, _)| a),
         };
-        let Some((answer, _)) = answer(&m, &mut hub, &token, &address, outside).await else {
+        let Some(answer) = answered else {
             continue;
         };
         let mut out = answer.to_string();
@@ -439,10 +459,12 @@ async fn serve(token: String, address: String, outside: bool) {
 /// The answer to one JSON-RPC message (none for a notification: `notifications/initialized`, a
 /// cancel), and whether the hub said the token no longer opens anything (`team_off`). `outside`:
 /// for an MCP client outside Faustian, which lists the tools of its grants and is told what v2
-/// told it.
+/// told it. `protocol`: the version the session's `initialize` agreed on (the newest before
+/// one).
 pub(crate) async fn answer(
     m: &Value,
     hub: &mut Option<Conn>,
+    protocol: &mut &'static str,
     token: &str,
     address: &str,
     outside: bool,
@@ -452,32 +474,48 @@ pub(crate) async fn answer(
     let answer = match m["method"].as_str().unwrap_or("") {
         "initialize" => {
             let asked = m["params"]["protocolVersion"].as_str().unwrap_or("");
-            let version = VERSIONS
+            *protocol = VERSIONS
                 .into_iter()
                 .find(|v| *v == asked)
                 .unwrap_or(VERSIONS[0]);
+            let instructions = if outside {
+                OUTSIDE_INSTRUCTIONS
+            } else {
+                AGENT_INSTRUCTIONS
+            };
             json!({"jsonrpc": "2.0", "id": id, "result": {
-                "protocolVersion": version,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": "faustian", "version": env!("CARGO_PKG_VERSION")},
+                "protocolVersion": *protocol,
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "faustian", "title": "Faustian",
+                    "version": env!("CARGO_PKG_VERSION")},
+                "instructions": instructions,
             }})
         }
         "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
         "tools/list" => {
+            let me = whoami(hub, token, address).await;
             let tools = if outside {
-                client_tools(&grants(hub, token, address).await)
+                client_tools(&grants_of(me.as_ref()))
             } else {
-                tools()
+                agent_tools(me.as_ref())
             };
-            json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools}})
+            json!({"jsonrpc": "2.0", "id": id, "result": {"tools": spoken(tools, protocol)}})
         }
         "tools/call" => {
-            let (result, gone) = call(hub, token, address, &m["params"], outside).await;
-            off = gone;
-            json!({"jsonrpc": "2.0", "id": id, "result": result})
+            let name = m["params"]["name"].as_str().unwrap_or("");
+            match op_of(name) {
+                None => rpc_error(id, -32602, &format!("Unknown tool: {name}")),
+                Some(op) => {
+                    let (result, gone) =
+                        call(hub, token, address, op, &m["params"], outside, protocol).await;
+                    off = gone;
+                    json!({"jsonrpc": "2.0", "id": id, "result": result})
+                }
+            }
         }
-        _ => json!({"jsonrpc": "2.0", "id": id,
-            "error": {"code": -32601, "message": "method not found"}}),
+        "resources/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"resources": []}}),
+        "prompts/list" => json!({"jsonrpc": "2.0", "id": id, "result": {"prompts": []}}),
+        method => rpc_error(id, -32601, &format!("Method not found: {method}")),
     };
     Some((answer, off))
 }
@@ -488,13 +526,11 @@ async fn call(
     hub: &mut Option<Conn>,
     token: &str,
     address: &str,
+    op: &str,
     params: &Value,
     outside: bool,
+    protocol: &str,
 ) -> (Value, bool) {
-    let name = params["name"].as_str().unwrap_or("");
-    let Some(op) = op_of(name) else {
-        return (failed(&format!("There is no tool named {name:?}.")), false);
-    };
     let args = match &params["arguments"] {
         Value::Null => json!({}),
         a => a.clone(),
@@ -530,13 +566,12 @@ async fn call(
     match ask(conn, &json!({"id": id, "op": op, "args": args})).await {
         Some(r) if r.get("result").is_some() => {
             let result = r["result"].clone();
-            (
-                json!({
-                    "content": [{"type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default()}],
-                    "structuredContent": result,
-                }),
-                false,
-            )
+            let text = serde_json::to_string_pretty(&result).unwrap_or_default();
+            let mut answer = json!({"content": [{"type": "text", "text": text}]});
+            if structured(protocol) {
+                answer["structuredContent"] = result;
+            }
+            (answer, false)
         }
         Some(r) => (failed(&refused(&r["error"])), is_off(&r["error"])),
         None => {
@@ -558,35 +593,60 @@ async fn call(
 
 /// The grants of the outside client `token` is the token of, as the hub says them; v2's
 /// defaults (reading and messaging) when the hub is not there or does not know the token.
-async fn grants(hub: &mut Option<Conn>, token: &str, address: &str) -> Vec<String> {
-    let defaults = || {
-        clients::GRANTS
-            .iter()
-            .filter(|(_, on)| *on)
-            .map(|(g, _)| (*g).to_string())
-            .collect()
-    };
+/// Who the caller is, as the hub says it (`team.whoami`): an outside client's grants, or for a
+/// chat's agent the user's switches its tools hang on (`agentsIf`); none without the hub.
+async fn whoami(hub: &mut Option<Conn>, token: &str, address: &str) -> Option<Value> {
     if hub.is_none() {
-        match connect(token, address).await {
-            Ok(c) => *hub = Some(c),
-            Err(_) => return defaults(),
-        }
+        *hub = Some(connect(token, address).await.ok()?);
     }
     let conn = hub.as_mut().expect("connected above");
     conn.next += 1;
     let id = conn.next;
     match ask(conn, &json!({"id": id, "op": "team.whoami", "args": {}})).await {
-        Some(r) => r["result"]["grants"].as_array().map_or_else(defaults, |g| {
-            g.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        }),
+        Some(r) => r.get("result").cloned(),
         None => {
             *hub = None;
-            defaults()
+            None
         }
     }
+}
+
+/// An outside client's grants as [`whoami`] gave them; v2's defaults without the hub.
+fn grants_of(me: Option<&Value>) -> Vec<String> {
+    match me.and_then(|m| m["grants"].as_array()) {
+        Some(g) => g
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        None => clients::GRANTS
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(g, _)| (*g).to_string())
+            .collect(),
+    }
+}
+
+/// The tools a chat's agent lists: [`tools`], but for one whose op is the agent's only while the
+/// user lets it (`agentsIf`, as `mayCreateProjects` for create_project) and the user does not,
+/// or the hub does not say so (v2's server: such a tool is not listed then).
+fn agent_tools(me: Option<&Value>) -> Value {
+    let open = |tool: &Value| {
+        let row = tool["name"].as_str().and_then(op_of).and_then(table_op);
+        match row.and_then(|r| r.agents_if) {
+            Some(flag) => me.is_some_and(|m| m[flag] == true),
+            None => true,
+        }
+    };
+    Value::Array(
+        tools()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| open(t))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// The tools an outside client with `grants` lists: those of its grants among the ones open to
@@ -613,6 +673,30 @@ fn client_tools(grants: &[String]) -> Value {
 /// The hub's refusal of a token that opens nothing (a chat closed, a session ended).
 fn is_off(e: &Value) -> bool {
     e["code"] == "team_off"
+}
+
+/// A JSON-RPC error answer.
+fn rpc_error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// `tools` as `protocol` has them (v2's server): each with its annotations (read-only when its
+/// op is of the read grant; nothing outside Faustian), and with structured results an output
+/// schema.
+fn spoken(tools: Value, protocol: &str) -> Value {
+    let mut tools = tools;
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        let read = tool["name"]
+            .as_str()
+            .and_then(op_of)
+            .and_then(table_op)
+            .is_some_and(|row| row.grant == "read");
+        tool["annotations"] = json!({"readOnlyHint": read, "openWorldHint": false});
+        if structured(protocol) {
+            tool["outputSchema"] = json!({"type": "object", "additionalProperties": true});
+        }
+    }
+    tools
 }
 
 fn failed(message: &str) -> Value {

@@ -100,8 +100,8 @@ async fn a_hub_that_takes_the_connection_and_says_nothing_is_not_waited_for() {
     hung(&address).await;
     let wait = faustiand::mcp::HELLO_WAIT;
 
-    // An agent: what it answers itself at once, each call within the wait, in the words for a
-    // hub that does not answer (it runs: not "not running").
+    // An agent: initialize at once; tools/list and each call within the wait, the calls in the
+    // words for a hub that does not answer (it runs: not "not running").
     let agent = tokio::task::spawn_blocking({
         let env = vec![
             ("FAUSTIAN_TEAM_TOKEN", TOKEN.to_string()),
@@ -143,16 +143,25 @@ async fn a_hub_that_takes_the_connection_and_says_nothing_is_not_waited_for() {
     let (init, at) = &agent[0];
     assert!(init["result"]["protocolVersion"].is_string(), "{init}");
     assert!(*at < wait, "initialize waited for the hub: {at:?}");
-    assert!(agent[1].0["result"]["tools"].is_array(), "{}", agent[1].0);
+    // Its tools/list asks the hub whether the user lets agents make projects, within the wait;
+    // with no answer, create_project is not listed (v2's server).
+    let names: Vec<&str> = agent[1].0["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"list_chats"), "{names:?}");
+    assert!(!names.contains(&"create_project"), "{names:?}");
     assert!(
-        agent[1].1 < wait,
-        "tools/list waited for the hub: {:?}",
+        agent[1].1 < wait * 2,
+        "tools/list waited past the wait: {:?}",
         agent[1].1
     );
     for (answer, at) in &agent[2..] {
         assert_eq!(answer["result"]["isError"], true, "{answer}");
         assert_eq!(text(answer), faustiand::mcp::NOT_ANSWERING, "{answer}");
-        assert!(*at < wait * 3, "{at:?}");
+        assert!(*at < wait * 4, "{at:?}");
     }
 
     assert_eq!(outside.len(), 3, "{outside:?}");

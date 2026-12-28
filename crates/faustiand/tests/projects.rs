@@ -379,6 +379,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
                     &counts,
                     &seqs,
                     faustiand::projects::agent::Allowed::default(),
+                    faustiand::projects::Limits::default(),
                 )
             })
             .map_err(|e| e.message),
@@ -3349,6 +3350,211 @@ async fn more_card(c: &HubClient, chat: &str) -> (Value, Value) {
     })
     .await
     .unwrap_or_else(|_| panic!("no more_items card in {chat}"))
+}
+
+/// A hub, an item started in a git repository, and its worker chat with its nickname: for the
+/// tests of the items limits the registry holds.
+#[cfg(unix)]
+async fn limits_hub(base: &Path) -> (HubClient, Root, String, String) {
+    in_git(base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(asks_for(opts(&root, &base.join("home")), 5)))
+        .await
+        .unwrap();
+    let started = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let chat = started["chat"].as_str().unwrap().to_string();
+    let nickname = started["nickname"].as_str().unwrap().to_string();
+    (c, root, chat, nickname)
+}
+
+/// An agent's team-tools call making `k` items titled `n 0`, `n 1`, ….
+#[cfg(unix)]
+fn items_batch(n: &str, k: usize) -> String {
+    format!(
+        "team-call create_items {}",
+        json!({"items": (0..k).map(|i| json!({"title": format!("{n} {i}")})).collect::<Vec<_>>()})
+    )
+}
+
+/// The registry's `projects.maxPerCall` (v2's `MAX_PER_CALL`, 50) as the user set it: 3, and a
+/// call of 3 goes while one of 4 asks with a card saying that limit (`most: 3`), its refusal
+/// naming it too; set back, a call of 4 goes. Read at each call, with no restart.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_items_one_call_may_make_are_the_registrys() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let (c, root, chat, nickname) = limits_hub(&base).await;
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.maxPerCall", "value": 3}),
+    )
+    .await
+    .unwrap();
+    let said = agent_says(&c, &chat, &items_batch("Three", 3)).await;
+    assert!(said.contains("[team create_items: "), "{said}");
+    let four = items_batch("Four", 4);
+    c.call_raw("chat.send", json!({"chat": chat, "text": four}))
+        .await
+        .unwrap();
+    let (card, _) = more_card(&c, &chat).await;
+    assert_eq!(
+        card["args"],
+        json!({"what": "call", "count": 4, "most": 3, "fromName": nickname})
+    );
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": chat, "item": card["id"], "option": "reject"}),
+    )
+    .await
+    .unwrap();
+    let denied = agent_answers(&c, &chat, &four).await;
+    assert!(
+        denied.contains("items_call_limit")
+            && denied.contains("more than 3 items in one call, and the user did not allow it"),
+        "{denied}"
+    );
+    c.call_raw("limits.reset", json!({"key": "projects.maxPerCall"}))
+        .await
+        .unwrap();
+    let said = agent_says(&c, &chat, &items_batch("Again", 4)).await;
+    assert!(said.contains("[team create_items: "), "{said}");
+    stop(c, &root).await;
+}
+
+/// The registry's `projects.maxPerChat` (v2's `MAX_PER_CHAT`, 200) as the user set it: 10, and
+/// ten items made in the chat go while the eleventh asks with a card saying that limit
+/// (`most: 10`), its refusal naming it too.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_items_one_chat_may_make_are_the_registrys() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let (c, root, chat, nickname) = limits_hub(&base).await;
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.maxPerChat", "value": 10}),
+    )
+    .await
+    .unwrap();
+    let said = agent_says(&c, &chat, &items_batch("Ten", 10)).await;
+    assert!(said.contains("[team create_items: "), "{said}");
+    let one = items_batch("Eleventh", 1);
+    c.call_raw("chat.send", json!({"chat": chat, "text": one}))
+        .await
+        .unwrap();
+    let (card, _) = more_card(&c, &chat).await;
+    assert_eq!(
+        card["args"],
+        json!({"what": "chat", "count": 11, "most": 10, "fromName": nickname})
+    );
+    c.call_raw(
+        "permission.answer",
+        json!({"chat": chat, "item": card["id"], "option": "reject"}),
+    )
+    .await
+    .unwrap();
+    let denied = agent_answers(&c, &chat, &one).await;
+    assert!(
+        denied.contains("items_chat_limit")
+            && denied.contains("more than 10 items in this chat, and the user did not allow more"),
+        "{denied}"
+    );
+    stop(c, &root).await;
+}
+
+/// The registry's `projects.versionsKept` (v2's `MAX_VERSIONS`, 30) as the user set it: 5, and
+/// of six versions saved the last five are kept, the first gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_draft_versions_kept_are_the_registrys() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out_set(&fixture().join("plan"), &base);
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.versionsKept", "value": 5}),
+    )
+    .await
+    .unwrap();
+    let mut kept = Value::Null;
+    for i in 0..6 {
+        let r = c
+            .call_raw(
+                "plan.saveVersion",
+                json!({"item": "pb0001", "items": [{"title": format!("Version {i}")}]}),
+            )
+            .await
+            .unwrap();
+        kept = r["versions"].clone();
+    }
+    let titles: Vec<&str> = kept
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["items"][0]["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Version 1",
+            "Version 2",
+            "Version 3",
+            "Version 4",
+            "Version 5"
+        ]
+    );
+    let read = c
+        .call_raw("plan.versions", json!({"item": "pb0001"}))
+        .await
+        .unwrap();
+    assert_eq!(read["versions"], kept);
+    stop(c, &root).await;
+}
+
+/// The registry's `projects.contextChars` (v2's `contextChars`, 12000) as the user set it:
+/// 1000, and an item's agent's first message is cut to it, where with the default it is longer.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_items_first_message_is_as_long_as_the_registry_lets_it() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let (c, root, chat, _) = limits_hub(&base).await;
+    let first = |chat: String| {
+        let c = &c;
+        async move {
+            let (snap, _events) = c.subscribe_chat(&chat).await.unwrap();
+            let text = snap["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["kind"] == "user")
+                .and_then(|i| i["text"].as_str())
+                .unwrap()
+                .to_string();
+            text.encode_utf16().count()
+        }
+    };
+    let whole = first(chat).await;
+    c.call_raw(
+        "limits.set",
+        json!({"key": "projects.contextChars", "value": 1000}),
+    )
+    .await
+    .unwrap();
+    let again = c
+        .call_raw("item.start", json!({"item": "m0n1p2", "account": "claude"}))
+        .await
+        .unwrap();
+    let cut = first(again["chat"].as_str().unwrap().to_string()).await;
+    assert!(whole > 1000 && cut <= 1000, "{whole} then {cut}");
+    stop(c, &root).await;
 }
 
 /// Past v2's limits an agent's call waits for the user (v2's `askMore`, the window's

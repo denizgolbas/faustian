@@ -151,7 +151,8 @@ async fn serve(root: &Root, for_hub: bool, want: Option<u16>) -> io::Result<()> 
 }
 
 /// A chat's open team connection, by its token.
-type Session = Arc<tokio::sync::Mutex<Option<Conn>>>;
+/// A chat's session: its team connection, and the MCP version its `initialize` agreed on.
+type Session = Arc<tokio::sync::Mutex<(Option<Conn>, &'static str)>>;
 
 struct State {
     port: u16,
@@ -173,7 +174,7 @@ impl State {
     }
 
     fn keep(&self, token: &str, conn: Conn) -> Session {
-        let s: Session = Arc::new(tokio::sync::Mutex::new(Some(conn)));
+        let s: Session = Arc::new(tokio::sync::Mutex::new((Some(conn), super::VERSIONS[0])));
         let mut sessions = self.sessions.lock().unwrap();
         if sessions.len() >= SESSIONS_MAX {
             sessions.remove(0);
@@ -269,7 +270,7 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
     // Taken out while it is used and put back once its answer is read: a request cut meanwhile
     // (its caller hung up) drops it with the call, so the next one does not read that answer as
     // its own; it opens another.
-    let mut conn = match kept.take() {
+    let mut conn = match kept.0.take() {
         Some(c) => Some(c),
         None => match connect(&token, &state.address).await {
             Ok(c) => Some(c),
@@ -295,8 +296,9 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
         state.forget(&token);
         return unauthorized();
     }
-    let answered = answer(&m, &mut conn, &token, &state.address, false).await;
-    *kept = conn;
+    let mut protocol = kept.1;
+    let answered = answer(&m, &mut conn, &mut protocol, &token, &state.address, false).await;
+    *kept = (conn, protocol);
     match answered {
         None => empty(StatusCode::ACCEPTED),
         Some((_, true)) => {

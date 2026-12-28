@@ -138,6 +138,10 @@ pub enum HubIn {
     /// The user's reach setting or its pairs allowed for good changed (`reach.changed`: from
     /// the settings, a card's "Her zaman izin ver", a chat deleted).
     ReachChanged,
+    /// An agent made a work-item project (`projects.created {project, title, folder,
+    /// personal, by: {chat, nickname}}`, to the app only): the user is told, as v2 tells
+    /// ([`state::made_by_agent`]).
+    ProjectCreated(Value),
     /// A tagged call's answer, or why it failed.
     Reply {
         tag: u32,
@@ -532,7 +536,8 @@ impl ShellPane {
         vec![
             Out::Hub(Call {
                 op: "events.subscribe",
-                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed"] }),
+                args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed",
+                    "projects.created"] }),
                 tag: None,
             }),
             accounts,
@@ -1836,6 +1841,34 @@ impl ShellPane {
                 out.push(self.call("project.create", args, Waiting::ProjectCreate));
                 out
             }
+            // The notice's "Aç": the projects view on that project (kept as the pick when
+            // the list read as it opens has it); the notice goes.
+            Ask::MadeOpen(project) => {
+                if !self
+                    .shell
+                    .made
+                    .iter()
+                    .any(|m| m["project"] == project.as_str())
+                {
+                    return vec![];
+                }
+                self.shell.made.retain(|m| m["project"] != project.as_str());
+                let pj = &mut self.shell.projects;
+                pj.pick = Some(project);
+                pj.snapshot = None;
+                pj.note = None;
+                pj.created = None;
+                self.route(Route::Projects)
+            }
+            // The notice closed: nothing else.
+            Ask::MadeClose(project) => {
+                let before = self.shell.made.len();
+                self.shell.made.retain(|m| m["project"] != project.as_str());
+                if self.shell.made.len() == before {
+                    return vec![];
+                }
+                self.state().into_iter().collect()
+            }
             Ask::ProjectPick(project) => {
                 let known = self.shell.projects.list.iter().flatten();
                 if !known.clone().any(|p| p["id"] == project.as_str()) {
@@ -2297,6 +2330,29 @@ impl ShellPane {
                     return vec![];
                 }
                 vec![self.read_snapshot(project)]
+            }
+            // v2's "X, Y klasöründe Z projesini oluşturdu." with "Aç": said until the user
+            // opens it or closes it, the same project once, the last few. The projects view
+            // shown reads its list again (no `projects.changed` for a project made).
+            HubIn::ProjectCreated(ev) => {
+                let Some(made) = state::made_by_agent(&ev) else {
+                    return vec![];
+                };
+                let list = &mut self.shell.made;
+                list.retain(|m| m["project"] != made["project"]);
+                list.push(made);
+                let over = list.len().saturating_sub(state::MADE_MAX);
+                list.drain(..over);
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                if self.shell.route == Route::Projects {
+                    let folders = self.project_folders();
+                    out.push(self.call(
+                        "project.list",
+                        json!({ "folders": folders }),
+                        Waiting::Projects,
+                    ));
+                }
+                out
             }
             // Read again while the settings show it (a card's "Her zaman izin ver", a chat
             // deleted, another window); the view reads it when it opens.

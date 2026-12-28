@@ -936,6 +936,14 @@ impl Hub {
         if op == "team.check" {
             return Ok(Answer::Now(json!({})));
         }
+        // What its `faustiand mcp` lists hangs on these switches of the user's (the ops'
+        // `agentsIf`): a tool the user has not let agents use is not listed.
+        if op == "team.whoami" {
+            let may = self.reach.lock().unwrap().saved.may_create_projects;
+            return Ok(Answer::Now(
+                json!({"role": "chat", "mayCreateProjects": may}),
+            ));
+        }
         // What a chat's token may do: v2's table ([`crate::mcp::agent_may`]), here as there.
         if let Some(row) = crate::mcp::table_op(op)
             && let Some(why) = crate::mcp::agent_refusal(row)

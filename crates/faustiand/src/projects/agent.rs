@@ -167,14 +167,17 @@ pub struct Allowed {
     pub chat: bool,
 }
 
-/// v2's `askedMore`: too many items in this call, or made in this chat, unless `allowed`.
+/// v2's `askedMore`: too many items in this call, or made in this chat, unless `allowed`; the
+/// most as the registry has them now (`most`).
 fn limits(
     op: &str,
     args: &Map<String, Value>,
     me: &str,
     counts: &Counts,
     allowed: Allowed,
+    most: super::Limits,
 ) -> Result<usize, HubError> {
+    let (per_call, per_chat) = (most.per_call, most.per_chat);
     let count = if op == "items.create" {
         create::count_batch(args.get("items"))?
     } else {
@@ -189,15 +192,15 @@ fn limits(
             .cloned();
         e
     };
-    if count > MAX_PER_CALL && !allowed.call {
+    if count > per_call && !allowed.call {
         return Err(refused(
             "items_call_limit",
             count,
-            MAX_PER_CALL,
-            format!("more than {MAX_PER_CALL} items in one call, and the user did not allow it"),
+            per_call,
+            format!("more than {per_call} items in one call, and the user did not allow it"),
         ));
     }
-    if op == "items.create" && counts.of(me) + count > MAX_PER_CHAT {
+    if op == "items.create" && counts.of(me) + count > per_chat {
         if allowed.chat {
             counts.reset(me);
             return Ok(count);
@@ -205,15 +208,16 @@ fn limits(
         return Err(refused(
             "items_chat_limit",
             counts.of(me) + count,
-            MAX_PER_CHAT,
-            format!("more than {MAX_PER_CHAT} items in this chat, and the user did not allow more"),
+            per_chat,
+            format!("more than {per_chat} items in this chat, and the user did not allow more"),
         ));
     }
     Ok(count)
 }
 
 /// `items.create` or `items.update` from the agent of chat `me` (its chat's key), on the
-/// projects of the home and `folders` (the hub's, never the agent's), past the limits `allowed`.
+/// projects of the home and `folders` (the hub's, never the agent's), within `most` (the
+/// registry's limits now) or past the ones `allowed`.
 #[allow(clippy::too_many_arguments)]
 pub fn call(
     home: Option<&Path>,
@@ -224,6 +228,7 @@ pub fn call(
     counts: &Counts,
     seqs: &Seqs,
     allowed: Allowed,
+    most: super::Limits,
 ) -> Result<Value, HubError> {
     if !OPS.contains(&op) {
         return Err(HubError::new(
@@ -245,7 +250,7 @@ pub fn call(
         Some(own) if named.is_none() => own,
         _ => all.project_of(named)?,
     };
-    let count = limits(op, args, me, counts, allowed)?;
+    let count = limits(op, args, me, counts, allowed, most)?;
     let r = if op == "items.create" {
         let r = create::create(p, args, Some(&who))?;
         counts.add(me, count);

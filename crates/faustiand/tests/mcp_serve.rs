@@ -286,17 +286,20 @@ async fn one_serve_process_answers_twenty_team_chats_each_as_itself() {
     keys.sort();
     assert_eq!(keys, ["pid", "port"], "{info}");
 
-    for (key, token) in &chats {
+    for (n, (key, token)) in chats.iter().enumerate() {
+        // Each session keeps the version its initialize agreed on: the first chat's, an older
+        // one, has no structured results.
+        let version = if n == 0 { "2024-11-05" } else { "2025-06-18" };
         let (status, body) = post(
             port,
             Some(token),
             &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                "params": {"protocolVersion": version, "capabilities": {},
                     "clientInfo": {"name": "stand-in", "version": "1"}}}),
         );
         assert_eq!(status, 200, "{body}");
         assert!(
-            body.contains("\"protocolVersion\":\"2025-06-18\""),
+            body.contains(&format!("\"protocolVersion\":\"{version}\"")),
             "{body}"
         );
         let (status, _) = post(
@@ -307,10 +310,21 @@ async fn one_serve_process_answers_twenty_team_chats_each_as_itself() {
         assert_eq!(status, 202, "a notification has no answer");
         let (status, listed) = tool(port, token, "list_chats", json!({}));
         assert_eq!(status, 200, "{listed}");
-        let rows = listed["result"]["structuredContent"]["chats"]
+        let shown: Value = serde_json::from_str(text(&listed)).unwrap_or_default();
+        let rows = if n == 0 {
+            assert!(
+                listed["result"].get("structuredContent").is_none(),
+                "{}",
+                short(&listed)
+            );
+            &shown["chats"]
+        } else {
+            &listed["result"]["structuredContent"]["chats"]
+        };
+        let rows = rows
             .as_array()
-            .unwrap_or_else(|| panic!("{listed}"));
-        assert_eq!(rows.len(), 20, "{listed}");
+            .unwrap_or_else(|| panic!("{}", short(&listed)));
+        assert_eq!(rows.len(), 20, "{}", short(&listed));
         // Each as itself: its own chat is the one it may not stop.
         let (_, own) = tool(port, token, "stop", json!({"chat": key}));
         assert!(text(&own).starts_with("team_own_chat"), "{key}: {own}");

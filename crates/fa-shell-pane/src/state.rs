@@ -328,6 +328,9 @@ pub struct Shell {
     /// What this computer still lacks to run an agent ([`setup_of`]), as last read: the app's
     /// own first screen says it before how to sign in.
     pub setup: Vec<Value>,
+    /// The projects agents made that the user is told of ([`made_by_agent`]), oldest first,
+    /// until each is opened or closed; at most [`MADE_MAX`].
+    pub made: Vec<Value>,
 }
 
 impl Default for Shell {
@@ -357,6 +360,7 @@ impl Default for Shell {
             worktrees: Vec::new(),
             here: String::new(),
             setup: Vec::new(),
+            made: Vec::new(),
         }
     }
 }
@@ -1170,6 +1174,8 @@ impl Shell {
             "accounts": accounts,
             // The app's own (firstrun.js): what to install before signing in.
             "setup": self.setup,
+            // The app's own (made.js): the projects agents made, told until opened or closed.
+            "made": self.made,
             "questions": [],
             "badges": {},
             "stats": {"turns": 0, "tokens": 0, "hours": [0, 0, 0, 0, 0, 0, 0, 0]},
@@ -1984,6 +1990,11 @@ pub enum Ask {
     AccountRemove(String),
     /// Show this project (its id) in the projects view.
     ProjectPick(String),
+    /// The notice of a project an agent made: "Aç" (`madeOpen {project}`), the projects view
+    /// on it.
+    MadeOpen(String),
+    /// That notice closed (`madeClose {project}`).
+    MadeClose(String),
     /// The detail's v2 "Planı kabul et" (`planAccept {item}`: the hub's `plan.accept`, every
     /// draft under the item to do) or "Taslakları sil", once asked (`planDiscard {item}`:
     /// `plan.discard`, each draft under it with what is under it).
@@ -2301,6 +2312,8 @@ pub fn ask(m: &Value) -> Ask {
                     }),
                 Some("accountRemove") => text(&a["id"]).map_or(Ask::Nothing, Ask::AccountRemove),
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
+                Some("madeOpen") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeOpen),
+                Some("madeClose") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeClose),
                 Some("projectFolder") => Ask::ProjectFolder,
                 Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
                     Some(item) => Ask::Plan {
@@ -2864,6 +2877,27 @@ pub const ITEM_FLAGS_MAX: usize = 20;
 pub const PROJECT_TITLE_MAX: usize = 200;
 /// The most characters of the branch a project's items start from, as the hub keeps it.
 pub const PROJECT_BRANCH_MAX: usize = 200;
+
+/// The most notices of projects agents made kept at once ([`Shell::made`]): the newest.
+pub const MADE_MAX: usize = 5;
+
+/// A project an agent made (`projects.created {project, title, folder, personal, by: {chat,
+/// nickname}}`) as the notice says it: `{project, title, folder, by}`, `by` the agent's
+/// nickname (else its chat's key), the title the project's id when it has none, each cut where
+/// a line can hold it. None without the project's id or its folder.
+pub fn made_by_agent(ev: &Value) -> Option<Value> {
+    let cut = |v: &Value, n: usize| -> Option<String> {
+        let t = v.as_str()?.trim();
+        (!t.is_empty()).then(|| t.chars().take(n).collect())
+    };
+    let project = cut(&ev["project"], 100)?;
+    let folder = cut(&ev["folder"], 1000)?;
+    let title = cut(&ev["title"], PROJECT_TITLE_MAX).unwrap_or_else(|| project.clone());
+    let by = cut(&ev["by"]["nickname"], 100)
+        .or_else(|| cut(&ev["by"]["chat"], 100))
+        .unwrap_or_default();
+    Some(json!({ "project": project, "title": title, "folder": folder, "by": by }))
+}
 
 /// Why `project.create` was refused, in the user's language: no such folder, no title, a
 /// project there already (v2's English words, which the hub gives; their codes when it gives
