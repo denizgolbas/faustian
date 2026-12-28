@@ -35,8 +35,23 @@ const CALL: Duration = Duration::from_secs(30);
 struct Run {
     app: Child,
     c: Client,
-    /// The app's event lines (stdout), for the failure messages.
-    lines: JoinHandle<Vec<String>>,
+    /// The app's event lines (stdout), for the failure messages; taken by [`Run::end`] and
+    /// [`Run::exited`].
+    lines: Option<JoinHandle<Vec<String>>>,
+}
+
+/// A run dropped with its app still running: a step failed before [`Run::end`] (an `assert!` or
+/// another panic in the steps). The app is ended and waited for here, as `end` does when a step
+/// went wrong, not left to see the runner gone and quit by itself after the test: nextest counted
+/// that app's open output as a leak ("LK"). A run that `end` or `exited` ended (its app waited
+/// for), or whose app the test ended itself, is left as it is.
+impl Drop for Run {
+    fn drop(&mut self) {
+        if matches!(self.app.try_wait(), Ok(None)) {
+            let _ = self.app.kill();
+            let _ = self.app.wait();
+        }
+    }
 }
 
 impl Run {
@@ -127,7 +142,11 @@ impl Run {
         match listener.accept(drv, Duration::from_secs(30)) {
             Ok((c, hello, _)) => {
                 assert_eq!(hello.pid, app.id());
-                Run { app, c, lines }
+                Run {
+                    app,
+                    c,
+                    lines: Some(lines),
+                }
             }
             Err(e) => {
                 let _ = app.kill();
@@ -202,7 +221,11 @@ impl Run {
             let _ = self.app.kill();
         }
         let status = self.app.wait().unwrap();
-        let lines = self.lines.join().unwrap();
+        let lines = self
+            .lines
+            .take()
+            .map(|l| l.join().unwrap())
+            .unwrap_or_default();
         steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
         assert!(status.success(), "exit {status:?}; app said {lines:#?}");
         lines
@@ -222,7 +245,11 @@ impl Run {
             let _ = self.app.kill();
         }
         let status = self.app.wait().unwrap();
-        let lines = self.lines.join().unwrap();
+        let lines = self
+            .lines
+            .take()
+            .map(|l| l.join().unwrap())
+            .unwrap_or_default();
         steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
         assert!(status.success(), "exit {status:?}; app said {lines:#?}");
     }
@@ -10773,17 +10800,45 @@ fn an_app_whose_stdout_and_stderr_are_closed_goes_on_and_ends_cleanly() {
     let r = Run::start_unread(&s, &drv);
     r.event("ready", 0).unwrap();
     r.c.close();
-    let Run { mut app, .. } = r;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let pid = app.id();
-    std::thread::spawn(move || {
-        let _ = tx.send(app.wait());
-    });
-    let status = rx
-        .recv_timeout(Duration::from_secs(30))
-        .unwrap_or_else(|_| panic!("the app (pid {pid}) did not end once the runner went away"))
-        .unwrap();
+    let mut r = r;
+    let pid = r.app.id();
+    let until = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = r.app.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < until,
+            "the app (pid {pid}) did not end once the runner went away"
+        );
+        std::thread::sleep(Duration::from_millis(50)); // sleep-ok: a child's exit has no wait with a time limit in std; it is looked at every 50 ms
+    };
     assert!(status.success(), "exit {status:?}");
+}
+
+/// A step that fails before [`Run::end`] (a panic, as an `assert!` in the steps): the run is
+/// dropped as the test unwinds, and its app is ended and waited for then (`Run`'s `Drop`), not
+/// left running to see the runner gone and quit by itself after the test has ended (nextest
+/// counted that app's open output as a leak, "LK", on fifty's failures). Right after the drop
+/// the app's process is gone.
+#[test]
+fn a_run_dropped_by_a_failed_step_leaves_no_app_behind() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let pid = std::cell::Cell::new(0);
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let r = Run::start(&s, &drv);
+        r.event("ready", 0).unwrap();
+        pid.set(r.app.id());
+        panic!("a step failed (on purpose)");
+    }));
+    assert!(failed.is_err(), "the steps did not fail");
+    let pid = pid.get();
+    assert_ne!(pid, 0, "the app did not start");
+    assert!(
+        !faustian_hub_life::liveness::pid_alive(pid),
+        "the app (pid {pid}) is still there after its run was dropped"
+    );
 }
 
 /// The window opens where it was when it last closed (`<root>/app/window.json`): the first run
