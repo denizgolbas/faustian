@@ -6452,7 +6452,9 @@ impl Hub {
             me.deliver_summaries();
         }
         self.close_handed_over();
-        let chats = self.chats.lock().unwrap();
+        let mut chats = self.chats.lock().unwrap();
+        let seen = self.seen();
+        team_ops::set_peers(&mut chats, &seen, &mut self.team.lock().unwrap().peers_seen);
         self.events.lock().unwrap().list(Self::summaries(&chats));
     }
 

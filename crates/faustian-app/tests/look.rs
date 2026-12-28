@@ -27,7 +27,8 @@
 //!     the other account to pick;
 //!   - `5-limit.png`: the chat at its usage limit ("Limit doldu", "Başka hesapla");
 //!   - `6-limit-handover.png`: the list's "Başka hesapla": the account menu by that button;
-//!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: 1 ajan";
+//!   - `7-team.png`: a team chat whose agent started a helper, its header's "Konuşabilir: N ajan"
+//!     (the helper and the other chats in its folder);
 //!   - `8-history.png`: the history after a turn that spent: the period's figures by account.
 //!   - `9-projects-hub.png`: the rail's "Projeler" with the project the hub read from the app's
 //!     folder (faustiand's fixture): its phase, its items, the two it could not read;
@@ -832,7 +833,14 @@ fn the_shell_and_the_chat_draw_something_where_they_belong() {
             "island.wait_for",
             json!({"selector": "#log", "text": "[team start_agent: ", "timeout_ms": 20000}),
         )?;
-        l.in_shell("#root .ajan .chead .fa-team", "Konuşabilir: 1 ajan")?;
+        // Whom it may write to: the helper, and the chats before it in its folder.
+        l.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-team",
+                "until": "const c = document.querySelector('#root .ajan .chead .fa-team'); \
+                    return /^Konuşabilir: [2-9] ajan$/.test(c.textContent) ? c.textContent : null;",
+                "timeout_ms": 20000}),
+        )?;
         l.look("7-team.png")?;
 
         // 8. A turn that spent (the stand-in's "spend": its tokens and cost), then the history:

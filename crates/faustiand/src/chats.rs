@@ -198,6 +198,10 @@ pub struct Chat {
     pub handed_from: Option<Value>,
     /// The chat it was handed over to: `{chat, name, account}`; saved with it.
     pub handed_to: Option<Value>,
+    /// The open chats its agent may write to (`list_chats`' `canMessage` `true` or `"ask"`):
+    /// each one's nickname, and whether the user is asked first; set by the hub as they change
+    /// (its `set_peers`), said in its `chats.list` row only; not saved.
+    pub peers: Vec<(String, bool)>,
     /// The team chat whose agent started it (`start_agent`, [`crate::team`]): `{chat, name}`,
     /// with `closed: true` while that chat is closed or deleted; saved with it.
     pub started_by: Option<Value>,
@@ -295,6 +299,7 @@ impl Chat {
             seen_options: Vec::new(),
             handed_from: None,
             handed_to: None,
+            peers: Vec::new(),
             started_by: None,
             team_depth: 0,
             saver: None,
@@ -654,6 +659,16 @@ impl Chat {
         }
         if self.team {
             row["team"] = json!(true);
+        }
+        // Whom its agent may write to (the app's header: "Konuşabilir: N ajan"); said only while
+        // there are some, nicknames only.
+        if !self.peers.is_empty() {
+            let peers: Vec<Value> = self
+                .peers
+                .iter()
+                .map(|(nick, ask)| json!({"nick": nick, "ask": ask}))
+                .collect();
+            row["peers"] = json!(peers);
         }
         if let Some(by) = &self.started_by {
             row["startedBy"] = by.clone();

@@ -359,3 +359,105 @@ async fn tool(c: &HubClient, chat: &str, tool: &str, args: Value) -> String {
         .unwrap();
     answered(c, chat, &format!("echo: {text}")).await
 }
+
+/// A chat's `chats.list` row says whom its agent may write to (`peers`, `{nick, ask}` each: the
+/// app's header, "Konuşabilir: N ajan"), as `list_chats`' `canMessage` says it (`true`, or
+/// `"ask"`: the user is asked first), in the list's order; none said while there are none. It
+/// follows each change: the user's setting, a name, a chat closed. An agent's own `list_chats`
+/// never carries it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chats_peers_are_whom_its_agent_may_write_to_and_follow_each_change() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let a = start(&app, &dir.path().join("a"), "hello a", false).await;
+    let near = start(&app, &dir.path().join("a").join("in"), "hello near", false).await;
+    let far = start(&app, &dir.path().join("o"), "hello o", false).await;
+    let rows = || async {
+        app.call_raw("chats.list", json!({}))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let nick = |rows: &[Value], key: &str| {
+        rows.iter().find(|r| r["key"] == key).unwrap()["nickname"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let listed = rows().await;
+    let (a_name, near_name, far_name) =
+        (nick(&listed, &a), nick(&listed, &near), nick(&listed, &far));
+    let peers_are = |chat: String, want: Value| async move {
+        let mut check = tokio::time::interval(Duration::from_millis(50));
+        let mut last = Value::Null;
+        let got = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                check.tick().await;
+                let rows = rows().await;
+                last = rows.iter().find(|r| r["key"] == chat).unwrap()["peers"].clone();
+                if last == want {
+                    return;
+                }
+            }
+        })
+        .await;
+        got.unwrap_or_else(|_| panic!("{chat}'s peers are {last}, not {want}"));
+    };
+    let p = |nick: &str, ask: bool| json!({"nick": nick, "ask": ask});
+
+    // The user is asked about other work (the default): the chat in its folder without asking,
+    // the other one after asking; each way.
+    peers_are(a.clone(), json!([p(&near_name, false), p(&far_name, true)])).await;
+    peers_are(far.clone(), json!([p(&a_name, true), p(&near_name, true)])).await;
+    assert_eq!(can_message(&app, &a, &near).await, true);
+    assert_eq!(can_message(&app, &a, &far).await, "ask");
+    // An agent's own list never says another chat's peers.
+    app.call_raw(
+        "chat.send",
+        json!({"chat": a, "text": "team-call list_chats {}"}),
+    )
+    .await
+    .unwrap();
+    let echo = answered(&app, &a, "echo: team-call list_chats").await;
+    assert!(
+        echo.contains(&far_name) && !echo.contains("peers"),
+        "{echo}"
+    );
+
+    // Only its own work: the other one is no one's peer.
+    app.call_raw("reach.set", json!({"reach": "linked"}))
+        .await
+        .unwrap();
+    peers_are(a.clone(), json!([p(&near_name, false)])).await;
+    peers_are(far.clone(), Value::Null).await;
+    // Every chat without asking.
+    app.call_raw("reach.set", json!({"reach": "all"}))
+        .await
+        .unwrap();
+    peers_are(
+        a.clone(),
+        json!([p(&near_name, false), p(&far_name, false)]),
+    )
+    .await;
+
+    // A new name is said, and a closed chat is no one's peer.
+    app.call_raw(
+        "chat.rename",
+        json!({"chat": far, "nickname": "Uzak Recep"}),
+    )
+    .await
+    .unwrap();
+    peers_are(
+        a.clone(),
+        json!([p(&near_name, false), p("Uzak Recep", false)]),
+    )
+    .await;
+    app.call_raw("chat.close", json!({"chat": near}))
+        .await
+        .unwrap();
+    peers_are(a.clone(), json!([p("Uzak Recep", false)])).await;
+    stop(app, &root).await;
+}

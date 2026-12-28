@@ -120,6 +120,15 @@ fn a_chat_row_has_what_v2s_list_reads() {
         (&r["projectPath"], &r["project"]),
         (&json!("/repo"), &json!("repo"))
     );
+    // Whom its agent may write to (the header's "Konuşabilir"): none with none, and of the
+    // hub's only the nickname and whether the user is asked first.
+    assert_eq!(chat_row(&summary())["peers"], json!([]));
+    c["peers"] = json!([{"nick": "Uşak 2", "ask": true, "key": "hub:2", "folder": "/x"},
+        {"nick": "Uşak 4", "ask": false}, {"nick": ""}, {"ask": true}]);
+    assert_eq!(
+        chat_row(&c)["peers"],
+        json!([{"nick": "Uşak 2", "ask": true}, {"nick": "Uşak 4", "ask": false}])
+    );
 }
 
 #[test]
