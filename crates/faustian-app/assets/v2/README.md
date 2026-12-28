@@ -251,7 +251,10 @@ again. v2 itself (`main`) is not touched.
   but kept its columns as they were (the rail stayed 56 px in a window widened past 960 px, and
   with its search in use, a shown window too); the element with the keyboard in it keeps it and
   every list in it keeps its scroll, read before the class changes (macOS 15 laid the page out
-  with the new class first, the list at its top).
+  with the new class first, the list at its top): the row at its top stays there, not its pixels
+  (the narrow rail's rows are 38 px, the wide one's 72; WebKit kept the pixels, so other chats
+  were at the top, and WebView2's own scroll anchoring kept the row). The rail's own `fa-wide`
+  changes in the same change, so the row is read before the rows are wide.
 - `areas/ajanlar.js`, `columns`: the rail drawn anew (any chat's state changes its key) keeps its
   list where it was scrolled to; v2's new list started at its top, so with many agents the list
   jumped back up whenever one of them started or finished. Where only its list changed, the rail

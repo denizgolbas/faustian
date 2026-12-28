@@ -18,6 +18,7 @@ pub mod close;
 pub mod commit;
 pub mod create;
 pub mod edit;
+pub mod forget;
 pub mod frontmatter;
 pub mod git;
 pub mod lines;
@@ -40,7 +41,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The ops this module answers: reading, then [`write`]'s.
-pub const OPS: [&str; 22] = [
+pub const OPS: [&str; 23] = [
     "project.list",
     "project.overview",
     "project.snapshot",
@@ -57,6 +58,7 @@ pub const OPS: [&str; 22] = [
     "item.delete",
     "project.create",
     "project.delete",
+    "project.forget",
     "plan.accept",
     "plan.discard",
     "plan.versions",
@@ -953,6 +955,17 @@ pub fn call_seen(
             .cloned();
         return Err(e);
     }
+    // Taking one off the list is the user's too, in v2's words (`project_forget_ui_only`).
+    if !ui && forget::OPS.contains(&op) {
+        let mut e = HubError::new(
+            ErrorCode::Refused,
+            "not allowed: only the user removes projects from the list",
+        );
+        e.detail = json!({"code": "project_forget_ui_only", "args": {}})
+            .as_object()
+            .cloned();
+        return Err(e);
+    }
     if !ui
         && (edit::OPS.contains(&op)
             || create::OPS.contains(&op)
@@ -986,8 +999,12 @@ pub fn call_seen(
     if commit::OPS.contains(&op) {
         return commit::call(home, args);
     }
-    if remove::OPS.contains(&op) {
-        let r = remove::call(home, args)?;
+    if remove::OPS.contains(&op) || forget::OPS.contains(&op) {
+        let r = if forget::OPS.contains(&op) {
+            forget::call(home, args)?
+        } else {
+            remove::call(home, args)?
+        };
         seqs.seen(&Projects::discover(home, &folders_of(args)));
         return Ok(r);
     }

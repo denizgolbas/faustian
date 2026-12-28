@@ -14433,6 +14433,104 @@ fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
     r.end(steps, "quit");
 }
 
+/// The projects view's bar commits the project's own files through the real hub
+/// (`project.commit`, v2's "Proje Değişikliklerini İşle"): "Değişiklikleri işle" commits only
+/// `.faustian/project/`, with v2's message, and says "İşlendi: <its first line>" under the bar;
+/// the file the user staged stays staged and out of it. Asked again with nothing changed, it
+/// says "İşlenecek proje değişikliği yok." and makes no commit. A picture goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`projects-commit.png`).
+#[test]
+fn the_projects_view_commits_a_projects_own_files_from_its_bar() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    s.git(&work, &["init", "-q"]);
+    s.git(&work, &["add", "-A"]);
+    s.git(&work, &["commit", "-q", "-m", "first"]);
+    // Who commits, as the user's repository says it: the hub reads no settings of the machine's.
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "t@example.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        s.git(&work, &["config", k, v]);
+    }
+    let item = work.join(".faustian/project/items/m0n1p2.md");
+    let text = std::fs::read_to_string(&item).unwrap();
+    std::fs::write(&item, text.replace("status: done", "status: accepted")).unwrap();
+    std::fs::write(work.join("mine.txt"), "mine\n").unwrap();
+    s.git(&work, &["add", "mine.txt"]);
+    let commits = || {
+        s.git(&work, &["rev-list", "--count", "HEAD"])
+            .trim()
+            .to_string()
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        go_to(&r, "projects")?;
+        let page = "#root .ajan.fa-pjpage .fa-pj";
+        let button = format!("{page} .fa-pj-bar .fa-pj-commit");
+        let said = format!("{page} .fa-pj-committed");
+        let wait = |sel: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        wait(&button, "Değişiklikleri işle")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": button}),
+        )?;
+        wait(&said, "İşlendi: Write the status: accepted")?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-commit.png")}),
+        )?;
+        assert_eq!(commits(), "2");
+        assert_eq!(
+            s.git(&work, &["log", "-1", "--format=%s"]).trim(),
+            "Write the status: accepted"
+        );
+        assert_eq!(
+            s.git(&work, &["show", "--name-only", "--format=", "HEAD"])
+                .trim(),
+            ".faustian/project/items/m0n1p2.md"
+        );
+        assert_eq!(
+            s.git(&work, &["diff", "--cached", "--name-only"]).trim(),
+            "mine.txt"
+        );
+
+        // Nothing changed since: said so, no commit.
+        wait(&button, "Değişiklikleri işle")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": button}),
+        )?;
+        wait(&said, "İşlenecek proje değişikliği yok.")?;
+        assert_eq!(commits(), "2");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's flags and what it waits for through the
 /// real hub (`item.edit`), into the item's file, with v2's words: "Etiketler" written with
 /// commas (the hub keeps them its way: "Risky" is "risky"), and "Neyi Bekliyor…" ticked among
@@ -16753,7 +16851,8 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 /// The window crossing 960 px while the rail's search has the keyboard (the grid around the rail
 /// laid out anew, as macOS 15's WebKit needs: `ajanlar.js` `regrid`): the search keeps it, its
 /// words and their selection (the rail drawn anew: `columns`), and the rail's list stays where it
-/// was scrolled to, narrowed and widened again.
+/// was scrolled to, the same chat at its top (the narrow rail's rows are lower), narrowed and
+/// widened again.
 #[test]
 fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_line() {
     const N: usize = 14;
@@ -16784,6 +16883,12 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             json!({"island": "shell", "selector": format!("#root .ajan .inbox .list .it:nth-child({N} of .it)"),
                 "timeout_ms": 60000}),
         )?;
+        // Every agent done with its answer: the list's order (by the last word) stays as it is.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .inbox .list:not(:has(.dot.run))",
+                "timeout_ms": 60000}),
+        )?;
         let was = r.call("window.place", json!({}))?;
         // The window at `w` px, the page's width read again until it is the new one, and the
         // rail drawn for it (its places named only when narrow).
@@ -16798,17 +16903,19 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             )
             .map(|_| ())
         };
-        // Narrow, the list scrolled half way, then the search given the keyboard: the rail is wide
+        // Narrow, the list scrolled to its seventh chat, then the search given the keyboard: the rail is wide
         // again with no list drawn anew (`fa-railwide`, the grid laid out anew alone).
         at(900.0)?;
         let set = shell(
             "const l = document.querySelector('#root .ajan .inbox .list'); \
              if (l.scrollHeight <= l.clientHeight + 40) return { short: [l.scrollHeight, l.clientHeight] }; \
-             l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 2); \
-             const top = l.scrollTop; \
+             const seventh = l.querySelectorAll(':scope > .it')[6]; \
+             l.scrollTop += seventh.getBoundingClientRect().top - l.getBoundingClientRect().top; \
+             const atTop = (l) => { const t = l.getBoundingClientRect().top + 4; const r = [...l.children].find((x) => x.getBoundingClientRect().bottom > t); return r ? (r.querySelector('.nm') || r).textContent : null; }; \
+             const top = l.scrollTop; const first = atTop(l); \
              const i = document.querySelector('#root .ajan .search input'); \
              i.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); i.focus(); \
-             return { top, same: l === document.querySelector('#root .ajan .inbox .list'), \
+             return { top, first, same: l === document.querySelector('#root .ajan .inbox .list'), \
                wide: document.body.classList.contains('fa-railwide') };",
         )?;
         assert_eq!(
@@ -16816,12 +16923,16 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
             (&json!(true), &json!(true)),
             "{set}"
         );
-        let top = set["top"]
+        set["top"]
             .as_f64()
             .ok_or(format!("the list does not scroll: {set}"))?;
+        // The chat at the list's top (the narrow rail's rows are lower than the wide rail's: the
+        // same row, not the same pixels).
+        let first = set["first"].clone();
         let now = "const l = document.querySelector('#root .ajan .inbox .list'); \
+            const atTop = (l) => { const t = l.getBoundingClientRect().top + 4; const r = [...l.children].find((x) => x.getBoundingClientRect().bottom > t); return r ? (r.querySelector('.nm') || r).textContent : null; }; \
             const a = document.activeElement; \
-            return { top: l ? l.scrollTop : null, search: !!(a && a.matches('#root .ajan .search input')), \
+            return { top: l ? l.scrollTop : null, first: l ? atTop(l) : null, search: !!(a && a.matches('#root .ajan .search input')), \
               words: a && a.value, sel: a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null, \
               rail: Math.round(document.querySelector('#root .ajan .inbox').getBoundingClientRect().width) };";
         let check = |at_w: &str, words: &str| -> Result<(), String> {
@@ -16839,9 +16950,12 @@ fn the_rails_search_and_its_lists_scroll_stay_as_the_window_crosses_the_narrow_l
                 );
             }
             assert_eq!(
-                seen["top"].as_f64(),
-                Some(top),
-                "the list keeps its scroll {at_w}: {seen}"
+                seen["first"], first,
+                "the list keeps its scroll, the same chat at its top {at_w}: {seen}"
+            );
+            assert!(
+                seen["top"].as_f64() > Some(0.0),
+                "and it is not at its top {at_w}: {seen}"
             );
             assert_eq!(
                 seen["rail"], 240,
@@ -17411,6 +17525,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
                  window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
                  window.__kept.focus({{ preventScroll: true }}); \
+                 const lt = document.querySelector('#root .ajan .inbox .list'); \
+                 window.__keptY = window.__kept.getBoundingClientRect().top - lt.getBoundingClientRect().top; \
                  return true;",
                 chat = json!(chat),
                 name = json!(name)
@@ -17425,7 +17541,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             let st = shell(
                 "const l = document.querySelector('#root .ajan .inbox .list'); \
                  return { ...window.__st, top: l ? l.scrollTop : null, kept: !!(window.__kept && window.__kept.isConnected), \
-                   focused: document.activeElement === window.__kept };",
+                   focused: document.activeElement === window.__kept, keptWas: window.__keptY, \
+                   keptY: l && window.__kept ? window.__kept.getBoundingClientRect().top - l.getBoundingClientRect().top : null };",
             )?;
             eprintln!("state {k}: {st}");
             let (Some(word), Some(row)) = (st["word"].as_f64(), st["row"].as_f64()) else {
@@ -17441,9 +17558,17 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
                 "rows built for one row's change: {st}"
             );
-            assert_eq!(
-                st["top"], end,
-                "the list stays where it was scrolled to: {st}"
+            // The rows in view stay where they were: the kept row (the list's last) where it was in
+            // the list, within a few pixels. A row above that changed its height moves them that
+            // much in WebKit, which keeps the pixel; WebView2's scroll anchoring keeps the rows and
+            // moves the pixel (3 px on Windows' CI).
+            let moved = st["keptY"]
+                .as_f64()
+                .zip(st["keptWas"].as_f64())
+                .map(|(y, was)| (y - was).abs());
+            assert!(
+                moved.is_some_and(|d| d <= 4.0) && st["top"].as_f64() > Some(0.0),
+                "the list stays where it was scrolled to (at its end, {end}): {st}"
             );
             assert_eq!(
                 st["kept"], true,

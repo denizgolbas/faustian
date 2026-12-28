@@ -225,6 +225,8 @@ enum Waiting {
     ItemMove(String),
     /// `project.create` ("Yeni proje"'s "Oluştur").
     ProjectCreate,
+    /// `project.commit` of this project ("Proje değişikliklerini işle").
+    ProjectCommit(String),
     /// `plan.accept` or `plan.discard` of the drafts under an item of this project.
     Plan(String),
     /// `plan.versions` of an item (project, item).
@@ -1854,6 +1856,18 @@ impl ShellPane {
                 _ => vec![],
             },
             Ask::PaneSplit => vec![Out::App(App::Split)],
+            Ask::ProjectCommit => {
+                let pj = &self.shell.projects;
+                let Some(project) = pj.pick.clone().filter(|_| !pj.committing) else {
+                    return vec![];
+                };
+                let args = json!({"project": project, "folders": self.project_folders()});
+                self.shell.projects.committing = true;
+                self.shell.projects.commit_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("project.commit", args, Waiting::ProjectCommit(project)));
+                out
+            }
             Ask::ProjectFolder => {
                 self.folder_for_project = true;
                 vec![Out::App(App::PickFolder)]
@@ -2524,6 +2538,10 @@ impl ShellPane {
                 if set {
                     self.shell.projects.refused_fields = state::item_set_fields_refused(&detail);
                 }
+                let committed = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::ProjectCommit(_)));
                 let project_made = self
                     .waiting
                     .iter()
@@ -2577,6 +2595,11 @@ impl ShellPane {
                     why
                 } else if let Some(why) = project_made
                     .then(|| state::project_create_refusal(&detail, &text))
+                    .flatten()
+                {
+                    why
+                } else if let Some(why) = committed
+                    .then(|| state::project_commit_refusal(&detail))
                     .flatten()
                 {
                     why
@@ -3000,6 +3023,17 @@ impl ShellPane {
                             Waiting::Projects,
                         ));
                         out
+                    }
+                    // Committed or not: said, for the project it was asked for.
+                    (Waiting::ProjectCommit(project), result) => {
+                        let pj = &mut self.shell.projects;
+                        pj.committing = false;
+                        let (ok, text) = match result {
+                            Ok(v) => (true, state::project_committed(&v)),
+                            Err(e) => (false, e),
+                        };
+                        pj.commit_note = Some(json!({"project": project, "ok": ok, "text": text}));
+                        self.state().into_iter().collect()
                     }
                     (Waiting::ProjectCreate, Err(e)) => {
                         self.shell.projects.creating = false;

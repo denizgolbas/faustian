@@ -5097,6 +5097,41 @@
     },
     {
       "area": "projects",
+      "name": "project.forget",
+      "grant": "projects",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the user's only, from the app (the Remove of the Projeler page, its box for the files unticked)"
+      },
+      "description": "Takes a project off Faustian's list, as Faustian 2 does: no file is deleted. Its runtime file in the home says hidden, so the project is not listed nor read any more, and making a project in its folder again brings it back as it was, its items and their logs with it (project.create's restored). The answer is {id, folder, kept: true}; the list hears of it (projects.changed). The app's only: any other connection is refused project_forget_ui_only (v2's \"only the user removes projects from the list\"). Refused with detail {code, args}: project_missing {project} (no such project).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project: its id, folder or title.",
+            "maxLength": 10000
+          },
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths), as project.list's.",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "area": "projects",
       "name": "item.edit",
       "grant": "projects",
       "agents": true,

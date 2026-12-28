@@ -5695,6 +5695,117 @@ fn the_projects_view_sets_an_items_agent_settings() {
     );
 }
 
+/// The bar's "Değişiklikleri işle" commits the project shown (`project.commit`, its folders
+/// given as every projects call gives them), one at a time; what it came to is said for that
+/// project in v2's words ("İşlendi: …", "İşlenecek proje değişikliği yok."), and why not by its
+/// code, a hook's own line after the pane's words; the hub's words for one with no code.
+#[test]
+fn the_projects_view_commits_a_projects_own_files() {
+    assert_eq!(
+        ask(&area_msg(json!({"op": "projectCommit"}))),
+        Ask::ProjectCommit
+    );
+    let mut p = showing();
+    // No project shown: nothing.
+    assert!(p.on_page(&area(json!({"op": "projectCommit"}))).is_empty());
+    let out = p.route(Route::Projects);
+    let out = p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!([{"id": "p2", "title": "w", "folder": "/w"}])),
+    });
+    p.on_hub(HubIn::Reply {
+        tag: calls(&out)[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "rootId": "r", "items": [
+            {"id": "r", "status": "running", "rev": 1}]})),
+    });
+    let commit = |p: &mut ShellPane| {
+        let out = p.on_page(&area(json!({"op": "projectCommit"})));
+        let pj = state_of(&out)["areaData"]["projects"].clone();
+        assert_eq!(
+            (&pj["committing"], &pj["commitNote"]),
+            (&json!(true), &Value::Null)
+        );
+        let c = calls(&out)[0];
+        assert_eq!(
+            (c.op, &c.args),
+            (
+                "project.commit",
+                &json!({"project": "p2", "folders": ["/w"]})
+            )
+        );
+        // While it commits, not again.
+        assert!(p.on_page(&area(json!({"op": "projectCommit"}))).is_empty());
+        c.tag.unwrap()
+    };
+    let note = |out: &[Out]| {
+        let pj = state_of(out)["areaData"]["projects"].clone();
+        assert_eq!(pj["committing"], false, "{pj}");
+        pj["commitNote"].clone()
+    };
+    let tag = commit(&mut p);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"committed": true,
+            "message": "Login: accepted; 1 item added\n\nWork items of \"w\", committed from Faustian."})),
+    });
+    assert_eq!(
+        note(&out),
+        json!({"project": "p2", "ok": true, "text": "İşlendi: Login: accepted; 1 item added"})
+    );
+    let tag = commit(&mut p);
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Ok(json!({"committed": false, "message": ""})),
+    });
+    assert_eq!(
+        note(&out),
+        json!({"project": "p2", "ok": true, "text": "İşlenecek proje değişikliği yok."})
+    );
+    let refused = |p: &mut ShellPane, detail: Value, text: &str| {
+        let tag = commit(p);
+        let out = p.on_hub(HubIn::Refused {
+            tag,
+            text: text.into(),
+            detail,
+        });
+        let n = note(&out);
+        assert_eq!(
+            (&n["project"], &n["ok"]),
+            (&json!("p2"), &json!(false)),
+            "{n}"
+        );
+        n["text"].as_str().unwrap().to_string()
+    };
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "project_commit_refused",
+                "args": {"project": "p2", "said": "no commits on Fridays"}}),
+            "git did not commit the project's files",
+        ),
+        "Git proje dosyalarını işlemedi: deponun bir kancası (hook) ya da git kendisi \
+         durdurdu. Hiçbir şey işlenmedi. Git: no commits on Fridays"
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "project_commit_identity", "args": {"project": "p2"}}),
+            "git does not know who commits here",
+        ),
+        "Git kimin işlediğini bilmiyor: adını ve e-postanı ayarla (git config user.name ve \
+         user.email), sonra yeniden dene. Hiçbir şey işlenmedi."
+    );
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "project_commit_no_repo", "args": {"project": "p2"}}),
+            "not in a git repository",
+        ),
+        "Bu projenin klasörü bir git deposunda değil; işlenecek bir şey yok."
+    );
+    assert_eq!(refused(&mut p, json!({}), "disk full"), "disk full");
+}
+
 /// The detail writes an item's flags and what it waits for too (v2's "Etiketler" and "Neyi
 /// Bekliyor…"): the flags with a letter or a digit, at most as many as the hub keeps (it writes
 /// them its way); the ids it waits for trimmed, each once; none of them: both emptied.
