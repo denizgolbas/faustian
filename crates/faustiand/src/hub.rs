@@ -3200,11 +3200,16 @@ impl Hub {
         }
         // A chat whose agent stopped (asleep, closed, or a hub that started again): its settings
         // again, said nowhere (v2's restoreOptions); one the agent refuses stays the agent's. A
-        // mode that acts without asking is not set again: only the user, confirming, sets one.
+        // mode that acts without asking only as the user chose it, confirming, in this hub.
         let wanted = self
             .with_chat(key, |e| std::mem::take(&mut e.chat.kept_settings))
             .unwrap_or_default();
-        for (id, value) in wanted {
+        for crate::chats::Kept {
+            id,
+            value,
+            automatic,
+        } in wanted
+        {
             let rows = options::parse(&agent.config_options(&sid));
             let Some(now) = rows.iter().find(|o| o["id"] == id.as_str()) else {
                 continue;
@@ -3214,7 +3219,10 @@ impl Hub {
                 .into_iter()
                 .flatten()
                 .any(|c| c["value"] == value.as_str());
-            if now["current"] == value.as_str() || !offered || options::is_automatic(now, &value) {
+            if now["current"] == value.as_str()
+                || !offered
+                || (options::is_automatic(now, &value) && !automatic)
+            {
                 continue;
             }
             let _ = tokio::time::timeout(start_limit(), agent.set_config_option(&sid, &id, &value))

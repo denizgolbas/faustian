@@ -30,8 +30,11 @@
     ["Henüz sohbet yok. Ctrl+N ile ilk ajanı başlat.", "No chats yet. Start your first agent with Ctrl+N."],
     ["Sohbetlerde ara", "Search chats"],
     ["Geçmiş ve istatistik", "History and statistics"],
-    // The rail: its places, its foot (each account's use, the hub).
+    // The rail: its places (design/shell.js's English), its foot (each account's use, the hub).
+    ["Bekleyenler", "Waiting on you"],
     ["Ajanlar", "Agents"],
+    ["İnceleme", "Review"],
+    ["Projeler", "Projects"],
     ["Geçmiş", "History"],
     ["Hesapların kullanımı", "The accounts' use"],
     ["5 saatlik pencere", "5-hour window"],

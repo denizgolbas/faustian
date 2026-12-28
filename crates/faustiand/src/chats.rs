@@ -134,10 +134,11 @@ pub struct Chat {
     pub asleep: bool,
     /// Closed: in the history (`chats.history`), not the open list.
     pub closed: bool,
-    /// The settings it had when its agent last stopped (option id and value, its model first;
-    /// [`settings_of`]): set again once its next agent has its session ([`crate::hub`]), as v2's
-    /// `restoreOptions` sets them. Saved with it, so a hub that starts again has them too.
-    pub kept_settings: Vec<(String, String)>,
+    /// The settings it had when its agent last stopped (its model first; [`settings_of`]): set
+    /// again once its next agent has its session ([`crate::hub`]), as v2's `restoreOptions`
+    /// sets them. Saved with it, so a hub that starts again has them too, but for a mode that
+    /// acts without asking: that one comes back only in this hub.
+    pub kept_settings: Vec<Kept>,
     /// Its marks (`chat.flag`), saved with it.
     pub starred: bool,
     pub important: bool,
@@ -214,22 +215,34 @@ pub struct Chat {
     pub agent_title: Option<String>,
 }
 
+/// A setting kept for a chat's next agent ([`settings_of`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kept {
+    pub id: String,
+    pub value: String,
+    /// The value acts without asking: the user chose it, confirming, in this hub. It is set
+    /// again on a chat woken or opened again here, never after the hub starts again (as
+    /// automatic approval is off then), so it is not saved.
+    pub automatic: bool,
+}
+
 /// A chat's settings (`options` rows) to set again on its next agent: each one's id and current
 /// value, its model first (v2's order: a model may change what the others offer).
-pub fn settings_of(options: &[Value]) -> Vec<(String, String)> {
-    let mut all: Vec<(bool, String, String)> = options
+pub fn settings_of(options: &[Value]) -> Vec<Kept> {
+    let mut all: Vec<(bool, Kept)> = options
         .iter()
         .filter_map(|o| {
             let (id, current) = (o["id"].as_str()?, o["current"].as_str()?);
-            Some((
-                o["category"] != "model",
-                id.to_string(),
-                current.to_string(),
-            ))
+            let kept = Kept {
+                id: id.to_string(),
+                value: current.to_string(),
+                automatic: crate::options::is_automatic(o, current),
+            };
+            Some((o["category"] != "model", kept))
         })
         .collect();
-    all.sort_by_key(|(later, _, _)| *later);
-    all.into_iter().map(|(_, id, v)| (id, v)).collect()
+    all.sort_by_key(|(later, _)| *later);
+    all.into_iter().map(|(_, k)| k).collect()
 }
 
 impl Chat {
@@ -300,7 +313,15 @@ impl Chat {
         c.dirty = false;
         c.asleep = true;
         c.closed = s.closed;
-        c.kept_settings = s.settings;
+        c.kept_settings = s
+            .settings
+            .into_iter()
+            .map(|(id, value)| Kept {
+                id,
+                value,
+                automatic: false,
+            })
+            .collect();
         c.starred = s.starred;
         c.important = s.important;
         c.team = s.team;
@@ -337,12 +358,17 @@ impl Chat {
             last_activity: self.last_activity,
             items: self.items.clone(),
             closed: self.closed,
-            // Its settings as they are while an agent has them, else as they were kept.
+            // Its settings as they are while an agent has them, else as they were kept; not a
+            // mode that acts without asking (it does not outlive this hub).
             settings: if self.options.is_empty() {
                 self.kept_settings.clone()
             } else {
                 settings_of(&self.options)
-            },
+            }
+            .into_iter()
+            .filter(|k| !k.automatic)
+            .map(|k| (k.id, k.value))
+            .collect(),
             starred: self.starred,
             important: self.important,
             team: self.team,
@@ -1238,6 +1264,54 @@ mod tests {
             "/tmp".into(),
             7,
         )
+    }
+
+    /// A chat's settings are kept, its model first, and saved, but for a mode that acts without
+    /// asking: that one does not outlive the hub.
+    #[test]
+    fn a_chats_settings_are_saved_but_not_a_mode_that_acts_without_asking() {
+        let mut c = chat();
+        let row = |id: &str, category: &str, current: &str, values: &[&str]| {
+            let choices: Vec<Value> = values
+                .iter()
+                .map(|v| json!({"value": v, "name": v}))
+                .collect();
+            json!({"id": id, "name": id, "category": category, "type": "select",
+                "currentValue": current, "options": choices})
+        };
+        c.set_options(crate::options::parse(&json!([
+            row(
+                "mode",
+                "mode",
+                "bypassPermissions",
+                &["default", "bypassPermissions"]
+            ),
+            row("model", "model", "opus", &["default", "opus"]),
+        ])));
+        c.keep_settings();
+        let kept: Vec<(&str, &str, bool)> = c
+            .kept_settings
+            .iter()
+            .map(|k| (k.id.as_str(), k.value.as_str(), k.automatic))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("model", "opus", false),
+                ("mode", "bypassPermissions", true)
+            ]
+        );
+        let saved = c.to_saved(None);
+        assert_eq!(saved.settings, [("model".to_string(), "opus".to_string())]);
+        let back = Chat::from_saved(saved, 8);
+        assert_eq!(
+            back.kept_settings,
+            [Kept {
+                id: "model".into(),
+                value: "opus".into(),
+                automatic: false
+            }]
+        );
     }
 
     /// The chat list's order and "now": a message, an answer, a step or a change of one is

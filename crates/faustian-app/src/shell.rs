@@ -236,4 +236,91 @@ mod tests {
         assert!(js.contains("acquireVsCodeApi"));
         assert!(fa_island_proto::IslandBridge::new(KIND, Platform::Mac, false).is_some());
     }
+
+    /// v2's rules for its page code: none builds HTML from text, and no colour is written by
+    /// hand (the theme's tokens only). Every file of the shell's own pages (`assets/shell`),
+    /// and the v2 page and chat skin this shell serves, which may read `outerHTML` but set no
+    /// HTML.
+    #[test]
+    fn no_page_code_builds_html_from_text_or_writes_a_colour_by_hand() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let mut files: Vec<_> = std::fs::read_dir(dir.join("shell"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        files.sort();
+        assert!(files.len() > 20, "{files:?}");
+        let colour = |text: &str| -> Vec<String> {
+            let words: Vec<char> = text.chars().collect();
+            let mut out = Vec::new();
+            for (i, c) in words.iter().enumerate() {
+                let hex = words[i + 1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_hexdigit())
+                    .count();
+                let next = words.get(i + 1 + hex).copied().unwrap_or(' ');
+                if *c == '#' && (3..=8).contains(&hex) && !next.is_alphanumeric() {
+                    out.push(words[i..=i + hex].iter().collect());
+                }
+            }
+            for f in ["rgb(", "rgba(", "hsl(", "hsla("] {
+                if text.contains(f) {
+                    out.push(f.to_string());
+                }
+            }
+            out
+        };
+        // A comment says things like "#576"; only what the page does counts.
+        let code = |text: &str| -> String {
+            let mut out = String::new();
+            let mut rest = text;
+            while let Some(at) = rest.find("/*") {
+                out.push_str(&rest[..at]);
+                rest = rest[at..]
+                    .find("*/")
+                    .map_or("", |end| &rest[at + end + 2..]);
+            }
+            out.push_str(rest);
+            out.lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        for f in &files {
+            let name = f.file_name().unwrap().to_string_lossy().to_string();
+            let text = code(&std::fs::read_to_string(f).unwrap());
+            match f.extension().and_then(|e| e.to_str()) {
+                Some("js") => {
+                    for sink in [
+                        "innerHTML",
+                        "outerHTML",
+                        "insertAdjacentHTML",
+                        "document.write",
+                    ] {
+                        assert!(!text.contains(sink), "{name}: {sink}");
+                    }
+                    assert_eq!(colour(&text), Vec::<String>::new(), "{name}");
+                }
+                Some("css") => assert_eq!(colour(&text), Vec::<String>::new(), "{name}"),
+                _ => {}
+            }
+        }
+        // Set: the name, then `=` (not `==`).
+        let sets = |text: &str, name: &str| {
+            text.match_indices(name).any(|(at, _)| {
+                let after = text[at + name.len()..].trim_start();
+                after.starts_with('=') && !after.starts_with("==")
+            })
+        };
+        for v2 in ["v2/shell/areas/ajanlar.js", "v2/shell/chat-skin.js"] {
+            let text = code(&std::fs::read_to_string(dir.join(v2)).unwrap());
+            for name in ["innerHTML", "outerHTML"] {
+                assert!(!sets(&text, name), "{v2}: {name} set");
+            }
+            for sink in ["insertAdjacentHTML", "document.write"] {
+                assert!(!text.contains(sink), "{v2}: {sink}");
+            }
+        }
+    }
 }
