@@ -7199,11 +7199,19 @@ fn the_copy_buttons_copy_the_answer_and_the_code() {
         open_chat(&r)?;
         send(&r, "kod\n```\nlet x = 1;\n```")?;
         drawn(&r, "echo: kod")?;
+        // The answer whole, its turn over: its "Kopyala" copies the text as it is at the click
+        // (as v2's does, while it still comes too), and the code block and its button are
+        // there as soon as its fence opens (Windows clicked mid-answer, drive.rs:7176:9 in run
+        // 52298473284).
         r.call(
             "island.wait_for",
-            json!({"selector": "#log .md pre button.copy", "timeout_ms": 20000}),
+            json!({"selector": "#log", "timeout_ms": 20000, "until":
+                "const pres = document.querySelectorAll('#log .md pre'); const pre = pres[pres.length - 1]; \
+                 const code = pre && pre.querySelector('code'); \
+                 return pre && pre.querySelector('button.copy') && code && code.textContent.trim() === 'let x = 1;' \
+                   && document.querySelector('#go[data-act=\"send\"]') ? 'whole' : null;"}),
         )
-        .map_err(|e| format!("the code's copy button: {e}"))?;
+        .map_err(|e| format!("the answer and its code's copy button: {e}"))?;
         // What the web view would copy: the selected text when "copy" runs.
         r.call(
             "island.eval",
