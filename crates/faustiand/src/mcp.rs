@@ -629,24 +629,35 @@ pub(crate) enum Dial {
     Down,
 }
 
-/// The team socket at `address`, opened with `token` (the hub checks it).
+/// How long the hub has to take a connection and its token. One that takes the connection and
+/// says nothing (it hangs) is not waited for longer: the call is answered here, as the hub not
+/// running (v2's server: 3 s).
+pub const HELLO_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The team socket at `address`, opened with `token` (the hub checks it), within
+/// [`HELLO_WAIT`].
 pub(crate) async fn connect(token: &str, address: &str) -> Result<Conn, Dial> {
     if token.is_empty() || address.is_empty() {
         return Err(Dial::Down);
     }
-    let target = faustian_link::Target::from(team::address_from(address));
-    let dialed = target.dial().await.map_err(|_| Dial::Down)?;
-    let (r, w) = tokio::io::split(dialed.io);
-    let mut conn = Conn {
-        reader: BufReader::new(r),
-        writer: w,
-        next: 0,
+    let opened = async {
+        let target = faustian_link::Target::from(team::address_from(address));
+        let dialed = target.dial().await.map_err(|_| Dial::Down)?;
+        let (r, w) = tokio::io::split(dialed.io);
+        let mut conn = Conn {
+            reader: BufReader::new(r),
+            writer: w,
+            next: 0,
+        };
+        match ask(&mut conn, &json!({"token": token})).await {
+            Some(r) if r["ok"] == true => Ok(conn),
+            Some(r) => Err(Dial::Refused(r["error"].clone())),
+            None => Err(Dial::Down),
+        }
     };
-    match ask(&mut conn, &json!({"token": token})).await {
-        Some(r) if r["ok"] == true => Ok(conn),
-        Some(r) => Err(Dial::Refused(r["error"].clone())),
-        None => Err(Dial::Down),
-    }
+    tokio::time::timeout(HELLO_WAIT, opened)
+        .await
+        .unwrap_or(Err(Dial::Down))
 }
 
 /// Sends one line and reads the answer; none when the connection broke.
