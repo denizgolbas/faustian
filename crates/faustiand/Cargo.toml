@@ -44,7 +44,7 @@ notify = "8"
 # An item's branch name, folded to ASCII as v2 folds it (projects/git.rs).
 unicode-normalization = "0.1"
 # The processes under a chat's agent, before it may sleep (hub/sleeper.rs).
-sysinfo = { version = "0.31", default-features = false, features = ["system"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 # O_NOFOLLOW: a project's files are opened without following a link (projects/plain.rs).
 [target.'cfg(unix)'.dependencies]

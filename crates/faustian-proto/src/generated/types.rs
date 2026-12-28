@@ -1944,7 +1944,7 @@ pub struct ChatSummary {
     #[serde(rename = "autoApprove")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
-    /// Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, or a process other than its agent and its MCP servers runs under its agent. Its next message starts an agent that takes the session up (session/load).
+    /// Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, a process other than its agent and its MCP servers runs under its agent, or its agent's processes used more than chats.sleepCpuLimit percent of one core (2 by default) over the last 50 s. Its next message starts an agent that takes the session up (session/load).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleeping: Option<bool>,
     #[serde(rename = "lastActivity")]

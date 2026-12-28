@@ -460,6 +460,8 @@ pub struct Hub {
     wakes: AtomicU64,
     /// The round that puts idle chats to sleep runs ([`sleeper`]): only while an agent is awake.
     sleeper_on: AtomicBool,
+    /// Each chat's open CPU window, by key ([`crate::sleep::cpu_reason`]).
+    sleep_samples: Mutex<HashMap<String, crate::sleep::Sample>>,
     /// The accounts signed in when last looked ([`Hub::accounts_seen`]).
     signed_in: Mutex<std::collections::BTreeSet<String>>,
     /// The chats working on an item (`item.start`, `item.continue`), by key: where their
@@ -1557,6 +1559,7 @@ impl Hub {
             changed: tokio::sync::Notify::new(),
             wakes: AtomicU64::new(0),
             sleeper_on: AtomicBool::new(false),
+            sleep_samples: Mutex::new(HashMap::new()),
             signed_in: Mutex::new(signed_in(root)),
             item_chats: Mutex::new(HashMap::new()),
             finished: Mutex::new(finished::Finished::default()),
