@@ -82,6 +82,8 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `chat.mcpRefresh` | p2h |  | `Empty` |  | 1048576 |  |  |
 | `chat.restart` | p2h |  | `Empty` |  | 1048576 |  |  |
 | `chat.handover` | p2h |  | `ChatHandover` |  | 1048576 |  |  |
+| `chat.balanceFree` | p2h |  | `ChatItemRef` |  | 1048576 |  | A balance card's "Ücretsiz modelle devam et": the hub's chat.balanceFree for the card; refused, the page is told why in its words (chat.draft's note). |
+| `chat.balanceOther` | p2h |  | `ChatBalanceOther` |  | 1048576 |  | The account picked from a balance card's "Başka hesap seç": the hub's chat.handover with it, which answers the card. |
 | `chat.openHandedFrom` | p2h |  | `Empty` |  | 1048576 |  | A handed-over chat's note: show the chat it took the work over from. |
 | `chat.openFrom` | p2h |  | `ChatItemRef` |  | 1048576 |  | A reach card's "Sohbeti aç": show the chat that asks to reach this one. |
 | `chat.showSubagent` | p2h |  | `ChatItemRef` |  | 1048576 |  |  |
