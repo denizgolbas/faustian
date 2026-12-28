@@ -16,7 +16,9 @@
 //!   ends. Its port and pid are in `R/run/mcp.json` (0600, written whole), never a token; one a
 //!   dead process left is replaced.
 //! - **For the hub** (`--hub`, [`super::keep`]): its first line out is `{"port": N}`, and it
-//!   ends when its input closes (the hub went away).
+//!   ends when its input closes (the hub went away). Started again, it is given the port it had
+//!   (`--port N`), so the agents that have its address keep reaching it; when that port is
+//!   taken it takes another.
 //! - A token is kept only in memory, to keep its chat's team connection open; never in a file,
 //!   a log, an answer or an error.
 
@@ -52,7 +54,7 @@ fn lock_file(root: &Root) -> PathBuf {
 
 /// Runs the endpoint of `root` until it is stopped (or, `for_hub`, its input closes); the exit
 /// code.
-pub fn run(root: &Root, for_hub: bool) -> i32 {
+pub fn run(root: &Root, for_hub: bool, port: Option<u16>) -> i32 {
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -63,7 +65,7 @@ pub fn run(root: &Root, for_hub: bool) -> i32 {
             return 1;
         }
     };
-    let served = rt.block_on(serve(root, for_hub));
+    let served = rt.block_on(serve(root, for_hub, port));
     // A read of the input may still wait on a thread of its own: not waited for.
     rt.shutdown_timeout(Duration::from_millis(200));
     match served {
@@ -75,7 +77,7 @@ pub fn run(root: &Root, for_hub: bool) -> i32 {
     }
 }
 
-async fn serve(root: &Root, for_hub: bool) -> io::Result<()> {
+async fn serve(root: &Root, for_hub: bool, want: Option<u16>) -> io::Result<()> {
     let run = root.path().join("run");
     faustian_hub_life::paths::ensure_private_dir(&run)?;
     let lock = std::fs::OpenOptions::new()
@@ -91,7 +93,16 @@ async fn serve(root: &Root, for_hub: bool) -> io::Result<()> {
         }
         Err(std::fs::TryLockError::Error(e)) => return Err(e),
     }
-    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let wanted = match want {
+        Some(p) => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, p))
+            .await
+            .ok(),
+        None => None,
+    };
+    let listener = match wanted {
+        Some(l) => l,
+        None => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+    };
     let port = listener.local_addr()?.port();
     let info = json!({"port": port, "pid": std::process::id()});
     crate::private_file::write_private(&info_file(root), info.to_string().as_bytes())?;

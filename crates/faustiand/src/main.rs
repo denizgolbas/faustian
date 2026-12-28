@@ -47,7 +47,14 @@ fn main() -> ExitCode {
     // One local HTTP MCP endpoint for every team chat of the root (mcp/serve.rs).
     if args.first().map(String::as_str) == Some("mcp") {
         let for_hub = args.iter().any(|a| a == "--hub");
-        return ExitCode::from(faustiand::mcp::serve::run(&root, for_hub) as u8);
+        let port = match args.iter().position(|a| a == "--port") {
+            Some(i) => match args.get(i + 1).and_then(|p| p.parse().ok()) {
+                Some(p) => Some(p),
+                None => return usage("--port needs a number"),
+            },
+            None => None,
+        };
+        return ExitCode::from(faustiand::mcp::serve::run(&root, for_hub, port) as u8);
     }
     if args.first().map(String::as_str) == Some("ask") {
         return match faustiand::ask::parse(&args[1..]) {

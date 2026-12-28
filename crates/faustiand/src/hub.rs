@@ -424,6 +424,8 @@ pub struct Hub {
     server: std::sync::OnceLock<faustian_hub_wire::Server>,
     /// The team socket's address, once it listens ([`crate::team`]); none: no team tools.
     team_address: std::sync::OnceLock<faustian_link::discover::Address>,
+    /// The port of the HTTP MCP endpoint the hub keeps ([`crate::mcp::keep`]), while it has one.
+    mcp_port: std::sync::OnceLock<watch::Receiver<Option<u16>>>,
     /// The team messages waiting for their answers (locked after `chats`, never before).
     team: Mutex<team_ops::State>,
     /// The user's reach setting and what the user said on cards ([`crate::reach_file`],
@@ -1484,6 +1486,7 @@ impl Hub {
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
+            mcp_port: std::sync::OnceLock::new(),
             team: Mutex::new(team_ops::State::default()),
             reach: Mutex::new(team_ops::ask::ReachNow::new(crate::reach_file::load(root))),
             conns: Mutex::new(HashMap::new()),
@@ -3057,7 +3060,7 @@ impl Hub {
             }
         });
         // A team chat's agent gets the team's MCP server, with a token for this session.
-        let servers = self.team_servers(&key);
+        let servers = self.team_servers(&key, team_ops::takes_http(&agent));
         self.with_chat(&key, |e| e.session.mcp_given = servers.clone());
         // A chat loaded from disk (or closed): take its agent session up again if it can.
         let saved = self

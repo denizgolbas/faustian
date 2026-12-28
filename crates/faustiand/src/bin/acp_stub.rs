@@ -106,7 +106,10 @@
 //! "team-call <tool> <json args>" (to the line's end; no args: `{}`) starts the "faustian"
 //! server as given, speaks MCP to it (initialize, then tools/call) and adds " [team <tool>:
 //! <the result's text>]" to its echo (" [team <tool> refused: <text>]" when the result is an
-//! error, " [no team]" without the server); "team-tools" adds " [tools <names>]".
+//! error, " [no team]" without the server); "team-tools" adds " [tools <names>]". In a folder
+//! whose name contains "mcp-http" it says it takes MCP servers over HTTP
+//! (`mcpCapabilities.http`), and a server given as `{type: "http", url, headers}` is spoken to
+//! by HTTP posts to its url with those headers.
 //!
 //! Compaction: a prompt containing "compact-now" sends a compaction of the context as Claude's
 //! adapter reports it when asked to (`compaction_update` "cmp-1": in progress, then completed
@@ -206,6 +209,9 @@ fn main() {
                     "promptCapabilities": {"image": images}}});
                 if here.to_string_lossy().contains("can-steer") {
                     r["_meta"] = json!({"steering": {"supported": true}});
+                }
+                if here.to_string_lossy().contains("mcp-http") {
+                    r["agentCapabilities"]["mcpCapabilities"] = json!({"http": true});
                 }
                 send(&json!({"jsonrpc": "2.0", "id": id, "result": r}));
             }
@@ -927,6 +933,44 @@ fn team_call(servers: &[Value], method: &str, tool: &str, args: Value) -> String
     let Some(s) = servers.iter().find(|s| s["name"] == "faustian") else {
         return " [no team]".into();
     };
+    let params = if method == "tools/call" {
+        json!({"name": tool, "arguments": args})
+    } else {
+        json!({})
+    };
+    let r = if s["type"] == "http" {
+        match http_call(s, method, params) {
+            Some(r) => r,
+            None => return " [team server did not answer]".into(),
+        }
+    } else {
+        match stdio_call(s, method, params) {
+            Some(r) => r,
+            None => return " [team server did not start]".into(),
+        }
+    };
+    if method == "tools/list" {
+        let names: Vec<&str> = r["result"]["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        return format!(" [tools {}]", names.join(","));
+    }
+    let text = r["result"]["content"][0]["text"].as_str().unwrap_or("");
+    // One line, so the echo stays readable.
+    let text =
+        serde_json::from_str::<Value>(text).map_or_else(|_| text.to_string(), |v| v.to_string());
+    if r["result"]["isError"] == true {
+        format!(" [team {tool} refused: {text}]")
+    } else {
+        format!(" [team {tool}: {text}]")
+    }
+}
+
+/// MCP over the server's standard input and output: started as given, initialize, then the call.
+fn stdio_call(s: &Value, method: &str, params: Value) -> Option<Value> {
     let mut cmd = std::process::Command::new(s["command"].as_str().unwrap_or(""));
     for a in s["args"].as_array().into_iter().flatten() {
         cmd.arg(a.as_str().unwrap_or(""));
@@ -937,14 +981,12 @@ fn team_call(servers: &[Value], method: &str, tool: &str, args: Value) -> String
             e["value"].as_str().unwrap_or(""),
         );
     }
-    let Ok(mut child) = cmd
+    let mut child = cmd
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-    else {
-        return " [team server did not start]".into();
-    };
+        .ok()?;
     let mut stdin = child.stdin.take().expect("piped");
     let mut stdout = std::io::BufReader::new(child.stdout.take().expect("piped"));
     let mut said = move |v: Value| {
@@ -970,31 +1012,68 @@ fn team_call(servers: &[Value], method: &str, tool: &str, args: Value) -> String
     );
     answer(1);
     said(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
-    let params = if method == "tools/call" {
-        json!({"name": tool, "arguments": args})
-    } else {
-        json!({})
-    };
     said(json!({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}));
     let r = answer(2);
     drop(said);
     let _ = child.wait();
-    if method == "tools/list" {
-        let names: Vec<&str> = r["result"]["tools"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|t| t["name"].as_str())
-            .collect();
-        return format!(" [tools {}]", names.join(","));
+    Some(r)
+}
+
+/// MCP over HTTP (Streamable HTTP, answered with JSON): each message a POST to the server's
+/// url with its headers; initialize, then the call.
+fn http_call(s: &Value, method: &str, params: Value) -> Option<Value> {
+    use std::io::Read;
+    let url = s["url"].as_str()?;
+    let rest = url.strip_prefix("http://")?;
+    let (host, path) = rest.split_once('/').map_or((rest, "/"), |(h, p)| (h, p));
+    let path = format!("/{}", path.trim_start_matches('/'));
+    let headers: Vec<(String, String)> = s["headers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|h| {
+            (
+                h["name"].as_str().unwrap_or("").to_string(),
+                h["value"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    let post = |m: Value| -> Option<(u16, String)> {
+        let body = m.to_string();
+        let mut out = format!(
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\
+             Connection: close\r\n",
+            body.len()
+        );
+        for (k, v) in &headers {
+            out.push_str(&format!("{k}: {v}\r\n"));
+        }
+        out.push_str("\r\n");
+        out.push_str(&body);
+        let mut c = std::net::TcpStream::connect(host).ok()?;
+        c.set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .ok()?;
+        c.write_all(out.as_bytes()).ok()?;
+        let mut got = String::new();
+        let _ = c.read_to_string(&mut got);
+        let status = got.split(' ').nth(1)?.parse().ok()?;
+        let body = got.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+        Some((status, body.to_string()))
+    };
+    let (status, _) = post(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "stub", "version": "0"}}}),
+    )?;
+    if status != 200 {
+        return None;
     }
-    let text = r["result"]["content"][0]["text"].as_str().unwrap_or("");
-    // One line, so the echo stays readable.
-    let text =
-        serde_json::from_str::<Value>(text).map_or_else(|_| text.to_string(), |v| v.to_string());
-    if r["result"]["isError"] == true {
-        format!(" [team {tool} refused: {text}]")
-    } else {
-        format!(" [team {tool}: {text}]")
+    post(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))?;
+    let (status, body) =
+        post(json!({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}))?;
+    if status != 200 {
+        return None;
     }
+    serde_json::from_str(&body).ok()
 }

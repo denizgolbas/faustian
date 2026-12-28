@@ -99,7 +99,8 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
                 // The one HTTP MCP endpoint of the team chats (HUB-31), kept while the hub
                 // runs; dropped with the runtime, which ends it.
                 if let Ok(exe) = std::env::current_exe() {
-                    let (port, _) = watch::channel(None);
+                    let (port, seen) = watch::channel(None);
+                    ops.set_mcp_port(seen);
                     let keep = crate::mcp::keep::keep(exe, root.path().into(), say.clone(), port);
                     tokio::spawn(keep);
                 }

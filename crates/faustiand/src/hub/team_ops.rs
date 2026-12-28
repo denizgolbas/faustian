@@ -680,6 +680,17 @@ async fn write_line(w: &mut WriteHalf<BoxIo>, v: &Value) -> std::io::Result<()> 
     w.flush().await
 }
 
+/// Whether the agent takes an MCP server over HTTP (ACP
+/// `agentCapabilities.mcpCapabilities.http`).
+pub(super) fn takes_http(agent: &faustian_agent::Agent) -> bool {
+    agent.init_result()["agentCapabilities"]["mcpCapabilities"]["http"] == true
+}
+
+/// The hub's HTTP MCP endpoint at `port` ([`crate::mcp::serve`]).
+fn endpoint_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
 fn error_of(n: &Notice) -> Value {
     json!({"code": n.code, "args": n.args, "message": n.text})
 }
@@ -690,16 +701,82 @@ impl Hub {
         let _ = self.team_address.set(address);
     }
 
+    /// The port of the HTTP MCP endpoint the hub keeps, as [`crate::mcp::keep`] says it: given
+    /// to the agents that take one (`http`, [`Hub::team_servers`]). When a new one comes at
+    /// another port, the open chats whose agents were given the old one are told.
+    pub fn set_mcp_port(self: &Arc<Self>, port: tokio::sync::watch::Receiver<Option<u16>>) {
+        let mut seen = port.clone();
+        if self.mcp_port.set(port).is_err() {
+            return;
+        }
+        let me = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut had = *seen.borrow_and_update();
+            while seen.changed().await.is_ok() {
+                let now = *seen.borrow_and_update();
+                if let (Some(old), Some(new)) = (had, now)
+                    && old != new
+                {
+                    let Some(me) = me.upgrade() else { break };
+                    me.mcp_moved(old);
+                }
+                if now.is_some() {
+                    had = now;
+                }
+            }
+        });
+    }
+
+    /// The endpoint at `old` is gone and a new one listens elsewhere: an agent given `old` no
+    /// longer reaches the tools until its next session, and its open chat says so.
+    fn mcp_moved(&self, old: u16) {
+        let url = endpoint_url(old);
+        (self.say)("mcp.serve.moved", json!({"from": old}));
+        let notice = Notice::new(
+            "team_mcp_moved",
+            json!({}),
+            "This agent lost its connection to Faustian's tools (list_chats, send_message and \
+             the others): their address changed. It has them again from its next session.",
+        );
+        let mut chats = self.chats.lock().unwrap();
+        for e in chats.values_mut().filter(|e| {
+            !e.chat.closed && e.session.mcp_given.iter().any(|s| s["url"] == url.as_str())
+        }) {
+            e.chat.notice(&notice);
+        }
+        drop(chats);
+        self.poke();
+    }
+
     /// An agent chat's MCP servers for the session it opens now (with a new token, which
     /// replaces any earlier one): every chat's, on the team or not, as in v2 (whom it reaches is
-    /// [`crate::reach`]'s); none when the team socket is not there.
-    pub(super) fn team_servers(&self, key: &str) -> Vec<Value> {
+    /// [`crate::reach`]'s); none when the team socket is not there. An agent that takes an MCP
+    /// server over HTTP (`http`, [`takes_http`]) gets the hub's endpoint with its token in its
+    /// own `Authorization` header, while there is one; any other, a `faustiand mcp` of its own
+    /// with the token in its environment.
+    pub(super) fn team_servers(&self, key: &str, http: bool) -> Vec<Value> {
         let there = self.with_chat(key, |e| e.session.team_token = None);
         let Some(address) = self.team_address.get().filter(|_| there.is_some()) else {
             return Vec::new();
         };
-        let (Ok(exe), Ok(token)) = (std::env::current_exe(), faustian_link::auth::new_nonce())
-        else {
+        let Ok(token) = faustian_link::auth::new_nonce() else {
+            return Vec::new();
+        };
+        let port = self
+            .mcp_port
+            .get()
+            .filter(|_| http)
+            .and_then(|p| *p.borrow());
+        if let Some(port) = port {
+            self.with_chat(key, |e| e.session.team_token = Some(token.clone()));
+            return vec![json!({
+                "type": "http",
+                "name": "faustian",
+                "url": endpoint_url(port),
+                "headers": [{"name": "Authorization", "value": format!("Bearer {token}")}],
+            })];
+        }
+        let Ok(exe) = std::env::current_exe() else {
             return Vec::new();
         };
         self.with_chat(key, |e| e.session.team_token = Some(token.clone()));

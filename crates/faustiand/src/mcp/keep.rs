@@ -28,9 +28,11 @@ const SAYS_PORT: Duration = Duration::from_secs(10);
 /// while there is one. Runs until the hub drops it (the child is killed with it).
 pub async fn keep(exe: PathBuf, root: PathBuf, say: Say, port: watch::Sender<Option<u16>>) {
     let mut wait = FIRST;
+    // The port it had: the next one is asked to take it again.
+    let mut had: Option<u16> = None;
     loop {
         let started = Instant::now();
-        match start(&exe, &root) {
+        match start(&exe, &root, had) {
             Ok(mut child) => {
                 let pid = child.id();
                 // Held here, not in the child: its `wait` closes the input it holds.
@@ -47,6 +49,7 @@ pub async fn keep(exe: PathBuf, root: PathBuf, say: Say, port: watch::Sender<Opt
                 }
                 match said_port(&mut child).await {
                     Some(p) => {
+                        had = Some(p);
                         port.send_replace(Some(p));
                         say("mcp.serve", json!({"pid": pid, "port": p}));
                     }
@@ -68,10 +71,13 @@ pub async fn keep(exe: PathBuf, root: PathBuf, say: Say, port: watch::Sender<Opt
     }
 }
 
-fn start(exe: &Path, root: &Path) -> std::io::Result<Child> {
+fn start(exe: &Path, root: &Path, port: Option<u16>) -> std::io::Result<Child> {
     let mut c = Command::new(exe);
-    c.args(["mcp", "serve", "--hub", "--home"])
-        .arg(root)
+    c.args(["mcp", "serve", "--hub", "--home"]).arg(root);
+    if let Some(p) = port {
+        c.arg("--port").arg(p.to_string());
+    }
+    c
         // Held open while the hub runs: it ends when this closes.
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
