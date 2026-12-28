@@ -101,13 +101,75 @@ async fn stop(c: HubClient, root: &Root) {
     .expect("the hub ends within 10 s");
 }
 
+/// The ways the scratch folder `root` is written: as it was read (Windows' `canonicalize` gives
+/// `\\?\C:\…`, or `\\?\UNC\host\…`), and without the `\\?\`, as the hub writes a folder
+/// (`places::plain`) and v2 does. The longer first, so it goes before the one inside it.
+fn root_forms(root: &str) -> Vec<String> {
+    let plain = match root.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => Some(format!(r"\\{rest}")),
+        None => root.strip_prefix(r"\\?\").map(str::to_string),
+    };
+    let mut forms = vec![root.to_string()];
+    forms.extend(plain);
+    forms
+}
+
+/// `text` with each form of `root` ([`root_forms`]) as @ROOT@, as it is written there and
+/// within JSON's quotes.
+fn hide_root(text: &str, root: &str) -> String {
+    let mut text = text.to_string();
+    for form in root_forms(root) {
+        let quoted = serde_json::to_string(&form).unwrap();
+        text = text
+            .replace(&quoted[1..quoted.len() - 1], "@ROOT@")
+            .replace(&form, "@ROOT@");
+    }
+    text
+}
+
+/// The scratch folder is @ROOT@ in each form a Windows hub writes it, a path under it with `/`:
+/// the folder as `canonicalize` reads it (`\\?\C:\…`), as the hub and v2 write it (`C:\…`), on
+/// a share (`\\?\UNC\host\…`, written `\\host\…`); and a Mac's as it is. In JSON's quotes, and in
+/// a file's text.
+#[test]
+fn the_scratch_folder_is_hidden_in_each_form_windows_writes_it() {
+    let drive = r"\\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12";
+    let share = r"\\?\UNC\host\share\t";
+    for (root, folder) in [
+        (
+            drive,
+            r"C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12\repo",
+        ),
+        (
+            drive,
+            r"\\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12\repo",
+        ),
+        (share, r"\\host\share\t\repo"),
+        ("/private/tmp/fx", "/private/tmp/fx/repo"),
+    ] {
+        let v = normal(&json!({"folder": folder}), root, false, "9999");
+        assert_eq!(v, json!({"folder": "@ROOT@/repo"}), "{root} {folder}");
+        let file = serde_json::to_string(&json!({"folder": folder})).unwrap();
+        let hidden = hide_root(&file, root);
+        assert!(hidden.starts_with(r#"{"folder":"@ROOT@"#), "{hidden}");
+        assert!(
+            hidden.ends_with(r#"repo"}"#) && !hidden.contains(":\\"),
+            "{hidden}"
+        );
+    }
+    assert_eq!(
+        root_forms(drive),
+        [drive, r"C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12"]
+    );
+    assert_eq!(root_forms("/private/tmp/fx"), ["/private/tmp/fx"]);
+}
+
 /// As the golden file has it: the scratch folder as @ROOT@, a path under it with `/` between its
 /// parts (Windows says `\`), an `updated` from this run (`since` or later) as @NOW@, item lists
 /// in id order (`sorted`; not a batch just made, whose ids are random).
 fn normal(v: &Value, root: &str, sorted: bool, since: &str) -> Value {
     let text = serde_json::to_string(v).unwrap();
-    let quoted = serde_json::to_string(root).unwrap();
-    let text = text.replace(&quoted[1..quoted.len() - 1], "@ROOT@");
+    let text = hide_root(&text, root);
     let mut out: Value = serde_json::from_str(&text).unwrap();
     fn walk(v: &mut Value, sorted: bool, since: &str) {
         match v {
@@ -417,10 +479,7 @@ async fn answers_as_v2(set: &Path, cases: usize) {
             for (p, want) in paths.iter().zip(want) {
                 let at = hide_ids_back(p.as_str().unwrap(), &fresh);
                 let text = std::fs::read_to_string(base.join(&at)).unwrap_or_default();
-                let root_json = in_json(&base);
-                let text = at_now(&text)
-                    .replace(&root_json, "@ROOT@")
-                    .replace(&*base.to_string_lossy(), "@ROOT@");
+                let text = hide_root(&at_now(&text), &base.to_string_lossy());
                 // A runtime file's folder in JSON, its separators as v2's on a Mac.
                 let text = if cfg!(windows) {
                     text.replace("\\\\", "/")
