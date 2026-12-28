@@ -240,8 +240,17 @@ fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
         d.call("window.activate", json!({}))?;
         // The window says it became the active one (it reads the accounts again).
         d.event("accounts_read", t)?;
-        d.call("click", json!({"test_id": "app.label.title"}))?;
-        let mut t = d.owner(t, "title")?;
+        // The window starts with the title's: a click there would change nothing, and no
+        // focus event would say so. The title owns the keyboard now, or a click gives it.
+        let owners = events(d, "focus", 0)?;
+        let now = owners.last().and_then(|e| e["owner"].as_str());
+        let mut t = if now == Some("title") {
+            d.last_seq()?
+        } else {
+            let t = d.last_seq()?;
+            d.call("click", json!({"test_id": "app.label.title"}))?;
+            d.owner(t, "title")?
+        };
         let mut bar = Vec::new();
         let page = loop {
             if bar.len() > 8 {
