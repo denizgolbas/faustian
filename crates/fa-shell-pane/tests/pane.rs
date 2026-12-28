@@ -1410,7 +1410,7 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         s["areaData"]["settings"],
         json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": [],
             "clients": null, "clientsError": null, "clientsBusy": null, "clientsNote": null,
-            "connected": null, "closeFinished": null, "closeError": null})
+            "connected": null, "closeFinished": null, "closeError": null, "fontSize": null})
     );
     let c = calls(&out);
     assert_eq!(
@@ -1418,11 +1418,12 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         [
             "reach.get",
             "limits.list",
+            "limits.list",
             "accounts.list",
             "mcpClients.list"
         ],
-        "the setting, closing a finished item's chat, the accounts for their models, and the \
-         MCP clients: {out:?}"
+        "the setting, closing a finished item's chat, the text size, the accounts for their \
+         models, and the MCP clients: {out:?}"
     );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.
@@ -2741,9 +2742,10 @@ fn a_chat_that_left_before_the_new_list_does_not_take_the_place_of_another() {
 fn a_deleted_chat_leaves_the_history_and_its_island() {
     let mut p = showing();
     p.route(Route::History);
-    let tag = 4; // accounts.list is 1, chats.history 2, usage.history 3.
+    // accounts.list is 1, limits.list ("Yazı boyutu") 2, chats.history 3, usage.history 4.
+    let tag = 5;
     p.on_hub(HubIn::Reply {
-        tag: 2,
+        tag: 3,
         result: Ok(json!([closed()])),
     });
     p.on_page(&area(json!({"op": "historyPick", "id": "hub:3"})));
@@ -7898,5 +7900,121 @@ fn the_settings_connect_change_and_remove_an_mcp_client() {
     assert_eq!(
         state_of(&out)["areaData"]["settings"]["clientsNote"]["error"],
         "no such client"
+    );
+}
+
+/// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize`, read at the start (the window
+/// is told, `App::FontSize`, and draws every page at it; nothing until the hub said it) and
+/// again when the settings open (the CLI or another window may have set it); set from the
+/// settings' slider (`fontSizeSet {px}`, 12 to 18), one change at a time; a refusal said under
+/// it, the size kept.
+#[test]
+fn the_text_size_is_read_at_the_start_and_set_from_the_settings() {
+    for (px, ok) in [
+        (json!(12), true),
+        (json!(18), true),
+        (json!(11), false),
+        (json!(19), false),
+        (json!("14"), false),
+        (json!(14.5), false),
+        (Value::Null, false),
+    ] {
+        let got = ask(&area_msg(json!({"op": "fontSizeSet", "px": px})));
+        match ok {
+            true => assert_eq!(got, Ask::FontSize(px.as_i64().unwrap())),
+            false => assert_eq!(got, Ask::Nothing, "{px}"),
+        }
+    }
+    let row = |px: i64| json!({"key": "ui.fontSize", "class": "neutral", "parts": [{"value": px}]});
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    let first = p.start();
+    let read = calls(&first)
+        .into_iter()
+        .find(|c| c.op == "limits.list")
+        .expect("read at the start");
+    assert_eq!(read.args, json!({"key": "ui.fontSize"}));
+    let told = |out: &[Out]| {
+        apps(out)
+            .into_iter()
+            .filter_map(|a| match a {
+                App::FontSize(px) => Some(*px),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let out = p.on_page_ready();
+    assert_eq!(told(&out), Vec::<i64>::new(), "the default until it came");
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["fontSize"],
+        Value::Null
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: read.tag.unwrap(),
+        result: Ok(json!({"limits": [row(15)]})),
+    });
+    assert_eq!(told(&out), [15]);
+
+    // The settings opened: read again; set elsewhere meanwhile (the CLI, another window), the
+    // pages follow; the same size, no state.
+    let reread = |p: &mut ShellPane, px: i64| {
+        let out = p.on_page(&area(json!({"op": "route", "route": "settings"})));
+        let again = calls(&out)
+            .into_iter()
+            .find(|c| c.op == "limits.list" && c.args == json!({"key": "ui.fontSize"}))
+            .expect("read again")
+            .tag
+            .unwrap();
+        p.on_hub(HubIn::Reply {
+            tag: again,
+            result: Ok(json!({"limits": [row(px)]})),
+        })
+    };
+    assert!(reread(&mut p, 15).is_empty());
+    p.on_page(&area(json!({"op": "route", "route": "chat"})));
+    let out = reread(&mut p, 14);
+    assert_eq!(told(&out), [14]);
+    assert_eq!(state_of(&out)["areaData"]["settings"]["fontSize"], 14);
+
+    // Set: one change at a time; the same size, nothing.
+    assert!(
+        p.on_page(&area(json!({"op": "fontSizeSet", "px": 14})))
+            .is_empty()
+    );
+    let out = p.on_page(&area(json!({"op": "fontSizeSet", "px": 16})));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["busy"],
+        json!({"fontSize": 16})
+    );
+    let c = calls(&out);
+    assert_eq!(
+        (c[0].op, &c[0].args),
+        ("limits.set", &json!({"key": "ui.fontSize", "value": 16}))
+    );
+    assert!(
+        p.on_page(&area(json!({"op": "fontSizeSet", "px": 17})))
+            .is_empty()
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"limit": row(16)})),
+    });
+    assert_eq!(told(&out), [16]);
+    let st = state_of(&out);
+    assert_eq!(st["areaData"]["settings"]["fontSize"], 16);
+    assert_eq!(st["areaData"]["settings"]["busy"], Value::Null);
+
+    // Refused: why, under it; the size stays.
+    let out = p.on_page(&area(json!({"op": "fontSizeSet", "px": 12})));
+    let tag = calls(&out)[0].tag.unwrap();
+    let out = p.on_hub(HubIn::Reply {
+        tag,
+        result: Err("ui.fontSize: no".into()),
+    });
+    assert_eq!(told(&out), Vec::<i64>::new(), "the pages stay at 16");
+    let st = state_of(&out);
+    assert_eq!(st["areaData"]["settings"]["fontSize"], 16);
+    assert_eq!(
+        st["areaData"]["settings"]["note"],
+        json!({"error": "ui.fontSize: no", "fontSize": true})
     );
 }

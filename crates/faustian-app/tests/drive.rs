@@ -7801,6 +7801,140 @@ fn draft_kept_within(home: &std::path::Path, text: &str, limit: Duration) -> boo
     })
 }
 
+/// Görünüm's "Yazı boyutu" (design/: a slider from 12 to 18 px, "13 px · varsayılan 13"): the
+/// size let go on the slider is the limit registry's `ui.fontSize`, kept by the hub, and every
+/// page is drawn at it over 13 at once (the shell has as many fewer CSS px). Set past the
+/// slider's ends by another hand (10, as the CLI may: the hub keeps 9 to 32), the next start
+/// draws the pages at it from the first; the knob rests at the nearest end, the size beside
+/// it is the one kept. A picture goes to `FAUSTIAN_LOOK_DIR` when it is set
+/// (`settings-font-size.png`).
+#[test]
+fn the_text_size_set_in_the_settings_is_kept_and_comes_back_after_a_reopen() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let slider = "#root .fa-sx .fa-sx-font input[type=range]";
+    let now = "#root .fa-sx .fa-sx-font .fa-sx-now";
+    let open = |r: &Run| -> Result<(), String> {
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        let section = "#root .fa-sx .fa-sx-nav [data-k=\"section:appearance\"]";
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": section, "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": section}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": format!("{slider}:not(:disabled)"), "timeout_ms": 20000}),
+        )
+        .map(drop)
+    };
+    // The shell drawn at `px` over 13: as wide as the window over that, in its CSS px (a zoom
+    // changes no element: its width is read again until it is the new one).
+    let drawn_at = |r: &Run, px: f64| -> Result<(), String> {
+        let w = r.call("window.place", json!({}))?["w"]
+            .as_f64()
+            .ok_or("no window width")?;
+        let want = w * 13.0 / px;
+        let mut seen = Value::Null;
+        for _ in 0..500 {
+            seen = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": "return innerWidth;"}),
+            )?;
+            if seen.as_f64().is_some_and(|x| (x - want).abs() <= 1.0) {
+                return Ok(());
+            }
+        }
+        Err(format!(
+            "the shell is {seen} CSS px wide in a window {w} wide, not {want} (drawn at {px} over 13)"
+        ))
+    };
+    let first = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        first.event("hub_ready", 0)?;
+        first.event("font_size", 0)?;
+        drawn_at(&first, 13.0)?;
+        open(&first)?;
+        let shown = first.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const i = document.querySelector('{slider}'); \
+                return [i.min, i.max, i.value, document.querySelector('{now}').textContent, \
+                document.querySelector('#root .fa-sx .fa-sx-font .nm').textContent];")}),
+        )?;
+        assert_eq!(
+            shown,
+            json!(["12", "18", "13", "13 px · varsayılan 13", "Yazı boyutu"])
+        );
+        // Let go at 16: said at once, kept by the hub, every page drawn at it.
+        let before = first.seq()?;
+        first.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("const i = document.querySelector('{slider}'); \
+                i.value = '16'; i.dispatchEvent(new Event('input', {{bubbles: true}})); \
+                i.dispatchEvent(new Event('change', {{bubbles: true}})); return true;")}),
+        )?;
+        first
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": format!("{slider}:not(:disabled)"),
+                    "until": format!("return document.querySelector('{now}').textContent === '16 px · varsayılan 13' \
+                        && document.querySelector('{slider}').value === '16' || null;"),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("16 not said: {e}"))?;
+        let told = first.event("font_size", before)?;
+        assert_eq!(told["px"], 16, "{told}");
+        drawn_at(&first, 16.0)?;
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            first.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("settings-font-size.png")}),
+            )?;
+        }
+        let hub = s.client(&rt);
+        let kept = rt
+            .block_on(hub.call_raw("limits.list", json!({"key": "ui.fontSize"})))
+            .map_err(|e| format!("limits.list: {e}"))?;
+        assert_eq!(kept["limits"][0]["parts"][0]["value"], 16, "{kept}");
+        // Another hand sets it below the slider's end.
+        rt.block_on(hub.call_raw("limits.set", json!({"key": "ui.fontSize", "value": 10})))
+            .map_err(|e| format!("limits.set: {e}"))?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    first.end(steps, "quit");
+
+    let again = Run::start(&s, &drv);
+    let steps = (|| {
+        again.event("hub_ready", 0)?;
+        let told = again.event("font_size", 0)?;
+        assert_eq!(told["px"], 10, "{told}");
+        drawn_at(&again, 10.0)?;
+        open(&again)?;
+        let shown = again.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!("return [document.querySelector('{slider}').value, \
+                document.querySelector('{now}').textContent];")}),
+        )?;
+        assert_eq!(
+            shown,
+            json!(["12", "10 px · varsayılan 13"]),
+            "not back after a reopen, or not as it was kept"
+        );
+        Ok(())
+    })();
+    again.end(steps, "quit");
+}
+
 /// The half-written message outlives the app: the page hands it to the app, which keeps it on
 /// disk, so an app ended outright (as a crash would) and started again has it back in the
 /// chat's message box.
@@ -8200,7 +8334,11 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
         assert_eq!(seen["title"], "Ayarlar", "{seen}");
         assert_eq!(
             seen["nav"],
-            json!([["Ajanlar ve hesaplar", "page"], ["MCP istemcileri", null]]),
+            json!([
+                ["Görünüm", null],
+                ["Ajanlar ve hesaplar", "page"],
+                ["MCP istemcileri", null]
+            ]),
             "{seen}"
         );
         assert_eq!(

@@ -638,6 +638,22 @@ pub struct SettingsView {
     pub close_finished: Option<bool>,
     /// The hub's words when it could not be read.
     pub close_error: Option<String>,
+    /// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize` (px) as `limits.list` gives
+    /// it, once it came; the whole app is drawn at it (the window is told, `App::FontSize`).
+    pub font_size: Option<i64>,
+}
+
+/// "Yazı boyutu"'s range in the settings (design/: a slider from 12 to 18 px) and the size the
+/// app is drawn at until the hub said it (the registry's default).
+pub const FONT_SIZE_MIN: i64 = 12;
+/// See [`FONT_SIZE_MIN`].
+pub const FONT_SIZE_MAX: i64 = 18;
+/// See [`FONT_SIZE_MIN`].
+pub const FONT_SIZE_DEFAULT: i64 = 13;
+
+/// A `ui.fontSize` row's size (`limits.list` / `limits.set`): its one part's value.
+pub fn font_size_of(row: &Value) -> Option<i64> {
+    row["parts"][0]["value"].as_i64()
 }
 
 /// Whether a `projects.closeFinishedChats` row of `limits.list` / `limits.set` is on: its one
@@ -675,6 +691,7 @@ impl SettingsView {
             "connected": self.connected,
             "closeFinished": self.close_finished,
             "closeError": self.close_error,
+            "fontSize": self.font_size,
         })
     }
 }
@@ -2113,6 +2130,9 @@ pub enum Ask {
     /// The settings' "Biten maddenin sohbeti kapansın" (`closeFinishedSet {on}`): `limits.set
     /// {key: "projects.closeFinishedChats", choice: "on" | "off"}`; on until turned off (v2).
     CloseFinished(bool),
+    /// Görünüm's "Yazı boyutu" (`fontSizeSet {px}`, 12 to 18): `limits.set {key: "ui.fontSize",
+    /// value}`.
+    FontSize(i64),
     /// The settings' "Hesap başına varsayılan model": the model an account's new chats start on
     /// (`accountModel {id, model}`; `""`: the tool's own), its card's `defaultModel`.
     AccountModel(String, String),
@@ -2486,6 +2506,10 @@ pub fn ask(m: &Value) -> Ask {
                 Some("closeFinishedSet") => match a["on"].as_bool() {
                     Some(on) => Ask::CloseFinished(on),
                     None => Ask::Nothing,
+                },
+                Some("fontSizeSet") => match a["px"].as_i64() {
+                    Some(px) if (FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&px) => Ask::FontSize(px),
+                    _ => Ask::Nothing,
                 },
                 Some("accountModel") => match (text(&a["id"]), a["model"].as_str()) {
                     (Some(id), Some(m)) if m.chars().count() <= 100 => {
