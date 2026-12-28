@@ -464,10 +464,11 @@ pub(crate) async fn answer(
         }
         "ping" => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
         "tools/list" => {
+            let me = whoami(hub, token, address).await;
             let tools = if outside {
-                client_tools(&grants(hub, token, address).await)
+                client_tools(&grants_of(me.as_ref()))
             } else {
-                tools()
+                agent_tools(me.as_ref())
             };
             json!({"jsonrpc": "2.0", "id": id, "result": {"tools": tools}})
         }
@@ -558,35 +559,60 @@ async fn call(
 
 /// The grants of the outside client `token` is the token of, as the hub says them; v2's
 /// defaults (reading and messaging) when the hub is not there or does not know the token.
-async fn grants(hub: &mut Option<Conn>, token: &str, address: &str) -> Vec<String> {
-    let defaults = || {
-        clients::GRANTS
-            .iter()
-            .filter(|(_, on)| *on)
-            .map(|(g, _)| (*g).to_string())
-            .collect()
-    };
+/// Who the caller is, as the hub says it (`team.whoami`): an outside client's grants, or for a
+/// chat's agent the user's switches its tools hang on (`agentsIf`); none without the hub.
+async fn whoami(hub: &mut Option<Conn>, token: &str, address: &str) -> Option<Value> {
     if hub.is_none() {
-        match connect(token, address).await {
-            Ok(c) => *hub = Some(c),
-            Err(_) => return defaults(),
-        }
+        *hub = Some(connect(token, address).await.ok()?);
     }
     let conn = hub.as_mut().expect("connected above");
     conn.next += 1;
     let id = conn.next;
     match ask(conn, &json!({"id": id, "op": "team.whoami", "args": {}})).await {
-        Some(r) => r["result"]["grants"].as_array().map_or_else(defaults, |g| {
-            g.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        }),
+        Some(r) => r.get("result").cloned(),
         None => {
             *hub = None;
-            defaults()
+            None
         }
     }
+}
+
+/// An outside client's grants as [`whoami`] gave them; v2's defaults without the hub.
+fn grants_of(me: Option<&Value>) -> Vec<String> {
+    match me.and_then(|m| m["grants"].as_array()) {
+        Some(g) => g
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        None => clients::GRANTS
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(g, _)| (*g).to_string())
+            .collect(),
+    }
+}
+
+/// The tools a chat's agent lists: [`tools`], but for one whose op is the agent's only while the
+/// user lets it (`agentsIf`, as `mayCreateProjects` for create_project) and the user does not,
+/// or the hub does not say so (v2's server: such a tool is not listed then).
+fn agent_tools(me: Option<&Value>) -> Value {
+    let open = |tool: &Value| {
+        let row = tool["name"].as_str().and_then(op_of).and_then(table_op);
+        match row.and_then(|r| r.agents_if) {
+            Some(flag) => me.is_some_and(|m| m[flag] == true),
+            None => true,
+        }
+    };
+    Value::Array(
+        tools()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| open(t))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// The tools an outside client with `grants` lists: those of its grants among the ones open to
