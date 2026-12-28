@@ -691,7 +691,7 @@ pub const PART_UNITS: &[&str] = &[
     "kb",
     "mb",
     "gb",
-    "pt",
+    "px",
     "seconds",
     "minutes",
     "hours",

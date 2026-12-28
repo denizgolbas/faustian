@@ -1707,7 +1707,7 @@ async fn an_agent_changes_a_limit_with_set_limit_and_an_outside_client_cannot() 
         assert_eq!(r[n]["isError"], true, "{n}: {}", r[n]);
         assert!(text(&r[n]).starts_with(starts), "{n}: {}", text(&r[n]));
     }
-    assert!(text(&r[2]).contains("9–32 pt"), "{}", text(&r[2]));
+    assert!(text(&r[2]).contains("9–32 px"), "{}", text(&r[2]));
     assert_eq!(
         r[5]["structuredContent"]["limit"]["parts"][0]["value"], 100,
         "allowed on the card: {}",
