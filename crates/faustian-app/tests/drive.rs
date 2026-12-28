@@ -363,14 +363,28 @@ fn go_to(r: &Run, route: &str) -> Result<Value, String> {
     r.call("island.click", json!({"island": "shell", "selector": sel}))
 }
 
-/// Waits until the chat page's transcript holds `text`; the transcript.
+/// Waits until the chat page's transcript holds `text`; the transcript. When it does not, the
+/// error says what the transcript ends with, or that the page does not answer at all (a wait
+/// that ran out says neither).
 fn drawn(r: &Run, text: &str) -> Result<String, String> {
     let drawn = r
         .call(
             "island.wait_for",
             json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
         )
-        .map_err(|e| format!("#log {text:?}: {e}"))?;
+        .map_err(|e| {
+            let now = r
+                .raw(
+                    "island.eval",
+                    json!({"js": "const l = document.getElementById('log'); \
+                        return l ? l.textContent.slice(-300) : null;", "timeout_ms": 5000}),
+                )
+                .map_or_else(
+                    |e| format!("the page then: {e}"),
+                    |v| format!("the log ends: {v}"),
+                );
+            format!("#log {text:?}: {e}; {now}")
+        })?;
     Ok(drawn["text"].as_str().unwrap_or_default().to_string())
 }
 
