@@ -2094,13 +2094,21 @@ fn the_terminal_and_its_scrollback_are_searched_with_cmd_f() {
         open_drawer(d)?;
         shows(d, "$")?;
         plain_prompt(d)?;
-        // 6000 long lines (more than the 5000 the scrollback keeps); every 500th from 2000 on
-        // has a needle, so 8 stay in the buffer.
+        // 6000 long lines (more than the 5000 rows the scrollback keeps); every 500th from 2000
+        // on has a needle, so 8 stay in the buffer. Each is as long as the terminal is wide but
+        // a little (`satir 05500 IGNE-5500 ` and the pad), so none wraps onto a second row at
+        // whatever width the screen gives the window: a wrapped line takes two of the 5000.
+        let cols = in_term(d, "return window.faustianTerm.term.cols;")?
+            .as_u64()
+            .ok_or("no columns")?;
+        let pad = cols.saturating_sub(30).max(1);
         run(
             d,
-            "pad=$(printf '%0150d' 0); i=0; while [ $i -lt 6000 ]; do \
-               if [ $i -ge 2000 ] && [ $((i % 500)) -eq 0 ]; then n=IGNE-$i; else n=saman; fi; \
-               printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti",
+            &format!(
+                "pad=$(printf '%0{pad}d' 0); i=0; while [ $i -lt 6000 ]; do \
+                   if [ $i -ge 2000 ] && [ $((i % 500)) -eq 0 ]; then n=IGNE-$i; else n=saman; fi; \
+                   printf 'satir %05d %s %s\\n' $i $n $pad; i=$((i+1)); done; echo dolu-bitti"
+            ),
         )?;
         line(d, "^dolu-bitti")?;
         let rows = in_term(d, "return window.faustianTerm.term.buffer.active.length;")?;
