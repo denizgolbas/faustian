@@ -8615,8 +8615,10 @@ fn a_project_an_agent_made_is_told_with_open_and_close() {
                 .unwrap_or_default();
             Ok(made["id"].as_str().unwrap_or_default().to_string())
         };
-        let first_dir = s.dir.path().join("team/birinci");
-        let second_dir = s.dir.path().join("team/ikinci");
+        // Each part joined on its own: "team/birinci" is said as `…\team/birinci` on Windows,
+        // and the hub's notice has `…\team\birinci`.
+        let first_dir = s.dir.path().join("team").join("birinci");
+        let second_dir = s.dir.path().join("team").join("ikinci");
         let first = create(&first_dir, "Birinci iş")?;
         let second = create(&second_dir, "İkinci iş")?;
         assert!(!first.is_empty() && !second.is_empty() && first != second);
