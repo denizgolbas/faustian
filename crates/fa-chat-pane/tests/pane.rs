@@ -779,7 +779,8 @@ fn a_reach_question_is_said_in_the_users_words() {
 
 /// dvvkc0's more-items question (`code: "more_items"`, fa_chat_pane::more) as the card draws it:
 /// what the agent wants as its head in v2's words, its answers ("İzin Ver", "Reddet"), the
-/// chosen one once answered, and the reach card's line when no one answered.
+/// chosen one once answered, and why it closed when no one answered ("Reddedildi" when the hub
+/// started again too: the agent was refused).
 #[test]
 fn a_more_items_question_is_said_in_the_users_words() {
     use fa_chat_pane::pane::page_item;
@@ -815,6 +816,12 @@ fn a_more_items_question_is_said_in_the_users_words() {
     late["state"] = "expired".into();
     late["decidedBy"] = "timeout".into();
     assert_eq!(page_item(&late)["decision"], "Reddedildi (cevap gelmedi)");
+    // The hub started again: the agent was refused, so the card says so.
+    late["decidedBy"] = "restart".into();
+    assert_eq!(
+        page_item(&late)["decision"],
+        "Reddedildi (Faustian yeniden başladı)"
+    );
 
     // Args not known here: the hub's title stays.
     let mut other = ask.clone();

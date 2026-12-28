@@ -4,7 +4,8 @@
 //! `args: {what: "call" | "chat", count, most, fromName}`; its `title` is the hub's English
 //! sentence (v2's), kept only as a fallback. Here the page gets what it shows of it, as
 //! [`crate::reach`]'s card: what the agent wants (the card's head), its two answers ("İzin
-//! Ver", "Reddet") and why a question closed with no answer (the reach card's lines). The
+//! Ver", "Reddet") and why a question closed with no answer (the reach card's lines, but
+//! "Reddedildi" when the hub started again: the agent is refused then). The
 //! words are [`crate::notice`]'s, their one source, in both languages.
 
 use crate::notice;
@@ -24,6 +25,19 @@ pub fn ask(lang: Lang, args: &Value) -> Option<String> {
 /// An answer's words by its kind.
 pub fn answer(lang: Lang, kind: &str) -> Option<&'static str> {
     notice::reach_option_in(lang, CODE, kind)
+}
+
+/// Why a question closed with no one's answer, as its decision: the chat was closed (`state:
+/// "cancelled"`), the hub started again (`decidedBy: "restart"`, refused), or no answer came in
+/// time (`"timeout"`, and a why not known here).
+pub fn closed(lang: Lang, state: &str, decided_by: &str) -> &'static str {
+    let why = match state {
+        "cancelled" => "cancelled",
+        _ => decided_by,
+    };
+    notice::more_closed_in(lang, why)
+        .or_else(|| notice::more_closed_in(lang, "timeout"))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -71,5 +85,29 @@ mod tests {
         assert_eq!(answer(Lang::En, "allow_once"), Some("Allow"));
         assert_eq!(answer(Lang::En, "reject_once"), Some("Deny"));
         assert_eq!(answer(Lang::Tr, "allow_always"), None);
+    }
+
+    #[test]
+    fn a_question_closed_by_a_restart_says_it_was_refused() {
+        assert_eq!(
+            closed(Lang::Tr, "expired", "restart"),
+            "Reddedildi (Faustian yeniden başladı)"
+        );
+        assert_eq!(
+            closed(Lang::En, "expired", "restart"),
+            "Denied (Faustian started again)"
+        );
+        assert_eq!(
+            closed(Lang::Tr, "expired", "timeout"),
+            "Reddedildi (cevap gelmedi)"
+        );
+        assert_eq!(
+            closed(Lang::Tr, "cancelled", ""),
+            "İptal (sohbet kapatıldı)"
+        );
+        assert_eq!(
+            closed(Lang::Tr, "expired", "else"),
+            "Reddedildi (cevap gelmedi)"
+        );
     }
 }
