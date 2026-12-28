@@ -51,8 +51,9 @@
 //!   paths), never in Faustian's data, nor in the computer's root or the home unless it works
 //!   there itself ([`Never`]), started by it (`startedBy {chat, name}`, a `started_by {name,
 //!   chat}` notice);
-//!   `prompt` goes to it as the caller's team message. Refused as `team.send` (`team_empty`,
-//!   `team_too_long`, `team_hops`, `team_rate`), and `team_folder_outside {folder}`, the folder
+//!   `prompt` (any but an empty one, spaces too, as v2) goes to it as the caller's team
+//!   message, and only then counts in the rate. Refused as `team.send` (`team_too_long`,
+//!   `team_hops`, `team_rate` with a prompt), and `team_folder_outside {folder}`, the folder
 //!   refusals of `agent.start` (`folder_missing {folder}`, …), `team_children {max}`,
 //!   `team_depth {max}`, `team_busy {max}`, `team_starter_closed {}` (the chat that started
 //!   the caller is closed or deleted), `nickname_taken {nickname}`, `nickname_too_long {max}`,
@@ -251,7 +252,7 @@ fn wake(hub: &Arc<Hub>, e: &mut Entry) {
     }
 }
 
-/// A message's text, or why it is none (`send_message`'s text, `start_agent`'s prompt).
+/// A message's text, or why it is none (`send_message`'s text).
 fn check_text(text: &str) -> Result<(), Notice> {
     if text.trim().is_empty() {
         return Err(Notice::new(
@@ -260,6 +261,12 @@ fn check_text(text: &str) -> Result<(), Notice> {
             "The message has no text.",
         ));
     }
+    check_length(text)
+}
+
+/// A message no longer than [`limits::TEXT_MAX`] (`send_message`'s text, `start_agent`'s
+/// prompt).
+fn check_length(text: &str) -> Result<(), Notice> {
     if text.encode_utf16().count() > limits::TEXT_MAX {
         let max = limits::TEXT_MAX;
         return Err(Notice::new(
@@ -271,16 +278,17 @@ fn check_text(text: &str) -> Result<(), Notice> {
     Ok(())
 }
 
-/// A start's first message (`prompt`), checked as a message is; none when it is not given, or
-/// says nothing: the chat starts and waits, as v2's `agent.start` without one.
+/// A start's first message (`prompt`), no longer than a message; none when it is not given or
+/// is empty: the chat starts and waits. As v2's `agent.start` (`if (m.prompt)`): one of spaces
+/// only is a first message too, and goes.
 fn first_message(args: &Map<String, Value>) -> Result<Option<&str>, Notice> {
     match args.get("prompt").and_then(Value::as_str) {
-        Some(text) if !text.trim().is_empty() => check_text(text).map(|()| Some(text)),
+        Some(text) if !text.is_empty() => check_length(text).map(|()| Some(text)),
         _ => Ok(None),
     }
 }
 
-/// Counts a message (or a start) of `e`, or refuses it past the rate.
+/// Counts a message of `e` (a start's first message is one), or refuses it past the rate.
 fn count_sent(e: &mut Entry) -> Result<(), Notice> {
     if team::may_send(&mut e.session.team_sent, Instant::now()) {
         return Ok(());
@@ -289,7 +297,9 @@ fn count_sent(e: &mut Entry) -> Result<(), Notice> {
     Err(Notice::new(
         "team_rate",
         json!({"max": max, "seconds": seconds}),
-        format!("A chat sends at most {max} messages (or starts) in {seconds} s."),
+        format!(
+            "A chat sends at most {max} messages (a start's first message among them) in {seconds} s."
+        ),
     ))
 }
 
@@ -1318,13 +1328,17 @@ impl Hub {
             Some(asked) if !asked.is_empty() => self.account_to_start(&account, asked)?,
             _ => account,
         };
-        count_sent(
-            self.chats
-                .lock()
-                .unwrap()
-                .get_mut(me)
-                .ok_or_else(team_off)?,
-        )?;
+        // Only a start with a first message is a message, as v2 charged one: a start alone is
+        // held by the starts' own limits (children, depth), not the rate.
+        if text.is_some() {
+            count_sent(
+                self.chats
+                    .lock()
+                    .unwrap()
+                    .get_mut(me)
+                    .ok_or_else(team_off)?,
+            )?;
+        }
         let by = json!({"chat": me, "name": name});
         let given = |k: &str| {
             args.get(k)
