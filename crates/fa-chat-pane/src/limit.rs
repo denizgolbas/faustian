@@ -84,6 +84,32 @@ mod tests {
                  60 messages/h. İzin verilsin mi?"
             )
         );
+        // With its values in parts: in the user's words; the hub's for a part not known here.
+        let mut parts = args("protective");
+        parts["oldParts"] = json!([{"n": 30, "unit": "messages_per_hour"}]);
+        parts["newParts"] = json!([{"unit": "no_limit"}]);
+        assert_eq!(
+            ask(Lang::Tr, &parts).as_deref(),
+            Some(
+                "Uşak 1 koruyucu bir limiti değiştirmek istiyor: team.sendRate, 30 mesaj/sa → \
+                 sınır yok. İzin verilsin mi?"
+            )
+        );
+        parts["newParts"] = json!([{"n": 1, "unit": "parsecs"}]);
+        assert_eq!(
+            ask(Lang::Tr, &parts).as_deref(),
+            Some(
+                "Uşak 1 koruyucu bir limiti değiştirmek istiyor: team.sendRate, 30 mesaj/sa → \
+                 60 messages/h. İzin verilsin mi?"
+            )
+        );
+        assert_eq!(
+            ask(Lang::En, &parts).as_deref(),
+            Some(
+                "Uşak 1 wants to change a protective limit: team.sendRate from 30 messages/h to \
+                 60 messages/h. Allow?"
+            )
+        );
         // Not known here: the hub's title is said instead.
         assert_eq!(ask(Lang::Tr, &args("neutral")), None);
         for part in ["key", "class", "old", "new", "fromName"] {
