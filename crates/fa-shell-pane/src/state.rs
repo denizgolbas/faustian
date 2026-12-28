@@ -329,7 +329,9 @@ pub struct Shell {
     /// own first screen says it before how to sign in.
     pub setup: Vec<Value>,
     /// The projects agents made that the user is told of ([`made_by_agent`]), oldest first,
-    /// until each is opened or closed; at most [`MADE_MAX`].
+    /// until each is opened, closed or deleted; at most [`MADE_MAX`]. Each gets `dir` (where its
+    /// files are, from `project.snapshot`) once read, `deleting` while its "Sil" waits for the
+    /// hub, and `error` (why it was not deleted) after a refusal.
     pub made: Vec<Value>,
 }
 
@@ -1995,6 +1997,8 @@ pub enum Ask {
     MadeOpen(String),
     /// That notice closed (`madeClose {project}`).
     MadeClose(String),
+    /// Its "Sil", once the user said yes (`madeDelete {project}`): the hub's `project.delete`.
+    MadeDelete(String),
     /// The detail's v2 "Planı kabul et" (`planAccept {item}`: the hub's `plan.accept`, every
     /// draft under the item to do) or "Taslakları sil", once asked (`planDiscard {item}`:
     /// `plan.discard`, each draft under it with what is under it).
@@ -2314,6 +2318,7 @@ pub fn ask(m: &Value) -> Ask {
                 Some("projectPick") => text(&a["project"]).map_or(Ask::Nothing, Ask::ProjectPick),
                 Some("madeOpen") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeOpen),
                 Some("madeClose") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeClose),
+                Some("madeDelete") => text(&a["project"]).map_or(Ask::Nothing, Ask::MadeDelete),
                 Some("projectFolder") => Ask::ProjectFolder,
                 Some(op @ ("planAccept" | "planDiscard")) => match text(&a["item"]) {
                     Some(item) => Ask::Plan {
@@ -2897,6 +2902,32 @@ pub fn made_by_agent(ev: &Value) -> Option<Value> {
         .or_else(|| cut(&ev["by"]["chat"], 100))
         .unwrap_or_default();
     Some(json!({ "project": project, "title": title, "folder": folder, "by": by }))
+}
+
+/// Why `project.delete` was refused, in the user's language: the app's only, no such project,
+/// its files not where Faustian keeps a project's. `None` for the rest ([`refusal`] then, else
+/// the hub's words, v2's English ones).
+pub fn project_delete_refusal(detail: &Value) -> Option<String> {
+    project_delete_refusal_in(language(), detail)
+}
+
+/// [`project_delete_refusal`] in `lang`.
+pub fn project_delete_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(
+        match detail["code"].as_str()? {
+            "project_delete_ui_only" => "İzin yok: projeleri yalnız kullanıcı siler.",
+            "project_missing" => "Bu proje artık yok.",
+            "project_delete_outside" => {
+                "Projenin dosyaları Faustian'ın bir projeyi tuttuğu yerde değil; hiçbir şey \
+                 silinmedi."
+            }
+            _ => return None,
+        }
+        .to_string(),
+    )
 }
 
 /// Why `project.create` was refused, in the user's language: no such folder, no title, a

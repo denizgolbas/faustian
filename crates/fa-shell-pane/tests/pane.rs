@@ -6181,9 +6181,10 @@ fn the_review_accepts_or_reopens_the_item_a_chats_agent_works_on() {
 
 /// A project an agent made (`projects.created`, to the app only): the page is told
 /// (`made`: v2's notice), the same project once, the newest few, an event without the project
-/// or its folder not. "Aç" (`madeOpen`) shows the projects view on it, read from the hub, and
-/// the notice goes; "Kapat" (`madeClose`) only takes it away. The projects view shown reads its
-/// list again when one is made.
+/// or its folder not; where its files are is read (`project.snapshot`'s `dir`, for its "Sil").
+/// "Aç" (`madeOpen`) shows the projects view on it, read from the hub, and the notice goes;
+/// "Kapat" (`madeClose`) only takes it away. The projects view shown reads its list again when
+/// one is made.
 #[test]
 fn a_project_an_agent_made_is_told_until_opened_or_closed() {
     let mut p = ShellPane::new("/w", "/v2/tools/");
@@ -6197,7 +6198,18 @@ fn a_project_an_agent_made_is_told_until_opened_or_closed() {
         state_of(&out)["made"],
         json!([{"project": "p1", "title": "İş 1", "folder": "/w/f1", "by": "Ajan 1"}])
     );
-    assert!(calls(&out).is_empty(), "nothing read on the chats' view");
+    // Where its files are: read, kept with it; a project unread keeps none.
+    let c = calls(&out);
+    assert_eq!(c.len(), 1, "only its files' place read on the chats' view");
+    assert_eq!(
+        (c[0].op, &c[0].args["project"]),
+        ("project.snapshot", &json!("p1"))
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"id": "p1", "dir": "/w/f1/.faustian/project", "items": []})),
+    });
+    assert_eq!(state_of(&out)["made"][0]["dir"], "/w/f1/.faustian/project");
     // No nickname: the chat's key; no title: the id. Without the project or the folder: none.
     let mut bare = made(2);
     bare["by"] = json!({"chat": "hub:2"});
@@ -6206,6 +6218,15 @@ fn a_project_an_agent_made_is_told_until_opened_or_closed() {
     assert_eq!(
         state_of(&out)["made"][1],
         json!({"project": "p2", "title": "p2", "folder": "/w/f2", "by": "hub:2"})
+    );
+    // Its place not read (the hub refused): none, nothing else.
+    let tag = calls(&out)[0].tag.unwrap();
+    assert!(
+        p.on_hub(HubIn::Reply {
+            tag,
+            result: Err("no such project".into())
+        })
+        .is_empty()
     );
     for bad in [
         json!({"folder": "/x"}),
@@ -6265,7 +6286,121 @@ fn a_project_an_agent_made_is_told_until_opened_or_closed() {
 
     // Made while the projects view shows: its list read again.
     let out = p.on_hub(HubIn::ProjectCreated(made(8)));
+    let ops: Vec<_> = calls(&out).iter().map(|c| c.op).collect();
+    assert_eq!(ops, ["project.snapshot", "project.list"]);
+}
+
+/// A made project's "Sil", once the user said yes in the page (`madeDelete`): the hub's
+/// `project.delete`, one at a time; deleted, its notice goes and the projects view shows it no
+/// more (its pick too); refused, why in its notice, in the user's language, and "Sil" again.
+#[test]
+fn a_made_projects_delete_goes_to_the_hub_and_says_a_refusal() {
+    assert_eq!(
+        ask(&area_msg(json!({"op": "madeDelete", "project": "p1"}))),
+        Ask::MadeDelete("p1".into())
+    );
+    assert_eq!(ask(&area_msg(json!({"op": "madeDelete"}))), Ask::Nothing);
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.on_page_ready();
+    for n in 1..=2 {
+        p.on_hub(HubIn::ProjectCreated(json!({"project": format!("p{n}"),
+            "title": format!("İş {n}"), "folder": format!("/w/f{n}"),
+            "by": {"chat": "hub:1", "nickname": "Ajan"}})));
+    }
+    assert!(
+        p.on_page(&area(json!({"op": "madeDelete", "project": "p9"})))
+            .is_empty()
+    );
+    let out = p.on_page(&area(json!({"op": "madeDelete", "project": "p1"})));
+    assert_eq!(state_of(&out)["made"][0]["deleting"], true);
+    let c = calls(&out);
+    assert_eq!(c.len(), 1);
+    assert_eq!(
+        (c[0].op, &c[0].args["project"]),
+        ("project.delete", &json!("p1"))
+    );
+    // Once: pressed again while it waits, nothing.
+    assert!(
+        p.on_page(&area(json!({"op": "madeDelete", "project": "p1"})))
+            .is_empty()
+    );
+    // Refused: why, in its notice; it waits no more.
+    let out = p.on_hub(HubIn::Refused {
+        tag: c[0].tag.unwrap(),
+        text: "project p1: its files are not where Faustian keeps a project's".into(),
+        detail: json!({"code": "project_delete_outside", "args": {"project": "p1"}}),
+    });
+    let m = &state_of(&out)["made"][0];
+    let tr = fa_shell_pane::state::language() == fa_shell_pane::state::Lang::Tr;
+    let why = if tr {
+        "Projenin dosyaları Faustian'ın bir projeyi tuttuğu yerde değil; hiçbir şey silinmedi."
+    } else {
+        "project p1: its files are not where Faustian keeps a project's"
+    };
+    assert_eq!((&m["deleting"], &m["error"]), (&Value::Null, &json!(why)));
+    for (code, words) in [
+        (
+            "project_delete_ui_only",
+            "İzin yok: projeleri yalnız kullanıcı siler.",
+        ),
+        ("project_missing", "Bu proje artık yok."),
+    ] {
+        let detail = json!({"code": code, "args": {"project": "p1"}});
+        assert_eq!(
+            fa_shell_pane::state::project_delete_refusal_in(
+                fa_shell_pane::state::Lang::Tr,
+                &detail
+            )
+            .as_deref(),
+            Some(words)
+        );
+        assert_eq!(
+            fa_shell_pane::state::project_delete_refusal_in(
+                fa_shell_pane::state::Lang::En,
+                &detail
+            ),
+            None
+        );
+    }
+
+    // Again, on the projects view with it picked: deleted, the notice goes, the pick too, the
+    // list read again.
+    let out = p.on_page(&area(json!({"op": "madeOpen", "project": "p2"})));
+    let list = calls(&out)[0].tag.unwrap();
+    p.on_hub(HubIn::Reply {
+        tag: list,
+        result: Ok(json!([{"id": "p2", "title": "İş 2", "folder": "/w/f2"},
+            {"id": "p1", "title": "İş 1", "folder": "/w/f1"}])),
+    });
+    p.on_hub(HubIn::ProjectCreated(
+        json!({"project": "p2", "title": "İş 2",
+        "folder": "/w/f2", "by": {"nickname": "Ajan"}}),
+    ));
+    let out = p.on_page(&area(json!({"op": "madeDelete", "project": "p2"})));
+    let c = calls(&out);
+    assert_eq!(c[0].op, "project.delete");
+    assert!(
+        state_of(&out)["made"][0]["error"].is_string(),
+        "p1's why stays"
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"id": "p2", "folder": "/w/f2"})),
+    });
+    let st = state_of(&out);
+    assert_eq!(
+        st["made"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["project"].clone())
+            .collect::<Vec<_>>(),
+        [json!("p1")]
+    );
+    assert_eq!(st["areaData"]["projects"]["pick"], Value::Null);
     assert_eq!(calls(&out)[0].op, "project.list");
+    // Its `projects.changed` after: nothing read for a project not shown.
+    assert!(p.on_hub(HubIn::ProjectChanged("p2".into())).is_empty());
 }
 
 /// The projects view adds an item ("Yeni madde", "Alt iş ekle": `itemAdd`) under one of the
