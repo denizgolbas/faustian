@@ -28,6 +28,11 @@ fn the_window_opens_and_the_shell_is_ready() {
     let said = names.iter().filter(|n| *n == "hub_status_said").count();
     assert!((1..=2).contains(&said), "{stdout}");
     names.retain(|n| n != "hub_status_said");
+    // The text size the hub keeps (`ui.fontSize`) is asked for once it is there and told once
+    // (`font_size`), as it comes back from the hub after `hub_ready`.
+    let sized = names.iter().filter(|n| *n == "font_size").count();
+    assert_eq!(sized, 1, "{stdout}");
+    names.retain(|n| n != "font_size");
     // The hub and the page answer in either order; then the run quits, telling the hub as a
     // closed window does (`closed`).
     if names.len() >= 4 {

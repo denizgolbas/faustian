@@ -7858,6 +7858,8 @@ fn the_text_size_set_in_the_settings_is_kept_and_comes_back_after_a_reopen() {
         .build()
         .unwrap();
     let steps = (|| {
+        // The page is asked nothing before it is ready (a slow start runs past an eval's time).
+        first.event("ready", 0)?;
         first.event("hub_ready", 0)?;
         first.event("font_size", 0)?;
         drawn_at(&first, 13.0)?;
@@ -7915,6 +7917,7 @@ fn the_text_size_set_in_the_settings_is_kept_and_comes_back_after_a_reopen() {
 
     let again = Run::start(&s, &drv);
     let steps = (|| {
+        again.event("ready", 0)?;
         again.event("hub_ready", 0)?;
         let told = again.event("font_size", 0)?;
         assert_eq!(told["px"], 10, "{told}");
