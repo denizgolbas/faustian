@@ -1155,6 +1155,9 @@ fn more_items_asks(lang: Lang, args: &Value) -> Option<String> {
 fn set_limit_asks(lang: Lang, args: &Value) -> Option<String> {
     let s = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
     let (name, old, new) = (s("fromName")?, s("old")?, s("new")?);
+    // In the user's words from the parts the hub gives; its own words when they are not known.
+    let old = limit_value_in(lang, &args["oldParts"]).unwrap_or_else(|| old.to_string());
+    let new = limit_value_in(lang, &args["newParts"]).unwrap_or_else(|| new.to_string());
     let key = s("label").or(s("key"))?;
     Some(match (lang, s("class")?) {
         (Lang::Tr, "protective") => format!(
@@ -1176,16 +1179,132 @@ fn set_limit_asks(lang: Lang, args: &Value) -> Option<String> {
     })
 }
 
+/// A limit's value in `lang` from its parts (0zx3k0's `oldParts`/`newParts`, faustiand
+/// `limits::shown_parts`): one per part or list value, `{n?, unit, of?}`, said one after the
+/// other ("boyut 512 KB, süre 7 gün", "%80, %95", "sınır yok", "sor"). None in English (the
+/// hub's own words are English), for no parts, and for a part with a word not known here: the
+/// hub's `old`/`new` is said then.
+fn limit_value_in(lang: Lang, parts: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    let parts = parts.as_array().filter(|p| !p.is_empty())?;
+    let said: Option<Vec<String>> = parts.iter().map(limit_part_tr).collect();
+    Some(said?.join(", "))
+}
+
+/// A limit's value part with no number in Turkish, by its `unit`: no limit, or a choice's word
+/// (the hub's closed list, faustiand `limits::PART_UNITS`).
+const LIMIT_WORDS_TR: &[(&str, &str)] = &[
+    ("no_limit", "sınır yok"),
+    ("ask", "sor"),
+    ("always", "her zaman"),
+    ("never", "asla"),
+    ("off", "kapalı"),
+    ("on", "açık"),
+    ("all", "tümü"),
+    ("pairing", "eşleştirme"),
+    ("no", "hayır"),
+    ("stable", "kararlı"),
+    ("beta", "beta"),
+    ("keep", "koru"),
+    ("clean", "temizle"),
+];
+
+/// A number's unit of a limit's value part in Turkish, said after it ("30 mesaj/sa"), by its
+/// `unit` (`PART_UNITS` too); [`LIMIT_BEFORE_TR`]'s are said before it.
+const LIMIT_UNITS_TR: &[(&str, &str)] = &[
+    ("agents", "ajan"),
+    ("cards", "kart"),
+    ("characters", "karakter"),
+    ("commits", "commit"),
+    ("devices", "cihaz"),
+    ("files", "dosya"),
+    ("islands", "ada"),
+    ("items", "öğe"),
+    ("jobs", "iş"),
+    ("lines", "satır"),
+    ("messages", "mesaj"),
+    ("panes", "bölme"),
+    ("steps", "adım"),
+    ("times", "kez"),
+    ("tokens", "token"),
+    ("versions", "sürüm"),
+    ("windows", "pencere"),
+    ("words", "kelime"),
+    ("worktrees", "worktree"),
+    ("kb", "KB"),
+    ("mb", "MB"),
+    ("gb", "GB"),
+    ("px", "px"),
+    ("seconds", "sn"),
+    ("minutes", "dk"),
+    ("hours", "sa"),
+    ("days", "gün"),
+    ("fps", "fps"),
+    ("agents_per_hour", "ajan/sa"),
+    ("messages_per_hour", "mesaj/sa"),
+    ("reads_per_minute", "okuma/dk"),
+    ("requests_per_10_seconds", "istek/10 sn"),
+    ("usd", "USD"),
+];
+
+/// A number's unit said before it: "%80", "port 3000", "saat 9".
+const LIMIT_BEFORE_TR: &[(&str, &str)] = &[
+    ("percent", "%"),
+    ("port", "port "),
+    ("hour_of_day", "saat "),
+];
+
+/// Which part of a value of more than one, by its `of` (faustiand `limits::PART_OF`).
+const LIMIT_OF_TR: &[(&str, &str)] = &[
+    ("size", "boyut"),
+    ("age", "süre"),
+    ("files", "dosya"),
+    ("from", "başlangıç"),
+    ("to", "bitiş"),
+];
+
+fn tr_of(table: &[(&str, &'static str)], word: &str) -> Option<&'static str> {
+    table.iter().find(|(w, _)| *w == word).map(|(_, tr)| *tr)
+}
+
+/// One part of a limit's value in Turkish: its number in its unit, a choice's word or "sınır
+/// yok", after which part it is (`of`) in a value of more than one. None for a word not known
+/// here, or a number missing or given where none goes.
+fn limit_part_tr(part: &Value) -> Option<String> {
+    let unit = part["unit"].as_str()?;
+    let value = match part.get("n").filter(|n| !n.is_null()) {
+        None => tr_of(LIMIT_WORDS_TR, unit)?.to_string(),
+        Some(n) => {
+            let n = n.as_i64()?;
+            match tr_of(LIMIT_BEFORE_TR, unit) {
+                Some(before) => format!("{before}{n}"),
+                None => format!("{n} {}", tr_of(LIMIT_UNITS_TR, unit)?),
+            }
+        }
+    };
+    match part["of"].as_str() {
+        None => Some(value),
+        // "3 dosya" says which part by itself.
+        Some("files") if unit == "files" => Some(value),
+        Some(of) => Some(format!("{} {value}", tr_of(LIMIT_OF_TR, of)?)),
+    }
+}
+
 /// A `limit_set_by_agent` line in `lang`: this chat's agent changed the limit `key` (its `label`
-/// when the hub names it) from `old` to `new`, and why at once or not: the user allowed it on
-/// its card (`approval: "card"`), a neutral limit (`class`), else a tighter value. None in
-/// English (the hub's line is English), and with a part missing or not known.
+/// when the hub names it) from `old` to `new` (in Turkish from `oldParts`/`newParts`, as the
+/// card says them, else the hub's words), and why at once or not: the user allowed it on its
+/// card (`approval: "card"`), a neutral limit (`class`), else a tighter value. None in English
+/// (the hub's line is English), and with a part missing or not known.
 fn limit_set_line(lang: Lang, args: &Value) -> Option<String> {
     if lang == Lang::En {
         return None;
     }
     let s = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
     let (old, new) = (s("old")?, s("new")?);
+    let old = limit_value_in(lang, &args["oldParts"]).unwrap_or_else(|| old.to_string());
+    let new = limit_value_in(lang, &args["newParts"]).unwrap_or_else(|| new.to_string());
     let key = s("label").or(s("key"))?;
     let how = match (s("approval")?, s("class")?) {
         ("card", "neutral" | "protective" | "security") => "kartında sen izin verdin",
@@ -1272,6 +1391,116 @@ mod tests {
 
     use super::*;
 
+    /// A limit's value from its parts, in Turkish: a number in its unit, a choice's word, "sınır
+    /// yok", parts of a value of more than one by name, a list one after the other; the hub's
+    /// words in English and for a word not known here.
+    #[test]
+    fn a_limits_value_is_said_in_turkish_from_its_parts() {
+        let tr = |parts: Value| limit_value_in(Lang::Tr, &parts);
+        assert_eq!(
+            tr(json!([{"n": 30, "unit": "messages_per_hour"}])).as_deref(),
+            Some("30 mesaj/sa")
+        );
+        assert_eq!(
+            tr(json!([{"n": 15, "unit": "minutes"}])).as_deref(),
+            Some("15 dk")
+        );
+        assert_eq!(
+            tr(json!([{"unit": "no_limit"}])).as_deref(),
+            Some("sınır yok")
+        );
+        assert_eq!(tr(json!([{"unit": "ask"}])).as_deref(), Some("sor"));
+        assert_eq!(
+            tr(json!([{"n": 80, "unit": "percent"}, {"n": 95, "unit": "percent"}])).as_deref(),
+            Some("%80, %95")
+        );
+        assert_eq!(
+            tr(json!([{"n": 1024, "unit": "kb", "of": "size"}, {"n": 14, "unit": "days", "of": "age"}]))
+                .as_deref(),
+            Some("boyut 1024 KB, süre 14 gün")
+        );
+        assert_eq!(
+            tr(json!([{"n": 9, "unit": "hour_of_day", "of": "from"}, {"n": 17, "unit": "hour_of_day", "of": "to"}]))
+                .as_deref(),
+            Some("başlangıç saat 9, bitiş saat 17")
+        );
+        assert_eq!(
+            tr(json!([{"n": 10, "unit": "mb", "of": "size"}, {"n": 3, "unit": "files", "of": "files"}]))
+                .as_deref(),
+            Some("boyut 10 MB, 3 dosya")
+        );
+        assert_eq!(
+            tr(json!([{"n": 3000, "unit": "port", "of": "from"}])).as_deref(),
+            Some("başlangıç port 3000")
+        );
+        // Not said here: the hub's words instead.
+        assert_eq!(
+            limit_value_in(Lang::En, &json!([{"n": 15, "unit": "minutes"}])),
+            None
+        );
+        assert_eq!(tr(json!([])), None);
+        assert_eq!(tr(Value::Null), None);
+        assert_eq!(
+            tr(json!([{"n": 15, "unit": "minutes"}, {"n": 1, "unit": "parsecs"}])),
+            None
+        );
+        assert_eq!(tr(json!([{"n": 1, "unit": "kb", "of": "colour"}])), None);
+        assert_eq!(
+            tr(json!([{"unit": "minutes"}])),
+            None,
+            "a number's unit with no number"
+        );
+        assert_eq!(
+            tr(json!([{"n": 1, "unit": "ask"}])),
+            None,
+            "a choice with a number"
+        );
+    }
+
+    /// The words said here are the hub's closed lists (faustiand `limits::PART_UNITS`,
+    /// `PART_OF`), no more and no fewer: a word the hub adds fails this test until it has its
+    /// Turkish, and one it drops until it is taken out here.
+    #[test]
+    fn the_words_said_for_a_limits_parts_are_the_hubs_lists() {
+        use std::collections::BTreeSet;
+        let hub = include_str!("../../faustiand/src/limits.rs");
+        let list = |name: &str| -> BTreeSet<String> {
+            let at = hub
+                .find(&format!("pub const {name}: &[&str] = &["))
+                .unwrap_or_else(|| panic!("{name} is not in faustiand's limits.rs"));
+            let rest = &hub[at..];
+            let body = &rest[rest.find("&[").unwrap() + 2..rest.find("];").unwrap()];
+            body.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_string)
+                .collect()
+        };
+        let words = |tables: &[&[(&str, &str)]]| -> BTreeSet<String> {
+            tables
+                .iter()
+                .flat_map(|t| t.iter().map(|(w, _)| w.to_string()))
+                .collect()
+        };
+        let units = list("PART_UNITS");
+        assert!(units.len() > 30, "{units:?}");
+        let here = words(&[LIMIT_WORDS_TR, LIMIT_UNITS_TR, LIMIT_BEFORE_TR]);
+        assert_eq!(
+            here.difference(&units).collect::<Vec<_>>(),
+            Vec::<&String>::new(),
+            "said here, not the hub's"
+        );
+        assert_eq!(
+            units.difference(&here).collect::<Vec<_>>(),
+            Vec::<&String>::new(),
+            "the hub's, with no Turkish"
+        );
+        assert_eq!(words(&[LIMIT_OF_TR]), list("PART_OF"));
+        // Each in one table only: a word is a number's unit or a part with none.
+        let all = LIMIT_WORDS_TR.len() + LIMIT_UNITS_TR.len() + LIMIT_BEFORE_TR.len();
+        assert_eq!(all, here.len(), "a word in two tables");
+    }
+
     /// An agent's change of a limit, as its chat's line says it: why it went at once or not,
     /// the limit's name when the hub gives one; the hub's English line in English, and for a
     /// part missing or not known.
@@ -1314,6 +1543,28 @@ mod tests {
         assert_eq!(
             words_in(Lang::En, "limit_set_by_agent", &line("neutral", "none")),
             None
+        );
+        // Its values from their parts, as its card says them; a part not known here keeps the
+        // hub's words for that value only.
+        let mut parts = line("protective", "none");
+        parts["old"] = "no limit".into();
+        parts["new"] = "30 messages/h".into();
+        parts["oldParts"] = json!([{"unit": "no_limit"}]);
+        parts["newParts"] = json!([{"n": 30, "unit": "messages_per_hour"}]);
+        assert_eq!(
+            tr(&parts).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: sınır yok → 30 mesaj/sa (daha \
+                 sıkı bir değer, hemen uygulandı)."
+            )
+        );
+        parts["newParts"] = json!([{"n": 30, "unit": "parsecs"}]);
+        assert_eq!(
+            tr(&parts).as_deref(),
+            Some(
+                "Bu sohbetin ajanı ui.fontSize limitini değiştirdi: sınır yok → 30 messages/h \
+                 (daha sıkı bir değer, hemen uygulandı)."
+            )
         );
         assert_eq!(tr(&line("neutral", "else")), None);
         assert_eq!(tr(&line("else", "none")), None);
