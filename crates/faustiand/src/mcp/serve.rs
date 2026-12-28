@@ -22,7 +22,7 @@
 //! - A token is kept only in memory, to keep its chat's team connection open; never in a file,
 //!   a log, an answer or an error.
 
-use super::{Conn, Dial, answer, connect};
+use super::{Conn, Dial, answer, connect, still_open};
 use crate::team;
 use faustian_hub_life::Root;
 use hyper::body::{Body, Bytes, Frame, Incoming};
@@ -263,6 +263,12 @@ async fn respond(state: &State, req: Request<Incoming>) -> Response<Full> {
         },
     };
     let mut conn = session.lock().await;
+    // A tool call is the hub's to check; anything else is checked here first, at every request.
+    if m["method"] != "tools/call" && !still_open(&mut conn).await {
+        drop(conn);
+        state.forget(&token);
+        return unauthorized();
+    }
     match answer(&m, &mut conn, &token, &state.address).await {
         None => empty(StatusCode::ACCEPTED),
         Some((_, true)) => {

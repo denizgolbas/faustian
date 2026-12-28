@@ -4,7 +4,8 @@
 //! nowhere else: not in the hub's log, its events, a chat's page (items, tool cards, meta),
 //! what another chat reads of it, an error, or a file of the data root. The endpoint started
 //! again keeps its port, so the agents keep reaching it; when it cannot, the chats whose agents
-//! had the old address say so.
+//! had the old address say so. A token is made for each session and dropped when its chat
+//! sleeps or closes (HUB-32).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -34,6 +35,56 @@ fn opts(root: &Root) -> HubOpts {
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     o
+}
+
+/// [`opts`] with a minute of 100 ms, so an idle chat sleeps after 1.5 s.
+fn quick_sleep(root: &Root) -> HubOpts {
+    let mut o = opts(root);
+    o.starter.program = o
+        .starter
+        .program
+        .take()
+        .map(|p| p.env("FAUSTIAN_SLEEP_MINUTE_MS", "100"));
+    o
+}
+
+/// The status of `tools/list` posted to the endpoint at `port` with `token`, as an agent does.
+fn list_status(port: u16, token: &str) -> u16 {
+    use std::io::{Read, Write};
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string();
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let head = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\n\
+         Authorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body.as_bytes()).unwrap();
+    let mut got = String::new();
+    let _ = s.read_to_string(&mut got);
+    got.split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The token of the HTTP server the chat's agent was given.
+fn http_token(folder: &Path) -> String {
+    given(folder)[0]["headers"][0]["value"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("Bearer ")
+        .unwrap()
+        .to_string()
+}
+
+async fn sleeping(c: &HubClient, chat: &str) -> bool {
+    let list = c.call_raw("chats.list", json!({})).await.unwrap();
+    list.as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["key"] == chat && r["sleeping"] == true)
 }
 
 async fn stop(c: HubClient, root: &Root) {
@@ -366,5 +417,45 @@ async fn the_endpoint_started_again_keeps_its_port_else_the_chat_says_its_tools_
     drop(held);
     let r = said(&c, &a, "team-call list_chats").await;
     assert!(r.contains("[team server did not answer]"), "{r}");
+    stop(c, &root).await;
+}
+
+/// HUB-32: a token for each session of a chat's agent, dropped when the chat sleeps or closes;
+/// one dropped, or one never made, opens nothing (401).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chats_token_is_made_for_each_session_and_dropped_when_it_sleeps_or_closes() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let c = HubClient::connect(quick_sleep(&root)).await.unwrap();
+    let (_, port) = kept(&root, None).await;
+    let web = dir.path().join("w-mcp-http");
+    let a = start(&c, &web).await;
+    let first = http_token(&web);
+    assert_eq!(list_status(port, &first), 200, "its own token opens it");
+    assert_eq!(list_status(port, &"0".repeat(64)), 401, "one never made");
+
+    // Asleep: its agent is gone, and its token with it.
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !sleeping(&c, &a).await {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("it sleeps");
+    assert_eq!(list_status(port, &first), 401, "dropped when it sleeps");
+
+    // Woken: a new session, a new token; the old one still opens nothing.
+    let r = said(&c, &a, "team-call list_chats {}").await;
+    assert!(r.contains("[team list_chats: "), "{r}");
+    let second = http_token(&web);
+    assert_ne!(second, first, "a new token for the new session");
+    assert_eq!(list_status(port, &first), 401);
+
+    // Closed: dropped too.
+    c.call_raw("chat.close", json!({"chat": a, "stop": true}))
+        .await
+        .unwrap();
+    assert_eq!(list_status(port, &second), 401, "dropped when it closes");
     stop(c, &root).await;
 }

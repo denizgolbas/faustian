@@ -3727,6 +3727,8 @@ impl Hub {
         cancel_perms(e);
         let agent = e.session.agent.take();
         let s = &mut e.session;
+        // Its token goes with its agent: the next session gets a new one.
+        s.team_token = None;
         s.closes += 1;
         s.busy = false;
         // What still waits is kept, held: it was the user's, and goes when they say.
