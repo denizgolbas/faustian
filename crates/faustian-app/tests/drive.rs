@@ -8334,7 +8334,11 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
         assert_eq!(seen["title"], "Ayarlar", "{seen}");
         assert_eq!(
             seen["nav"],
-            json!([["Ajanlar ve hesaplar", "page"], ["MCP istemcileri", null]]),
+            json!([
+                ["Görünüm", null],
+                ["Ajanlar ve hesaplar", "page"],
+                ["MCP istemcileri", null]
+            ]),
             "{seen}"
         );
         assert_eq!(
