@@ -12,6 +12,8 @@
 // The item's title, description and acceptance criteria are written in the detail too
 // (`itemEdit`: the hub's `item.edit`), each by its pencil or a click on it; so are the agent
 // settings it starts with ("Ajan ayarları": `itemSet`, the hub's `item.set`).
+// The bar's "Değişiklikleri işle" commits the project's own files (`projectCommit`: the hub's
+// `project.commit`, v2's "Proje Değişikliklerini İşle"), never anything else of the user's.
 // Nothing else here changes an item.
 // Everything is built with el()/textContent.
 (function () {
@@ -1432,6 +1434,23 @@
       b.disabled = !!pj.writing || !!(adding && adding.where === 'list');
       if (!bar.querySelector('.grow')) { bar.append(el('span', 'grow')); }
       bar.append(b);
+    }
+    // v2's "Proje Değişikliklerini İşle": only the project's own files are committed, with a
+    // message saying what changed (the hub's `project.commit`); a personal one is kept outside
+    // the repository. What it came to is said under the bar.
+    if (!snap.personal) {
+      const c = button('fa-pj-btn ghost fa-pj-commit', pj.committing ? 'İşleniyor…' : 'Değişiklikleri işle', () => post({ op: 'projectCommit' }));
+      c.title = 'Proje değişikliklerini işle: yalnız .faustian/project dosyaları';
+      c.setAttribute('aria-label', 'Proje değişikliklerini işle');
+      c.disabled = !!pj.committing;
+      if (!bar.querySelector('.grow')) { bar.append(el('span', 'grow')); }
+      bar.append(c);
+    }
+    const cn = pj.commitNote;
+    if (cn && cn.project === snap.id) {
+      const n = el('p', cn.ok ? 'fa-pj-made fa-pj-committed' : 'fa-pj-note fa-pj-committed', cn.text);
+      n.setAttribute('role', cn.ok ? 'status' : 'alert');
+      col.append(n);
     }
     const listAdd = adding && adding.where === 'list' ? adder(sh, pj, post) : null;
     const working = all.filter((it) => !it.error && it.status === 'running').length;

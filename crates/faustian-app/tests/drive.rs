@@ -14374,6 +14374,104 @@ fn the_projects_detail_sets_an_items_agent_settings_into_its_file() {
     r.end(steps, "quit");
 }
 
+/// The projects view's bar commits the project's own files through the real hub
+/// (`project.commit`, v2's "Proje Değişikliklerini İşle"): "Değişiklikleri işle" commits only
+/// `.faustian/project/`, with v2's message, and says "İşlendi: <its first line>" under the bar;
+/// the file the user staged stays staged and out of it. Asked again with nothing changed, it
+/// says "İşlenecek proje değişikliği yok." and makes no commit. A picture goes to
+/// `FAUSTIAN_LOOK_DIR` when it is set (`projects-commit.png`).
+#[test]
+fn the_projects_view_commits_a_projects_own_files_from_its_bar() {
+    let s = Scratch::new();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../faustiand/tests/fixtures/projects");
+    common::copy_tree(&fixture.join("repo"), &s.work());
+    common::copy_tree(&fixture.join("home"), &s.user());
+    let work = std::fs::canonicalize(s.work()).unwrap();
+    let runtime = s.user().join(".faustian/projects/fixt01/runtime.json");
+    let text = std::fs::read_to_string(&runtime).unwrap();
+    std::fs::write(
+        &runtime,
+        text.replace("@REPO@", &work.to_string_lossy().replace('\\', "\\\\")),
+    )
+    .unwrap();
+    s.git(&work, &["init", "-q"]);
+    s.git(&work, &["add", "-A"]);
+    s.git(&work, &["commit", "-q", "-m", "first"]);
+    // Who commits, as the user's repository says it: the hub reads no settings of the machine's.
+    for (k, v) in [
+        ("user.name", "Tester"),
+        ("user.email", "t@example.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        s.git(&work, &["config", k, v]);
+    }
+    let item = work.join(".faustian/project/items/m0n1p2.md");
+    let text = std::fs::read_to_string(&item).unwrap();
+    std::fs::write(&item, text.replace("status: done", "status: accepted")).unwrap();
+    std::fs::write(work.join("mine.txt"), "mine\n").unwrap();
+    s.git(&work, &["add", "mine.txt"]);
+    let commits = || {
+        s.git(&work, &["rev-list", "--count", "HEAD"])
+            .trim()
+            .to_string()
+    };
+    let look = std::env::var_os("FAUSTIAN_LOOK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| s.dir.path().join("look"));
+    std::fs::create_dir_all(&look).unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        go_to(&r, "projects")?;
+        let page = "#root .ajan.fa-pjpage .fa-pj";
+        let button = format!("{page} .fa-pj-bar .fa-pj-commit");
+        let said = format!("{page} .fa-pj-committed");
+        let wait = |sel: &str, text: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "text": text, "timeout_ms": 20000}),
+            )
+        };
+        wait(&button, "Değişiklikleri işle")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": button}),
+        )?;
+        wait(&said, "İşlendi: Write the status: accepted")?;
+        r.call(
+            "island.snapshot",
+            json!({"island": "shell", "path": look.join("projects-commit.png")}),
+        )?;
+        assert_eq!(commits(), "2");
+        assert_eq!(
+            s.git(&work, &["log", "-1", "--format=%s"]).trim(),
+            "Write the status: accepted"
+        );
+        assert_eq!(
+            s.git(&work, &["show", "--name-only", "--format=", "HEAD"])
+                .trim(),
+            ".faustian/project/items/m0n1p2.md"
+        );
+        assert_eq!(
+            s.git(&work, &["diff", "--cached", "--name-only"]).trim(),
+            "mine.txt"
+        );
+
+        // Nothing changed since: said so, no commit.
+        wait(&button, "Değişiklikleri işle")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": button}),
+        )?;
+        wait(&said, "İşlenecek proje değişikliği yok.")?;
+        assert_eq!(commits(), "2");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The projects view's detail writes the picked item's flags and what it waits for through the
 /// real hub (`item.edit`), into the item's file, with v2's words: "Etiketler" written with
 /// commas (the hub keeps them its way: "Risky" is "risky"), and "Neyi Bekliyor…" ticked among

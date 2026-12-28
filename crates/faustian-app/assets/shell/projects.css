@@ -208,3 +208,5 @@ body .ajanlar.ajan.fa-pjpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-pj-chlist .row { gap: 8px; align-items: center; }
 .fa-pj-changes .strike { text-decoration: line-through; color: var(--tx2); }
 .fa-pj-main > .fa-pj-goalplan { margin: 10px 14px 4px; flex: none; }
+/* "Değişiklikleri işle"'s answer under the bar, as the "made" line sits. */
+.fa-pj-committed { margin: 10px 14px 0; flex: none; }
