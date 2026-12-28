@@ -384,7 +384,26 @@ unsafe fn copied(bytes: *const u8, len: usize) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::copied;
+    use super::{Rect, copied};
+
+    /// The rect [`Island::size`](super::Island::size) reads `frame` into is the type the
+    /// runtime says `-[NSView frame]` gives (a wrong one would read garbage or be refused).
+    #[test]
+    fn a_web_views_size_is_read_as_its_frames_own_type() {
+        use objc2::Encode;
+        use objc2::runtime::AnyClass;
+        let view = AnyClass::get(c"NSView").expect("AppKit's NSView");
+        let frame = view
+            .instance_method(objc2::sel!(frame))
+            .expect("-[NSView frame]");
+        let given = frame.return_type();
+        let given = given.to_str().unwrap();
+        assert!(
+            Rect::ENCODING.equivalent_to_str(given),
+            "{given} is not {}",
+            Rect::ENCODING
+        );
+    }
 
     #[test]
     fn a_snapshots_bytes_are_copied_and_an_empty_or_nil_buffer_is_no_picture() {
