@@ -496,6 +496,9 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         // 'unsafe-inline'; fa-chat-scene checks the colour in WebKitGTK).
         "MutationObserver",
         "style.cssText",
+        // …and taken out of the layout and put back once (macOS 15's WebKit keeps an element's
+        // old style though its own style changed: a running subagent's mark stayed orange).
+        "drawAgain(again)",
         // The agent's name and mark, from the chat's header (one page for every chat).
         "--agent-name",
         "--agent-av",
