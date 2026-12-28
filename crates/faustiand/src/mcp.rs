@@ -430,6 +430,20 @@ pub fn table_op(team_op: &str) -> Option<&'static faustian_proto::OpInfo> {
         .find(|o| o.tool.and_then(op_of) == Some(team_op))
 }
 
+/// The ops only the user calls, whatever the table lets agents do, with v2's refusal for anyone
+/// else (`workitems/service.js`: `if (caller.kind !== 'user') fail(...)`): a chat's or an
+/// outside client's token, or a connection that is neither the app nor the user's terminal.
+/// Here rather than only by having no route, so a route added later cannot open one.
+pub fn user_only(op: &str) -> Option<(&'static str, &'static str)> {
+    match op {
+        "item.answer" => Some((
+            "item_answer_user_only",
+            "not allowed: only the user answers",
+        )),
+        _ => None,
+    }
+}
+
 /// Why a chat's agent may not call `op`, in v2's words; `None` when it may.
 pub fn agent_refusal(op: &faustian_proto::OpInfo) -> Option<String> {
     if !op.agents {

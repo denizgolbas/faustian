@@ -1382,6 +1382,11 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
         );
     }
 
+    // An item's question is the user's to answer (v2's words), whatever the connection says it
+    // is.
+    let e = refused(&desk, "item.answer", json!({"item": "x", "answer": "Yes."})).await;
+    assert!(e.contains("not allowed: only the user answers"), "{e}");
+
     // Blind may not read.
     let blind = HubClient::connect(with_token(&root, Role::Client, BLIND))
         .await

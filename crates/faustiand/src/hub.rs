@@ -5117,6 +5117,17 @@ impl Handler for Hub {
             "item.accept" => self
                 .projects_op(conn, "item.accept", &args)
                 .map(|answer| me.tell_accepted(&args, answer)),
+            // Only the user answers ([`crate::mcp::user_only`]): the app, or the user's terminal
+            // (v2's `user` caller), not an agent's own MCP connection nor a runner.
+            op if !matches!(conn.role(), Role::Ui | Role::Cli | Role::Client)
+                && let Some((code, why)) = crate::mcp::user_only(op) =>
+            {
+                let mut e = HubError::new(ErrorCode::Refused, why);
+                e.detail = json!({"code": code, "args": {"op": op}})
+                    .as_object()
+                    .cloned();
+                Err(e)
+            }
             // The answer to an item's question goes to its agent.
             "item.answer" => self
                 .projects_op(conn, "item.answer", &args)

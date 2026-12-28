@@ -948,7 +948,12 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Answer, Notice> {
-        let me = match self.who(token).ok_or_else(team_off)? {
+        let caller = self.who(token).ok_or_else(team_off)?;
+        // Only the user's, whoever's token this is ([`crate::mcp::user_only`]).
+        if let Some((code, why)) = crate::mcp::user_only(op) {
+            return Err(Notice::new(code, json!({"op": op}), why));
+        }
+        let me = match caller {
             Caller::Chat(key) => key,
             Caller::Client(c) => return self.client_call(&c, op, args),
         };
