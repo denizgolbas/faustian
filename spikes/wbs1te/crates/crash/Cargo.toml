@@ -15,6 +15,8 @@ crash-handler = "0.8.1"
 minidump = "0.28.1"
 minidump-processor = "0.28.1"
 minidump-unwind = { version = "0.28.1", features = ["debuginfo"] }
+# Same version minidump-unwind already pulls in; only the checker uses it (debug ids).
+wholesym = "0.8.1"
 tokio = { version = "1.55.0", features = ["rt"] }
 minidumper = "0.11.0"
 serde = { version = "1.0.230", features = ["derive"] }
