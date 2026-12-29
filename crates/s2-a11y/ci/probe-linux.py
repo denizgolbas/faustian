@@ -118,6 +118,42 @@ def xdo(*args):
     return subprocess.run(["xdotool", *args], capture_output=True, text=True)
 
 
+def wait_for(get, ok, seconds=5.0):
+    """Read get() until ok(value) or the deadline, and return the last value read.
+
+    A screen reader acts on what the app has answered, not after a fixed pause. Run 52364399714
+    (ubuntu-24.04) typed "merhaba" 0.4 s after asking AT-SPI for the field's focus, and the field
+    got only "a": GPUI had not handled the focus request yet, and the keys before it were lost.
+    """
+    deadline = time.time() + seconds
+    value = get()
+    while not ok(value) and time.time() < deadline:
+        time.sleep(0.05)
+        value = get()
+    return value
+
+
+def name_of(app, ident):
+    n = by_id(app, ident)
+    return n.get_name() if n is not None else ""
+
+
+def has_focus(app, ident):
+    n = by_id(app, ident)
+    return n is not None and n.get_state_set().contains(Atspi.StateType.FOCUSED)
+
+
+def focus(app, ident):
+    """Give the window the X focus and the element AT-SPI's focus; True once it reports FOCUSED."""
+    wins = xdo("search", "--pid", str(pid)).stdout.split()
+    if wins:
+        xdo("windowfocus", "--sync", wins[-1])
+    n = by_id(app, ident)
+    if n is not None:
+        Atspi.Component.grab_focus(n)
+    return wait_for(lambda: has_focus(app, ident), bool)
+
+
 def guarded(name, f):
     """Run one interaction check; an exception inside it is that check failing, not a crash."""
     try:
@@ -172,17 +208,14 @@ def main():
 
 def field_echo(app):
     # Text field: AT-SPI has no SetValue for text, and AccessKit exposes no EditableText, so a
-    # reader types with real keys. Focus it through AT-SPI, then type with xdotool.
-    field = by_id(app, "message")
-    focused = Atspi.Component.grab_focus(field) if field else False
-    time.sleep(0.4)
-    wins = xdo("search", "--pid", str(pid)).stdout.split()
-    if wins:
-        xdo("windowfocus", "--sync", wins[-1])
+    # reader types with real keys. Focus it through AT-SPI, wait until it is focused, then type
+    # with xdotool and read until the text is there.
+    if not focus(app, "message"):
+        check("field_echo", False, "the field never reported FOCUSED after grab_focus")
+        return
     xdo("type", "--delay", "40", "merhaba")
-    time.sleep(0.6)
-    v = text_of(by_id(app, "message"))
-    check("field_echo", v == "merhaba", f"grab_focus={focused} text={v!r}")
+    v = wait_for(lambda: text_of(by_id(app, "message")), lambda v: v == "merhaba")
+    check("field_echo", v == "merhaba", f"text={v!r}")
 
 
 def button_press(app):
@@ -191,24 +224,23 @@ def button_press(app):
     has = send is not None and send.get_action_iface() is not None
     names = [Atspi.Action.get_action_name(send, i) for i in range(Atspi.Action.get_n_actions(send))] if has else []
     done = Atspi.Action.do_action(send, 0) if has else False
-    time.sleep(0.6)
-    status = by_id(app, "status").get_name()
+    status = wait_for(lambda: name_of(app, "status"), lambda v: v == "Gönderildi: merhaba")
     check("button_press", status == "Gönderildi: merhaba", f"actions={names} done={done} status={status!r}")
 
 
 def editor_line_keys(app):
     # Editor: caret line through the Text interface, after real arrow keys and after a
     # set_caret_offset (what Orca does when it moves the caret itself).
+    if not focus(app, "editor"):
+        check("editor_line_keys", False, "the editor never reported FOCUSED after grab_focus")
+        return
     ed = by_id(app, "editor")
-    Atspi.Component.grab_focus(ed)
-    time.sleep(0.4)
     off, line = caret_line(ed)
     emit(event="caret_line_before", offset=off, line=line)
     xdo("key", "--delay", "60", "Down", "Down", "Right", "Right", "Right", "Right")
-    time.sleep(0.6)
+    caret = wait_for(lambda: name_of(app, "caret"), lambda v: v.startswith("Satır 3, sütun 5"))
     ed = by_id(app, "editor")
     off, line = caret_line(ed)
-    caret = by_id(app, "caret").get_name()
     check("editor_line_keys", "println!" in line and caret.startswith("Satır 3, sütun 5"),
           f"offset={off} line={line!r} caret_label={caret!r}")
 
@@ -216,10 +248,9 @@ def editor_line_keys(app):
 def editor_line_set_caret(app):
     ed = by_id(app, "editor")
     Atspi.Text.set_caret_offset(ed, 14)  # line 2, column 3
-    time.sleep(0.6)
+    caret = wait_for(lambda: name_of(app, "caret"), lambda v: v.startswith("Satır 2, sütun 3"))
     ed = by_id(app, "editor")
     off, line = caret_line(ed)
-    caret = by_id(app, "caret").get_name()
     check("editor_line_set_caret", "let ad" in line and caret.startswith("Satır 2, sütun 3"),
           f"offset={off} line={line!r} caret_label={caret!r}")
 
