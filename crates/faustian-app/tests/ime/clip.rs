@@ -622,7 +622,9 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         };
         all.iter()
             .map(|c| {
-                run(c, &mut p, &mut g, &kb, &pops)
+                // The focus given again before each cell, as the IME matrix does.
+                kb.focus(g.xid)
+                    .and_then(|()| run(c, &mut p, &mut g, &kb, &pops))
                     .map_err(|e| format!("{} {}: {e}", c.what, c.lang))
             })
             .collect()

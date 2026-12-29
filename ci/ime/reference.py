@@ -3,10 +3,10 @@
 own kind of client and many lines like the islands' boxes (Return there is a new line), in a
 window of its own on the test's X server; and the clipboard's other end for the pasting cells.
 
-It prints {"xid": N} (its window) once shown. Then each Pause key it gets prints
-{"text": "..."}, what the view holds after every key before it, and empties it: no input
-method takes Pause, so with IBUS_ENABLE_SYNC_MODE=1 it comes after those keys. It ends when its
-standard input closes. Standard library and PyGObject only.
+It prints {"xid": N} (its window) once on the screen; each key it gets goes to standard error.
+Then each Pause key it gets prints {"text": "..."}, what the view holds after every key before
+it, and empties it: no input method takes Pause, so with IBUS_ENABLE_SYNC_MODE=1 it comes
+after those keys. It ends when its standard input closes. Standard library and PyGObject only.
 
 Each line on its standard input is an order, each answered by one line:
   {"keep": true}             a Pause no longer empties the view            -> {"keep": true}
@@ -146,10 +146,27 @@ def main():
     # After the window's own handler, which gives the key to the view (and its input method)
     # first: only a key neither took reaches this one.
     window.connect_after("key-press-event", key)
+
+    # Every key the window gets, before anyone takes it, on standard error: a cell whose answer
+    # never comes shows there whether its keys came.
+    def trace(_widget, event):
+        name = Gdk.keyval_name(event.keyval)
+        print(f"reference view: key {name}, state {int(event.state)}", file=sys.stderr, flush=True)
+        return False
+
+    window.connect("key-press-event", trace)
+
+    # The window told once it is on the screen, so the focus given to it holds.
+    def mapped(_widget, _event):
+        if not state.get("shown"):
+            state["shown"] = True
+            say({"xid": window.get_window().get_xid()})
+        return False
+
+    window.connect("map-event", mapped)
     window.connect("destroy", Gtk.main_quit)
     window.show_all()
     view.grab_focus()
-    say({"xid": window.get_window().get_xid()})
     GLib.io_add_watch(sys.stdin, GLib.IO_HUP | GLib.IO_IN, stdin)
     Gtk.main()
 
