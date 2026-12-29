@@ -293,7 +293,7 @@ const key = (c, ch, extra = {}) => Promise.all(['keyDown', 'keyUp'].map((type) =
 /** Key → next frame in a document: keydown timestamp → after the next rAF (MessageChannel), as v2's 09 §1 runs did. */
 const RECORD = (doc, win, only = '') => `(()=>{const w=${win};w.__lat=[];${doc}.addEventListener('keydown',e=>{if(${JSON.stringify(only)}&&!(e.target.matches&&e.target.matches(${JSON.stringify(only)})))return;const t=e.timeStamp;w.requestAnimationFrame(()=>{const ch=new w.MessageChannel();ch.port1.onmessage=()=>w.__lat.push(w.performance.now()-t);ch.port2.postMessage(0);});},true);return 1})()`;
 /** Where the chat page's keys went while B6 types: the focused element per keydown, the composer's input events and blurs. */
-const COMPOSER_WATCH = `(()=>{const d=document,i=d.getElementById('input'),cw=window.__cw={keys:{},inputs:0,blurs:0,emptied:0};let last=i.value.length;i.addEventListener('input',()=>{cw.inputs++;if(i.value.length<last)cw.emptied++;last=i.value.length});i.addEventListener('blur',()=>cw.blurs++);d.addEventListener('keydown',()=>{const a=d.activeElement;const k=a?(a.id||a.tagName.toLowerCase()):'none';cw.keys[k]=(cw.keys[k]||0)+1},true);return 1})()`;
+const COMPOSER_WATCH = `(()=>{const d=document,t0=performance.now(),log0=(d.getElementById('log')||{textContent:''}).textContent.length,i=d.getElementById('input'),cw=window.__cw={keys:{},inputs:0,blurs:0,emptied:0};let last=i.value.length;i.addEventListener('input',()=>{cw.inputs++;if(i.value.length<last)cw.emptied++;last=i.value.length});i.addEventListener('blur',(e)=>{cw.blurs++;const at={ms:Math.round(performance.now()-t0),pageFocus:d.hasFocus(),to:e.relatedTarget?(e.relatedTarget.id||e.relatedTarget.tagName.toLowerCase()):null,log:(d.getElementById('log')||{textContent:''}).textContent.length,log0};setTimeout(()=>{at.after=d.activeElement?(d.activeElement.id||d.activeElement.tagName.toLowerCase()):'none';(cw.at=cw.at||[]).push(at)},0)});d.addEventListener('keydown',()=>{const a=d.activeElement;const k=a?(a.id||a.tagName.toLowerCase()):'none';cw.keys[k]=(cw.keys[k]||0)+1},true);return 1})()`;
 async function typeKeys(c, n) {
   for (let i = 0; i < n; i++) { await key(c, 'abcdefghij'[i % 10]); await sleep(40); }
   await sleep(500);
@@ -381,7 +381,9 @@ S['type-200'] = async () => {
   // B6: the chat composer (a webview).
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat') });
   const f = await openChat('--prompt', 'REPLY: hazır');
-  await sleep(1000);
+  // The opening prompt's turn first ends: typing starts once the log has stood still for 2 s.
+  let was = -1; let still = 0;
+  await poll(async () => { const n = await f.evalJs(`${IN}.getElementById('log').textContent.length`); still = n === was ? still + 1 : 0; was = n; return still >= 8 ? n : null; }, 60000, 250);
   // The chat page is a target of its own: without focus emulation there too, its composer loses
   // focus in the never-shown window, and most keys went elsewhere (5–31 of 200 arrived, 29 Dec).
   const fe = await f.send('Emulation.setFocusEmulationEnabled', { enabled: true });
