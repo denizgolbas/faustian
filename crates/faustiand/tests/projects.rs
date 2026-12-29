@@ -4562,7 +4562,7 @@ async fn projects_are_made_as_v2_makes_them() {
         (
             "this folder already has a project".to_string(),
             json!("project_exists"),
-            json!({"folder": folder, "id": made["id"]})
+            json!({"folder": plain_text(Path::new(&folder)), "id": made["id"]})
         )
     );
     stop(app, &root).await;
