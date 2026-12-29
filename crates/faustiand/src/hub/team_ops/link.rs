@@ -30,10 +30,12 @@ impl Hub {
             );
             return;
         };
+        // Counted now, before its first call is read: a list asked for after that call shows it.
+        let online = self.clients.joined(&c.id);
         let (me, conn, token) = (self.clone(), conn.clone(), token.to_string());
         let mut removals = self.clients.removals();
         tokio::spawn(async move {
-            let _online = me.clients.joined(&c.id);
+            let _online = online;
             loop {
                 tokio::select! {
                     () = conn.ended() => return,
