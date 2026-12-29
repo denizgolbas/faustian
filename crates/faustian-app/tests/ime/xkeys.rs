@@ -155,9 +155,9 @@ impl Keyboard {
         self.x.sync().map_err(err)
     }
 
-    /// The one shown top-level window with a process id (GPUI and GTK set `_NET_WM_PID`):
-    /// the test's window runs alone on its X server.
-    pub fn only_window(&self) -> Result<Window, String> {
+    /// The one shown top-level window of a process this test started (GPUI and GTK set
+    /// `_NET_WM_PID`): the app's, not the input method's panel's.
+    pub fn child_window(&self) -> Result<Window, String> {
         let root = self.x.setup().roots[0].root;
         let atom = self
             .x
@@ -181,21 +181,35 @@ impl Keyboard {
                 .map_err(err)?
                 .reply()
                 .is_ok_and(|a| a.map_state == MapState::VIEWABLE);
-            let has_pid = self
+            let pid = self
                 .x
                 .get_property(false, w, atom, AtomEnum::CARDINAL, 0, 1)
                 .map_err(err)?
                 .reply()
-                .is_ok_and(|p| p.value_len == 1);
-            if shown && has_pid {
-                found.push(w);
+                .ok()
+                .and_then(|p| p.value32().and_then(|mut v| v.next()));
+            if shown && let Some(pid) = pid {
+                found.push((w, pid, parent(pid) == Some(std::process::id())));
             }
         }
-        match found.as_slice() {
-            [one] => Ok(*one),
-            _ => Err(format!("not one shown window on the X server: {found:?}")),
+        match found.iter().filter(|f| f.2).collect::<Vec<_>>().as_slice() {
+            [one] => Ok(one.0),
+            _ => Err(format!(
+                "not one shown window of the test's own child (window, pid, ours): {found:?}"
+            )),
         }
     }
+}
+
+/// The parent of process `pid` (`/proc/<pid>/status`).
+fn parent(pid: u32) -> Option<u32> {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("PPid:"))?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// The keysym of `c`: a Latin-1 letter is its own code, the Turkish letters outside it have

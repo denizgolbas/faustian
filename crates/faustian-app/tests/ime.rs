@@ -203,10 +203,12 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
         let kb = xkeys::Keyboard::new()?;
         kb.focus(xid)?;
         kb.type_keys(&c.keys)?;
-        held.push(Ok(line()?["text"]
+        let text = line()?["text"]
             .as_str()
             .ok_or("the reference entry said no text")?
-            .to_string()));
+            .to_string();
+        println!("the GTK entry, {} {}: {text:?}", c.input.name(), c.what);
+        held.push(Ok(text));
     }
     drop(child.stdin.take());
     let _ = child.wait();
@@ -357,7 +359,7 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_entry() {
         d.call("window.activate", json!({}))?;
         // No window manager under Xvfb: the test gives the window the input focus.
         let kb = xkeys::Keyboard::new()?;
-        kb.focus(kb.only_window()?)?;
+        kb.focus(kb.child_window()?)?;
         d.event("accounts_read", t)?;
         // The new agent dialog, reached as a user does: Tab through the OS to the list's first
         // stop (the new agent button), Return.

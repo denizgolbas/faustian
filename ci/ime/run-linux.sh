@@ -13,7 +13,18 @@ fi
 
 # Mozc starts in its kana mode, as a Japanese user has it (it starts in direct input otherwise).
 mkdir -p "$HOME/.config/mozc"
-printf 'active_on_launch: True\n' > "$HOME/.config/mozc/ibus_config.textproto"
+# Its engines are this file's too: without the block Mozc names no engine to IBus.
+cat > "$HOME/.config/mozc/ibus_config.textproto" <<'CONF'
+engines {
+  name: "mozc-jp"
+  longname: "Mozc"
+  layout: "default"
+  layout_variant: ""
+  layout_option: ""
+  rank: 80
+}
+active_on_launch: True
+CONF
 
 gsettings set org.freedesktop.ibus.general preload-engines \
   "['xkb:us::eng', 'xkb:tr::tur', 'xkb:tr:f:tur', 'mozc-jp', 'libpinyin', 'hangul']"
