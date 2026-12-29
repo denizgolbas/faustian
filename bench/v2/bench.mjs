@@ -382,10 +382,12 @@ S['type-200'] = async () => {
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat') });
   const f = await openChat('--prompt', 'REPLY: hazır');
   // The opening prompt's turn first ends: typing starts once the log has stood still for 2 s.
+  // Typing while it ended, the composer lost focus once to the page's body, and only 9–39 of 200
+  // keys reached it (29 Dec, runs 52444629543 and after); once it had settled, 200 of 200 did.
   let was = -1; let still = 0;
   await poll(async () => { const n = await f.evalJs(`${IN}.getElementById('log').textContent.length`); still = n === was ? still + 1 : 0; was = n; return still >= 8 ? n : null; }, 60000, 250);
-  // The chat page is a target of its own: without focus emulation there too, its composer loses
-  // focus in the never-shown window, and most keys went elsewhere (5–31 of 200 arrived, 29 Dec).
+  // The chat page is a target of its own: it gets focus emulation as the workbench page does, so
+  // in the never-shown window it counts as focused too.
   const fe = await f.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await f.evalJs(`${IN}.getElementById('input').focus();1`);
   // B6 counts only the keys the composer itself got; where the others went is told apart.
