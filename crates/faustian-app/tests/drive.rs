@@ -264,8 +264,8 @@ impl Run {
 /// The place may move again a moment after it came back (a hand-over's bar over the chat comes
 /// and goes; drive.rs:253 in run 52364256182 waited for the first of two places, and the page
 /// had the second): the page is waited for at the last place said, read again each time the
-/// page's size changes (the app says a place before the page gets its size, window.rs
-/// `PaneApp::Slot`).
+/// page's size changes or a place is said again (the app says a place before the page gets its
+/// size, window.rs `PaneApp::Slot`).
 fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
     let mut at = after;
     let mut first = true;
@@ -331,6 +331,7 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
         // the next one is waited for, not an older one taken for the last (the page may still
         // be of that older place's size, or hidden and answering nothing).
         let places = said_at()?;
+        let seen = places.last().map_or(after, |(seq, _)| *seq);
         match places.last() {
             Some((seq, last)) if last.is_null() => {
                 r.call(
@@ -357,7 +358,9 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
         if at(w, h) {
             return Ok(slot);
         }
-        // Of the place, or of another size than now: a place said since (read again).
+        // Of the place, or of another size than now, or a place said since (read again): one
+        // said again may be of the size the page has, which then never moves (a hand-over's bar
+        // shown and gone before the new chat's page took it; stress run 52499063905).
         let got = r.call(
             "island.wait_for",
             json!({"selector": "body", "until": format!(
@@ -365,6 +368,7 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
                  if (Math.abs(w - {}) < 2 && Math.abs(h - {}) < 2) return 'at'; \
                  return w !== {w} || h !== {h} ? 'moved' : null;",
                 slot["w"], slot["h"]),
+                "until_event": {"event": "chat_slot", "after": seen},
                 "timeout_ms": 20000}),
         );
         match got {
@@ -744,6 +748,56 @@ fn a_click_waits_for_its_element_to_come_into_view() {
             .call("island.click", json!({"selector": "#fa-unseen"}))
             .expect_err("a hidden button was clicked");
         assert!(hidden.contains("is hidden"), "{hidden}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A page's wait with `until_event` ends when the app says that event after `after`, though the
+/// page has not what it waits for (a place said again may be of the size a page has: it never
+/// moves then); one said already ends it at once; without the event the page's answer is the
+/// wait's, as before.
+#[test]
+fn a_pages_wait_ends_when_the_app_says_its_event() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let after = r.seq()?;
+        let never = |after: u64| {
+            json!({"selector": "body", "until": "return null;",
+                "until_event": {"event": "chat_slot", "after": after},
+                "timeout_ms": CALL.as_millis() as u64})
+        };
+        let wait = r.c.send("island.wait_for", never(after));
+        r.call("window.resize", json!({"w": 1100.0, "h": 720.0}))?;
+        let ended = wait
+            .wait(CALL)
+            .map_err(|Fail { code, msg }| format!("the wait did not end: {code}: {msg}"))?;
+        let seq = ended["event"]["seq"].as_u64().unwrap_or(0);
+        assert_eq!(ended["event"]["name"], json!("chat_slot"), "{ended}");
+        assert!(seq > after, "{ended}");
+        // Said already: at once, with the first one said after `after`.
+        let first = r
+            .call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| e["name"] == "chat_slot" && e["seq"].as_u64() > Some(after))
+            .cloned();
+        assert_eq!(
+            r.call("island.wait_for", never(after))?["event"],
+            json!(first)
+        );
+        // The page has what it waits for: its answer, no event.
+        let got = r.call(
+            "island.wait_for",
+            json!({"selector": "body", "until": "return 'here';",
+                "until_event": {"event": "no_such_event", "after": 0}, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(got["event"], Value::Null, "{got}");
+        assert_eq!(got["text"], json!("here"), "{got}");
         Ok(())
     })();
     r.end(steps, "quit");
