@@ -1491,11 +1491,15 @@ pub(super) struct LimitBy {
     pub(super) who: &'static str,
     pub(super) from: &'static str,
     pub(super) approval: &'static str,
+    /// The op of an owner's connection that is not the proven window: it loosens no protective
+    /// or security row (plan/19 §3); `None` when it may.
+    pub(super) unproven: Option<&'static str>,
 }
 
 impl LimitBy {
-    /// The owner, from the app, the CLI or a client: the connection's role.
-    fn owner(conn: &Conn) -> Self {
+    /// The owner, from the app, the CLI or a client: the connection's role. Only the proven
+    /// window loosens a protective or security row with `op`.
+    fn owner(conn: &Conn, op: &'static str) -> Self {
         use crate::limits::history;
         let role = serde_json::to_value(conn.role()).unwrap_or_default();
         LimitBy {
@@ -1505,6 +1509,7 @@ impl LimitBy {
                 .and_then(|r| history::word_of(history::FROM, r))
                 .unwrap_or("client"),
             approval: "owner",
+            unproven: proven_window(conn, op).is_err().then_some(op),
         }
     }
 
@@ -1514,6 +1519,7 @@ impl LimitBy {
             who: "agent",
             from: "mcp",
             approval,
+            unproven: None,
         }
     }
 }
@@ -1793,7 +1799,8 @@ impl Hub {
             .get("key")
             .and_then(Value::as_str)
             .ok_or_else(|| bad("limits.set needs key"))?;
-        self.limits_change(LimitBy::owner(conn), key, None, |next| {
+        let op = if reset { "limits.reset" } else { "limits.set" };
+        self.limits_change(LimitBy::owner(conn, op), key, None, |next| {
             if reset {
                 return Ok(next.reset(key));
             }
@@ -1835,7 +1842,7 @@ impl Hub {
             .find(|c| c.id == id)
             .map(|c| (c.key, c.old.clone()))
             .ok_or_else(|| HubError::new(ErrorCode::NotFound, format!("no change {id}")))?;
-        self.limits_change(LimitBy::owner(conn), key, Some(id), |next| {
+        self.limits_change(LimitBy::owner(conn, "limits.undo"), key, Some(id), |next| {
             Ok(next.put(key, old))
         })
     }
@@ -1862,6 +1869,13 @@ impl Hub {
         let (old, new) = (limits.kept(key), next.kept(key));
         if old != new {
             let row = crate::limits::registry::row_of(key).expect("a key set is a row's");
+            // Neutral, or tighter: anyone who may set it; looser: the proven window only.
+            if let Some(op) = by.unproven
+                && row.class != crate::limits::registry::Class::Neutral
+                && !crate::limits::registry::tighter(row.key, &old, &new)
+            {
+                return Err(refused(ErrorCode::Refused, proven_window_only(op)));
+            }
             next.record(history::Change {
                 id: 0,
                 at_ms: u64::try_from(self.now_ms()).unwrap_or_default(),
@@ -5407,6 +5421,9 @@ impl Handler for Hub {
             "item.answer" => proven_window(conn, "item.answer")
                 .and_then(|()| self.projects_op(conn, "item.answer", &args))
                 .map(|answer| me.tell_answered(&args, answer)),
+            // Committing is the owner's: the proven window's, never the CLI's.
+            "project.commit" => proven_window(conn, "project.commit")
+                .and_then(|()| self.projects_op(conn, "project.commit", &args)),
             op if crate::projects::OPS.contains(&op) => self.projects_op(conn, op, &args),
             "chat.rename" => self.rename_chat(&args),
             "chat.flag" => self.flag_chat(&args),
@@ -5557,9 +5574,8 @@ impl Hub {
         }
     }
 
-    /// The reach setting's ops change it only for the app's own connection (role `ui`).
-    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian, the app's own
-    /// connection only ([`crate::mcp::clients`]). The log has a client's id, name and grants,
+    /// `mcpClients.list | add | update | remove`: the MCP clients outside Faustian, the proven
+    /// window's only ([`crate::mcp::clients`], refused `proven_window_only`). The log has a client's id, name and grants,
     /// never its token.
     fn mcp_clients(
         &self,
@@ -5567,16 +5583,7 @@ impl Hub {
         op: &str,
         args: &Map<String, Value>,
     ) -> Result<Value, HubError> {
-        if conn.role() != Role::Ui {
-            return Err(refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "mcp_clients_ui_only",
-                    json!({}),
-                    "Only the user connects, changes and removes MCP clients, in Faustian's settings.",
-                ),
-            ));
-        }
+        proven_window(conn, op)?;
         let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
         let c = &self.clients;
         let done = match op {
@@ -5628,25 +5635,12 @@ impl Hub {
         done.map_err(bad)
     }
 
-    fn reach_ui_only(conn: &Conn) -> Result<(), HubError> {
-        if conn.role() == Role::Ui {
-            return Ok(());
-        }
-        Err(refused(
-            ErrorCode::Refused,
-            Notice::new(
-                "reach_ui_only",
-                json!({}),
-                "Only the user changes whom agents may reach, in Faustian's settings.",
-            ),
-        ))
-    }
-
-    /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused to any
-    /// connection but the app's own (role `ui`): an agent, the CLI or an MCP client never
-    /// changes whom agents may reach, nor lets agents start agents or make projects.
+    /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused
+    /// (`proven_window_only`) to any connection but the proven window: an agent, the CLI, an MCP
+    /// client or a window that did not start the hub never changes whom agents may reach, nor
+    /// lets agents start agents or make projects.
     fn set_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
-        Self::reach_ui_only(conn)?;
+        proven_window(conn, "reach.set")?;
         let reach = match args.get("reach") {
             None => None,
             Some(w) => {
@@ -5713,7 +5707,7 @@ impl Hub {
     /// `reach.unlink {chats: [a, b]}`: the user's only, as `reach.set`. The pair the user let
     /// reach each other for good is taken away; one that is not there is no change.
     fn unlink_reach(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
-        Self::reach_ui_only(conn)?;
+        proven_window(conn, "reach.unlink")?;
         let keys: Vec<&str> = args
             .get("chats")
             .and_then(Value::as_array)
@@ -5994,15 +5988,10 @@ impl Hub {
     /// `accounts.signIn {id, cols, rows}`: the account card's "Giriş yap" (plan/05-deep §6.3).
     /// Claude Code with the account's folder (`CLAUDE_CONFIG_DIR`) in a terminal of the hub
     /// (purpose `signin`), which the app shows in the card; the folder's watch sees the sign-in
-    /// and `accounts.changed` says it. Only the app's own connection opens one, as with
-    /// `term.open`. An account's sign-in terminal still running is given again.
+    /// and `accounts.changed` says it. Only the proven window opens one
+    /// (`proven_window_only`). An account's sign-in terminal still running is given again.
     fn sign_in_account(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
-        if conn.role() != Role::Ui {
-            return Err(HubError::new(
-                ErrorCode::Refused,
-                "accounts.signIn: only the Faustian app opens terminals",
-            ));
-        }
+        proven_window(conn, "accounts.signIn")?;
         let id = args
             .get("id")
             .and_then(Value::as_str)

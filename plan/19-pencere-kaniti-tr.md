@@ -87,16 +87,20 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 
 Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtlı değilse iş `REFUSED` ile, `proven_window_only` koduyla (`args {op}`) reddedilir. Metin hub'ın dilindedir: "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. Faustian penceresinden onaylayın." Sohbet bölmesi bu reddi mesaj kutusunun yanında söyler, yazılanı silmez; kart sormaya devam eder.
 
-- **3b (bu PR):**
+- **3b (#1201):**
   - `permission.answer`: izin veren her cevap (`allow…`). Düz bir izin sorusunun reddi kapıdan geçmez: ajana bir şey yaptırmaz, `faustiand ask` de kendiliğinden reddeder. Ekip kartları (daha fazla madde, limit, erişim) her cevapta kapıdan geçer, çünkü erişimin "asla"sı kalıcı bir ayardır.
   - `item.answer`, `chat.autoApprove`, `chat.setOption`'ın otomatik onay seçeneği, `chat.signin`.
   - Eski kodlar (`signin_ui_only`, `reach_answer_ui_only`, `limit_answer_ui_only`, `more_items_answer_ui_only`, `auto_approve_ui_only`) `proven_window_only` oldu. `cli` ve kanıtsız ui artık izin veremez, `item.answer` cevaplayamaz; `faustiand ask --allow` reddedilir (çıkış 1).
   - Dış MCP istemcilerinin `team.permission` yolu değişmedi: o yol kendi belirteci ve izniyle çalışır.
-- **3c:** `reach.*`, `mcpClients.*`, `accounts.signIn`, `project.commit` (`cli` de reddedilir) ve limitleri gevşeten `limits.set/reset/undo`.
+- **3c (bu PR):**
+  - `reach.set`, `reach.unlink`, `mcpClients.list/add/update/remove`, `accounts.signIn`, `project.commit`. `cli` de reddedilir.
+  - `limits.set`, `limits.reset` ve `limits.undo`, koruyucu (K) ya da güvenlik (G) satırını gevşettiğinde; örneğin `agents.nestedStart`'ı "no"dan "ask"e almak, `cli.unattendedAutoApprove`'u açmak. Nötr bir satır ve daha sıkı bir değer, işi yapabilen herkese hemen açık kalır. Terminalden gelen gevşetme için sahibe sorulacak kart sonraki PR'dır; o gelene kadar terminal reddedilir.
+  - Eski kodlar (`reach_ui_only`, `mcp_clients_ui_only`, `project_commit_ui_only`, `accounts.signIn`'in kodsuz reddi) `proven_window_only` oldu. Ajanın `project_commit_user_only` reddi değişmedi.
 - **3d:** `term.*`, `editor.claim/release` ve izni `ui` olan her işin kapıdan geçtiğini tarayan test.
 
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 
+- **Reddi kapı denetlemez:** Kanıtsız bir istemci bekleyen izin sorularını reddedebilir. Bu bir izin vermez, ama ajanın işini durdurabilir. Bilerek seçildi (3b): ret ajana bir şey yaptırmaz ve `faustiand ask` de kendiliğinden reddeder.
 - **Girdi enjeksiyonu:** Ajan pencereye sahte tık ve tuş gönderebilir: Windows'ta `SendInput`, Linux X11'de XTest ile. Kanıtlı pencerenin kartı böyle cevaplanabilir. macOS'ta bunun için Erişilebilirlik izni gerekir. Bu açık bugünkü kartta da vardır.
 - **Windows'ta DLL enjeksiyonu:** Aynı kullanıcı imzalı uygulamaya kod sokup K'yı bellekten okuyabilir. Linux'ta aynı kullanıcı `ptrace` ile belleği okuyabilir, eğer `ptrace_scope` buna izin veriyorsa.
 - **Linux'ta denetim o anın fotoğrafı:** `TracerPid` ve environ denetimi yalnız denetim anını gösterir. `kernel.yama.ptrace_scope` 0 iken aynı kullanıcı denetimden sonra sürece `ptrace` ile bağlanabilir; bunu engelleyen bir şey yok.

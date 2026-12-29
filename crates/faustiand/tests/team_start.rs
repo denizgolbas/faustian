@@ -6,6 +6,8 @@
 //! open, and a chat whose starter is closed starts none. The user turns a chat's team off, and
 //! stops a team down its chain; with agents starting agents off in the settings, none starts.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -629,19 +631,21 @@ async fn an_agent_starts_one_with_its_name_and_settings_never_a_mode_that_acts_w
     stop(c, &root).await;
 }
 
-/// Settings' "Ajanlar ajan başlatabilsin" off (`reach.set {mayStart: false}`, the app's own
-/// connection only): an agent's start_agent is refused `team_start_off`, and nothing starts;
+/// Settings' "Ajanlar ajan başlatabilsin" off (`reach.set {mayStart: false}`, the proven window
+/// only): an agent's start_agent is refused `team_start_off`, and nothing starts;
 /// on again, it starts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     let work = dir.path().join("w");
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let mut first = opts(&root);
+    let key = window::key_for(&mut first);
+    let c = HubClient::connect(first).await.unwrap();
     let a = start(&c, &work, "hello a").await;
-    let mut ui = opts(&root);
-    ui.link.role = faustian_proto::Role::Ui;
-    let app = HubClient::connect(ui).await.unwrap();
+    let app = HubClient::connect(window::window(opts(&root), &key))
+        .await
+        .unwrap();
     // Only the app turns it off: this connection is not the app.
     assert!(
         c.call_raw("reach.set", json!({"mayStart": false}))
@@ -664,6 +668,7 @@ async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
         faustian_proto::Role::Mcp,
         faustian_proto::Role::Client,
         faustian_proto::Role::Cli,
+        faustian_proto::Role::Ui,
     ] {
         let mut o = opts(&root);
         o.link.role = role;
@@ -672,7 +677,7 @@ async fn no_agent_starts_an_agent_while_the_user_has_it_off() {
         match r {
             Err(faustian_link::LinkError::Hub {
                 detail: Some(d), ..
-            }) => assert_eq!(d["code"], "reach_ui_only", "{role:?}"),
+            }) => assert_eq!(d["code"], "proven_window_only", "{role:?}"),
             other => panic!("{role:?} turned it on: {other:?}"),
         }
         let now = agent.call_raw("reach.get", json!({})).await.unwrap();

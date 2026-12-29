@@ -490,13 +490,14 @@ async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_awa
     answered(&app, &a, &format!("echo: {read}")).await;
     saved_until(&root, pair.clone()).await;
 
-    // Only the app takes it away.
-    for role in [Role::Cli, Role::Client, Role::Mcp] {
+    // Only the app takes it away: a window that did not start the hub (`Role::Ui` with no window
+    // key) neither (plan/19-pencere-kaniti-tr.md §3).
+    for role in [Role::Cli, Role::Client, Role::Mcp, Role::Ui] {
         let c = HubClient::connect(opts(&root, role, "60")).await.unwrap();
         let r = c.call_raw("reach.unlink", json!({"chats": [a, far]})).await;
         assert_eq!(
             refusal(r),
-            (Some(ErrorCode::Refused), json!("reach_ui_only")),
+            (Some(ErrorCode::Refused), json!("proven_window_only")),
             "{role:?}"
         );
         c.close().await;
