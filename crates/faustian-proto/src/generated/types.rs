@@ -1407,6 +1407,14 @@ pub struct TermExit {
     pub closed: bool,
 }
 
+/// Event `ui.key`.
+/// event ui.key: the hub's new window's key, sent once and on one connection only: a ui connection without a right auth.ui, while no proven window is open, whose process the hub's verifier took as the app (plan/19-pencere-kaniti-tr.md). That connection is the proven window, and the app proves itself with this key from then on. Never in a log, a file or another connection's message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UiKey {
+    /// 64 lower-case hex characters.
+    pub key: String,
+}
+
 // ---- schema/review-ledger.json
 
 /// One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \n. v, seq, t and type are on every record. Only the hub writes; it gives seq.
@@ -2502,5 +2510,6 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
     ("term.exit", "TermExit"),
+    ("ui.key", "UiKey"),
     ("changes.updated", "ChangesUpdated"),
 ];

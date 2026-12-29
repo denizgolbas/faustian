@@ -23,7 +23,11 @@
 //!   hub's window key ([`ServeOpts::ui_key`], [`auth::ui_verify`]), while no other proven one is
 //!   open. One at a time: a second right proof is let in as an unproven `ui`, it does not take the
 //!   first one's place. The place is free again the moment the proven connection stops reading
-//!   (its writer's last 2 s do not hold it). A missing or wrong proof is let in as before, unproven.
+//!   (its writer's last 2 s do not hold it). A missing or wrong proof is let in as before, unproven,
+//!   unless no proven window is open and the hub's verifier ([`ServeOpts::verifier`],
+//!   [`crate::verify`]) takes its process as the app: it is then given a fresh key on its own
+//!   connection (event `ui.key`, before any other message after the welcome) and is the proven
+//!   window. A role other than `ui` is never given a key.
 
 use crate::encode::Encoder;
 use crate::lanes::{self, Lane, Outbox, Refused};
@@ -63,6 +67,9 @@ pub struct ServeOpts {
     /// The window's key, as the app that started this hub gave it on stdin: a `ui` connection
     /// that proves it is the proven window. Needs `cookie` (the proof answers its nonce).
     pub ui_key: Option<auth::UiKey>,
+    /// Who may be given a fresh key ([`crate::verify`]): `None` gives none (a hub with test
+    /// ops, a test hub).
+    pub verifier: Option<Arc<dyn crate::verify::Verifier>>,
     /// The outbound byte cap of a role (plan/05-deep §3.8.1 rule 1).
     pub cap: fn(Role) -> usize,
     /// How long a client may stay over its cap (30 s).
@@ -87,6 +94,7 @@ impl ServeOpts {
             built: None,
             cookie: None,
             ui_key: None,
+            verifier: None,
             cap: lanes::cap_for,
             grace: lanes::GRACE,
             tick: Duration::from_millis(250),
@@ -184,6 +192,8 @@ pub(crate) struct ConnShared {
     pub(crate) reason: Mutex<Option<ErrorCode>>,
     /// The proven window ([`Conn::proven_ui`]); set before [`Handler::opened`], never after.
     pub(crate) proven_ui: AtomicBool,
+    /// The client's process, as the system named it at accept ([`Conn::peer_pid`]).
+    peer_pid: Option<u32>,
     clock: Arc<dyn Clock>,
 }
 
@@ -209,6 +219,13 @@ impl Conn {
     /// no other proven one open when it came (see the module docs).
     pub fn proven_ui(&self) -> bool {
         self.0.proven_ui.load(Ordering::Relaxed)
+    }
+
+    /// The client's process id, as the system said it when the connection was accepted (not
+    /// what the client says): `None` when the system did not say, or for a connection served
+    /// with [`Server::serve_io`].
+    pub fn peer_pid(&self) -> Option<u32> {
+        self.0.peer_pid
     }
 
     /// `hello.client.name`.
@@ -410,6 +427,8 @@ struct Inner {
     registry: Registry,
     /// The id of the proven window's connection, while it reads.
     ui_seat: Mutex<Option<u64>>,
+    /// The window's key now: [`ServeOpts::ui_key`] at first, then the last one given.
+    ui_key: Mutex<Option<auth::UiKey>>,
 }
 
 /// The wire side of a hub. Clone to share.
@@ -418,11 +437,13 @@ pub struct Server(Arc<Inner>);
 
 impl Server {
     pub fn new(opts: ServeOpts, handler: Arc<dyn Handler>) -> Self {
+        let ui_key = opts.ui_key.clone();
         Server(Arc::new(Inner {
             opts,
             handler,
             registry: Registry::default(),
             ui_seat: Mutex::new(None),
+            ui_key: Mutex::new(ui_key),
         }))
     }
 
@@ -433,9 +454,9 @@ impl Server {
     /// Accepts until the listener fails; each connection runs on its own task.
     pub async fn serve(&self, mut listener: Listener) -> std::io::Result<()> {
         loop {
-            let io = listener.accept().await?;
+            let (io, pid) = listener.accept_peer().await?;
             let me = self.clone();
-            tokio::spawn(async move { me.serve_io(io).await });
+            tokio::spawn(async move { me.serve_io_from(io, pid).await });
         }
     }
 
@@ -449,6 +470,51 @@ impl Server {
         self.0.registry.snapshot(self.0.opts.clock.now())
     }
 
+    /// A `ui` connection whose cookie was right: the proven window when no other is open and
+    /// either its proof is right for the hub's key, or its process is the app ([`verify`]); in
+    /// that case it is given a fresh key first, on its own connection (event `ui.key`), and that
+    /// is the hub's key from then on. The seat's lock is held across the verifier, so two windows
+    /// coming at once cannot both be seated.
+    fn seat_ui(&self, conn: &Conn, nonce: &str, proof: Option<&str>) {
+        let mut seat = self.0.ui_seat.lock().unwrap();
+        if seat.is_some() {
+            return;
+        }
+        let mut key = self.0.ui_key.lock().unwrap();
+        let proven = match (key.as_ref(), proof) {
+            (Some(k), Some(p)) => auth::ui_verify(k, nonce, conn.name(), p),
+            _ => false,
+        };
+        if !proven {
+            let (Some(v), Some(pid)) = (&self.0.opts.verifier, conn.peer_pid()) else {
+                return;
+            };
+            if v.genuine(pid).is_err() {
+                return;
+            }
+            let Ok(fresh) = auth::UiKey::new() else {
+                return;
+            };
+            let mut data = Map::new();
+            data.insert(
+                "key".into(),
+                Value::from(fresh.to_line().trim_end().to_string()),
+            );
+            let given = Msg::Event(faustian_proto::Event {
+                event: "ui.key".into(),
+                sub: None,
+                seq: None,
+                data,
+            });
+            if conn.send_in(Lane::Control, &given).is_err() {
+                return;
+            }
+            *key = Some(fresh);
+        }
+        *seat = Some(conn.id());
+        conn.0.proven_ui.store(true, Ordering::Relaxed);
+    }
+
     /// Connections that ended, newest last (the last 64).
     pub fn closed(&self) -> Vec<ClosedConn> {
         self.0.registry.closed()
@@ -456,6 +522,12 @@ impl Server {
 
     /// Serves one connection until it ends.
     pub async fn serve_io(&self, io: BoxIo) {
+        self.serve_io_from(io, None).await
+    }
+
+    /// [`Server::serve_io`] for a client whose process id the listener knows
+    /// ([`Listener::accept_peer`]).
+    pub async fn serve_io_from(&self, io: BoxIo, peer_pid: Option<u32>) {
         let opts = &self.0.opts;
         let (r, mut w) = tokio::io::split(io);
         let mut reader = ConnReader::new(r).with_cap(Some(opts.pre_auth_cap));
@@ -517,6 +589,7 @@ impl Server {
             chunked_out: AtomicU64::new(0),
             reason: Mutex::new(None),
             proven_ui: AtomicBool::new(false),
+            peer_pid,
             clock: opts.clock.clone(),
         });
         let conn = Conn(shared.clone());
@@ -562,16 +635,12 @@ impl Server {
             };
             if ok {
                 authed = true;
-                if let (Ok(Ok(Incoming::Msg(Msg::Auth(a)))), Some(key), Role::Ui) =
-                    (&got, &opts.ui_key, conn.role())
-                    && let Some(proof) = &a.ui
-                    && auth::ui_verify(key, nonce, conn.name(), proof)
-                {
-                    let mut seat = self.0.ui_seat.lock().unwrap();
-                    if seat.is_none() {
-                        *seat = Some(conn.id());
-                        conn.0.proven_ui.store(true, Ordering::Relaxed);
-                    }
+                if conn.role() == Role::Ui {
+                    let proof = match &got {
+                        Ok(Ok(Incoming::Msg(Msg::Auth(a)))) => a.ui.as_deref(),
+                        _ => None,
+                    };
+                    self.seat_ui(&conn, nonce, proof);
                 }
                 conn.0.msgs_in.fetch_add(1, Ordering::Relaxed);
             } else {

@@ -22,6 +22,7 @@ pub mod listen;
 pub mod metrics;
 pub mod reader;
 pub mod server;
+pub mod verify;
 
 pub use encode::{Encoder, Rejoin};
 pub use lanes::{Lane, Outbox};
