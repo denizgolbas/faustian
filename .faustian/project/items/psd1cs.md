@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent
 owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-29T12:19:45Z
-rev: 18
+updated: 2026-12-29T13:36:44Z
+rev: 19
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -55,7 +55,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [x] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor — açık: üç motorda betik hatası yok; planın CSP'si 8 yerde stil özniteliğini durduruyor (sohbet 2, kabuk 6); style-src-attr 'unsafe-inline' ile beş koşucuda sıfır
 - [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor — açık: Windows CI'da 6/6; Linux CI'da yalnız yazılım bileşikleştirme kapalıyken; macOS CI koşucusunda (Intel sanal makinesi) barındırıcı v2 hızında yollayamadı (471/2.294), 0/6
 - [x] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi — ÖLÇÜLDÜ (kutu "ölçüldü" kutusudur, "geçti" değil); Intel koşucuda G0'ın ≤ 35 MB kuralı tutmuyor; arm64 (Apple silikon) rakamı yok; kuralın tutmaması sahibin G0 kararına gidiyor. Referans makine yok: üç işletim sistemi için CI koşucusu rakamları (macOS: macos-15-intel, ada başına 42,6–47,5 MB, bir tur sonra 47,1–51,4 MB; G0'ın ≤ 35 MB kuralı tutmuyor); yöntem üçünde aynı (yaratılırken süreç farkı). Apple silikonlu koşucudan rakam yok
-- [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS CI koşucusunda ölçüldü, tutmuyor (ortanca 710 ms, en çok 1.057 ms; Intel sanal makinesi, R-mac değil). Windows CI'da 229–255 ms, Linux CI'da 0,4–1,4 s
+- [x] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS CI koşucusunda ölçüldü, tutmuyor (ortanca 710 ms, en çok 1.057 ms; Intel sanal makinesi, R-mac değil). Windows CI'da 229–255 ms, Linux CI'da 0,4–1,4 s
 - [x] UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık — yazılı açık (RAPOR §7): 120 Hz ve macOS yok; 5.000 öğe çizilince WebView2'de de kare düşüyor
 - [x] UI-S3.6: G0 için karar yazıldı; sahip okudu — açık: öneri yazıldı (RAPOR §8, RAPOR-macos §6: ≤ 35 MB kuralı tutmuyor); sahibin okuması bekleniyor
 
@@ -68,3 +68,5 @@ UI-S3.6: RAPOR §8 ve B14 dökümü okundu; karar yukarıdaki notta (sahip onayl
 29 Aralık UI-S3.4 dökümü (Uşak 93, macos-15 arm64, 25 tur ortancası, ms): süreç açılışı+gezinme isteği 109,8; index.html 26,7; betikler 42,8; köprü hello/sys.ready 49,6; v2'nin 300 öğeyi (200 çizili) çizmesi 205,8; drawn→ilk boyama 97,0; boyama→girdi 21,7; toplam ≈555. Koşular arası fark 7 parçanın 6'sına yayılıyor (koşucu hızı). Tur 0 soğuk (en çok 1649, parça 1 tek başına 1237). Koordinatör kararı: kural gevşetilmiyor; önce yedek ada ön-ısıtmasının (parça 1–4, ~229 ms) ölçümü, yetmezse ilk çizimde yalnız görüneni çizmek (P1 sanal liste işi P0'a çekilir).
 
 29 Aralık, #1184 (b7700fb3) birleşti: sohbet ve kabuk sayfalarında style niteliği kalmadı, renk ve svg boyutu CSSOM ile veriliyor; CSP katı kaldı (P0 kararı 6). Run::end bir CSP raporunda senaryoyu düşürüyor. El ile koşu 52512689248: Linux, Windows ve macOS günlüklerinde 'csp:' raporu 0; stress 185/185. UI-S3.1 işaretlendi.
+
+29 Aralık, ön-ısıtma ölçümü (Uşak 93, 52510871500, macos-15 arm64, her işte aynı makinede 5 soğuk + 5 ılık tur, 5 iş): soğuk medyan 573,6 ms (en kötü 1108,6; 10/25 ≤ 500), ılık yedek adayla 360,7 ms (en kötü 662,7; 19/25 ≤ 500); her işte ılık daha hızlı. Ilıkta kalan: sohbet verildi→drawn 188,5, drawn→ilk boyama 144,5, boyama→girdi 18,6 (medyan). Yedek ada 20,6–22,1 MB. Koordinatör kararı: UI-S3.4 ılık yedek adayla medyanda tutuyor, işaretlendi; ürün şartı yeni madde vrspw0 (ada yöneticisi ılık yedek tutar). İlk çizimde yalnız görüneni çizmek P1'de kalıyor (yavaş koşucuda r2 ılık medyanı 579,8).

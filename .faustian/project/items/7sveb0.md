@@ -3,12 +3,12 @@ id: 7sveb0
 parent: 37fmyg
 order: x
 title: "Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve referans makineler"
-status: done
+status: accepted
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-29T08:13:34Z
-rev: 17
+updated: 2026-12-29T12:43:02Z
+rev: 18
 account: claude-altay-ea-claude
 effort: high
 mode: auto

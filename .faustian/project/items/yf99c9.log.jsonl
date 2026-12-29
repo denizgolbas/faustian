@@ -12,3 +12,4 @@
 {"at":"2026-12-25T17:46:42Z","by":"agent Uşak 96","kind":"edit","fields":["acceptance"]}
 {"at": "2026-12-25T18:18:21Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "done", "note": "Sahip karari (25 Aralik aksam): inceleme ve CI beklenmeden birlestirildi; acik inceleme bulgulari PR yorumlarinda, urun calistiktan sonra. PR #166 birleşti (811a6f4)."}
 {"at": "2026-12-29T07:17:35Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık P0 kapanış denetimi (g19yb1): iki kutu karşılandı, koşu 52364417221 (5 hedef, aarch64-apple-darwin dahil)."}
+{"at": "2026-12-29T12:43:02Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "Sahip yerine kabul (29 Aralık, sahibin \"et\" sözüyle): bütün kutular işaretli."}

@@ -10,3 +10,4 @@
 {"at":"2026-12-27T14:38:43Z","by":"user","kind":"edit","fields":["blockedBy"]}
 {"at":"2026-12-27T14:38:44Z","by":"user","kind":"edit","fields":["blockedBy"]}
 {"at": "2026-12-29T07:17:35Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık P0 kapanış denetimi (g19yb1): açık kabul kutusu kalmadı; durum done."}
+{"at": "2026-12-29T12:43:02Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "Sahip yerine kabul (29 Aralık, sahibin \"et\" sözüyle): bütün kutular işaretli."}

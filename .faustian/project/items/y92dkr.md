@@ -9,8 +9,8 @@ owner: agent Sonnet 5.5 (devralan)
 flags: [p0, release, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T17:39:04Z
-rev: 14
+updated: 2026-12-29T14:10:42Z
+rev: 15
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -52,3 +52,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] REL-0.1: A GPUI + web view hello-world tag builds 6 targets. Linux and Windows go live in the test feed without waiting for Mac. 3 Mac pools run; exactly one uploads (claim test: start all 3 at once, 10 times). A stale claim is recovered. The run summary shows each pool's queue and run times.
 - [ ] REL-0.2: An unsigned hello-world `.app` from a Mac job is signed, notarized and stapled on `ubuntu-latest` with our p12 and API key. On a clean Mac, `spctl --assess` passes and the app opens with no warning. Times recorded.
 - [ ] REL-0.7: Cold and warm release-build times for each of the 6 targets and 3 Mac pools, recorded in this file's §3.3. Queue times from 10 tag runs.
+
+29 Aralık, sahip: Apple imzalama hazır. Depoda gerçek sırlar var (MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER_ID, APPLE_NOTARY_KEY_P8_BASE64; 19 Aralık). S8 deneme iş akışları bilerek başka adlar okuyordu. Koordinatör kararı (sahip 'diğer şeyleri sen yap'): REL-0.2 bu sırlarla, yalnız elle başlatılan (workflow_dispatch) bir koşuda, v3 dalından, imzasız hello-world üzerinde kanıtlanacak; PR koşularına sır verilmez.

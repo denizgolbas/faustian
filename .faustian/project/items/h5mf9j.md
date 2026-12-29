@@ -3,15 +3,15 @@ id: h5mf9j
 parent: p62aa8
 order: t
 title: "Odak devri: focus.enter/leave, ayrılmış kısayollar, F6"
-status: done
+status: accepted
 flags: [p0, ui, opus]
 blockedBy: [wqeph2]
 createdBy: agent Planlayıcı
 owner: agent Uşak 93
 pr: https://github.com/denizgolbas/faustian/pull/171
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-29T10:50:31Z
-rev: 9
+updated: 2026-12-29T12:43:02Z
+rev: 10
 account: claude-altay-ea-claude
 effort: high
 mode: auto

@@ -9,3 +9,4 @@
 {"at":"2026-12-27T14:38:44Z","by":"user","kind":"edit","fields":["blockedBy"]}
 {"at": "2026-12-29T00:10:50Z", "by": "agent Uşak 100 (koordinatör)", "kind": "edit", "fields": ["draft"], "note": "Sahip onayı (29 Aralık: \"benden bekleyenleri de sen onayla\"): taslaktan çıktı."}
 {"at": "2026-12-29T07:17:35Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık P0 kapanış denetimi (g19yb1), koordinatör kararı: UI-S1.2 bugünkü ölçümle kabul. Yerel çerçeve her koşuda 0 kare geride, sayfa p50 20,9–23,4 ms (#126). Ekrandaki gecikme ölçülmedi; bunun için görünür pencere gerekiyor, bilinen sınır olarak kalıyor."}
+{"at": "2026-12-29T12:43:02Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "Sahip yerine kabul (29 Aralık, sahibin \"et\" sözüyle): bütün kutular işaretli."}

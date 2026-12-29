@@ -3,14 +3,14 @@ id: gqmexy
 parent: nyy0ch
 order: "n"
 title: "Deneme deposunda kod_* çalışma alanını kur, gpui_sum_tree'yi içe al, cargo-deny lisans denetimini ekle"
-status: done
+status: accepted
 flags: [p0, editor, opus]
 owner: agent Lahanacı Kazım
 pr: https://github.com/denizgolbas/faustian-v3/pull/2
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-29T07:17:35Z
-rev: 10
+updated: 2026-12-29T12:43:02Z
+rev: 11
 account: claude-ravenbord
 effort: high
 mode: auto

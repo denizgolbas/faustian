@@ -3,12 +3,12 @@ id: tfpc7q
 parent: 37fmyg
 order: ui
 title: "Deneme S10: simülatör kareleri GPU dokusu olarak"
-status: done
+status: accepted
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-28T17:00:36Z
-rev: 8
+updated: 2026-12-29T12:43:02Z
+rev: 9
 pr: https://github.com/denizgolbas/faustian/pull/1148
 owner: agent fpbz85
 account: claude-altay-ea-claude
