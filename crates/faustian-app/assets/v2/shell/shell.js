@@ -27,7 +27,7 @@
 
   // --- Pano, as drawn in docs/plans/redesign/1-pano.html ---------------------------------------
   const SVG = 'http://www.w3.org/2000/svg';
-  const svg = (tag, attrs, kids = []) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) { e.setAttribute(k, String(v)); } e.append(...kids); return e; };
+  const svg = (tag, attrs, kids = []) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'style') { e.style.cssText = String(v); } else { e.setAttribute(k, String(v)); } } e.append(...kids); return e; };
   const MAC = navigator.platform.startsWith('Mac');
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

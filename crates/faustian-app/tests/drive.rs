@@ -228,6 +228,7 @@ impl Run {
             .unwrap_or_default();
         steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
         assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+        nothing_blocked(&lines);
         lines
     }
 
@@ -252,7 +253,22 @@ impl Run {
             .unwrap_or_default();
         steps.unwrap_or_else(|e| panic!("{e}; app said {lines:#?}"));
         assert!(status.success(), "exit {status:?}; app said {lines:#?}");
+        nothing_blocked(&lines);
     }
+}
+
+/// Every run's pages drew what they drew with nothing stopped by their CSP: no style attribute
+/// (the island CSP has no 'unsafe-inline' for them), no script or picture from elsewhere. Each
+/// page's compat script says what its CSP stopped; the window writes it as `page_log`.
+fn nothing_blocked(lines: &[String]) {
+    let blocked: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("\"event\":\"page_log\"") && l.contains("\"msg\":\"csp: "))
+        .collect();
+    assert!(
+        blocked.is_empty(),
+        "a page's CSP stopped something: {blocked:#?}"
+    );
 }
 
 /// Waits until the chat island has its place again after `after` (the first `chat_slot` that

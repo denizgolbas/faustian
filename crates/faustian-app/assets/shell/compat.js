@@ -26,6 +26,22 @@
 // (`areaData.panes`): each one's place in their order, null for one not shown, null otherwise).
 //
 // Messages posted before sys.init arrived wait and go out in order.
+//
+// Whatever the page's CSP stops (a style attribute, a script from elsewhere) is a fault of the
+// page: each report goes to the host as a `sys.log` warning ("csp: <directive>", where it came
+// from), which the window writes as `page_log`.
+(() => {
+  const B = window.faustianBridge;
+  const path = (u) => String(u || "").replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "").slice(0, 300);
+  document.addEventListener("securitypolicyviolation", (e) => {
+    B.send("sys.log", {
+      level: "warn",
+      msg: `csp: ${e.effectiveDirective}`,
+      data: { directive: e.effectiveDirective, source: path(e.sourceFile), line: e.lineNumber || 0,
+        blocked: path(e.blockedURI), sample: String(e.sample || "").slice(0, 120) },
+    });
+  });
+})();
 (() => {
   const B = window.faustianBridge;
   let live = false;

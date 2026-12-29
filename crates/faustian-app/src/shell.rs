@@ -234,6 +234,8 @@ mod tests {
         assert!(at("/v2/shell/shell.js") < at("/v2/shell/areas/ajanlar.js"));
         let js = std::str::from_utf8(asset("/shell/compat.js").unwrap().body).unwrap();
         assert!(js.contains("kind: \"shell\"") && js.contains("B.ready()"));
+        // What the page's CSP stops is said to the host (the window's `page_log`).
+        assert!(js.contains("securitypolicyviolation") && js.contains("\"sys.log\""));
         assert!(js.contains("acquireVsCodeApi"));
         assert!(fa_island_proto::IslandBridge::new(KIND, Platform::Mac, false).is_some());
     }
