@@ -4832,7 +4832,8 @@ impl Hub {
         let accept = args.get("accept").and_then(Value::as_bool).unwrap_or(false);
         let mut chats = self.chats.lock().unwrap();
         let e = Self::chat_of(&mut chats, name)?;
-        let (state, url, asked) = match e.chat.sign_in_answer(item, accept) {
+        let crate::chats::Answered { state, url, asked } = match e.chat.sign_in_answer(item, accept)
+        {
             None => {
                 return Err(HubError::new(
                     ErrorCode::NotFound,

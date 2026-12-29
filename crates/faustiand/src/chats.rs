@@ -275,6 +275,15 @@ pub struct SignIn {
     pub asked: Option<u64>,
 }
 
+/// A sign-in card's answer ([`Chat::sign_in_answer`]): its state now, the page's address to open
+/// (with "Giriş yap" only) and our id of the agent's request, when it asked for the page.
+#[derive(Debug, Clone)]
+pub struct Answered {
+    pub state: String,
+    pub url: Option<String>,
+    pub asked: Option<u64>,
+}
+
 /// A setting kept for a chat's next agent ([`settings_of`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kept {
@@ -1230,11 +1239,7 @@ impl Chat {
     /// address is gone is expired. With our id of the agent's request when it asked for it
     /// (to answer it so). `None` when there is no such card; `Err` with its state when it was
     /// answered already.
-    pub fn sign_in_answer(
-        &mut self,
-        item: &str,
-        accept: bool,
-    ) -> Option<Result<(String, Option<String>, Option<u64>), String>> {
+    pub fn sign_in_answer(&mut self, item: &str, accept: bool) -> Option<Result<Answered, String>> {
         let n = self
             .items
             .iter()
@@ -1254,7 +1259,11 @@ impl Chat {
         self.update_item(n, |i| {
             i.insert("state".into(), json!(state));
         });
-        Some(Ok((state.to_string(), url, asked)))
+        Some(Ok(Answered {
+            state: state.to_string(),
+            url,
+            asked,
+        }))
     }
 
     /// The agent that gave its sign-in pages ended (its listener for their answers with it):
