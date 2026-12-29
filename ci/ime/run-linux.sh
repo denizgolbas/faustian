@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The IME matrix on Linux (y78ybh; crates/faustian-app/tests/ime.rs): run inside
-# `dbus-run-session -- xvfb-run`, so IBus, the GTK entry and the app share one session bus and
+# `dbus-run-session -- xvfb-run`, so IBus, the GTK text view and the app share one session bus and
 # one X server, and nothing of it outlives the run. Only on a CI runner (s1-ime.yml): it writes
 # the runner's IBus and Mozc settings under its HOME. Usage: run-linux.sh OUT_DIR
 set -euo pipefail
@@ -53,6 +53,6 @@ export GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus QT_IM_MODULE=ibus IBUS_ENABLE_SYNC
 export FAUSTIAN_TEST_MAY_ACTIVATE=1 FAUSTIAN_TEST_IME=1 FAUSTIAN_IME_OUT="$out/matrix.json"
 status=0
 cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \
-  real_input_methods_type_into_both_islands_as_into_a_gtk_entry 2>&1 | tee "$out/ime.txt" || status=$?
+  real_input_methods_type_into_both_islands_as_into_a_gtk_text_view 2>&1 | tee "$out/ime.txt" || status=$?
 ibus exit || true
 exit "$status"

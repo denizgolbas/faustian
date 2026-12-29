@@ -4,11 +4,14 @@
 //! F layouts); Windows (TSF) and the clipboard cells come next.
 //!
 //! Each cell's keys go through the X server on the active layout's keys, so the input method
-//! composes them as a user's. The same keys go first to a GTK entry (`ci/ime/reference.py`),
-//! the input method's own kind of client: a cell passes when the island's box holds what the
-//! entry held. A Pause key after them marks the end (no input method takes it), and the box
-//! says what it holds then. Apart from matching the entry: a cancelled reading leaves nothing,
-//! and Return in an open reading commits it without sending the message or closing the dialog.
+//! composes them as a user's. The same keys go first to a GTK text view (`ci/ime/reference.py`),
+//! the input method's own kind of client and many lines like the islands' boxes: a cell passes
+//! when the island's box holds what the view held. A Pause key after them marks the end (no
+//! input method takes it), and the box says what it holds then. Apart from matching the view:
+//! a cancelled reading (Mozc, Pinyin) leaves nothing, and Return in an open reading commits it
+//! without sending the message or closing the dialog. Hangul commits its syllable on Return
+//! and Escape and lets the key go on, as in the view: Return in the composer sends the message
+//! with the syllable in it once, and Escape in the dialog closes it after the syllable.
 //!
 //! Only on a CI runner that allows the window to come to the front and has the input methods
 //! (`CI=true`, `FAUSTIAN_TEST_MAY_ACTIVATE=1`, `FAUSTIAN_TEST_IME=1`: s1-ime.yml); elsewhere
@@ -165,7 +168,7 @@ fn switch(input: Input) -> Result<(), String> {
     run("setxkbmap", layout)
 }
 
-/// What the GTK entry holds after each cell's keys, in order; a cell whose input method could
+/// What the GTK text view holds after each cell's keys, in order; a cell whose input method could
 /// not be switched to, why.
 #[cfg(target_os = "linux")]
 fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
@@ -181,13 +184,13 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     let mut line = || -> Result<serde_json::Value, String> {
         let l = lines
             .next()
-            .ok_or("the reference entry ended")?
+            .ok_or("the reference view ended")?
             .map_err(|e| e.to_string())?;
         serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
     };
     let xid = line()?["xid"]
         .as_u64()
-        .ok_or("the reference entry gave no window")? as u32;
+        .ok_or("the reference view gave no window")? as u32;
     let mut held = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
@@ -205,9 +208,9 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
         kb.type_keys(&c.keys)?;
         let text = line()?["text"]
             .as_str()
-            .ok_or("the reference entry said no text")?
+            .ok_or("the reference view said no text")?
             .to_string();
-        println!("the GTK entry, {} {}: {text:?}", c.input.name(), c.what);
+        println!("the GTK text view, {} {}: {text:?}", c.input.name(), c.what);
         held.push(Ok(text));
     }
     drop(child.stdin.take());
@@ -216,14 +219,21 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 }
 
 /// The island's page notes what the focused box holds at each Pause key, then empties it (as
-/// the reference entry does), and how many items the chat's log has then.
+/// the reference view does): how many items the chat's log has then, whether the dialog is
+/// open, and what the box held when a Return no input method took last reached the page (the
+/// message a Return there sends), before the page's own handlers.
 #[cfg(target_os = "linux")]
-const MARK: &str = "if (!window.__ime) { window.__ime = []; \
+const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; \
+    document.addEventListener('keydown', (e) => { \
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
+      const box = document.activeElement; window.__enter = box && 'value' in box ? box.value : ''; \
+    }, true); \
     document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
       const box = document.activeElement; const log = document.querySelector('#log'); \
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
-        log: log ? log.children.length : null, \
+        log: log ? log.children.length : null, enter: window.__enter, \
         dialog: !!document.querySelector('.na-modal') }); \
+      window.__enter = null; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
     }, true); } return window.__ime.length;";
 
@@ -260,7 +270,16 @@ fn typed_into(
                 "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
         )
         .map_err(|e| format!("{} {}: no mark from the page: {e}", c.input.name(), c.what))?;
-        marks.push(eval(&format!("return window.__ime[{}];", seen - 1))?);
+        let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
+        let closed = island == "shell" && mark["dialog"] == false;
+        marks.push(mark);
+        if closed && marks.len() < cells.len() {
+            return Err(format!(
+                "{} {} closed the dialog before the last cell",
+                c.input.name(),
+                c.what
+            ));
+        }
     }
     Ok(marks)
 }
@@ -268,6 +287,7 @@ fn typed_into(
 /// A cell's verdict: what the box held against the entry, and the cell's own rules.
 #[cfg(target_os = "linux")]
 fn verdict(
+    place: &str,
     c: &Cell,
     held: &serde_json::Value,
     entry: &Result<String, String>,
@@ -282,18 +302,52 @@ fn verdict(
     }
     let mut wrong = Vec::new();
     let text = held["text"].as_str();
-    if text != Some(entry) {
-        wrong.push(format!("held {text:?}, the GTK entry {entry:?}"));
+    let enter = held["enter"].as_str();
+    let goes_on = c.input.keys_go_on_after_commit();
+    match (place, c.what.as_str()) {
+        // Hangul: the syllable, then Return sends it (the box empties), once.
+        ("composer", "return") if goes_on => {
+            if text != Some("") {
+                wrong.push(format!("Return did not send: the box held {text:?}"));
+            }
+            if enter != Some(entry.trim_end_matches('\n')) {
+                wrong.push(format!(
+                    "Return sent {enter:?}, the syllable committed is {:?}",
+                    entry.trim_end_matches('\n')
+                ));
+            }
+        }
+        // Hangul: the syllable, then Escape closes the dialog (the view keeps the syllable).
+        ("dialog", "cancel") if goes_on => {
+            if held["dialog"] != false {
+                wrong.push(format!(
+                    "Escape after the syllable left the dialog open ({text:?})"
+                ));
+            }
+        }
+        _ => {
+            if text != Some(entry) {
+                wrong.push(format!("held {text:?}, the GTK text view {entry:?}"));
+            }
+            if held["dialog"] == false && held["log"].is_null() {
+                wrong.push("the dialog closed".into());
+            }
+        }
     }
     match c.what.as_str() {
-        "cancel" => {
-            if matches!(c.input, Input::Japanese | Input::Chinese) && text != Some("") {
+        "cancel" if !goes_on => {
+            if text != Some("") {
                 wrong.push(format!("a cancelled reading left {text:?}"));
             }
         }
-        "return" => {
+        "return" if !goes_on => {
             if text.is_none_or(str::is_empty) {
                 wrong.push("Return in the reading committed nothing (or sent it)".into());
+            }
+            if let Some(sent) = enter {
+                wrong.push(format!(
+                    "Return in the reading reached the page as a Return ({sent:?})"
+                ));
             }
             if &held["log"] != log_before {
                 wrong.push(format!(
@@ -304,22 +358,20 @@ fn verdict(
         }
         _ => {}
     }
-    if held["dialog"] == false && held["log"].is_null() {
-        wrong.push("the dialog closed".into());
-    }
     wrong
 }
 
-/// Real input methods type into both islands as into a GTK entry (y78ybh, UI-S1.8, Linux X11):
+/// Real input methods type into both islands as into a GTK text view (y78ybh, UI-S1.8, Linux X11):
 /// the Turkish Q and F layouts, Japanese (Mozc), Chinese (libpinyin) and Korean (Hangul), five
-/// sentences each, and for the three that compose, Return in an open reading (committed, not
-/// sent) and Escape in one (cancelled, nothing left). The new agent dialog's box in the shell
+/// sentences each, and for the three that compose, Return and Escape in an open reading (Mozc and
+/// Pinyin: committed and not sent, cancelled and nothing left; Hangul: the syllable committed,
+/// then the key's own work). The new agent dialog's box in the shell
 /// island first (Tab reaches it through the OS, as in `tests/focus_other.rs`), then a chat's
 /// composer. Every cell is typed before any verdict, so one run gives the whole matrix
 /// (written to `FAUSTIAN_IME_OUT` when set).
 #[cfg(target_os = "linux")]
 #[test]
-fn real_input_methods_type_into_both_islands_as_into_a_gtk_entry() {
+fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
     use serde_json::{Value, json};
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
     let allowed = std::env::var("FAUSTIAN_TEST_MAY_ACTIVATE").is_ok_and(|v| v == "1");
@@ -332,7 +384,7 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_entry() {
         return;
     }
     let cells: Vec<Cell> = Input::ALL.iter().flat_map(|&i| cells(i)).collect();
-    let entry = reference(&cells).unwrap_or_else(|e| panic!("the GTK entry: {e}"));
+    let entry = reference(&cells).unwrap_or_else(|e| panic!("the GTK text view: {e}"));
     let mut dialog = Vec::new();
     let mut composer = Vec::new();
     driven::driven(|d| {
@@ -424,10 +476,10 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_entry() {
     for (place, held) in [("dialog", &dialog), ("composer", &composer)] {
         let mut log_before = held.first().map_or(Value::Null, |h| h["log"].clone());
         for ((c, h), e) in cells.iter().zip(held.iter()).zip(entry.iter()) {
-            let wrong = verdict(c, h, e, &log_before);
+            let wrong = verdict(place, c, h, e, &log_before);
             log_before = h["log"].clone();
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
-                "held": h["text"], "entry": e.as_ref().ok(), "corpus": c.corpus,
+                "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"], "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pass": wrong.is_empty(), "wrong": wrong});
             println!("{row}");

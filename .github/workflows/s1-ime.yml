@@ -1,7 +1,7 @@
 name: s1-ime
 
 # The IME and clipboard matrix at depth 0 (y78ybh, UI-S1.8; plan/03-ui-stack-deep.md §4.6):
-# real input methods type into the app's web islands as into the system's own text entry.
+# real input methods type into the app's web islands as into a GTK text view.
 # Linux here: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean)
 # and the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
 # (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on
@@ -65,7 +65,7 @@ jobs:
         run: cargo test --locked -p faustian-app --all-features --test ime --no-run
       - name: the key plans
         run: cargo test --locked -p faustian-app --all-features --test ime
-      - name: the matrix (IBus, a GTK entry, the app's islands)
+      - name: the matrix (IBus, a GTK text view, the app's islands)
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" ci/ime/run-linux.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}

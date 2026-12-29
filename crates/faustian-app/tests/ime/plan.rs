@@ -51,6 +51,14 @@ impl Input {
         !matches!(self, Input::TurkishQ | Input::TurkishF)
     }
 
+    /// Whether Return and Escape in an open syllable commit it and then do their own work (a new
+    /// line, sending, closing), as Hangul does, rather than being the input method's own (Mozc
+    /// and Pinyin commit the reading on Return and drop it on Escape, and the key goes no
+    /// further).
+    pub fn keys_go_on_after_commit(self) -> bool {
+        matches!(self, Input::Korean)
+    }
+
     /// The corpus sentences the matrix types with it: five of the twenty, chosen for what they
     /// hold (Turkish: every dotted and dotless letter, an apostrophe, a line in capitals;
     /// Japanese: kanji, kana, a small kana, a long vowel; Chinese: words and a full-width
