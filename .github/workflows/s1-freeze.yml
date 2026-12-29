@@ -3,8 +3,9 @@ name: s1-freeze
 # UI-S1.9 (item 8vqsp0): freeze. A native popup drawn above a web island must appear in its own
 # frame with no flash, and keyboard focus must come back to the island when it closes. The
 # test captures its own window and types through the window system; on Linux in five headless
-# sessions (X11 and XWayland, mutter and kwin), on Windows in the runner's desktop session.
-# No macOS job: the macOS check is a local hidden run (see spikes/8vqsp0/RAPOR.md).
+# sessions (X11 and XWayland, mutter and kwin), on Windows in the runner's desktop session, on
+# macOS in the runner's session with the window shown in front (`--front`; on a desk Mac only
+# a hidden try, crates/s1-freeze/ci/hidden-macos.sh, which is no measurement).
 on:
   # Not on push to v3: v3-heavy starts it there (by hand, at most hourly, when its sources changed).
   pull_request:
@@ -246,6 +247,116 @@ jobs:
         run: |
           {
             echo "### windows ${{ matrix.target }} (${{ matrix.runner }})"
+            for d in out out-plan; do
+              echo "#### $d"
+              echo '```'; cat "$d/report-checks.txt" "$d/numbers.txt" 2>/dev/null || echo "no results"; echo '```'
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s1-freeze-${{ matrix.target }}
+          path: |
+            out/
+            out-plan/
+            out-faults/
+          if-no-files-found: warn
+
+  # WKWebView as a GPUI native view (the app's own island host). Not on pull requests (the
+  # free macOS queue is slow and scarce): by hand and from v3-heavy. The two runner types are
+  # different machines, named in the summary.
+  macos:
+    name: macos ${{ matrix.target }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin,  runner: macos-15-intel }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: the machine
+        run: |
+          mkdir -p out
+          {
+            echo "runner: ${{ matrix.runner }}"
+            sw_vers
+            echo "cpu: $(sysctl -n machdep.cpu.brand_string)"
+            echo "cores: $(sysctl -n hw.ncpu)"
+            echo "model: $(sysctl -n hw.model)"
+            system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Chipset Model|Resolution|Metal" || true
+          } | tee out/machine.txt
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      # GPUI compiles its Metal shaders at build time when the Metal Toolchain is there, and
+      # at startup otherwise (as s3-chats does).
+      - name: Metal shaders
+        run: |
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          if xcrun metal --version >/dev/null 2>&1; then
+            echo "FEATURES=" >>"$GITHUB_ENV"; echo "shaders: precompiled"
+          else
+            echo "FEATURES=runtime-shaders" >>"$GITHUB_ENV"; echo "shaders: runtime (no Metal Toolchain)"
+          fi
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          key: freeze-${{ matrix.target }}
+
+      - name: clippy
+        run: |
+          cargo clippy --locked -p s1-freeze --all-targets ${FEATURES:+--features "$FEATURES"} -- -D warnings
+          cargo clippy --locked -p s1-freeze --all-targets --features "test-hooks $FEATURES" -- -D warnings
+
+      - name: test
+        run: cargo test --locked -p s1-freeze ${FEATURES:+--features "$FEATURES"}
+
+      - name: build release
+        id: build
+        run: cargo build --locked --release -p s1-freeze ${FEATURES:+--features "$FEATURES"}
+
+      # The window shown and in front: a CI runner's screen, nobody's desk.
+      - name: freeze test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          code=0
+          target/release/faustian-freeze --front --out out --exit-after-ms 150000 >out/run.jsonl 2>out/stderr.txt || code=$?
+          screencapture -x out/screen-after.png 2>/dev/null || true
+          cat out/report-checks.txt out/numbers.txt 2>/dev/null || tail -n 40 out/run.jsonl
+          echo "exit code: $code"
+          if [ "$code" -ne 0 ]; then tail -n 40 out/stderr.txt; exit 1; fi
+
+      - name: plan order, for comparison (not gated)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p out-plan
+          target/release/faustian-freeze --front --order plan --out out-plan --exit-after-ms 150000 >out-plan/run.jsonl 2>out-plan/stderr.txt || true
+          cat out-plan/report-checks.txt out-plan/numbers.txt 2>/dev/null || tail -n 40 out-plan/run.jsonl
+
+      - name: freeze test self-check (planted faults, test-hooks build)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          cargo build --locked --release -p s1-freeze --features "test-hooks $FEATURES"
+          crates/s1-freeze/ci/faults.sh target/release/faustian-freeze out-faults mac
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### macos ${{ matrix.target }} (${{ matrix.runner }})"
+            echo '```'; cat out/machine.txt 2>/dev/null; echo '```'
             for d in out out-plan; do
               echo "#### $d"
               echo '```'; cat "$d/report-checks.txt" "$d/numbers.txt" 2>/dev/null || echo "no results"; echo '```'

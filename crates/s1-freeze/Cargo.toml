@@ -14,6 +14,8 @@ path = "src/main.rs"
 # Deliberate faults (`--fault`) that the freeze test must catch (ci/faults.sh). Off in a
 # normal build, so no normal binary can reach them.
 test-hooks = []
+# macOS: compile Metal shaders at startup instead of build time (no Metal Toolchain needed).
+runtime-shaders = ["gpui_platform/runtime_shaders"]
 
 [dependencies]
 # `ui.popupCards` is the limit registry's row, its values kept as the hub keeps them (limits.rs).
@@ -22,9 +24,9 @@ s1-bridge = { path = "../s1-bridge" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# The island hosts. On every other system only the pure parts (limits, popup cards, the freeze
-# state machine, the screen-capture classifier) build and are tested.
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+# The island hosts (Linux, Windows, macOS). On every other system only the pure parts (limits,
+# popup cards, the freeze state machine, the screen-capture classifier) build and are tested.
+[target.'cfg(any(target_os = "linux", windows, target_os = "macos"))'.dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
 futures = "0.3"
@@ -51,3 +53,10 @@ windows = { version = "0.62", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "0.62"
+
+# WKWebView as a GPUI native view, from the app's own island host; the window's pixels
+# (CoreGraphics) and keys (AppKit) through objc2.
+[target.'cfg(target_os = "macos")'.dependencies]
+fa-island-host = { path = "../fa-island-host" }
+objc2 = "0.6"
+raw-window-handle = "0.6"

@@ -339,6 +339,10 @@ impl AppWindow {
         effects.extend(self.focus_state.focus.set_chat(chat));
         // "Yeniden dene" is a stop while the window says that a page did not open.
         effects.extend(self.focus_state.focus.set_failed(self.page_failed));
+        // "Ajanları durdurup hub'ı yeniden başlat" is a stop while the window says that the hub
+        // does not take it as its proven window.
+        let unproven = self.unproven();
+        effects.extend(self.focus_state.focus.set_unproven(unproven));
         // A click focused a stop: GPUI moved its focus, the handover hears of it here.
         let focused = self
             .focus_state
@@ -486,6 +490,8 @@ impl AppWindow {
             "Faustian".to_string()
         } else if stop == focus::RETRY {
             format!("{}, {button}", say("Yeniden dene", "Try again"))
+        } else if stop == focus::RESTART {
+            format!("{}, {button}", super::restart_button())
         } else {
             return;
         };
@@ -678,7 +684,8 @@ impl AppWindow {
     }
 
     /// A key GPUI dispatched in the window: Tab, Shift+Tab, the key table's chords, Enter or
-    /// Space on an account button, on the gear or on "Yeniden dene", and Escape at a native stop (it stops a running turn, as
+    /// Space on an account button, on the gear, on "Yeniden dene" or on "Ajanları durdurup hub'ı
+    /// yeniden başlat", and Escape at a native stop (it stops a running turn, as
     /// it does in the chat's composer).
     pub(super) fn focus_key(
         &mut self,
@@ -695,6 +702,12 @@ impl AppWindow {
         {
             cx.stop_propagation();
             return self.retry_page(window, cx);
+        }
+        if matches!(self.focus_state.focus.owner(), Owner::Native(stop) if stop == focus::RESTART)
+            && matches!(chord.to_string().as_str(), "enter" | "space")
+        {
+            cx.stop_propagation();
+            return self.ask_restart(cx);
         }
         if matches!(self.focus_state.focus.owner(), Owner::Native(stop) if stop == focus::GEAR)
             && matches!(chord.to_string().as_str(), "enter" | "space")

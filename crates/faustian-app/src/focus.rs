@@ -295,11 +295,26 @@ pub const GEAR: &str = "settings";
 /// open: the bar's last stop.
 pub const RETRY: &str = "page-retry";
 
-fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, retry: bool) -> Ring {
+/// The stop of "Ajanları durdurup hub'ı yeniden başlat", under the top bar while the window
+/// says that the hub does not take it as its proven window: after the gear.
+pub const RESTART: &str = "hub-restart";
+
+/// The top bar's stops that come and go: "Ajanları durdurup hub'ı yeniden başlat"
+/// ([`RESTART`]) and "Yeniden dene" ([`RETRY`]).
+#[derive(Clone, Copy, Default)]
+struct Bands {
+    restart: bool,
+    retry: bool,
+}
+
+fn ring(accounts: &[String], parts: &[String], chat: bool, term: bool, bands: Bands) -> Ring {
     let mut bar = vec![Stop::Native(TITLE.into())];
     bar.extend(accounts.iter().map(|a| Stop::Native(account_stop(a))));
     bar.push(Stop::Native(GEAR.into()));
-    if retry {
+    if bands.restart {
+        bar.push(Stop::Native(RESTART.into()));
+    }
+    if bands.retry {
         bar.push(Stop::Native(RETRY.into()));
     }
     let mut regions = vec![Region {
@@ -373,6 +388,9 @@ pub struct Focus {
     /// The island whose page did not open, while the window says so ([`SHELL`] or [`CHAT`]):
     /// "Yeniden dene" is a stop.
     failed: Option<String>,
+    /// The window says that the hub does not take it as its proven window: "Ajanları durdurup
+    /// hub'ı yeniden başlat" is a stop.
+    unproven: bool,
 }
 
 impl Focus {
@@ -381,13 +399,18 @@ impl Focus {
         let table = KeyTable::builtin(DEFAULT).expect("the default key table is built in");
         Self {
             platform,
-            handover: Handover::new(ring(&[], &[], false, false, false), table, platform),
+            handover: Handover::new(
+                ring(&[], &[], false, false, Bands::default()),
+                table,
+                platform,
+            ),
             accounts: Vec::new(),
             parts: Vec::new(),
             chat: false,
             term: false,
             composer_wanted: false,
             failed: None,
+            unproven: false,
         }
     }
 
@@ -536,13 +559,29 @@ impl Focus {
         effects
     }
 
+    /// Whether the window says that the hub does not take it as its proven window: while it
+    /// does, "Ajanları durdurup hub'ı yeniden başlat" is a stop of the top bar ([`RESTART`]),
+    /// after the gear. It takes no keyboard by itself: the window works as it did, and the
+    /// button is reached with Tab. When it is no longer said the stop is gone; if the keyboard
+    /// was on it, the title has it.
+    pub fn set_unproven(&mut self, unproven: bool) -> Vec<Effect> {
+        if unproven == self.unproven {
+            return vec![];
+        }
+        self.unproven = unproven;
+        self.rebuild()
+    }
+
     fn rebuild(&mut self) -> Vec<Effect> {
         self.handover.set_ring(ring(
             &self.accounts,
             &self.parts,
             self.chat,
             self.term,
-            self.failed.is_some(),
+            Bands {
+                restart: self.unproven,
+                retry: self.failed.is_some(),
+            },
         ))
     }
 
@@ -1289,6 +1328,26 @@ mod tests {
         f.focus_composer();
         assert_eq!(f.owner_name(), "chat");
         assert_eq!(f.set_failed(Some(CHAT)), native(RETRY));
+    }
+
+    #[test]
+    fn the_hub_restart_is_a_stop_while_the_window_is_not_proven() {
+        // Said as the window opens: the title keeps the keyboard, the button is after the gear
+        // (and before "Yeniden dene").
+        let mut f = Focus::new(Platform::Mac);
+        f.start();
+        assert_eq!(f.set_unproven(true), vec![]);
+        assert_eq!(f.stops(), [TITLE, GEAR, RESTART]);
+        assert_eq!(f.owner_name(), TITLE);
+        assert_eq!(f.set_unproven(true), vec![]);
+        assert_eq!(key(&mut f, "tab"), native(GEAR));
+        assert_eq!(key(&mut f, "tab"), native(RESTART));
+        assert_eq!(f.set_failed(Some(SHELL)), native(RETRY));
+        assert_eq!(f.stops(), [TITLE, GEAR, RESTART, RETRY]);
+        assert_eq!(key(&mut f, "shift-tab"), native(RESTART));
+        // Proven now (the hub started again): the stop is gone, the title has the keyboard.
+        assert_eq!(f.set_unproven(false), native(TITLE));
+        assert_eq!(f.stops(), [TITLE, GEAR, RETRY]);
     }
 
     #[test]

@@ -280,8 +280,8 @@ fn nothing_blocked(lines: &[String]) {
 /// The place may move again a moment after it came back (a hand-over's bar over the chat comes
 /// and goes; drive.rs:253 in run 52364256182 waited for the first of two places, and the page
 /// had the second): the page is waited for at the last place said, read again each time the
-/// page's size changes (the app says a place before the page gets its size, window.rs
-/// `PaneApp::Slot`).
+/// page's size changes or a place is said again (the app says a place before the page gets its
+/// size, window.rs `PaneApp::Slot`).
 fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
     let mut at = after;
     let mut first = true;
@@ -347,6 +347,7 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
         // the next one is waited for, not an older one taken for the last (the page may still
         // be of that older place's size, or hidden and answering nothing).
         let places = said_at()?;
+        let seen = places.last().map_or(after, |(seq, _)| *seq);
         match places.last() {
             Some((seq, last)) if last.is_null() => {
                 r.call(
@@ -373,7 +374,9 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
         if at(w, h) {
             return Ok(slot);
         }
-        // Of the place, or of another size than now: a place said since (read again).
+        // Of the place, or of another size than now, or a place said since (read again): one
+        // said again may be of the size the page has, which then never moves (a hand-over's bar
+        // shown and gone before the new chat's page took it; stress run 52499063905).
         let got = r.call(
             "island.wait_for",
             json!({"selector": "body", "until": format!(
@@ -381,6 +384,7 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
                  if (Math.abs(w - {}) < 2 && Math.abs(h - {}) < 2) return 'at'; \
                  return w !== {w} || h !== {h} ? 'moved' : null;",
                 slot["w"], slot["h"]),
+                "until_event": {"event": "chat_slot", "after": seen},
                 "timeout_ms": 20000}),
         );
         match got {
@@ -760,6 +764,56 @@ fn a_click_waits_for_its_element_to_come_into_view() {
             .call("island.click", json!({"selector": "#fa-unseen"}))
             .expect_err("a hidden button was clicked");
         assert!(hidden.contains("is hidden"), "{hidden}");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A page's wait with `until_event` ends when the app says that event after `after`, though the
+/// page has not what it waits for (a place said again may be of the size a page has: it never
+/// moves then); one said already ends it at once; without the event the page's answer is the
+/// wait's, as before.
+#[test]
+fn a_pages_wait_ends_when_the_app_says_its_event() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let after = r.seq()?;
+        let never = |after: u64| {
+            json!({"selector": "body", "until": "return null;",
+                "until_event": {"event": "chat_slot", "after": after},
+                "timeout_ms": CALL.as_millis() as u64})
+        };
+        let wait = r.c.send("island.wait_for", never(after));
+        r.call("window.resize", json!({"w": 1100.0, "h": 720.0}))?;
+        let ended = wait
+            .wait(CALL)
+            .map_err(|Fail { code, msg }| format!("the wait did not end: {code}: {msg}"))?;
+        let seq = ended["event"]["seq"].as_u64().unwrap_or(0);
+        assert_eq!(ended["event"]["name"], json!("chat_slot"), "{ended}");
+        assert!(seq > after, "{ended}");
+        // Said already: at once, with the first one said after `after`.
+        let first = r
+            .call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| e["name"] == "chat_slot" && e["seq"].as_u64() > Some(after))
+            .cloned();
+        assert_eq!(
+            r.call("island.wait_for", never(after))?["event"],
+            json!(first)
+        );
+        // The page has what it waits for: its answer, no event.
+        let got = r.call(
+            "island.wait_for",
+            json!({"selector": "body", "until": "return 'here';",
+                "until_event": {"event": "no_such_event", "after": 0}, "timeout_ms": 20000}),
+        )?;
+        assert_eq!(got["event"], Value::Null, "{got}");
+        assert_eq!(got["text"], json!("here"), "{got}");
         Ok(())
     })();
     r.end(steps, "quit");
@@ -10634,6 +10688,114 @@ fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
     assert!(
         ends_within(hub, Duration::from_secs(10)),
         "hub {hub} still runs 10 s after \"Durdur ve çık\""
+    );
+}
+
+/// A window whose hub another program started (with a key of its own) is not the hub's proven
+/// window (plan/19-pencere-kaniti-tr.md §2c). It says so under the top bar, "Hub'ı bu pencere
+/// başlatmadı.", with "Ajanları durdurup hub'ı yeniden başlat". Pressed, that asks first and
+/// says how many agents work; "Vazgeç" (Escape) leaves everything as it was. "Durdur ve yeniden
+/// başlat" only stops: the hub ends with its agent, the window's connection starts a new hub
+/// with the window's key, and the window is its proven one, the band gone.
+#[test]
+fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // Another program (this test) starts the hub with a key of its own.
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    let mut other = s
+        .program(
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &["--hubd", "--ui-key-stdin"],
+            &[("FAUSTIAN_TEST_ACP", ACP)],
+        )
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = other.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    let old = s.hub_ready(Duration::from_secs(30));
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let mut agent = None;
+    let steps = (|| {
+        let ready = r.event("hub_ready", 0)?;
+        assert_eq!(ready["provenUi"], false, "{ready}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.unproven", "text": "Hub'ı bu pencere başlatmadı."},
+                "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.unproven-restart",
+                    "text": "Ajanları durdurup hub'ı yeniden başlat"}, "timeout_ms": 10000}),
+        )?;
+        a_working_chat(&r)?;
+        agent = Some(s.stub_pid().ok_or("no agent")?);
+        let ask = |r: &Run| -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("click", json!({"test_id": "app.button.unproven-restart"}))?;
+            let asked = r.event("restart_asked", after)?;
+            r.call(
+                "wait_for",
+                json!({"cond": {"test_id": "app.label.restart", "text": "1 ajan çalışıyor."},
+                    "timeout_ms": 10000}),
+            )?;
+            for b in ["stop", "cancel"] {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"test_id": format!("app.button.restart-{b}"), "exists": true},
+                        "timeout_ms": 10000}),
+                )?;
+            }
+            Ok(asked)
+        };
+        assert_eq!(ask(&r)?["working"], 1);
+        // Escape: "Vazgeç". The hub and the turn go on; the band offers the restart again.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "escape"}))?;
+        assert_eq!(r.event("restart_chosen", after)?["choice"], "cancel");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.restart", "exists": false}, "timeout_ms": 10000}),
+        )?;
+        let lines = drawn(&r, "slow line")?.matches("slow line").count();
+        drawn(&r, &format!("slow line {}", lines + 2))
+            .map_err(|e| format!("the turn did not go on: {e}"))?;
+        assert_eq!(s.hub_pid(), Some(old), "the hub was stopped on \"Vazgeç\"");
+        // "Durdur ve yeniden başlat".
+        ask(&r)?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.restart-stop"}))?;
+        assert_eq!(r.event("restart_chosen", after)?["choice"], "stop");
+        let back = r.event("hub_back", after)?;
+        assert_eq!(
+            back["provenUi"], true,
+            "the hub the window started again takes it as its proven window: {back}"
+        );
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.unproven", "exists": false},
+                "timeout_ms": 10000}),
+        )?;
+        let new = s.hub_pid().ok_or("no hub after the restart")?;
+        assert_ne!(new, old, "the hub was not started again");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+    let agent = agent.expect("the chat was at work");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs after \"Durdur ve yeniden başlat\""
+    );
+    let status = other.wait().unwrap();
+    assert!(
+        status.success(),
+        "the other program's hub ended with {status}"
     );
 }
 

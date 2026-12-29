@@ -11,7 +11,7 @@ Bütün kapı sayıları tek bir CI koşusundan: `s3-chats` koşusu 51808118251 
 1. **macOS barındırıcısı çalışıyor**: aynı 8 senaryo koşusu WKWebView'da yeşil, kasıtlı hataların altısı da yakalandı. v2 sayfaları değişmeden çiziliyor; planın CSP'si burada da yalnız stil özniteliklerini durduruyor.
 2. **G0 kuralı (ada başına ≤ 35 MB) bu koşucuda tutmuyor.** Her sohbet adası kendi web içerik sürecinde (6/6). 300 öğelik sohbetle süreç başına **42,6–47,5 MB** (yaratıldıktan 3 s sonra), bir tur akıttıktan sonra **47,1–51,4 MB**. Neredeyse boş sohbetle 16,0–20,8 MB, bir tur sonra 24,9–27,1 MB.
 3. **`chats-5`: uygulama 58,6 MB + WebKit 271,7 MB = 330,3 MB.** Ada bütçesi 195 MB; hub (70) ve `faustian-mcp` (25) paylarıyla 425 MB, B14'ün 400 MB'ının üstünde.
-4. **Donuktan canlıya ortanca 0,71 s, en çok 1,06 s** (5 tur): B2 (≤ 500 ms) bu koşucuda tutmuyor.
+4. **Donuktan canlıya ortanca 0,71 s, en çok 1,06 s** (5 tur): B2 (≤ 500 ms) bu koşucuda tutmuyor. Sonradan Apple silikonlu `macos-15` koşucusunda (sanal M1) beş koşunun ortancası 555 ms; orada da tutmuyor (§4, UI-S3.4).
 5. **Altı akış**: sayfalar kendilerine geleni 0,2 s içinde uyguluyor, ama barındırıcının ana iş parçacığı bu koşucuda v2'nin hızında yollayamıyor (planlanan 2.294 güncellemenin 471'i; geç kalan adımlar birleşiyor). "Yetişti" 0/6.
 6. Koşucu zayıf bir Intel sanal makinesi (4 çekirdek, sanallaştırılmış grafik, 30 kare/sn): **bellek sayıları gerçek bir Mac için anlamlı bir alt sınır, süre ve kare sayıları değil** (§6).
 
@@ -134,6 +134,18 @@ Bütçe (plan/03 §4.8, R-mac): uygulama ≤ 110, hub ≤ 70, `faustian-mcp` ≤
 | macOS x64 (Intel) | 391,3 / 996,3 / 1221 | 181,7 / 608,9 / 799,0 | 313 | 710,1 / 1057 / 1057 | 45,6 / 57,2 / 57,2 |
 
 Donuktan canlıya beş turun süreleri (yaratma isteğinden yazı kutusunun metin almasına): 696, 710, 699, 1.057, 754 ms. Anlık görüntü çizimi yok; web görünümü sıfırdan.
+
+**Sonradan: Apple silikonlu koşucuda (29 Aralık 2026).** `s3-chats` iş akışı `macos-15` koşucusunda da (`aarch64-apple-darwin`; `machine.txt`: Apple M1 (Virtual), VirtualMac2,1, 3 çekirdek) koşuyor. v3'teki son beş koşunun `switch` senaryosu, donuktan canlıya girdi alana kadar (ms, beşer tur):
+
+| Koşu (commit) | Beş tur | Ortanca |
+|---|---|---|
+| 52244636615 (438dc950) | 828,4; 622,2; 617,9; 483,1; 603,5 | 617,9 |
+| 52296812640 (a9b816cb) | 712,5; 821,1; 756,3; 675,8; 634,9 | 712,5 |
+| 52364404722 (652f6f98) | 706,5; 571,7; 554,9; 543,5; 484,3 | 554,9 |
+| 52428253125 (71135174) | 1649; 405,9; 434,9; 434,9; 397,9 | 434,9 |
+| 52456970343 (343befd1) | 778,4; 526,1; 503,5; 497,0; 442,9 | 503,5 |
+
+Beş koşunun ortancalarının ortancası **554,9 ms**; 25 turun ortancası 571,7 ms, en çok 1.649 ms, 25 turun 8'i ≤ 500 ms. B2 (≤ 500 ms) bu koşucuda da tutmuyor; yalnız bir koşunun ortancası (434,9) altında. Koşucu sanal bir M1 (3 çekirdek), R-mac değil; koşular arasında commit değişiyor, ama bu aralıkta `crates/s3-chats`, `crates/s1-bridge`, `v2` ve `s3-chats.yml` değişmedi; fark koşucudan.
 
 ### 5.000 öğelik sohbette kaydırma (UI-S3.5)
 

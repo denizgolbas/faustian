@@ -47,11 +47,12 @@ use wry::{
 };
 
 use crate::{
-    app::{Ev, Host, Snap, Tx},
+    app::{Ev, Host, Tx, snap_from_png},
     capture::Capturer,
 };
 
-pub fn application() -> gpui::Application {
+/// The window is always shown here (`_shown` is macOS's question).
+pub fn application(_shown: bool) -> gpui::Application {
     gpui_platform::application()
 }
 
@@ -215,11 +216,11 @@ impl Host for WinHost {
         let _ = self.webview.set_visible(visible);
     }
 
-    fn focus_island(&self) {
+    fn focus_island(&self, _: &mut gpui::Window, _: &mut gpui::App) {
         let _ = self.webview.focus();
     }
 
-    fn focus_window(&self) {
+    fn focus_window(&self, _: &mut gpui::Window, _: &mut gpui::App) {
         let _ = self.webview.focus_parent();
     }
 
@@ -247,7 +248,7 @@ impl Host for WinHost {
         let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
             let got = Instant::now();
             let result = if hr.is_ok() {
-                read_png(&read_from).and_then(|png| decode(&png, requested, got))
+                read_png(&read_from).and_then(|png| snap_from_png(&png, requested, got))
             } else {
                 Err(format!("CapturePreview failed: {hr:?}"))
             };
@@ -309,26 +310,6 @@ fn read_png(stream: &IStream) -> Result<Vec<u8>, String> {
         buf.truncate(read as usize);
         Ok(buf)
     }
-}
-
-fn decode(png: &[u8], requested: Instant, got: Instant) -> Result<Snap, String> {
-    let t0 = Instant::now();
-    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|e| format!("png: {e}"))?
-        .to_rgba8();
-    let (w, h) = img.dimensions();
-    let mut bgra = img.into_raw();
-    for p in bgra.as_chunks_mut::<4>().0 {
-        p.swap(0, 2);
-        p[3] = 255;
-    }
-    Ok(Snap {
-        w,
-        h,
-        bgra,
-        engine_ms: (got - requested).as_secs_f64() * 1e3,
-        convert_ms: t0.elapsed().as_secs_f64() * 1e3,
-    })
 }
 
 /// The client area as the screen shows it (DWM's composition, child windows included).

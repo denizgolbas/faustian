@@ -94,8 +94,11 @@ fn is_project_id(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }
 
-/// A path made full as Node's `path.resolve` does (no symlinks followed).
+/// A path made full as Node's `path.resolve` does (no symlinks followed), as v2 says it: on
+/// Windows without the `\\?\` a path read with `canonicalize` has (`\\?\C:\…` is `C:\…`),
+/// so the same folder is one project however it was given.
 fn resolve(p: &Path) -> PathBuf {
+    let p = &crate::places::plain(p.to_path_buf());
     let full = if p.is_absolute() {
         p.to_path_buf()
     } else {
@@ -1074,5 +1077,32 @@ fn answer(
             ErrorCode::UnknownOp,
             format!("unknown operation: {other}"),
         )),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_paths {
+    use super::*;
+
+    /// A folder read with `canonicalize` (`\\?\C:\…`, `\\?\UNC\host\…`) is the folder given as
+    /// v2 says it (`C:\…`, `\\host\…`): one project, found either way; a `/` in it is a `\`.
+    #[test]
+    fn a_folder_read_with_its_verbatim_prefix_is_the_same_project() {
+        assert_eq!(
+            resolve(Path::new(r"\\?\C:\Users\me\repo/old")),
+            PathBuf::from(r"C:\Users\me\repo\old")
+        );
+        assert!(same_path(
+            Path::new(r"\\?\C:\Users\me\repo"),
+            Path::new(r"C:\Users\Me\repo")
+        ));
+        assert!(same_path(
+            Path::new(r"\\?\UNC\host\share\repo"),
+            Path::new(r"\\host\share\repo")
+        ));
+        assert!(!same_path(
+            Path::new(r"\\?\C:\Users\me\repo"),
+            Path::new(r"C:\Users\me\other")
+        ));
     }
 }

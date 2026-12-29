@@ -128,7 +128,54 @@ fn leave_more() -> &'static str {
 
 /// A button of the close question as a screen reader is told of it: its name, then what it is.
 fn leave_button(answer: Leave) -> String {
-    format!("{}, {}", answer.label(), lang::say("düğme", "button"))
+    said_button(answer.label())
+}
+
+/// A button as a screen reader is told of it: its name, then what it is.
+fn said_button(label: &str) -> String {
+    format!("{label}, {}", lang::say("düğme", "button"))
+}
+
+/// A band under the top bar as the close question's (the design's banner: `--bg-2` with a
+/// `--line-2` under it): its line, what that means under it, then the buttons the caller adds.
+/// The words give way (they wrap), not the buttons: in a narrow window they stay in it.
+fn band(line: gpui::Div, more: &'static str) -> gpui::Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_4()
+        .px_4()
+        .py_3()
+        .bg(tok(T.bg_2))
+        .border_b_1()
+        .border_color(tok(T.line_2))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(line.text_sm().font_weight(FontWeight::SEMIBOLD))
+                .child(div().text_xs().text_color(tok(T.tx_2)).child(more)),
+        )
+}
+
+/// A band's button: the main one in `--ember` (`--ember-on` text), the others `--bg-4`.
+fn band_button(b: gpui::Div, bg: gpui::Rgba, text: gpui::Rgba, first: bool) -> gpui::Div {
+    b.flex_none()
+        .px_3()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(bg)
+        .focus(|style| style.border_color(rgb(FOCUS_RING)))
+        .bg(bg)
+        .text_color(text)
+        .text_sm()
+        .when(first, |b| b.font_weight(FontWeight::SEMIBOLD))
+        .cursor_pointer()
 }
 
 /// What the window says under the top bar of a page the host gave up (`shell` or `chat`).
@@ -504,6 +551,84 @@ pub struct AppWindow {
     drawer_wanted: bool,
     /// "Durdur ve çık" was picked: the close stops the hub now ([`ToHub::CloseStopping`]).
     stop_all: bool,
+    /// "Ajanları durdurup hub'ı yeniden başlat" was pressed: its question, while it is asked
+    /// ([`AppWindow::ask_restart`]).
+    restart_asked: Option<RestartAsk>,
+    /// The question's buttons, in order: "Durdur ve yeniden başlat", "Vazgeç".
+    restart_stops: [gpui::FocusHandle; 2],
+    /// The hub was asked to stop for a restart ([`ToHub::Restart`]) and is not back yet.
+    restarting: bool,
+}
+
+/// The restart question ([`AppWindow::ask_restart`]): how many agents work, and whether its
+/// default button was given the keyboard yet.
+struct RestartAsk {
+    working: usize,
+    focused: bool,
+}
+
+/// The restart question's answers, in the order of its buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Restart {
+    /// "Durdur ve yeniden başlat": the hub stops with its agents and starts again.
+    Stop,
+    /// "Vazgeç": nothing happens.
+    Cancel,
+}
+
+impl Restart {
+    const ALL: [Restart; 2] = [Restart::Stop, Restart::Cancel];
+
+    fn name(self) -> &'static str {
+        match self {
+            Restart::Stop => "stop",
+            Restart::Cancel => "cancel",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Restart::Stop => lang::say("Durdur ve yeniden başlat", "Stop and restart"),
+            Restart::Cancel => lang::say("Vazgeç", "Cancel"),
+        }
+    }
+}
+
+/// What the window says under the top bar while the hub does not take it as its proven window
+/// (plan/19-pencere-kaniti-tr.md §2c): its line, and what that means under it.
+fn unproven_line() -> &'static str {
+    lang::say(
+        "Hub'ı bu pencere başlatmadı.",
+        "This window did not start the hub.",
+    )
+}
+
+fn unproven_more() -> &'static str {
+    lang::say(
+        "Onay kartlarını, limitleri ve ayarları yalnız hub'ı başlatan pencere değiştirebilir. Hub'ı bu pencereden yeniden başlatmak çalışan ajanları durdurur.",
+        "Only the window that started the hub may answer approval cards and change limits and settings. Starting the hub again from this window stops the agents at work.",
+    )
+}
+
+/// The band's button, and the top bar's stop for it ([`faustian_app::focus::RESTART`]).
+fn restart_button() -> &'static str {
+    lang::say(
+        "Ajanları durdurup hub'ı yeniden başlat",
+        "Stop the agents and restart the hub",
+    )
+}
+
+/// What the restart question says under its line (how many agents work).
+fn restart_more() -> &'static str {
+    lang::say(
+        "Hub yeniden başlarken hepsi durur, yarım kalan işleri bitmez. Yeni hub bu pencereyi tanır.",
+        "They all stop as the hub starts again; work under way is left unfinished. The new hub takes this window as its own.",
+    )
+}
+
+/// What the band says while the hub stops and starts again.
+fn restarting_line() -> &'static str {
+    lang::say("Hub yeniden başlatılıyor…", "Starting the hub again…")
 }
 
 /// The close question ([`AppWindow::ask_before_leaving`]): how many agents work, and whether its
@@ -813,6 +938,9 @@ impl AppWindow {
             term: None,
             drawer_wanted: false,
             stop_all: false,
+            restart_asked: None,
+            restart_stops: [cx.focus_handle(), cx.focus_handle()],
+            restarting: false,
             focus_state: focus_glue::FocusState::new(cx),
             smoke_shell: args.smoke_shell.clone().map(|task| SmokeShell {
                 task,
@@ -854,6 +982,7 @@ impl AppWindow {
                 .is_some_and(|c| c.freezing.is_some() || c.page.as_ref().is_some_and(|p| !p.ready))
             || self.term.as_ref().is_some_and(|t| !t.page.ready)
             || self.leaving.is_some()
+            || self.restart_asked.is_some()
             || self.close_wanted
             || self.smoke
             || self.smoke_chat.is_some()
@@ -872,6 +1001,7 @@ impl AppWindow {
         }
         self.watch_pages(window, cx);
         self.leave_tick(window, cx);
+        self.restart_tick(window, cx);
         if std::mem::take(&mut self.split_wanted) {
             self.split(window, cx);
         }
@@ -940,8 +1070,9 @@ impl AppWindow {
         self.keep_panes();
         self.term_step(cx);
         self.smoke_shell_tick();
-        // While the close question is asked, its buttons have the keyboard.
-        if self.leaving.is_none() {
+        // While the close question or the restart question is asked, its buttons have the
+        // keyboard.
+        if self.leaving.is_none() && self.restart_asked.is_none() {
             self.focus_tick(window, cx);
         }
         self.smoke_chat_tick(window);
@@ -1411,16 +1542,34 @@ impl AppWindow {
             }
             // Back: ready again with the accounts as they are now. The panes' streams come
             // back by themselves (`hub::watch`), so the open chat and the list are not reopened.
-            FromHub::Back { accounts } => {
+            // Whether the hub takes it as its proven window is asked again: a hub it started
+            // again ("Ajanları durdurup hub'ı yeniden başlat") does.
+            FromHub::Back {
+                accounts,
+                proven_ui,
+            } => {
                 let ids: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
                 self.accounts = accounts.clone();
-                // Whether the hub took it as its proven window is not asked again here: only
-                // reported at the first ready, and nothing in the window goes by it yet.
                 self.hub_state = Some(FromHub::Ready {
                     accounts,
-                    proven_ui: false,
+                    proven_ui,
                 });
-                report("hub_back", json!({"ms": ms(self.started), "accounts": ids}));
+                self.restarting = false;
+                report(
+                    "hub_back",
+                    json!({"ms": ms(self.started), "accounts": ids, "provenUi": proven_ui}),
+                );
+            }
+            // `hub.stop` answered: the hub is going; it is back with `Back`. Not answered: the
+            // band offers the restart again.
+            FromHub::Restarting(answer) => {
+                if answer.is_none() {
+                    self.restarting = false;
+                }
+                report(
+                    "hub_restarting",
+                    json!({"ms": ms(self.started), "answer": answer}),
+                );
             }
             // Signed in or out in a terminal: the top bar's buttons are the accounts now, and
             // the shell pane reads them again (the list, and the new agent dialog if it is open:
@@ -2599,6 +2748,105 @@ impl AppWindow {
         cx.stop_propagation();
     }
 
+    /// Whether the hub does not take this window as its proven one (plan/19-pencere-kaniti-tr.md
+    /// §2c): it did not start the hub, so the owner's work is not open to it. The window says
+    /// so under the top bar, with "Ajanları durdurup hub'ı yeniden başlat".
+    pub(crate) fn unproven(&self) -> bool {
+        !self.restarting
+            && matches!(
+                self.hub_state,
+                Some(FromHub::Ready {
+                    proven_ui: false,
+                    ..
+                })
+            )
+    }
+
+    /// "Ajanları durdurup hub'ı yeniden başlat" (its button, or Enter on its stop): asks first,
+    /// saying how many agents work (the hub says, within [`faustian_app::leave::ASK_WAIT`]; 0
+    /// when it does not).
+    pub(crate) fn ask_restart(&mut self, cx: &mut Context<Self>) {
+        if !self.unproven() || self.restart_asked.is_some() || self.closed {
+            return;
+        }
+        let working = self
+            .hub
+            .asker()
+            .working(faustian_app::leave::ASK_WAIT)
+            .unwrap_or(0);
+        report(
+            "restart_asked",
+            json!({"ms": ms(self.started), "working": working}),
+        );
+        self.restart_asked = Some(RestartAsk {
+            working,
+            focused: false,
+        });
+        cx.notify();
+    }
+
+    /// Each tick: the restart question's keyboard as it opens, said with its line.
+    fn restart_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(r) = self.restart_asked.as_mut()
+            && !std::mem::replace(&mut r.focused, true)
+        {
+            let working = r.working;
+            window.focus(&self.restart_stops[0], cx);
+            let line = faustian_app::leave::working_line(working, lang::turkish());
+            let asked = format!(
+                "{line} {} {}",
+                restart_more(),
+                said_button(Restart::ALL[0].label())
+            );
+            self.say_line("restart", &asked);
+        }
+    }
+
+    /// The restart question's answer: "Durdur ve yeniden başlat" stops the hub
+    /// ([`ToHub::Restart`]), and only that; "Vazgeç" leaves everything as it was.
+    fn restart(&mut self, answer: Restart, window: &mut Window, cx: &mut Context<Self>) {
+        if self.restart_asked.take().is_none() {
+            return;
+        }
+        report(
+            "restart_chosen",
+            json!({"ms": ms(self.started), "choice": answer.name()}),
+        );
+        if answer == Restart::Stop {
+            self.restarting = true;
+            self.hub.ask(ToHub::Restart);
+        }
+        window.focus(&self.focus_state.root, cx);
+        self.focus_state.focus_again();
+        cx.notify();
+    }
+
+    /// The restart question's keys: Enter and Space press the button that has the keyboard
+    /// ("Durdur ve yeniden başlat" at first), Escape is "Vazgeç", Tab and Shift+Tab go round.
+    fn restart_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self
+            .restart_stops
+            .iter()
+            .position(|h| h.is_focused(window))
+            .unwrap_or(0);
+        match event.keystroke.key.as_str() {
+            "enter" | "space" => self.restart(Restart::ALL[at], window, cx),
+            "escape" => self.restart(Restart::Cancel, window, cx),
+            "tab" => {
+                let next = (at + 1) % 2;
+                window.focus(&self.restart_stops[next], cx);
+                self.say_line("restart", &said_button(Restart::ALL[next].label()));
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
     /// The window is closing: asks the hub to stop if idle and closes the connection, waiting
     /// a little for it (the process ends right after the window).
     fn closing(&mut self) {
@@ -2872,9 +3120,7 @@ impl Render for AppWindow {
         // of leaving do, and the three answers, "Arka planda bitsin" first, in v2's colours.
         let question = self.leaving.as_ref().map(|l| {
             let line = faustian_app::leave::working_line(l.working, lang::turkish());
-            // The design's banner: `--bg-2` with a `--line-2` under it; the first answer the main
-            // button (`--ember`, `--ember-on` text), the others `--bg-4`.
-            let more = leave_more();
+            // The design's banner ([`band`]); the first answer the main button.
             let buttons: Vec<_> = Leave::ALL
                 .iter()
                 .zip(self.leave_stops.iter())
@@ -2886,57 +3132,104 @@ impl Render for AppWindow {
                     } else {
                         (tok(T.bg_4), tok(T.tx_1))
                     };
-                    drive::tag(div(), format!("app.button.leave-{}", answer.name()), label)
-                        .track_focus(stop)
-                        .flex_none()
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(bg)
-                        .focus(|style| style.border_color(rgb(FOCUS_RING)))
-                        .bg(bg)
-                        .text_color(text)
-                        .text_sm()
-                        .when(first, |b| b.font_weight(FontWeight::SEMIBOLD))
-                        .cursor_pointer()
-                        .child(label)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| this.leave(answer, window, cx)),
-                        )
+                    band_button(
+                        drive::tag(div(), format!("app.button.leave-{}", answer.name()), label)
+                            .track_focus(stop),
+                        bg,
+                        text,
+                        first,
+                    )
+                    .child(label)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| this.leave(answer, window, cx)),
+                    )
                 })
                 .collect();
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_4()
-                .px_4()
-                .py_3()
-                .bg(tok(T.bg_2))
-                .border_b_1()
-                .border_color(tok(T.line_2))
-                .on_key_down(cx.listener(Self::leave_key))
-                // The words give way (they wrap), not the answers: in a narrow window the
-                // buttons stay in it.
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            drive::tag(div(), "app.label.leave".into(), &line)
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(line.clone()),
-                        )
-                        .child(div().text_xs().text_color(tok(T.tx_2)).child(more)),
-                )
-                .child(div().flex().flex_none().gap_2().children(buttons))
+            band(
+                drive::tag(div(), "app.label.leave".into(), &line).child(line.clone()),
+                leave_more(),
+            )
+            .on_key_down(cx.listener(Self::leave_key))
+            .child(div().flex().flex_none().gap_2().children(buttons))
         });
+        // The hub does not take this window as its proven one (plan/19-pencere-kaniti-tr.md
+        // §2c): a band under the top bar says so, with "Ajanları durdurup hub'ı yeniden
+        // başlat" (a stop of the keyboard's ring, `focus::RESTART`). Pressed, the band asks
+        // first, saying how many agents work: "Durdur ve yeniden başlat" or "Vazgeç". While
+        // the hub stops and starts again, it says so.
+        let restart_stop = self.focus_state.handle(faustian_app::focus::RESTART, cx);
+        let unproven = if let Some(r) = self.restart_asked.as_ref() {
+            let line = faustian_app::leave::working_line(r.working, lang::turkish());
+            let buttons: Vec<_> = Restart::ALL
+                .iter()
+                .zip(self.restart_stops.iter())
+                .map(|(&answer, stop)| {
+                    let label = answer.label();
+                    let first = answer == Restart::Stop;
+                    let (bg, text) = if first {
+                        (tok(T.ember), tok(T.ember_on))
+                    } else {
+                        (tok(T.bg_4), tok(T.tx_1))
+                    };
+                    band_button(
+                        drive::tag(
+                            div(),
+                            format!("app.button.restart-{}", answer.name()),
+                            label,
+                        )
+                        .track_focus(stop),
+                        bg,
+                        text,
+                        first,
+                    )
+                    .child(label)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| this.restart(answer, window, cx)),
+                    )
+                })
+                .collect();
+            Some(
+                band(
+                    drive::tag(div(), "app.label.restart".into(), &line).child(line.clone()),
+                    restart_more(),
+                )
+                .on_key_down(cx.listener(Self::restart_key))
+                .child(div().flex().flex_none().gap_2().children(buttons)),
+            )
+        } else if self.restarting {
+            let line = restarting_line();
+            Some(band(
+                drive::tag(div(), "app.label.unproven".into(), line).child(line),
+                unproven_more(),
+            ))
+        } else if self.unproven() {
+            let line = unproven_line();
+            let label = restart_button();
+            Some(
+                band(
+                    drive::tag(div(), "app.label.unproven".into(), line).child(line),
+                    unproven_more(),
+                )
+                .child(
+                    band_button(
+                        drive::tag(div(), "app.button.unproven-restart".into(), label)
+                            .track_focus(&restart_stop),
+                        tok(T.bg_4),
+                        tok(T.tx_1),
+                        false,
+                    )
+                    .child(label)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| this.ask_restart(cx)),
+                    ),
+                ),
+            )
+        } else {
+            None
+        };
         let shell_view = self.shell.as_ref().map(|p| p.island.view.clone());
         // The chat over the shell's middle column; over the whole area until the shell said
         // where; not shown while the shell has no room for it (the new agent dialog is open).
@@ -3133,6 +3426,7 @@ impl Render for AppWindow {
             .children(failure)
             .children(page_failure)
             .children(question)
+            .children(unproven)
             // Under a maximised drawer the pages are not drawn (their islands hide), and keep
             // their places for when it is at its height again.
             .children((!maxed).then(|| {
