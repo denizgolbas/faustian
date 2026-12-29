@@ -258,8 +258,21 @@ pub struct Chat {
     pub agent_title: Option<String>,
     /// The sign-in pages its MCP servers gave ([`crate::mcp_signin`]): each card's id and its
     /// address. In memory only, never in an item, saved or sent but to the window that opens
-    /// it (`chat.signin`); a card back from disk has none and asks no more.
-    pub sign_ins: Vec<(String, String)>,
+    /// it (`chat.signin`); a card back from disk, or whose agent ended, has none: expired.
+    pub sign_ins: Vec<SignIn>,
+    /// The agent's words held back while one of them may be such an address
+    /// ([`Chat::stream_masked`]): of its answer, and of its thinking. Never kept.
+    pub held_agent: String,
+    pub held_thought: String,
+}
+
+/// A sign-in page of the chat's ([`Chat::sign_ins`]): its card's id, its address and, when the
+/// agent asked for it as ACP's URL elicitation, our id of that request (answered with the card).
+#[derive(Debug, Clone)]
+pub struct SignIn {
+    pub card: String,
+    pub url: String,
+    pub asked: Option<u64>,
 }
 
 /// A setting kept for a chat's next agent ([`settings_of`]).
@@ -350,6 +363,8 @@ impl Chat {
             project,
             agent_title: None,
             sign_ins: Vec::new(),
+            held_agent: String::new(),
+            held_thought: String::new(),
         }
     }
 
@@ -394,10 +409,11 @@ impl Chat {
         };
         c.resets_at = s.resets_at.filter(|_| c.stop == Some("limit"));
         c.agent_title = s.agent_title;
-        // A sign-in card that still asked: its page went with the hub that had it.
+        // A sign-in card that still asked or waited: its page went with the hub that had it.
         for item in &mut c.items {
-            if item["kind"] == "signin" && item["state"] == "ask" {
-                item["state"] = json!("skipped");
+            if item["kind"] == "signin" && matches!(item["state"].as_str(), Some("ask" | "waiting"))
+            {
+                item["state"] = json!("expired");
             }
         }
         c
@@ -1160,33 +1176,65 @@ impl Chat {
 
     /// The addresses of its sign-in pages ([`Chat::sign_ins`]), to mask where they show.
     pub fn sign_in_urls(&self) -> Vec<String> {
-        self.sign_ins.iter().map(|(_, u)| u.clone()).collect()
+        self.sign_ins.iter().map(|s| s.url.clone()).collect()
     }
 
-    /// A sign-in card for `server`'s page at `url` (Claude Code's stand-in tool `tool_id` gave
-    /// it), once per tool call: the card says the page's host only, the address stays in
-    /// [`Chat::sign_ins`].
-    pub fn sign_in_card(&mut self, server: &str, url: &str, tool_id: &str) {
+    /// A sign-in card for `server`'s page at `url`, once for what gave it (`by`: Claude Code's
+    /// stand-in tool, `("toolId", its call)`, or ACP's URL elicitation, `("elicitationId", the
+    /// agent's id)`, with `asked`, our id of the request): the card says the page's host only,
+    /// the address stays in [`Chat::sign_ins`]. False when no card was made (one is there
+    /// already, or the address has no host).
+    pub fn sign_in_card(
+        &mut self,
+        server: &str,
+        url: &str,
+        by: (&str, &str),
+        asked: Option<u64>,
+    ) -> bool {
         let given = self
             .items
             .iter()
-            .any(|i| i["kind"] == "signin" && i["toolId"] == tool_id);
+            .any(|i| i["kind"] == "signin" && i[by.0] == by.1);
         let Some(host) = crate::mcp_signin::host_of(url).filter(|_| !given) else {
+            return false;
+        };
+        let mut card = crate::mcp_signin::card(server, &host);
+        card.insert(by.0.into(), json!(by.1));
+        let (_, id) = self.add_item(card);
+        self.sign_ins.push(SignIn {
+            card: id,
+            url: url.to_string(),
+            asked,
+        });
+        true
+    }
+
+    /// The agent says the page it asked for with `elicitation_id` is done with: its card that
+    /// asked or waited says the sign-in went through.
+    pub fn sign_in_finished(&mut self, elicitation_id: &str) {
+        let Some(n) = self.items.iter().position(|i| {
+            i["kind"] == "signin"
+                && !elicitation_id.is_empty()
+                && i["elicitationId"] == elicitation_id
+                && matches!(i["state"].as_str(), Some("ask" | "waiting"))
+        }) else {
             return;
         };
-        let (_, id) = self.add_item(crate::mcp_signin::card(server, &host, tool_id));
-        self.sign_ins.push((id, url.to_string()));
+        self.update_item(n, |i| {
+            i.insert("state".into(), json!("done"));
+        });
     }
 
     /// The user's answer on sign-in card `item` (`chat.signin`): "Giriş yap" (`accept`) makes it
-    /// wait for the sign-in and gives its page's address, once; "Geç" skips it. A card back from
-    /// disk has no address: it is skipped. `None` when there is no such card; `Err` with its
-    /// state when it was answered already.
+    /// wait for the sign-in and gives its page's address, once; "Geç" skips it. One whose
+    /// address is gone is expired. With our id of the agent's request when it asked for it
+    /// (to answer it so). `None` when there is no such card; `Err` with its state when it was
+    /// answered already.
     pub fn sign_in_answer(
         &mut self,
         item: &str,
         accept: bool,
-    ) -> Option<Result<(String, Option<String>), String>> {
+    ) -> Option<Result<(String, Option<String>, Option<u64>), String>> {
         let n = self
             .items
             .iter()
@@ -1195,17 +1243,35 @@ impl Chat {
         if state != "ask" {
             return Some(Err(state));
         }
-        let url = self
-            .sign_ins
-            .iter()
-            .position(|(id, _)| id == item)
-            .map(|at| self.sign_ins[at].1.clone())
-            .filter(|_| accept);
-        let state = if url.is_some() { "waiting" } else { "skipped" };
+        let given = self.sign_ins.iter().find(|s| s.card == item).cloned();
+        let asked = given.as_ref().and_then(|s| s.asked);
+        let url = given.map(|s| s.url).filter(|_| accept);
+        let state = match (accept, &url) {
+            (_, Some(_)) => "waiting",
+            (false, None) => "skipped",
+            (true, None) => "expired",
+        };
         self.update_item(n, |i| {
             i.insert("state".into(), json!(state));
         });
-        Some(Ok((state.to_string(), url)))
+        Some(Ok((state.to_string(), url, asked)))
+    }
+
+    /// The agent that gave its sign-in pages ended (its listener for their answers with it):
+    /// each card that asked or waited is expired, and the addresses are gone.
+    pub fn sign_ins_expired(&mut self) {
+        self.sign_ins.clear();
+        let open: Vec<usize> = (0..self.items.len())
+            .filter(|&n| {
+                self.items[n]["kind"] == "signin"
+                    && matches!(self.items[n]["state"].as_str(), Some("ask" | "waiting"))
+            })
+            .collect();
+        for n in open {
+            self.update_item(n, |i| {
+                i.insert("state".into(), json!("expired"));
+            });
+        }
     }
 
     /// A tool of an MCP server was used (`name`, `mcp__<server>__<tool>`): its sign-in card that
@@ -1223,6 +1289,49 @@ impl Chat {
             self.update_item(n, |i| {
                 i.insert("state".into(), json!("done"));
             });
+        }
+    }
+
+    /// [`Chat::stream`], but in a chat that has a sign-in page, the agent's words that may be
+    /// its address (from `https://` until a space, a line's end or the turn's end) are held
+    /// back until they are whole and then go masked: no piece of the address goes anywhere.
+    pub fn stream_masked(&mut self, kind: &str, text: &str) {
+        let held = if kind == "agent" {
+            &mut self.held_agent
+        } else {
+            &mut self.held_thought
+        };
+        if self.sign_ins.is_empty() && held.is_empty() {
+            self.stream(kind, text);
+            return;
+        }
+        let mut all = std::mem::take(held);
+        all.push_str(text);
+        let keep = all.split_off(crate::mcp_signin::open_from(&all));
+        if kind == "agent" {
+            self.held_agent = keep;
+        } else {
+            self.held_thought = keep;
+        }
+        let go = self.hidden(all);
+        if !go.is_empty() {
+            self.stream(kind, &go);
+        }
+    }
+
+    /// What [`Chat::stream_masked`] held back goes now, masked (the turn ended, or an item came
+    /// between).
+    pub fn flush_held(&mut self) {
+        for kind in ["thought", "agent"] {
+            let held = std::mem::take(if kind == "agent" {
+                &mut self.held_agent
+            } else {
+                &mut self.held_thought
+            });
+            if !held.is_empty() {
+                let go = self.hidden(held);
+                self.stream(kind, &go);
+            }
         }
     }
 
@@ -1470,6 +1579,7 @@ impl Chat {
 
     /// Ends the items being written (a turn or a tool call came between).
     pub fn close_open(&mut self) {
+        self.flush_held();
         self.open_agent = None;
         self.open_thought = None;
     }

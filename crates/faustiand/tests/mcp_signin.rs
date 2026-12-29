@@ -4,7 +4,7 @@
 //! gives the app the address, once, and the card waits until one of the server's tools is used;
 //! "Geç" skips it. The address (an OAuth authorization address, with its one-time `state` and
 //! PKCE challenge) is never kept: not in an item, the chat's file, the hub's log or any file of
-//! the data root, and a card back from disk asks no more.
+//! the data root. A card back from disk is expired: its page went with the hub that had it.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -18,13 +18,18 @@ use std::time::Duration;
 /// The stand-in agent's sign-in page (its `SIGN_IN_URL`).
 const URL: &str = "https://mcp.linear.example/authorize?response_type=code&client_id=fa-test-client&code_challenge=ch4llenge-4b1d&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A7777%2Fcallback&state=st4te-9f3e7c21";
 
-/// Parts of it that must be nowhere: the address, its one-time values, its path and query.
-const SECRET: [&str; 5] = [
+/// Parts of it that must be nowhere: the address, its one-time values, its path and query,
+/// and the pieces the agent's words split it into (its `state` is cut after "st4").
+const SECRET: [&str; 9] = [
     URL,
     "st4te-9f3e7c21",
+    "9f3e7c21",
     "ch4llenge-4b1d",
+    "4b1d",
     "fa-test-client",
-    "/authorize?",
+    "/authorize",
+    "response_type",
+    "redirect_uri",
 ];
 
 fn scratch() -> tempfile::TempDir {
@@ -314,7 +319,7 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
     );
 
     // A third, left asking when the hub ends: the hub that comes back has no page for it, so
-    // it asks no more.
+    // it is expired and asks no more.
     kept.turn(&app, &mut events, &chat, "mcp-sign-in-later")
         .await;
     let later = kept.card("toolu_auth_later").clone();
@@ -342,7 +347,7 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
         [
             ("toolu_auth", "done"),
             ("toolu_auth_again", "skipped"),
-            ("toolu_auth_later", "skipped")
+            ("toolu_auth_later", "expired")
         ]
     );
     let gone = app
@@ -354,7 +359,7 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
         .expect_err("its page went with the hub");
     assert_eq!(
         gone.to_string(),
-        "the sign-in card is answered already (skipped)"
+        "the sign-in card is answered already (expired)"
     );
     stop(app, &root).await;
     no_secret_on_disk(dir.path());

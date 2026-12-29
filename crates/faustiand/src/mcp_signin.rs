@@ -2,7 +2,10 @@
 //! a stand-in tool, `mcp__<server>__authenticate`. The agent calls it when it needs the server,
 //! and the tool's output has the server's sign-in page (an OAuth authorization address, whose
 //! answer goes to Claude Code's own listener on this computer: no token passes Faustian). That
-//! address becomes a card: "Giriş yap" opens it in the user's browser, "Geç" skips it.
+//! address becomes a card: "Giriş yap" opens it in the user's browser, "Geç" skips it. The same
+//! card comes of ACP's URL elicitation (`elicitation/create`, mode `url`), as Claude's adapter
+//! asks it for an MCP server given over ACP, at a session's start or on `/mcp reconnect`: the
+//! card's answer answers it (accept, decline), and its `elicitation/complete` says it is done.
 //!
 //! The address carries the sign-in's one-time values (`state`, the PKCE challenge), so it is
 //! kept in the hub's memory only ([`crate::chats::Chat::sign_ins`]). The card says only its host.
@@ -47,6 +50,31 @@ pub fn host_of(url: &str) -> Option<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'));
     ok.then(|| host.to_ascii_lowercase())
+}
+
+/// Where the end of `text` may still be an address that is going on (`http://` or `https://`
+/// with nothing after it that ends one, or the start of such a scheme): the agent's words are
+/// held back from there until the next piece says where it ends ([`crate::chats::Chat::stream_masked`]).
+/// `text.len()` when nothing is.
+pub fn open_from(text: &str) -> usize {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`');
+    let last = [text.rfind("https://"), text.rfind("http://")]
+        .into_iter()
+        .flatten()
+        .max();
+    if let Some(at) = last
+        && !text[at..].chars().any(ends)
+    {
+        return at;
+    }
+    for scheme in ["https://", "http://"] {
+        for k in (1..scheme.len()).rev() {
+            if text.ends_with(&scheme[..k]) {
+                return text.len() - k;
+            }
+        }
+    }
+    text.len()
 }
 
 /// What stands for a sign-in address wherever it would show: its scheme and host only.
@@ -112,18 +140,43 @@ pub fn hide_in_update(update: &mut Value, urls: &[String]) {
 
 /// A sign-in card's fields (`kind: "signin"`, the schema's `SigninItem`), with no address:
 /// `server`, `prefix` (its tools' names begin so: the first one used says the sign-in went
-/// through), `host` (where the page is), `toolId` (the tool that gave it) and `state` `ask`.
-pub fn card(server: &str, host: &str, tool_id: &str) -> Map<String, Value> {
+/// through), `host` (where the page is) and `state` `ask`; what gave it is added
+/// ([`crate::chats::Chat::sign_in_card`]).
+pub fn card(server: &str, host: &str) -> Map<String, Value> {
     let card = json!({
         "kind": "signin", "server": server, "prefix": format!("mcp__{server}__"),
-        "host": host, "toolId": tool_id, "state": "ask",
+        "host": host, "state": "ask",
     });
     card.as_object().cloned().unwrap_or_default()
+}
+
+/// The server Claude's adapter names in a URL elicitation's message ("Authenticate with MCP
+/// server x"), or `""`.
+pub fn asked_server(message: &str) -> &str {
+    message
+        .trim()
+        .strip_prefix("Authenticate with MCP server ")
+        .map_or("", str::trim)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The words are held from where an address may still be going on: a scheme with no end
+    /// after it, or the start of one at the very end.
+    #[test]
+    fn words_are_held_back_where_an_address_may_go_on() {
+        assert_eq!(open_from("no address"), 10);
+        assert_eq!(open_from("open https://a.example/x?s"), 5);
+        assert_eq!(open_from("open https://a.example/x?s then"), 31);
+        assert_eq!(open_from("open htt"), 5);
+        assert_eq!(open_from("open https:/"), 5);
+        assert_eq!(open_from("open h"), 5);
+        assert_eq!(open_from("a http://x and https://y/z"), 15);
+        assert_eq!(open_from("é https://y"), 3);
+        assert_eq!(open_from(""), 0);
+    }
 
     const URL: &str = "https://Auth.Example.com:8443/oauth/authorize?response_type=code&client_id=c1&state=st4te&code_challenge=ch";
 

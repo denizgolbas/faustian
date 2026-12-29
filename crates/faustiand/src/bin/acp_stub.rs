@@ -774,10 +774,23 @@ fn main() {
                         "content": [{"type": "content", "content": {"type": "text", "text":
                             format!("Ask the user to open this URL in their browser to authorize the linear MCP server:\n\n{SIGN_IN_URL}\n\nOnce they finish, the server's tools become available.")}}]}),
                     );
-                    up(
-                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
-                            "text": format!("Please open {SIGN_IN_URL} to sign in to linear. ")}}),
-                    );
+                    // In pieces, as an answer streams: the address split in its scheme, its
+                    // query and its `state`.
+                    let said = format!("Please open {SIGN_IN_URL} to sign in to linear. ");
+                    let at = |part: &str| said.find(part).unwrap();
+                    let cuts = [
+                        0,
+                        at("tps://"),
+                        at("&client_id") + 4,
+                        at("st4te") + 3,
+                        said.len(),
+                    ];
+                    for w in cuts.windows(2) {
+                        up(
+                            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
+                                "text": &said[w[0]..w[1]]}}),
+                        );
+                    }
                 }
                 if cue.contains("use-linear") {
                     up(

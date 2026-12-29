@@ -40,6 +40,11 @@ impl fmt::Display for SessionId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PermissionId(pub u64);
 
+/// A request of the agent's for the user to visit a page (ACP's URL elicitation: an MCP
+/// server's sign-in), for [`Agent::answer_elicitation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ElicitationId(pub u64);
+
 /// One choice of a permission request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermOption {
@@ -111,6 +116,21 @@ pub enum AgentEvent {
     },
     /// Any other `session/update` (plan, usage, mode, commands …), as the agent sent it.
     Other { session: SessionId, update: Value },
+    /// The agent hands over a page for the user to visit (ACP `elicitation/create` in `url`
+    /// mode: Claude's adapter does so for an MCP server's sign-in), waiting for
+    /// [`Agent::answer_elicitation`]. `message` is its own words ("Authenticate with MCP server
+    /// x"); `elicitation_id` the agent's id, which `ElicitationDone` names. Any other mode is
+    /// declined here, unseen.
+    Elicitation {
+        session: SessionId,
+        id: ElicitationId,
+        url: String,
+        message: String,
+        elicitation_id: String,
+    },
+    /// The agent says a page it handed over is done with (ACP `elicitation/complete`: the
+    /// sign-in went through).
+    ElicitationDone { elicitation_id: String },
     /// A turn ended (the answer to `session/prompt`), after all of its updates. `usage`: what
     /// the answer says the turn spent, as the agent gives it (ACP's `usage`, with the agent's
     /// `_meta` beside it as `meta`: Claude's adapter splits it by model there); null when it
@@ -308,6 +328,8 @@ struct Shared {
     /// Permission requests waiting for an answer: our id → the agent's JSON-RPC id.
     perms: Mutex<HashMap<u64, Value>>,
     next_perm: AtomicU64,
+    /// Elicitations waiting for an answer: our id → the agent's JSON-RPC id.
+    elicits: Mutex<HashMap<u64, Value>>,
     stderr: Mutex<String>,
     /// Taken when the process has ended, so the receiver ends after [`AgentEvent::Exited`].
     events: Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>,
@@ -330,6 +352,7 @@ impl Shared {
             next_id: AtomicU64::new(1),
             perms: Mutex::new(HashMap::new()),
             next_perm: AtomicU64::new(1),
+            elicits: Mutex::new(HashMap::new()),
             stderr: Mutex::new(String::new()),
             events: Mutex::new(Some(events)),
             policy,
@@ -427,6 +450,11 @@ impl Shared {
                         label: status["label"].as_str().unwrap_or("").to_string(),
                     });
                 }
+            }
+            (Some("elicitation/complete"), None) => {
+                self.emit(AgentEvent::ElicitationDone {
+                    elicitation_id: str_of(&params, "elicitationId"),
+                });
             }
             (Some(_), None) => {}
             (None, Some(id)) => {
@@ -535,6 +563,10 @@ impl Shared {
     /// A request from the agent. Only permission requests are understood; anything else is
     /// answered "method not found" (we announced no file system or terminal capability).
     fn agent_request(&self, method: &str, id: Value, params: Value) {
+        if method == "elicitation/create" {
+            self.elicitation(id, params);
+            return;
+        }
         if method != "session/request_permission" {
             self.send(json!({"jsonrpc": "2.0", "id": id,
                 "error": {"code": -32601, "message": format!("Method not found: {method}")}}));
@@ -587,6 +619,29 @@ impl Shared {
                 self.send(permission_answer(&id, &PermAnswer::Cancelled));
             }
             None => {}
+        }
+    }
+
+    /// `elicitation/create`: a page in `url` mode waits for [`Agent::answer_elicitation`]; any
+    /// other mode, or one nobody listens to, is declined at once.
+    fn elicitation(&self, id: Value, params: Value) {
+        let url = str_of(&params, "url");
+        if params["mode"] != "url" || url.is_empty() {
+            self.send(elicitation_answer(&id, "decline"));
+            return;
+        }
+        let ours = self.next_perm.fetch_add(1, Ordering::Relaxed);
+        self.elicits.lock().unwrap().insert(ours, id.clone());
+        let heard = self.emit(AgentEvent::Elicitation {
+            session: SessionId(str_of(&params, "sessionId")),
+            id: ElicitationId(ours),
+            url,
+            message: str_of(&params, "message"),
+            elicitation_id: str_of(&params, "elicitationId"),
+        });
+        if !heard {
+            self.elicits.lock().unwrap().remove(&ours);
+            self.send(elicitation_answer(&id, "cancel"));
         }
     }
 
@@ -678,6 +733,11 @@ fn permission_answer(id: &Value, answer: &PermAnswer) -> Value {
         PermAnswer::Cancelled => json!({"outcome": "cancelled"}),
     };
     json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}})
+}
+
+/// ACP's answer to `elicitation/create`: `accept`, `decline` or `cancel`.
+fn elicitation_answer(id: &Value, action: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": {"action": action}})
 }
 
 fn opt_str(v: &Value, key: &str) -> Option<String> {
@@ -780,12 +840,14 @@ impl Agent {
                     // (`subagent_update`, `session_message`, its session's tool calls), not as
                     // one opaque tool call. `session.compaction`: a compaction reports its start
                     // and its end as its own updates (`compaction_update`), not as a tool call that
-                    // never ends when the compaction is cut short.
+                    // never ends when the compaction is cut short. `elicitation.url`: the agent may
+                    // hand over a page for the user to visit (an MCP server's sign-in).
                     "clientCapabilities": {
                         "fs": {"readTextFile": false, "writeTextFile": false},
                         "terminal": false,
                         "subagents": {},
-                        "session": {"compaction": {}, "notices": {}}
+                        "session": {"compaction": {}, "notices": {}},
+                        "elicitation": {"url": {}}
                     },
                     "clientInfo": {"name": "faustian", "title": "Faustian", "version": env!("CARGO_PKG_VERSION")}
                 }),
@@ -987,6 +1049,14 @@ impl Agent {
     pub fn answer_permission(&self, id: PermissionId, answer: PermAnswer) {
         if let Some(rpc_id) = self.shared.perms.lock().unwrap().remove(&id.0) {
             self.shared.send(permission_answer(&rpc_id, &answer));
+        }
+    }
+
+    /// Answers a page the agent handed over ([`AgentEvent::Elicitation`]): `accept` (the user
+    /// opens it), `decline` or `cancel`. Unknown or already answered ids are ignored.
+    pub fn answer_elicitation(&self, id: ElicitationId, action: &str) {
+        if let Some(rpc_id) = self.shared.elicits.lock().unwrap().remove(&id.0) {
+            self.shared.send(elicitation_answer(&rpc_id, action));
         }
     }
 

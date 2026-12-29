@@ -4397,17 +4397,17 @@ impl Hub {
                     {
                         false
                     }
-                    // A sign-in page's address the agent says in its own words is masked: in
-                    // the piece that came, and in what the pieces make together.
+                    // A sign-in page's address the agent says in its own words goes masked,
+                    // held back until it is whole.
                     AgentEvent::Text { text, .. } => {
-                        e.chat.stream("agent", &e.chat.hidden(text));
+                        e.chat.stream_masked("agent", &text);
                         if let Some(n) = e.chat.open_agent {
                             e.chat.hide_sign_ins(n);
                         }
                         false
                     }
                     AgentEvent::Thought { text, .. } => {
-                        e.chat.stream("thought", &e.chat.hidden(text));
+                        e.chat.stream_masked("thought", &text);
                         if let Some(n) = e.chat.open_thought {
                             e.chat.hide_sign_ins(n);
                         }
@@ -4466,7 +4466,7 @@ impl Hub {
                             e.chat
                                 .update_item(n, |item| subagents::merge_tool(item, &id, &update));
                             if let Some((server, url)) = given {
-                                e.chat.sign_in_card(&server, &url, &id);
+                                e.chat.sign_in_card(&server, &url, ("toolId", &id), None);
                             }
                             return false;
                         }
@@ -4482,8 +4482,31 @@ impl Hub {
                             }
                         }
                         if let Some((server, url)) = given {
-                            e.chat.sign_in_card(&server, &url, &id);
+                            e.chat.sign_in_card(&server, &url, ("toolId", &id), None);
                         }
+                        false
+                    }
+                    // A page the agent hands over (ACP's URL elicitation: an MCP server's
+                    // sign-in): the same card as the stand-in tool's, which answers it.
+                    AgentEvent::Elicitation {
+                        id,
+                        url,
+                        message,
+                        elicitation_id,
+                        ..
+                    } => {
+                        e.chat.close_open();
+                        let server = mcp_signin::asked_server(&message).to_string();
+                        let by = ("elicitationId", elicitation_id.as_str());
+                        if !e.chat.sign_in_card(&server, &url, by, Some(id.0))
+                            && let Some(agent) = &e.session.agent
+                        {
+                            agent.answer_elicitation(id, "decline");
+                        }
+                        false
+                    }
+                    AgentEvent::ElicitationDone { elicitation_id } => {
+                        e.chat.sign_in_finished(&elicitation_id);
                         false
                     }
                     AgentEvent::Permission {
@@ -4613,6 +4636,7 @@ impl Hub {
                             team_ops::answer_out(e, "(its agent stopped during the turn)".into());
                         }
                         cancel_perms(e);
+                        e.chat.sign_ins_expired();
                         e.session.agent = None;
                         e.session.busy = false;
                         e.chat.close_open();
@@ -4808,7 +4832,7 @@ impl Hub {
         let accept = args.get("accept").and_then(Value::as_bool).unwrap_or(false);
         let mut chats = self.chats.lock().unwrap();
         let e = Self::chat_of(&mut chats, name)?;
-        let (state, url) = match e.chat.sign_in_answer(item, accept) {
+        let (state, url, asked) = match e.chat.sign_in_answer(item, accept) {
             None => {
                 return Err(HubError::new(
                     ErrorCode::NotFound,
@@ -4823,6 +4847,15 @@ impl Hub {
             }
             Some(Ok(answer)) => answer,
         };
+        // The agent that asked for it hears the choice.
+        if let (Some(asked), Some(agent)) = (asked, &e.session.agent) {
+            let action = if state == "waiting" {
+                "accept"
+            } else {
+                "decline"
+            };
+            agent.answer_elicitation(faustian_agent::ElicitationId(asked), action);
+        }
         let mut done = json!({"chat": e.chat.key, "state": state});
         if let Some(url) = url {
             done["url"] = json!(url);

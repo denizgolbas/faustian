@@ -613,6 +613,11 @@ async fn the_handshake_and_the_environment() {
     );
     // The adapter's notices come as notices, not as words of the agent's answer.
     assert_eq!(init["clientCapabilities"]["session"]["notices"], json!({}));
+    // A page to visit (an MCP server's sign-in) is handed over as ACP's URL elicitation.
+    assert_eq!(
+        init["clientCapabilities"]["elicitation"],
+        json!({"url": {}})
+    );
     assert_eq!(init["clientInfo"]["name"], "faustian");
     assert_eq!(seen["new"]["cwd"], "/w");
     assert_eq!(seen["new"]["mcpServers"], json!([]));

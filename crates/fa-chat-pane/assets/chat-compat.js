@@ -634,25 +634,37 @@
     return { ...a, ...b, meta, items, earlier: (a.earlier || 0) + (b.earlier || 0) };
   };
   // An MCP sign-in card says where its page is, by host only (the hub keeps the address), so
-  // the user sees where "Giriş yap" goes before choosing; v2's card names the server only. Put
-  // in after v2 draws, in the same update.
+  // the user sees where "Giriş yap" goes before choosing; v2's card names the server only. One
+  // whose page is gone (its agent ended, or the hub started again: state expired, which v2 has
+  // no words for) says so and how to go on. Put in after v2 draws, in the same update.
   const hosts = new Map();
+  const expired = new Set();
   const noteHosts = (items) => {
     for (const it of Array.isArray(items) ? items : []) {
-      if (it && it.kind === "signin" && typeof it.host === "string" && it.host) hosts.set(it.id, it.host);
+      if (!it || it.kind !== "signin") continue;
+      if (typeof it.host === "string" && it.host) hosts.set(it.id, it.host);
+      if (it.state === "expired") expired.add(it.id);
+      else expired.delete(it.id);
     }
   };
   const signinHosts = () => {
-    if (!hosts.size) return;
+    if (!hosts.size && !expired.size) return;
     const en = (window.STR && window.STR.lang) === "en";
     for (const node of document.querySelectorAll("#log > [data-id]")) {
-      const host = hosts.get(node.dataset.id);
-      const head = host && node.querySelector(".perm > .head");
-      if (!head || node.querySelector(".fa-signin-host")) continue;
-      const line = document.createElement("div");
-      line.className = "dec fa-signin-host";
-      line.textContent = (en ? "Sign-in page: " : "Giriş sayfası: ") + host;
-      head.after(line);
+      const id = node.dataset.id;
+      const head = (hosts.has(id) || expired.has(id)) && node.querySelector(".perm > .head");
+      if (!head) continue;
+      if (hosts.has(id) && !node.querySelector(".fa-signin-host")) {
+        const line = document.createElement("div");
+        line.className = "dec fa-signin-host";
+        line.textContent = (en ? "Sign-in page: " : "Giriş sayfası: ") + hosts.get(id);
+        head.after(line);
+      }
+      const last = node.querySelector(".perm > .dec:last-child");
+      if (expired.has(id) && last && !last.textContent) {
+        last.classList.add("fa-signin-expired");
+        last.textContent = en ? "Expired; try again with /mcp." : "Süresi doldu; /mcp ile yeniden dene.";
+      }
     }
   };
   const show = (b) => {

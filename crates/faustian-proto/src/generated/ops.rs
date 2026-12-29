@@ -1792,6 +1792,8 @@ pub enum ChatSigninDataState {
     Waiting,
     #[serde(rename = "skipped")]
     Skipped,
+    #[serde(rename = "expired")]
+    Expired,
     /// A value this build does not know (a newer peer's). Writing it is an error, so it is
     /// never sent on as the word `Unknown`.
     #[serde(other, skip_serializing)]
@@ -1804,6 +1806,7 @@ impl ChatSigninDataState {
         match self {
             ChatSigninDataState::Waiting => "waiting",
             ChatSigninDataState::Skipped => "skipped",
+            ChatSigninDataState::Expired => "expired",
             ChatSigninDataState::Unknown => "",
         }
     }
@@ -5503,7 +5506,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the chat page's MCP sign-in card only"),
-        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page went with an earlier hub is skipped too, with no url. No such card: NOT_FOUND; one answered already: CONFLICT.",
+        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The sign-in card's id." },

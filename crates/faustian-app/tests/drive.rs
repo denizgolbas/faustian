@@ -1790,7 +1790,8 @@ fn the_mcp_line_names_the_servers_that_did_not_start() {
 /// `state`, the PKCE challenge, the client's id) is on the page, nor in the tool's output or the
 /// agent's words. "Giriş yap" has the window open the page (the address never reaches the page)
 /// and the card waits for the sign-in; one of the server's tools used, it is done. "Geç" on
-/// another skips it, and nothing opens.
+/// another skips it, and nothing opens. One left asking when its agent ends is expired, in
+/// words v2 has none for: "Süresi doldu; /mcp ile yeniden dene."
 #[test]
 fn an_mcp_sign_in_card_shows_its_pages_host_only_and_the_window_opens_it() {
     let s = Scratch::new();
@@ -1903,6 +1904,17 @@ fn an_mcp_sign_in_card_shows_its_pages_host_only_and_the_window_opens_it() {
             })
             .unwrap_or(0);
         assert_eq!(opened_since, 0, "nothing opens on Geç");
+
+        // One left asking when its agent ends: its page went with it, and the card says so.
+        send(&r, "mcp-sign-in-later")?;
+        drawn(&r, "echo: mcp-sign-in-later")?;
+        send(&r, "exit")?;
+        drawn(&r, "Süresi doldu; /mcp ile yeniden dene.")?;
+        let left = r.call(
+            "island.eval",
+            json!({"js": "return document.querySelectorAll('#log .perm button[data-act=\"signin\"]').length;"}),
+        )?;
+        assert_eq!(left, 0, "no card asks any more");
         Ok(())
     })();
     r.end(steps, "quit");
