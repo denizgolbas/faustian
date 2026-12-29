@@ -5764,7 +5764,19 @@ impl Handler for Hub {
             op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             "mcpServers.list" => return self.mcp_servers_list(conn, call.id, &args),
             op if op.starts_with("mcpServers.") => self.mcp_servers_edit(conn, op, &args),
-            op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
+            // The hub's terminals are the proven window's only (plan/19 §3, 3d).
+            op if op.starts_with("term.") => match proven_window(conn, op) {
+                Ok(()) => return self.terms.call(conn, call.id, op, &args),
+                Err(e) => Err(e),
+            },
+            // Not answered yet, but already the proven window's only: the gate is there before
+            // the op is (plan/19 §3, 3d).
+            op @ ("editor.claim" | "editor.release") => proven_window(conn, op).and_then(|()| {
+                Err(HubError::new(
+                    ErrorCode::UnknownOp,
+                    format!("unknown operation: {op}"),
+                ))
+            }),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
                 format!("unknown operation: {other}"),

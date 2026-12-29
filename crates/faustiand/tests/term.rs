@@ -1,19 +1,22 @@
 //! `term.*`: a terminal lives in the hub. The app opens one, types in it and sees its output; the
 //! app goes away and comes back, and finds it again with a snapshot of its screen, or with the
-//! bytes it missed from its ring. Only the app's own connection (role `ui`) reaches terminals,
-//! and what is typed and printed in one never reaches the hub's log.
+//! bytes it missed from its ring. Only the hub's proven window (the app that started it,
+//! plan/19-pencere-kaniti-tr.md) reaches terminals, and what is typed and printed in one never
+//! reaches the hub's log.
 //!
 //! No real shell: each terminal runs this test binary again as a small probe program
 //! (`FT_PROBE=echo`, the `probe` test below) that answers each line it reads with `got:<line>`.
 
 mod guard;
+mod window;
 
 use base64::Engine;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
 use faustian_hub_wire::encode::Rejoin;
-use faustian_link::auth;
+use faustian_link::auth::{self, UiKey};
 use faustian_link::transport::{BoxIo, Target};
 use faustian_link::{EventStream, LinkError, Resume, StreamItem, Subscription};
 use faustian_proto::{
@@ -110,6 +113,9 @@ fn probe() {
             }
             writeln!(out, "flooded").unwrap();
             out.flush().unwrap();
+            // Said in a file of its folder too: a test whose only window reads nothing yet
+            // knows it is out.
+            std::fs::write("flooded", b"").unwrap();
             continue;
         }
         println!("got:{line}");
@@ -141,6 +147,14 @@ fn opts(root: &Root, role: Role) -> HubOpts {
             .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
+    o
+}
+
+/// The app's connection: the Faustian window, proven by `key` (only it reaches the hub's
+/// terminals, plan/19-pencere-kaniti-tr.md §3); a hub it starts gets `key` on its stdin.
+fn as_app(o: HubOpts, key: &UiKey) -> HubOpts {
+    let mut o = window::window(o, key);
+    o.starter.ui_key = Some(key.clone());
     o
 }
 
@@ -235,12 +249,15 @@ async fn stop(c: HubClient, root: &Root) {
 async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
 
     // The app opens a terminal, types in it, sees the answer.
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
@@ -267,7 +284,9 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     drop(events);
     drop(app);
 
-    let back = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let back = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let list = back.call_raw("term.list", json!({})).await.unwrap();
     let row = &list["terms"][0];
     assert_eq!(row["term"], term.as_str());
@@ -357,26 +376,39 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     stop(back, &root).await;
 }
 
+/// Only the window that started the hub reaches its terminals (plan/19-pencere-kaniti-tr.md
+/// §3): a client, the CLI, an agent's MCP connection and another window are refused every
+/// `term.*` (`proven_window_only`), and no agent has a tool for one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_app_reaches_terminals() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    for role in [Role::Client, Role::Cli, Role::Mcp] {
-        let c = HubClient::connect(opts(&root, role)).await.unwrap();
+    // `Role::Ui` here has no window key: a window that did not start the hub (plan/19 §3).
+    for role in [Role::Client, Role::Cli, Role::Mcp, Role::Ui] {
+        // The first starts the hub: it gives the app's key to it, and proves nothing itself.
+        let mut o = opts(&root, role);
+        o.starter.ui_key = Some(key.clone());
+        let c = HubClient::connect(o).await.unwrap();
         for (op, args) in [
             ("term.open", open_args(&home)),
             ("term.list", json!({})),
+            ("term.subscribe", json!({"term": "t1"})),
             ("term.input", json!({"term": "t1", "data": "x"})),
+            ("term.resize", json!({"term": "t1", "cols": 80, "rows": 24})),
+            ("term.close", json!({"term": "t1"})),
             ("term.rerun", json!({"term": "t1"})),
             ("term.rename", json!({"term": "t1", "title": "x"})),
         ] {
             match c.call_raw(op, args).await {
-                Err(LinkError::Hub { code, .. }) => {
-                    assert_eq!(code, Some(ErrorCode::Refused), "{op} as {role:?}")
-                }
+                Err(LinkError::Hub { code, detail, .. }) => assert_eq!(
+                    (code, detail.map(|d| d["code"].clone())),
+                    (Some(ErrorCode::Refused), Some(json!("proven_window_only"))),
+                    "{op} as {role:?}"
+                ),
                 other => panic!("{op} as {role:?}: {other:?}"),
             }
         }
@@ -387,7 +419,9 @@ async fn only_the_app_reaches_terminals() {
         assert!(!op.agents && op.tool.is_none(), "{}", op.name);
         assert_eq!(op.grant, "ui", "{}", op.name);
     }
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     assert_eq!(
         app.call_raw("term.list", json!({})).await.unwrap()["terms"],
         json!([])
@@ -399,12 +433,15 @@ async fn only_the_app_reaches_terminals() {
 async fn what_a_terminal_shows_never_reaches_the_hub_log() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let marker = format!("fpbz85-typed-{}", std::process::id());
 
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let (_, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
@@ -440,12 +477,13 @@ async fn what_a_terminal_shows_never_reaches_the_hub_log() {
 async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = opts(&root, Role::Ui);
     o.link.framing = faustian_proto::Framing::Framed;
-    let app = HubClient::connect(o).await.unwrap();
+    let app = HubClient::connect(as_app(o, &key)).await.unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let (first, mut events) = app.subscribe(subscription(&term, Some(0))).await.unwrap();
@@ -482,6 +520,7 @@ async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
 async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -494,7 +533,7 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
             .arg("300")
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
-    let app = HubClient::connect(o).await.unwrap();
+    let app = HubClient::connect(as_app(o, &key)).await.unwrap();
     let hub_pid = faustian_hub_life::hub_json::read(&root.hub_json())
         .unwrap()
         .expect("hub.json")
@@ -520,7 +559,7 @@ async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     // The app comes back (without starting a hub) and closes the terminal, then goes.
     let mut o = HubOpts::new(root.clone(), "faustian-app");
     o.link.role = Role::Ui;
-    let back = HubClient::connect(o).await.unwrap();
+    let back = HubClient::connect(as_app(o, &key)).await.unwrap();
     assert_eq!(
         back.call_raw("term.list", json!({})).await.unwrap()["terms"][0]["term"],
         term.as_str()
@@ -569,22 +608,28 @@ async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
 }
 
 /// `term.rename` gives a tab another name, without the spaces around it: `term.list` has it
-/// from then on (a window opened again shows it), with what the terminal runs still by the
+/// from then on, with what the terminal runs still by the
 /// program's file name (`command`), and `term.rerun` keeps it; an empty name gives
 /// back the one it was opened with. A line break or another control character is refused, as an
 /// unknown terminal is. Every window of the app hears of each change (`term.list` on
 /// events.subscribe: opened, renamed, ended, started again, closed), and only of a change: the
 /// same name again, or an empty one on a tab with its starting name, sends none (the event that
-/// comes next is the next change's). A connection that is not the app's, subscribed to every
+/// comes next is the next change's); a window that did not start the hub hears of them and
+/// reaches none (`proven_window_only`). A connection that is not the app's, subscribed to every
 /// event, hears of none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
+    // Another window of the app: it hears of the terminals, and reaches none (it did not start
+    // the hub).
     let window = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
     let outsider = HubClient::connect(opts(&root, Role::Client)).await.unwrap();
     let mut only = Map::new();
@@ -615,15 +660,19 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
         row("derleme 1", false),
         "renamed"
     );
-    // A window opened again has it.
-    let again = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
-    let list = again.call_raw("term.list", json!({})).await.unwrap();
+    // The app's list has it; the other window's reaches none (plan/19-pencere-kaniti-tr.md §3).
+    match window.call_raw("term.list", json!({})).await {
+        Err(LinkError::Hub {
+            detail: Some(d), ..
+        }) => assert_eq!(d["code"], "proven_window_only"),
+        other => panic!("another window listed the terminals: {other:?}"),
+    }
+    let list = app.call_raw("term.list", json!({})).await.unwrap();
     assert_eq!(list["terms"][0]["title"], "derleme 1", "{list}");
     // What it runs is still said by the program's file name, not the tab's: no folder.
     let exe = std::env::current_exe().unwrap();
     let file = exe.file_name().unwrap().to_string_lossy().into_owned();
     assert_eq!(list["terms"][0]["command"], file.as_str(), "{list}");
-    again.close().await;
 
     let code = |r: Result<Value, LinkError>| match r {
         Err(LinkError::Hub { code, .. }) => code,
@@ -729,10 +778,13 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
 async fn a_terminal_opened_beside_another_shares_its_group() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let open = |beside: Option<&str>| {
         let mut args = open_args(&home);
         if let Some(b) = beside {
@@ -820,10 +872,13 @@ async fn a_terminal_opened_beside_another_shares_its_group() {
 async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let other = app.call_raw("term.open", open_args(&home)).await.unwrap()["term"]
@@ -921,10 +976,13 @@ async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
 async fn no_terminal_outlives_the_hub() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let mut args = open_args(&home);
     if cfg!(unix) {
         args["env"]["FT_PROBE"] = json!("stubborn");
@@ -959,8 +1017,9 @@ struct Raw {
 }
 
 impl Raw {
-    /// Connected to the hub at `root` as the app (`ui`), signed with the root's cookie.
-    async fn open(root: &Root) -> Raw {
+    /// Connected to the hub at `root` as the app (`ui`), signed with the root's cookie and, with
+    /// `key`, proven by the window's key (the hub's proven window, when it has none yet).
+    async fn open(root: &Root, key: Option<&UiKey>) -> Raw {
         let io = Target::from(root.address()).dial().await.unwrap().io;
         let (r, w) = tokio::io::split(io);
         let mut raw = Raw {
@@ -991,7 +1050,8 @@ impl Raw {
         let nonce = w.nonce.expect("a local hub asks for its cookie");
         let cookie = auth::read_cookie(&auth::cookie_path(root.path())).unwrap();
         let mac = auth::mac(&cookie, &nonce, name);
-        raw.send(&Msg::Auth(Auth { mac, ui: None })).await;
+        let ui = key.map(|k| auth::ui_mac(k, &nonce, name));
+        raw.send(&Msg::Auth(Auth { mac, ui })).await;
         raw
     }
 
@@ -1002,8 +1062,8 @@ impl Raw {
         self.w.flush().await.unwrap();
     }
 
-    /// The answer to a call.
-    async fn call(&mut self, id: u64, op: &str, args: Value) -> Value {
+    /// A call sent, its answer not waited for (read later among the events, which skip it).
+    async fn ask(&mut self, id: u64, op: &str, args: Value) {
         let Value::Object(args) = args else {
             panic!("{args}")
         };
@@ -1013,6 +1073,11 @@ impl Raw {
             args: Some(args),
         }))
         .await;
+    }
+
+    /// The answer to a call.
+    async fn call(&mut self, id: u64, op: &str, args: Value) -> Value {
+        self.ask(id, op, args).await;
         loop {
             match self.next().await.expect("the hub answers") {
                 Msg::Result(r) if r.id == id => {
@@ -1058,38 +1123,49 @@ impl Raw {
 /// HUB-33, end to end: an app that stops reading its connection while its terminal prints far
 /// more than it can take is not queued the flood. Once it reads again it gets what was sent
 /// before, then `term.gap` from where that ended with a snapshot of the screen, then the output
-/// after the snapshot, with no byte missing in between.
+/// after the snapshot, with no byte missing in between. The app here is the hub's proven window
+/// on one connection by hand: it opens, types and is the slow viewer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
-    let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
+    // The slow viewer is the app's window: the hub's only proven connection (plan/19 §3), so it
+    // opens the terminal and types in it too. The CLI starts the hub with the window's key.
+    let mut o = opts(&root, Role::Cli);
+    o.starter.ui_key = Some(key.clone());
+    let cli = HubClient::connect(o).await.unwrap();
+    let mut slow = Raw::open(&root, Some(&key)).await;
+    let opened = slow.call(1, "term.open", open_args(&home)).await;
     let term = opened["term"].as_str().unwrap().to_string();
-    let (first, mut events) = app.subscribe(subscription(&term, None)).await.unwrap();
-    output_until(&mut events, screen(&first), "ready").await;
-    drop(events);
-
-    let mut slow = Raw::open(&root).await;
-    let first = slow.call(1, "term.subscribe", json!({"term": term})).await;
+    let first = slow.call(2, "term.subscribe", json!({"term": term})).await;
     let sub = first["sub"].as_str().unwrap().to_string();
     let mut reached = first["seq"].as_u64().unwrap();
+    // The probe reads what is typed once it says it is ready.
+    let mut said = screen(&first);
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !said.contains("ready") {
+            let ev = slow.event(&sub).await;
+            assert_eq!(ev.event, "term.output", "{:?}", ev.data);
+            assert_eq!(ev.data["at"].as_u64(), Some(reached), "no byte missing");
+            let data = unb64(&ev.data["data"]);
+            reached += data.len() as u64;
+            said.push_str(&data);
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the probe is not ready; it said {said:?}"));
 
-    // 16 MB while the slow viewer reads nothing; the screen says when it is all out.
-    app.call_raw("term.input", json!({"term": term, "data": "flood 16\r"}))
-        .await
-        .unwrap();
+    // 16 MB while the slow viewer reads nothing; the probe says when it is all out.
+    slow.ask(3, "term.input", json!({"term": term, "data": "flood 16\r"}))
+        .await;
     let mut look = tokio::time::interval(Duration::from_millis(100));
     tokio::time::timeout(Duration::from_secs(60), async {
-        loop {
+        while !home.join("flooded").exists() {
             look.tick().await;
-            let (now, _ev) = app.subscribe(subscription(&term, None)).await.unwrap();
-            if screen(&now).contains("flooded") {
-                break;
-            }
         }
     })
     .await
@@ -1133,9 +1209,8 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     );
 
     // Then the output after the snapshot, from where it ends.
-    app.call_raw("term.input", json!({"term": term, "data": "after\r"}))
-        .await
-        .unwrap();
+    slow.ask(4, "term.input", json!({"term": term, "data": "after\r"}))
+        .await;
     let mut text = String::new();
     let mut next = at;
     tokio::time::timeout(Duration::from_secs(20), async {
@@ -1150,11 +1225,9 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     })
     .await
     .unwrap_or_else(|_| panic!("no got:after in time; so far {text:?}"));
+    slow.call(5, "term.close", json!({"term": term})).await;
     drop(slow);
-    app.call_raw("term.close", json!({"term": term}))
-        .await
-        .unwrap();
-    stop(app, &root).await;
+    stop(cli, &root).await;
 }
 
 /// HUB-33: closing a terminal ends its program and everything it started, on every system: a
@@ -1164,10 +1237,13 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
 async fn closing_a_terminal_ends_every_process_it_started() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+        .await
+        .unwrap();
     let opened = app.call_raw("term.open", open_args(&home)).await.unwrap();
     let term = opened["term"].as_str().unwrap().to_string();
     let pid = opened["pid"].as_u64().expect("a pid") as u32;
@@ -1221,12 +1297,15 @@ async fn closing_a_terminal_ends_every_process_it_started() {
 async fn a_failing_test_leaves_no_hub_and_no_terminal_running() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
+    let key = UiKey::new().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let failed = tokio::spawn(async move {
         let _hub = guard::HubGuard(root.clone());
-        let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+        let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
+            .await
+            .unwrap();
         let mut args = open_args(&home);
         if cfg!(unix) {
             args["env"]["FT_PROBE"] = json!("stubborn");

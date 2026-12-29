@@ -92,7 +92,7 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - `item.answer`, `chat.autoApprove`, `chat.setOption`'ın otomatik onay seçeneği, `chat.signin`.
   - Eski kodlar (`signin_ui_only`, `reach_answer_ui_only`, `limit_answer_ui_only`, `more_items_answer_ui_only`, `auto_approve_ui_only`) `proven_window_only` oldu. `cli` ve kanıtsız ui artık izin veremez, `item.answer` cevaplayamaz; `faustiand ask --allow` reddedilir (çıkış 1).
   - Dış MCP istemcilerinin `team.permission` yolu değişmedi: o yol kendi belirteci ve izniyle çalışır.
-- **3c (bu PR):**
+- **3c (#1204):**
   - `reach.set`, `reach.unlink`, `mcpClients.list/add/update/remove`, `accounts.signIn`, `project.commit`. `cli` de reddedilir.
   - `limits.set`, `limits.reset` ve `limits.undo`, koruyucu (K) ya da güvenlik (G) satırını gevşettiğinde; örneğin `agents.nestedStart`'ı "no"dan "ask"e almak, `cli.unattendedAutoApprove`'u açmak. Nötr bir satır ve daha sıkı bir değer, işi yapabilen herkese hemen açık kalır. Terminalden gelen gevşetme için sahibe sorulacak kart sonraki PR'dır; o gelene kadar terminal reddedilir.
   - Eski kodlar (`reach_ui_only`, `mcp_clients_ui_only`, `project_commit_ui_only`, `accounts.signIn`'in kodsuz reddi) `proven_window_only` oldu. Ajanın `project_commit_user_only` reddi değişmedi.
@@ -100,7 +100,10 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - `item.accept`, `item.reopen`, `item.drop` ve durumu `accepted`, `reopened` ya da `dropped` yapan `item.setStatus` sahibin kararıdır. `cli`, kanıtsız ui, dış istemci ve MCP bağlantısı `proven_window_only` alır.
   - Karar olmayan durumlar (`done`, `toReview`, `running`, `todo`) terminale açık kalır. Ajanın kendi yolları (ekip araçları, `ITEM:` satırları) kendi kurallarıyla çalışır.
   - CLI yolu z0a793'te: o29j8t gelince terminalden gelen karar kanıtlı pencerede onay kartıyla yapılır. O gelene kadar terminal reddedilir.
-- **3d:** `term.*`, `editor.claim/release` ve izni `ui` olan her işin kapıdan geçtiğini tarayan test. Madde kararlarının izni `projects`/`items` olduğu için bu tarama onları ayrıca saymalı.
+- **3d (bu PR):**
+  - `term.*` (açma, liste, izleme, yazma, boyut, kapatma, yeniden çalıştırma, ad) ve `editor.claim/release`. `term.*` kendi `ui` denetimini de korur. `editor.*` hub'da henüz yok; kapı iş gelmeden önce durur.
+  - Tarama testi (`tests/proven_window.rs`): `schema/ops.json`'da izni `ui` olan her iş, `cli`'den ve kanıtsız bir ui'dan çağrıldığında `proven_window_only` ile reddedilir. Tabloya kapısız eklenen bir `ui` işi bu testte adıyla düşer.
+  - Hub'ı başlatan pencere dışındaki bir ui artık terminal listesini almaz. Olay olarak gelen `term.list` değişmedi.
 
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 
