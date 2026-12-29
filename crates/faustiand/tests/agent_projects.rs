@@ -381,8 +381,19 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
             .to_string_lossy()
             .into_owned(),
         "~/apart".to_string(),
-        relative.to_string_lossy().into_owned(),
     ];
+    // On Windows a relative path stays on the hub's drive: the runner's work is on D:, its
+    // temporary folders on C:, where no relative path from D: goes.
+    let drive = |p: &Path| {
+        let first = p
+            .components()
+            .next()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+        first.map(|d| d.trim_start_matches(r"\\?\").to_string())
+    };
+    if drive(&here) == drive(&apart) {
+        other_names.push(relative.to_string_lossy().into_owned());
+    }
     if cfg!(unix) {
         other_names.push(proj.join("to-apart").to_string_lossy().into_owned());
     }
