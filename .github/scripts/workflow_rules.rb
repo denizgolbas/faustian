@@ -49,6 +49,12 @@
 #                 on pull requests and branches, read by no one else, and on v3 by every workflow,
 #                 pushed out within 20 minutes the one every pull request reads (#1170's measurement).
 #                 Which ones save on v3 is said in .github/actions/rust-setup (save)
+# pipefail        a `run` step with a pipe runs with pipefail: its shell is `bash` (GitHub then runs
+#                 `bash -eo pipefail`) or its script says `set -o pipefail`. With no `shell:` a Linux
+#                 or macOS step runs `bash -e`, where the pipe's last command decides: the fuzz step
+#                 of s4-kod-select piped through tail and tee, and a crash left the job green. A
+#                 job's `defaults: run:` replaces the workflow's whole (a job that sets only its
+#                 working-directory has no shell). PowerShell and Windows' default shell are left out
 # pr-coverage     for the directory: every tracked file starts at least one pull_request workflow
 #                 or is on the EXEMPT list below (and every entry of that list is still needed);
 #                 each root configuration file starts both CI lanes
@@ -346,6 +352,32 @@ def check_file(path)
     end
   end
 
+  # pipefail
+  top_shell = doc.dig("defaults", "run", "shell") if doc["defaults"].is_a?(Hash) && doc["defaults"]["run"].is_a?(Hash)
+  jobs.each do |id, job|
+    next unless job.is_a?(Hash) && job["steps"].is_a?(Array)
+
+    job_run = job["defaults"]["run"] if job["defaults"].is_a?(Hash)
+    job_shell = job_run.is_a?(Hash) ? job_run["shell"] : top_shell
+    runners = strings(job["runs-on"]) + strings(job["strategy"])
+    windows_only = runners.any? { |t| t =~ /windows/i } && runners.none? { |t| t =~ /ubuntu|macos/i }
+    job["steps"].each_with_index do |step, index|
+      next unless step.is_a?(Hash) && step["run"].is_a?(String)
+
+      shell = (step["shell"] || job_shell)&.to_s&.strip
+      next if shell.nil? ? windows_only : shell =~ /pwsh|powershell|cmd/i
+      next if shell == "bash"
+
+      script = step["run"].lines.reject { |l| l.strip.start_with?("#") }.join
+      next unless script =~ /(?<![|])\|(?![|&])/
+      next if script =~ /\bset\s+-\w*o\s+pipefail\b/
+
+      label = step["name"] || "step #{index + 1}"
+      add.call("pipefail", "job '#{id}', #{label}: a pipe on #{shell ? "`shell: #{shell}`" : 'the default shell (bash -e)'} " \
+                           "without pipefail; say `shell: bash` or `set -o pipefail`")
+    end
+  end
+
   return findings unless pr
 
   # macos-on-pr
@@ -445,6 +477,9 @@ GOOD = <<~YAML
   concurrency:
     group: good-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  defaults:
+    run:
+      shell: bash
   jobs:
     test:
       runs-on: ${{ matrix.os }}
@@ -463,6 +498,18 @@ GOOD = <<~YAML
           with:
             save: "false"
         - run: "true"
+        - run: cargo test 2>&1 | tee test.txt
+        - name: own shell
+          run: cargo test 2>&1 | tail -5
+          shell: bash
+        - name: says pipefail
+          run: |
+            set -euo pipefail
+            cargo test 2>&1 | tail -5
+          shell: sh
+        - run: Get-ChildItem | Select-Object -First 1
+          shell: pwsh
+        - run: echo "${{ github.ref == 'refs/heads/v3' || github.ref == 'refs/heads/main' }}"
     include-form:
       runs-on: ${{ matrix.runner }}
       strategy:
@@ -480,6 +527,14 @@ GOOD = <<~YAML
         contents: read
       steps:
         - run: "true"
+    windows:
+      if: github.event_name != 'pull_request'
+      runs-on: windows-2025
+      defaults:
+        run:
+          working-directory: crates/good
+      steps:
+        - run: Get-ChildItem | Select-Object -First 1
 YAML
 
 # [label, expected rule, text to replace in GOOD, replacement]
@@ -567,6 +622,12 @@ FAULTS = [
    "save-if: ${{ github.ref == 'refs/heads/v3' }}", "save-if: ${{ github.ref == 'refs/heads/v3' || github.event_name == 'pull_request' }}"],
   ["rust-setup told to save everywhere", "rust-cache-save",
    %q(save: "false"), %q(save: "true")],
+  ["a pipe on the default shell", "pipefail",
+   "defaults:\n  run:\n    shell: bash\njobs:\n", "jobs:\n"],
+  ["a job's defaults hide the workflow's shell", "pipefail",
+   "    runs-on: ${{ matrix.os }}\n", "    runs-on: ${{ matrix.os }}\n    defaults:\n      run:\n        working-directory: crates/good\n"],
+  ["a pipe on sh without pipefail", "pipefail",
+   "          set -euo pipefail\n", "          set -eu\n"],
   ["pull_request without paths", "pr-paths",
    %Q(  pull_request:\n    paths: ["crates/good/**", ".github/workflows/good.yml"]\n), "  pull_request:\n"]
 ].freeze
