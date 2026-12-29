@@ -78,6 +78,7 @@ Koşucu: `Apple M1 (Virtual), 3 cpus, 7 GB, macOS 15.8.3`, arm64 zip. Koşucu, M
 - B6 p95 koşu 1 dışında 18–19 ms; Intel'de 32–33 ms. Bu, B8'in gördüğü 33 ms'lik kare aralığının altında: yazarken sayfa daha sık çiziyor olabilir. Bu ölçülmedi. Kapıyla yine doğrudan karşılaştırılamaz: kare üretildi, gösterilmedi.
 - B8'in 2. koşusunda sayfa ~60 Hz (17,1 ms) çizdi, ötekilerde ~30 Hz; düşen 85 kare bu hızda sayıldı. Ortanca 33,2 ms'lik koşulardan.
 - B10 arama bu koşucuda daha uzun (ortanca 1405 ms) ve yükle birlikte değişmiyor: en düşük yükte (3,72) başlayan koşu 3 1405 ms, 9,76'da başlayan koşu 5 854 ms.
+- **Neden (tek koşuluk döküm, `b10-arama/`):** aramanın süresi bellekte, işlemcide değil. 7 GB'lık koşucuda macOS 1 GB'lık dosyanın sayfalarını sıkıştırmıştı; arama bütün dosyayı tararken onları geri açıyor. arm64'te (52519555715) arama 1758 ms sürdü: VS Code'un aramasının (`RegExp: NEEDLE-S12-END`) kendi süresi 1288 ms; aramanın ölçüldüğü 2,5 s içinde 67 306 sayfa (16 KiB'lik, ~1,03 GiB) sıkıştırıcıdan açıldı, 30 698'i sıkıştırıldı. Intel'de (52512781695, 14 GB) arama 606 ms, aynı işlevin süresi 272 ms ve sıkıştırıcı hiç çalışmadı (0 / 0). Takas iki koşucuda da boş.
 - Gözcü açıktı ve yalnız raporladı: 20 senaryo koşusunun hiçbirinde kopya öne gelmedi.
 
 Aynı koşulardan, S12 bütçesi olmayan sayılar (ortanca): B4b p95 24,0 ms, B5b p95 24,9 ms, B9 8,3 s, B11 1107 MB. Koşu 1 ve 2'nin B4b'si (89,2 ve 286,9 ms) yüksek yükte.
@@ -140,5 +141,6 @@ Bu yol ana sette kullanılmadı. Deneme: 52464761479 (Intel, type-200, 3 koşu, 
 - `plan/p0/s12/intel-52460798839/`: ana set. `run1/`…`run5/` altında her senaryonun `v2-<senaryo>.json`'ı, `machine.txt`, `load.txt`.
 - `plan/p0/s12/intel-52444629543/`: ilk set, aynı düzen. B6'sı ölçüm değil (yukarıda).
 - `plan/p0/s12/arm64-52471138216/`: arm64 seti, aynı düzen.
+- `plan/p0/s12/b10-arama/`: B10 aramasının dökümü, iki koşucuda birer koşu. Aramanın CPU profili (en çok süre alan 20 işlev), aramadan önceki ve sonraki `vm_stat` farkı, takas ve bulma kutusunun sayacının zamanı. Sonda yalnız `probe/fpbz85-b10` dalındaki `bench.mjs`'teydi; bu PR'a girmedi.
 - `plan/p0/s12/ozet.py`: bir setin koşu başına sayılarını ve ortancalarını çıkarır.
 - Ekran görüntüleri (`v2-open-1gb.png`) iş akışının yapıtlarında; buraya alınmadı.
