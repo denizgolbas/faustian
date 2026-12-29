@@ -90,7 +90,7 @@ pub fn scripted_check() -> Vec<(String, bool, String)> {
         shown == 24 && waiting == 6 && cards.shown()[0] == 0,
         format!("shown {shown}, waiting {waiting}"),
     ));
-    let lowered = limits.set(UI_POPUP_CARDS, 4, "freeze test").is_ok();
+    let lowered = limits.set(UI_POPUP_CARDS, 4).is_ok();
     cards.reflow(&limits);
     let (shown, waiting) = (cards.shown().len(), cards.waiting_len());
     let order: Vec<i32> = cards.shown().to_vec();
@@ -99,14 +99,14 @@ pub fn scripted_check() -> Vec<(String, bool, String)> {
         lowered && shown == 4 && waiting == 26 && order == [0, 1, 2, 3],
         format!("shown {order:?}, waiting {waiting}"),
     ));
-    let refused = limits.set(UI_POPUP_CARDS, 3, "freeze test");
+    let refused = limits.set(UI_POPUP_CARDS, 3);
     out.push((
         "cards: 3 is refused with the range named".to_string(),
         matches!(&refused, Err(e) if e.to_string().contains("4–100"))
             && limits.get(UI_POPUP_CARDS) == Some(4),
         format!("{refused:?}"),
     ));
-    let raised = limits.set(UI_POPUP_CARDS, 100, "freeze test").is_ok();
+    let raised = limits.set(UI_POPUP_CARDS, 100).is_ok();
     cards.reflow(&limits);
     let dismissed = cards.dismiss(0, &limits);
     let (shown, waiting) = (cards.shown().len(), cards.waiting_len());
@@ -133,14 +133,14 @@ mod tests {
     fn cap_follows_the_registry_value() {
         let mut limits = Registry::new();
         assert_eq!(PopupCards::<u8>::cap(&limits), 24);
-        limits.set(UI_POPUP_CARDS, 7, "t").unwrap();
+        limits.set(UI_POPUP_CARDS, 7).unwrap();
         assert_eq!(PopupCards::<u8>::cap(&limits), 7);
     }
 
     #[test]
     fn dismiss_pulls_the_oldest_waiting_card() {
         let mut limits = Registry::new();
-        limits.set(UI_POPUP_CARDS, 4, "t").unwrap();
+        limits.set(UI_POPUP_CARDS, 4).unwrap();
         let mut cards = PopupCards::new();
         for n in 0..6 {
             cards.push(n, &limits);

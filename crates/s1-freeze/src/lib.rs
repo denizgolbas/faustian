@@ -2,7 +2,7 @@
 //! snapshot of the island (plan/03-ui-stack-deep.md §4.7), on bridge v0 (s1-bridge).
 //!
 //! The parts here need no display and are tested on every OS:
-//! - [`limits`]: the limit-registry stand-in with `ui.popupCards` (plan/18);
+//! - [`limits`]: `ui.popupCards` from faustiand's limit registry (plan/18);
 //! - [`cards`]: popup cards capped by that limit, the rest queued;
 //! - [`freeze`]: the freeze service as a state machine (hide, focus, nesting, snapshot refresh);
 //! - [`frames`]: reading a screen capture of the window (live, frozen, covered, hole);
