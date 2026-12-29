@@ -112,18 +112,45 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then screen=(dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24"); fi
           "${screen[@]}" cargo nextest run --locked --workspace --all-features "${targets[@]}" --profile ci \
             --partition count:${{ matrix.part }}/2 --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
-      - name: Flaky-test report
-        if: always()
-        env:
-          FLAKE_LABEL: pr-full ${{ matrix.os }} part ${{ matrix.part }}/2
-        run: python3 ci/flake_report.py flake-report target/nextest/ci/junit.xml
+      # The flaky-test report is made from both parts' files at once, in `flaky` below.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: pr-full-junit-${{ matrix.os }}-part${{ matrix.part }}
-          path: |
-            target/nextest/ci/junit.xml
-            flake-report/
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  # One flaky-test report per system from the JUnit files of both parts (ci/flake_report.py reads
+  # any number of them), so a test that passed only on a retry is listed whichever part ran it.
+  # It also says how many tests each part ran: together they are the one run's count.
+  flaky:
+    name: flaky-test report (both parts)
+    needs: test
+    if: ${{ always() && needs.test.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: pr-full-junit-*
+          path: junit
+      - name: Flaky-test report
+        run: |
+          for os in $(ls junit | sed -E 's/^pr-full-junit-(.*)-part[0-9]+$/\1/' | sort -u); do
+            files=(junit/pr-full-junit-"$os"-part*/junit.xml)
+            python3 - "${files[@]}" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys, xml.etree.ElementTree as ET
+          counts = [(p.split("/")[1], sum(1 for _ in ET.parse(p).getroot().iter("testcase"))) for p in sys.argv[1:]]
+          print("Tests run: " + ", ".join(f"{n} {c}" for n, c in counts) + f"; together {sum(c for _, c in counts)}\n")
+          PY
+            FLAKE_LABEL="pr-full $os, both parts" python3 ci/flake_report.py "flake-report/$os" "${files[@]}"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pr-full-flaky
+          path: flake-report/
           if-no-files-found: ignore
 
   # What ran after nextest in the one test job, beside the two parts now: fmt and clippy where
