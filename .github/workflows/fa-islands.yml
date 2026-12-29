@@ -130,6 +130,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
 
       - name: Linux packages
+        shell: bash
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends \
@@ -180,6 +181,7 @@ jobs:
 
       - name: summary
         if: always()
+        shell: bash
         run: |
           {
             echo "### chats-5 ${{ matrix.target }} (${{ matrix.runner }})"

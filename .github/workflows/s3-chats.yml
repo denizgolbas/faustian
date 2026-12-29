@@ -70,6 +70,7 @@ jobs:
           rustc -vV
 
       - name: Linux packages
+        shell: bash
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends \
@@ -259,6 +260,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: the machine
+        shell: bash
         run: |
           mkdir -p out
           {
