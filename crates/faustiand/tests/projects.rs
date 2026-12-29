@@ -114,6 +114,12 @@ fn root_forms(root: &str) -> Vec<String> {
     forms
 }
 
+/// A folder as the hub and v2 say it: read with `canonicalize` (on Windows `\\?\C:\…`),
+/// written without the `\\?\` ([`root_forms`]' last).
+fn said(p: &Path) -> String {
+    root_forms(&p.to_string_lossy()).pop().unwrap()
+}
+
 /// `text` with each form of `root` ([`root_forms`]) as @ROOT@, as it is written there and
 /// within JSON's quotes.
 fn hide_root(text: &str, root: &str) -> String {
@@ -5764,7 +5770,7 @@ async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_i
         .unwrap();
     assert_eq!(
         gone,
-        json!({"id": "fixt01", "folder": repo.to_string_lossy(), "kept": true})
+        json!({"id": "fixt01", "folder": said(&repo), "kept": true})
     );
     assert!(files() == files_before, "no project file changed");
     let mut hidden = runtime_before.clone();
@@ -5856,10 +5862,7 @@ async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
         .call_raw("project.delete", json!({"project": "fixt01"}))
         .await
         .unwrap();
-    assert_eq!(
-        gone,
-        json!({"id": "fixt01", "folder": repo.to_string_lossy()})
-    );
+    assert_eq!(gone, json!({"id": "fixt01", "folder": said(&repo)}));
     assert!(!repo.join(".faustian/project").exists());
     assert!(repo.join(".faustian/attachments/a.txt").is_file());
     assert_eq!(

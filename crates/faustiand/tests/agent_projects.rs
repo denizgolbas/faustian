@@ -297,10 +297,9 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     let to_app = created(&events_up_to_mark(&mut app_events).await);
     assert_eq!(
         to_app,
-        vec![
-            json!({"project": snap["id"], "title": "Shop", "folder": proj_text,
-            "personal": false, "by": {"chat": a, "nickname": nickname}})
-        ],
+        vec![json!({"project": snap["id"], "title": "Shop",
+            "folder": faustiand::places::plain(proj.clone()).to_string_lossy(),
+            "personal": false, "by": {"chat": a, "nickname": nickname}})],
         "one, the agent's"
     );
     let to_agent = events_up_to_mark(&mut agent_events).await;
