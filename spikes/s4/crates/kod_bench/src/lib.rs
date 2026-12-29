@@ -30,6 +30,7 @@ use kod_syntax::{ParseOutcome, ParseScope};
 use kod_text::{Anchor, Author, AuthorId, Buffer, BufferId};
 use tree_sitter::{Parser, Tree};
 
+pub mod budgets;
 pub mod mem;
 
 // ---------------------------------------------------------------------------------------------

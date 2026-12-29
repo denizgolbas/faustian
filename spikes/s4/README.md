@@ -17,7 +17,7 @@ Komutları bu dizinde çalıştırın.
 | `kod_review` | inceleme defterini yeniden oynatma ve başsız hunk reddi (`replay` ikilisi) | ED-S4-12 |
 | `kod_select` | çoklu imleç | ED-S4-07 |
 | `kod_bigfile` | büyük dosya görüntüleyici çekirdeği (`pread`) | ED-S4-09 |
-| `kod_bench` | ölçüm takımı: plan/04 tur-1 §8 listesi, criterion duvar saati + valgrind komut sayımı, açılış belleği ve 2 GB arama sondaları (`scripts/instr-kit.sh`, `instr-compare.py` + `instr-compare-selftest.py`, `bench-table.py`, `search-2g.sh`) | ED-S4-11 |
+| `kod_bench` | ölçüm takımı: plan/04 tur-1 §8 listesi, criterion duvar saati + valgrind komut sayımı, açılış belleği ve 2 GB arama sondaları (`scripts/instr-kit.sh`, `instr-compare.py` + `instr-compare-selftest.py`, `bench-table.py`, `search-2g.sh`) | ED-S4-11; bütçe sondaları (`examples/budgets.rs`: B4a, B5, B12, B20–B23'ün çekirdek payı) ve Ropey karşılaştırması (`examples/ropey_compare.rs`, Ropey yalnız dev-dependency) z68jk3 |
 
 `kod_rope`, `kod_text`, `kod_select`, `kod_bigfile` şimdilik boş kabuk. Yeni paket `crates/kod_<ad>/` altına
 açılır; `members = ["crates/*"]` onu kendiliğinden alır. Sum-tree'ye yalnız `kod_sum_tree` üzerinden erişilir.
