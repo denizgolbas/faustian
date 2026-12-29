@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// The variable an outside client's `faustiand mcp` reads its client token from (v2's).
 pub const TOKEN_ENV: &str = "FAUSTIAN_MCP_TOKEN";
@@ -81,21 +81,23 @@ pub fn hash_of(token: &str) -> String {
 pub struct Clients {
     path: PathBuf,
     records: Mutex<Vec<Value>>,
-    /// The open team connections of each client, by its id.
-    online: Mutex<HashMap<String, usize>>,
+    /// The open team connections of each client, by its id (shared with their [`Online`]s).
+    online: Arc<Mutex<HashMap<String, usize>>>,
     /// Moved on at each removal, so the connections of the one removed end at once.
     removed: tokio::sync::watch::Sender<u64>,
 }
 
-/// A client's open connection, counted while it is kept ([`Clients::joined`]).
-pub struct Online<'a> {
-    clients: &'a Clients,
+/// A client's open connection, counted while it is kept ([`Clients::joined`]). It owns its share
+/// of the count, so it can be taken where the connection opens and kept by the task that watches
+/// it.
+pub struct Online {
+    online: Arc<Mutex<HashMap<String, usize>>>,
     id: String,
 }
 
-impl Drop for Online<'_> {
+impl Drop for Online {
     fn drop(&mut self) {
-        let mut online = self.clients.online.lock().unwrap();
+        let mut online = self.online.lock().unwrap();
         if let Some(n) = online.get_mut(&self.id) {
             *n -= 1;
             if *n == 0 {
@@ -117,13 +119,13 @@ impl Clients {
         Clients {
             path,
             records: Mutex::new(records),
-            online: Mutex::default(),
+            online: Arc::default(),
             removed: tokio::sync::watch::channel(0).0,
         }
     }
 
     /// Counts a connection of client `id` open while the guard is kept.
-    pub fn joined(&self, id: &str) -> Online<'_> {
+    pub fn joined(&self, id: &str) -> Online {
         *self
             .online
             .lock()
@@ -131,7 +133,7 @@ impl Clients {
             .entry(id.to_string())
             .or_default() += 1;
         Online {
-            clients: self,
+            online: self.online.clone(),
             id: id.to_string(),
         }
     }
