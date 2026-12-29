@@ -141,6 +141,7 @@ EXEMPT = {
   "spikes/nbhdjh/**" => "spike code; only spikes/nbhdjh/sea is built in CI (oracle, nf7db4-cli)",
   "spikes/q2xhk8/**" => "spike code with no CI of its own",
   "spikes/s7/**" => "spike code with no CI of its own",
+  "spikes/s10/**" => "spike code with no CI of its own (macOS only, run by hand)",
   "spikes/y92dkr/**" => "spike code; the s8-* release workflows run on tags only"
 }.merge(EVIDENCE.to_h { |ext| ["spikes/**/*.#{ext}", "spike evidence (#{ext})"] }).freeze
 IS_PR = "github.event_name == 'pull_request'"

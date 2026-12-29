@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8>
+<!-- The simulator card of v2's preview page: media/preview.css (.simwrap, .simimg) and the frame
+     handling of media/previewview.js (img.src = data URL; onload → frameShown). -->
+<style>
+html,body{margin:0;height:100%;background:#1e1e1e}
+#main{height:100%;display:flex;flex-direction:column}
+.simwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden}
+.simimg{max-width:100%;max-height:100%;width:auto;height:auto;border-radius:22px;box-shadow:0 2px 14px #0008;outline:none;user-select:none}
+</style>
+<div id=main class=sim data-device=sim><div class=simwrap><img class=simimg draggable=false alt="" hidden></div></div>
+<script>
+const main = document.getElementById('main');
+const img = main.querySelector('.simimg');
+img.onload = () => { img.hidden = false; frameShown(''); };
+img.onerror = () => frameShown('');
+window.addEventListener('message', (e) => {
+  if (e.data.type === 'frame') {
+    const target = main.className === 'sim' && main.dataset.device === e.data.device ? img : null;
+    if (target) { target.src = e.data.src; } else { frameShown(''); }
+  }
+});
+</script>
