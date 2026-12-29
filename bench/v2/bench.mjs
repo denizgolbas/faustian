@@ -204,7 +204,14 @@ async function poll(fn, timeout = 120000, every = 5) {
   const s = Date.now();
   for (;;) { checkAbort(); let v = null; try { v = await Promise.race([fn(), sleep(3000).then(() => null)]); } catch { /* not yet */ } if (v) { return v; } if (Date.now() - s > timeout) { return null; } await sleep(every); }
 }
-const cli = (...a) => { const out = execFileSync(BIN, [path.join(EXT, 'cli/faustian.js'), ...a, '--json'], { env: { ...clean(), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60000 }); try { return JSON.parse(out.trim().split('\n').pop()); } catch { return out; } };
+const cli = (...a) => {
+  let out;
+  try { out = execFileSync(BIN, [path.join(EXT, 'cli/faustian.js'), ...a, '--json'], { env: { ...clean(), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60000 }); } catch (e) {
+    // The command line alone says nothing; the CLI's own words say why it refused.
+    const tail = (x) => String(x || '').trim().split('\n').slice(-15).join('\n');
+    throw new Error(`faustian ${a[0]} failed (exit ${e.status ?? e.signal}):\nstdout: ${tail(e.stdout)}\nstderr: ${tail(e.stderr)}`);
+  }
+  try { return JSON.parse(out.trim().split('\n').pop()); } catch { return out; } };
 
 function setupAccounts() {
   const dir = path.join(HOME, 'accounts', 'claude-bench');
@@ -447,6 +454,7 @@ async function openOnce(shot) {
   const found = await poll(() => L.c.evalJs(`(()=>{const m=document.querySelector('.find-widget.visible .matchesCount');return m&&/^\\s*1 of 1\\s*$/.test(m.textContent)&&m.textContent})()`), 120000, 5);
   const search = Date.now() - t2;
   const peak = probe('tree', L.pid).mem_mb;
+  if (shot) { fs.mkdirSync(OUT, { recursive: true }); }
   if (shot) fs.writeFileSync(path.join(OUT, 'v2-open-1gb.png'), Buffer.from((await L.c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
   L.c.close(); await killAll();
   return { first: ok ? first : NaN, jump: jumped ? jump : NaN, search: found ? search : NaN, added: after - before, addedSearch: peak - before, found };
