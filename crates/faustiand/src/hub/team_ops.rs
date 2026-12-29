@@ -942,12 +942,13 @@ impl Hub {
             Some(Caller::Client(c)) => Some(c.id),
             Some(Caller::Chat(_)) => None,
         };
+        // An outside client's connection is counted while open, and ends at once when the
+        // user removes it: told so first, so its next call is answered "not connected". Counted
+        // before its "ok": a list asked for once the client has it shows it.
+        let _online = client.as_deref().map(|id| self.clients.joined(id));
         if write_line(&mut w, &json!({"ok": true})).await.is_err() {
             return;
         }
-        // An outside client's connection is counted while open, and ends at once when the
-        // user removes it: told so first, so its next call is answered "not connected".
-        let _online = client.as_deref().map(|id| self.clients.joined(id));
         let mut removals = self.clients.removals();
         loop {
             let line = tokio::select! {
