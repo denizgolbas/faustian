@@ -366,9 +366,13 @@ impl AppWindow {
     }
 
     /// Windows and Linux: the window became the active one; the OS focus the keyboard's owner
-    /// was owed meanwhile is moved now.
+    /// was owed meanwhile is moved now. Only if it has the OS focus indeed ([`os_active`]):
+    /// GPUI says "active" on Linux also when the X focus only follows the pointer over it.
     #[cfg(not(target_os = "macos"))]
-    pub(super) fn os_focus_owed(&mut self) {
+    pub(super) fn os_focus_owed(&mut self, window: &Window) {
+        if !os_active(window) {
+            return;
+        }
         let owner = match self.focus_state.focus.owner() {
             Owner::Island { island, .. } => Some(island.clone()),
             Owner::Native(_) => None,
@@ -713,14 +717,16 @@ impl AppWindow {
 }
 
 /// Whether the window is the active one, for the OS focus's moves. On Linux GPUI's own
-/// "active" goes off while an island's X window has the input focus (X says the focus went out
-/// of the GPUI window, into a window inside it): the X input focus anywhere in the window is
-/// read instead.
+/// "active" is not it, either way: it goes off while an island's X window has the input focus
+/// (X says the focus went out of the GPUI window, into a window inside it), and on when the
+/// focus only follows the pointer over the window (no window manager, as on the X server the
+/// CI's window tests share: a move made then takes the focus from the others). The X input
+/// focus itself is read: set on the window or on a window inside it.
 #[cfg(not(target_os = "macos"))]
 fn os_active(window: &Window) -> bool {
     #[cfg(target_os = "linux")]
     {
-        window.is_window_active() || fa_island_host::linux::focus_in(window)
+        fa_island_host::linux::focus_in(window)
     }
     #[cfg(not(target_os = "linux"))]
     {

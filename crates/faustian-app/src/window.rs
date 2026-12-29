@@ -707,7 +707,7 @@ impl AppWindow {
             if window.is_window_active() {
                 this.activated();
                 #[cfg(not(target_os = "macos"))]
-                this.os_focus_owed();
+                this.os_focus_owed(window);
             }
         })
         .detach();
