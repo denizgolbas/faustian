@@ -177,9 +177,18 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
   let pid;
   for (let i = 0; i < 200 && !pid; i++) { pid = mainPid(ud); if (!pid) { await sleep(20); } }
   if (!pid) { throw new Error('v2 did not start'); }
-  const startMs = probe('start', pid).start_us / 1000;
-  let t;
-  for (let i = 0; i < 3000 && !t; i++) { try { t = (await targets(PORT)).find((x) => x.type === 'page' && x.url.includes('workbench.html')); } catch { /* not up */ } if (!t) { await sleep(10); } }
+  // The start time matters only to start-cold; a copy that already exited is caught below.
+  let startMs = NaN;
+  try { startMs = probe('start', pid).start_us / 1000; } catch (e) { log(`no start time for pid ${pid}: ${String(e.message).split('\n')[0]}`); }
+  let t, last = '';
+  for (let i = 0; i < 3000 && !t; i++) {
+    try { const all = await targets(PORT); t = all.find((x) => x.type === 'page' && x.url.includes('workbench.html')); last = JSON.stringify(all.map((x) => [x.type, x.url.slice(0, 80)])); } catch (e) { last = String(e.message || e); }
+    if (!t) { await sleep(10); }
+  }
+  if (!t) {
+    const alive = psRows().filter((r) => r.cmd.includes(KILL_PATTERN)).map((r) => `${r.pid} ${r.cmd.slice(0, 120)}`);
+    throw new Error(`no workbench page on CDP port ${PORT}; last answer: ${last}; copy processes: ${alive.length ? alive.join(' | ') : 'none'}`);
+  }
   const c = connect(t.webSocketDebuggerUrl); await c.ready;
   await c.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   return { c, pid, startMs, openMs: t0, ud };
