@@ -91,6 +91,7 @@ MACOS = {
   "bench-smoke" => "benchmarks per system, by hand",
   "v2-baseline" => "v2's baseline: the macOS release app driven over CDP, by hand",
   "type-present" => "ED-S4-13: a GPUI window's key → presented time from Metal, by hand",
+  "s4-measure" => "ED-S4-14: the S4 report's numbers on macos-15 arm64, which stands in for R-mac (plan/13, 29 Dec), by hand",
   "perf-t2" => "timings per system, by hand",
   "s8-mac" => "signing and notarising for macOS",
   "s8-mac-pool" => "s8-mac's runner pool",

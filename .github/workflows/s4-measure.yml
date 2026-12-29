@@ -1,0 +1,161 @@
+name: s4-measure
+
+# z68jk3 (ED-S4-14): the S4 report's numbers, 5 runs on one runner label, by hand only.
+# plan/13 (29 Dec, decision 1): GitHub's macos-15 arm64 runner stands in for R-mac; macos-15-intel
+# only when the coordinator says so, and every number says the runner it came from. Linux and
+# Windows run the same steps for the report's second columns.
+#
+# Each of the 5 jobs runs, one after the other on its own machine:
+#   - ED-S4-03: kod_rope open time and memory at CHUNK_MAX 64/128/256/512/1024 (and 1024 without
+#     the 4-byte-char bitmap), plus open_mem's process memory at 1 MB and 100 MB
+#   - ED-S4-04: kod_text's anchor bench; ED-S4-07: kod_select's multi-cursor bench and phases
+#   - the kit's criterion wall clock (kod_bench, every scenario)
+#   - B9–B11: kod_bigfile's 1 GB probe (warm)
+#   - B4a, B5, B12, B20–B23 (core share) and kod_rope vs Ropey, once kod_bench has them (#1210)
+# Then one Linux job puts the 5 together: the median of the runs and the worst value of each
+# number (scripts/s4-median.py), into the job summary and an artifact.
+#
+# The pull_request trigger is there so GitHub knows the workflow (one that never ran cannot be
+# started by hand from a branch other than the default one); on a pull request only the
+# aggregator's self-test runs, nothing is measured. No secret, no account, nothing downloaded but
+# the toolchain and crates.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/s4-measure.yml"
+      - "spikes/s4/scripts/s4-median.py"
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "runner label (all 5 runs)"
+        type: choice
+        options: [macos-15, macos-15-intel, ubuntu-24.04, windows-2025]
+        default: macos-15
+
+permissions:
+  contents: read
+
+# One group per pull request; manual runs are alone in their group and never cancelled.
+concurrency:
+  group: s4-measure-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  self-test:
+    name: s4-median self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 -I scripts/s4-median.py --self-test
+
+  measure:
+    name: run ${{ matrix.run }}, ${{ inputs.runner }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          workspaces: spikes/s4
+          key: s4-measure
+      - name: machine
+        run: |
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"
+          {
+            echo "runner: ${{ inputs.runner }} ($RUNNER_OS $RUNNER_ARCH), run ${{ matrix.run }}"
+            echo "commit: $GITHUB_SHA"
+            rustc --version
+            case "$RUNNER_OS" in
+              macOS) echo "$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cpus, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion), $(uname -m)"; sysctl -n vm.loadavg ;;
+              Linux) grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo; uptime ;;
+              Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory" ;;
+            esac
+          } | tee "$out/machine.txt"
+      # Every measuring step runs even when one before it failed (the job still fails), so one
+      # broken probe does not take the other numbers with it.
+      - name: ED-S4-03 rope open per CHUNK_MAX
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "64 128 256 512 1024" "inline"
+          scripts/rope-open-sweep.sh "$RUNNER_TEMP/out/rope-open" "1024" "inline-nowide"
+      - name: ED-S4-03 open 1 MB / 100 MB, process memory
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --release -p kod_bench --example open_mem -- "$RUNNER_TEMP/open" 1,100 > "$RUNNER_TEMP/out/open-mem.jsonl"
+      - name: ED-S4-04 anchors
+        if: ${{ !cancelled() }}
+        run: cargo bench --locked -p kod_text --bench anchors > "$RUNNER_TEMP/out/anchors.md"
+      - name: ED-S4-07 multi-cursor
+        if: ${{ !cancelled() }}
+        run: |
+          cargo bench --locked -p kod_select --bench multi_cursor > "$RUNNER_TEMP/out/multi-cursor.md"
+          cargo run --locked --release -p kod_select --example phases > "$RUNNER_TEMP/out/multi-cursor-phases.md"
+      - name: kit wall clock (criterion, every scenario)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo bench --locked -p kod_bench --bench s4 > "$RUNNER_TEMP/criterion.txt" 2>&1
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          "$py" scripts/bench-table.py > "$RUNNER_TEMP/out/kit-wall.md"
+      - name: B9–B11 1 GB viewer
+        if: ${{ !cancelled() }}
+        run: scripts/bigfile-1g.sh "$RUNNER_TEMP/out/bigfile"
+      - name: B4a, B5, B12, B20–B23 core share; kod_rope vs Ropey
+        if: ${{ !cancelled() }}
+        run: |
+          if [ ! -f crates/kod_bench/examples/budgets.rs ]; then
+            echo "::warning::kod_bench has no budgets example on this commit (#1210 not in); skipped"
+            exit 0
+          fi
+          cargo run --locked --release -p kod_bench --example budgets -- "$RUNNER_TEMP/budgets" > "$RUNNER_TEMP/out/budgets.jsonl"
+          cargo run --locked --release -p kod_bench --example ropey_compare -- 1,100 > "$RUNNER_TEMP/out/ropey-compare.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: s4-measure-${{ inputs.runner }}-run${{ matrix.run }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  summary:
+    name: median of the runs, ${{ inputs.runner }}
+    needs: measure
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: s4-measure-${{ inputs.runner }}-run*
+          path: ${{ runner.temp }}/runs
+      - name: median and worst
+        run: |
+          python3 -I scripts/s4-median.py "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/s4-measure-median.md"
+          cat "$RUNNER_TEMP/s4-measure-median.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: s4-measure-${{ inputs.runner }}-median
+          path: ${{ runner.temp }}/s4-measure-median.md
+          if-no-files-found: error
