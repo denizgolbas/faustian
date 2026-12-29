@@ -774,7 +774,15 @@
   document.addEventListener("blur", (e) => {
     if (e.target && e.target.id === "input" && diskTimer) toDisk(draftNow());
   }, true);
-  B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }).then(
+  // Hello once every script of the page has run (DOMContentLoaded): the host sends the page
+  // nothing before its answer (sys.init, then the pane's messages after sys.ready), and v2's
+  // scripts after this one (chat.js, chat-skin.js, chat-clip.js) listen for messages from
+  // their first run. The page's scripts are classic ones, run in order as the page is read,
+  // and DOMContentLoaded comes after the last. Said at once, the answer could come between two
+  // of them (WebView2 runs the host's script while the page waits for its next file) and what
+  // it brings (the frozen page's draft, then the chat itself) went to no one: the box then got
+  // the pane's disk copy, up to a second older (drive.rs:7845:9 on Windows, run 52352027432).
+  const hello = () => B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }).then(
     (init) => {
       live = true;
       const saved = init && init.state && init.state.draft;
@@ -804,4 +812,6 @@
     },
     (e) => console.error(`sys.hello failed: ${e && e.message}`),
   );
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", hello, { once: true });
+  else hello();
 })();
