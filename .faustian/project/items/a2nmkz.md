@@ -3,14 +3,14 @@ id: a2nmkz
 parent: 8s4v35
 order: "n"
 title: "tree-sitter: anlık görüntü üzerinde arka planda artımlı ayrıştırma, iptal, pencereli ayrıştırma"
-status: accepted
+status: done
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
 owner: agent Kara Lastik Şükrü
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T19:56:27Z
-rev: 5
+updated: 2026-12-29T07:17:35Z
+rev: 6
 pr: https://github.com/denizgolbas/faustian/pull/139
 account: claude-ravenbord
 effort: high
@@ -46,3 +46,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [x] ED-S4-08: Report: reparse time after a 1-char edit in a 50 kLoC TS file; cancellation takes effect in ≤ 5 ms; tree memory per MB for 8 MB and 50 MB files, which sets `full_parse_max_bytes`. A windowed parse of the first screen of a 50 MB file finishes in ≤ 100 ms
+
+29 Aralık P0 kapanış denetimi (g19yb1): açık kabul kutusu kalmadı; durum done.

@@ -4,3 +4,5 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
 {"at": "2026-12-24T16:11:47Z", "by": "agent Patlak Hakkı", "kind": "edit", "fields": ["status", "owner"], "note": "başladı"}
+{"at": "2026-12-28T16:57:47Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "28 Aralık, fpbz85 (Patlak Hakkı'nın 24 Aralık işinden devam): 5 × 60 s medyan, Apple M5. v2 önizleme (headless Chrome zinciri, gerçek v2.app değil): ortalama %10,4 CPU, p95 %16,1, tepe RSS 1158 MiB. GPUI doku: %4,6, p95 %7,0, 55 MiB. İki tarafta 15 fps. GPUI, v2'nin CPU'sunun ~%45'i. Rapor plan/p0/s10-simulator-dokusu.md olarak PR ile giriyor."}
+{"at": "2026-12-28T17:00:36Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "done", "note": "Rapor v3'te: plan/p0/s10-simulator-dokusu.md (#1148, d6390c84)."}

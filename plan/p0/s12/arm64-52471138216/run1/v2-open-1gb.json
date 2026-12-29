@@ -1,0 +1,90 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "open-1gb",
+  "target": "v2",
+  "version": "2.0.0-beta.22",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M1 (Virtual)",
+    "mem_gb": 7,
+    "reference": ""
+  },
+  "started": 1798529026,
+  "metrics": [
+    {
+      "id": "first_screen_ms",
+      "budget": "B9",
+      "unit": "ms",
+      "n": 1,
+      "p50": 11716,
+      "p95": 11716,
+      "max": 11716,
+      "samples": [
+        11716
+      ],
+      "gate": 500,
+      "pass": false
+    },
+    {
+      "id": "jump_last_ms",
+      "budget": "B10",
+      "unit": "ms",
+      "n": 1,
+      "p50": 110,
+      "p95": 110,
+      "max": 110,
+      "samples": [
+        110
+      ],
+      "gate": 300,
+      "pass": true
+    },
+    {
+      "id": "search_ms",
+      "budget": "B10",
+      "unit": "ms",
+      "n": 1,
+      "p50": 1644,
+      "p95": 1644,
+      "max": 1644,
+      "samples": [
+        1644
+      ],
+      "gate": 2000,
+      "pass": true
+    },
+    {
+      "id": "mem_added_mb",
+      "budget": "B11",
+      "unit": "MB",
+      "n": 1,
+      "p50": 1032.1930541992188,
+      "p95": 1032.1930541992188,
+      "max": 1032.1930541992188,
+      "samples": [
+        1032.193
+      ],
+      "gate": 100,
+      "pass": false
+    },
+    {
+      "id": "mem_added_after_search_mb",
+      "budget": "",
+      "unit": "MB",
+      "n": 1,
+      "p50": 1057.0526123046875,
+      "p95": 1057.0526123046875,
+      "max": 1057.0526123046875,
+      "samples": [
+        1057.053
+      ]
+    }
+  ],
+  "notes": [
+    "1073741926 bytes (the same file the v3 harness generates); warm page cache",
+    "find widget said: 1 of 1",
+    "workbench.editorLargeFileConfirmation raised so VS Code does not ask first",
+    "guard (GitHub runner, report only): the copy came to the front 0 time(s) in this scenario"
+  ]
+}

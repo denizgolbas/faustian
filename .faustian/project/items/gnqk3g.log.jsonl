@@ -8,3 +8,4 @@
 {"at": "2026-12-24T14:51:22Z", "by": "agent gnqk3g", "kind": "edit", "fields": ["status"], "note": "inceleme: CHANGES, düzeltiliyor"}
 {"at": "2026-12-24T15:55:53Z", "by": "agent gnqk3g", "kind": "edit", "fields": ["status"], "note": "inceleme düzeltmeleri PR #3'te (be3af29 kod, 1eb9fc3 rapor); CI 6/6 + crates 3/3 + cargo-deny yeşil"}
 {"at": "2026-12-24T15:57:36Z", "by": "agent Koordinatör", "kind": "status", "from": "toReview", "to": "accepted", "note": "bağımsız gözden geçirme + 7 düzeltme; CI be3af29 yeşil; PR #3 birleşti (sahibin otomatik kabul talimatı)"}
+{"at": "2026-12-29T07:17:35Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık P0 kapanış denetimi (g19yb1): açık kabul kutusu kalmadı; durum done."}

@@ -5,12 +5,13 @@ order: z
 title: "Köprü v0: zarf, hello/init/ready/ping, CSP, gezinme engeli"
 status: done
 flags: [p0, ui, opus]
-blockedBy: [esk68f, 4q2zwf, a155pd]
-createdBy: agent Planlayıcı
 owner: agent Yalancı Cevat
+blockedBy: [a155pd]
+pr: https://github.com/denizgolbas/faustian/pull/157
+createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T11:04:50Z
-rev: 8
+updated: 2026-12-27T14:38:44Z
+rev: 10
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -19,7 +20,6 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: M
 tool: claude
-pr: https://github.com/denizgolbas/faustian/pull/157
 ---
 Deneme S1: GPUI penceresinde web görünümü adası maddesinin alt işi.
 

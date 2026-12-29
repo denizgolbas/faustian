@@ -1,45 +1,24 @@
-//! The limits this spike reads, in the shape of the limit registry (plan/18-limitler-tr.md).
+//! The limits this spike reads, from faustiand's limit registry (plan/18-limitler-tr.md).
 //!
-//! The real registry lives in faustiand and is item 0zx3k0 (P1, not built yet). Until then
-//! this is its stand-in with the same rules (plan/18 §1): every limit has a name, a default, a
-//! safe range, a unit and a class; a value outside the range is refused with the range named,
-//! never clamped; a change applies without a restart and is written to the history. The popup
-//! layer only ever reads `ui.popupCards` through [`Registry::get`], so swapping in the real
-//! registry changes this module and nothing that uses it.
+//! The row (`ui.popupCards`: default, safe range, unit, class) is the registry's own
+//! ([`registry::row_of`]) and the values are kept in its [`MemLimits`], so plan/18 §1's rules
+//! are the hub's: a value outside the range is refused with the range named, never clamped; a
+//! change applies without a restart and is a line of the registry's history. The popup layer
+//! only ever reads `ui.popupCards` through [`Registry::get`].
 //!
-//! A test checks the definition against plan/18's table row, so the two cannot drift apart.
+//! A test checks the row against plan/18's table row, so the two cannot drift apart.
 
-use std::collections::BTreeMap;
+use faustiand::limits::{LimitSource, MemLimits, history, registry};
 
-use serde::Serialize;
+pub use faustiand::limits::LimitError;
+pub use faustiand::limits::registry::Class;
 
 /// Most popup cards on screen at once; the rest queue in "Bekleyenler" (plan/18, design
 /// `ayarlar.js`: "Ekranda en çok açılır kart").
 pub const UI_POPUP_CARDS: &str = "ui.popupCards";
 
-/// plan/18 §2 classes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub enum Class {
-    /// N: speed, looks, comfort.
-    Neutral,
-    /// K: spending, quotas, approval thresholds.
-    Protective,
-    /// G: pairing, expiry, auto-approval, file access.
-    Security,
-}
-
-impl Class {
-    /// The letter plan/18's table uses.
-    pub fn letter(self) -> &'static str {
-        match self {
-            Self::Neutral => "N",
-            Self::Protective => "K",
-            Self::Security => "G",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// A registry row of one bounded number, as this spike reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LimitDef {
     pub name: &'static str,
     pub default: i64,
@@ -49,119 +28,102 @@ pub struct LimitDef {
     pub class: Class,
 }
 
-/// The limits this spike uses. One row of plan/18's table.
-pub const DEFS: &[LimitDef] = &[LimitDef {
-    name: UI_POPUP_CARDS,
-    default: 24,
-    min: 4,
-    max: 100,
-    unit: "kart",
-    class: Class::Neutral,
-}];
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum LimitError {
-    Unknown(String),
-    /// Refused, with the allowed range named (plan/18 §1: no silent clamping).
-    OutOfRange {
-        name: String,
-        value: i64,
-        min: i64,
-        max: i64,
-        unit: &'static str,
-    },
-}
-
-impl std::fmt::Display for LimitError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unknown(name) => write!(f, "no such limit: {name}"),
-            Self::OutOfRange {
-                name,
-                value,
-                min,
-                max,
-                unit,
-            } => write!(f, "{name} = {value} refused: allowed {min}–{max} {unit}"),
-        }
-    }
-}
-
-/// One history line: who, from where, old and new value (plan/18 §1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Change {
-    pub name: String,
-    pub old: i64,
-    pub new: i64,
-    pub by: String,
-}
-
-#[derive(Debug, Clone)]
+/// The registry's values with a change counter.
+#[derive(Debug, Clone, Default)]
 pub struct Registry {
-    values: BTreeMap<&'static str, i64>,
-    history: Vec<Change>,
+    limits: MemLimits,
     /// Bumped on every change, so readers can tell a change happened without a restart.
     version: u64,
 }
 
-impl Default for Registry {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Registry {
     pub fn new() -> Self {
-        Self {
-            values: DEFS.iter().map(|d| (d.name, d.default)).collect(),
-            history: Vec::new(),
-            version: 0,
+        Self::default()
+    }
+
+    /// The values the hub kept (its data root's `limits.json`, [`faustiand::limits::load`]).
+    pub fn from_kept(limits: MemLimits) -> Self {
+        Self { limits, version: 0 }
+    }
+
+    /// The registry's row `name`, if it is one bounded number with a default.
+    pub fn def(name: &str) -> Option<LimitDef> {
+        let r = registry::row_of(name)?;
+        let [p] = r.parts else { return None };
+        if r.list_most > 0 || !p.choices.is_empty() {
+            return None;
         }
+        Some(LimitDef {
+            name: r.key,
+            default: p.default?,
+            min: p.min,
+            max: p.max?,
+            unit: p.unit,
+            class: r.class,
+        })
     }
 
-    pub fn def(name: &str) -> Option<&'static LimitDef> {
-        DEFS.iter().find(|d| d.name == name)
-    }
-
+    /// The value in force: the one set, or the row's default.
     pub fn get(&self, name: &str) -> Option<i64> {
-        self.values.get(name).copied()
+        let def = Self::def(name)?;
+        Some(self.limits.get(name).unwrap_or(def.default))
     }
 
-    pub fn set(&mut self, name: &str, value: i64, by: &str) -> Result<(), LimitError> {
-        let def = Self::def(name).ok_or_else(|| LimitError::Unknown(name.into()))?;
-        if value < def.min || value > def.max {
-            return Err(LimitError::OutOfRange {
-                name: name.into(),
-                value,
-                min: def.min,
-                max: def.max,
-                unit: def.unit,
-            });
-        }
-        let old = self.values.insert(def.name, value).unwrap_or(def.default);
-        if old != value {
-            self.version += 1;
-            self.history.push(Change {
-                name: name.into(),
-                old,
-                new: value,
-                by: by.into(),
-            });
-        }
+    /// Sets `name` as the owner does in Ayarlar; refused out of its range, the value kept.
+    pub fn set(&mut self, name: &str, value: i64) -> Result<(), LimitError> {
+        let mut next = self.limits.clone();
+        next.set(name, value)?;
+        self.apply(name, next);
         Ok(())
     }
 
-    pub fn reset(&mut self, name: &str, by: &str) -> Result<(), LimitError> {
-        let def = Self::def(name).ok_or_else(|| LimitError::Unknown(name.into()))?;
-        self.set(name, def.default, by)
+    /// Back to the row's default.
+    pub fn reset(&mut self, name: &str) -> Result<(), LimitError> {
+        let mut next = self.limits.clone();
+        next.reset(name)?;
+        self.apply(name, next);
+        Ok(())
+    }
+
+    /// Keeps `next`, with a history line when `name`'s value changed (as the hub does).
+    fn apply(&mut self, name: &str, mut next: MemLimits) {
+        let changed = Self::def(name).is_some_and(|d| {
+            self.limits.get(name).unwrap_or(d.default) != next.get(name).unwrap_or(d.default)
+        });
+        let (old, new) = (self.limits.kept(name), next.kept(name));
+        if old != new
+            && let Some(row) = registry::row_of(name)
+        {
+            next.record(history::Change {
+                id: 0,
+                at_ms: faustiand::chats::now_ms(),
+                key: row.key,
+                who: "owner",
+                from: "ui",
+                approval: "owner",
+                old,
+                new,
+                undoes: None,
+            });
+        }
+        self.limits = next;
+        if changed {
+            self.version += 1;
+        }
     }
 
     pub fn version(&self) -> u64 {
         self.version
     }
 
-    pub fn history(&self) -> &[Change] {
-        &self.history
+    /// The registry's history, oldest first.
+    pub fn history(&self) -> Vec<&history::Change> {
+        self.limits.history(None).collect()
+    }
+
+    /// The registry's values, as the hub keeps them.
+    pub fn kept(&self) -> &MemLimits {
+        &self.limits
     }
 }
 
@@ -169,7 +131,7 @@ impl Registry {
 mod tests {
     use super::*;
 
-    /// plan/18's table, as committed. The definition above must match its row.
+    /// plan/18's table, as committed. The registry's row must match its row.
     const PLAN_18: &str = include_str!("../../../plan/18-limitler-tr.md");
 
     fn plan_row(name: &str) -> Vec<String> {
@@ -187,11 +149,15 @@ mod tests {
     #[test]
     fn popup_cards_matches_plan_18() {
         let row = plan_row(UI_POPUP_CARDS);
-        let def = Registry::def(UI_POPUP_CARDS).unwrap();
+        let def = Registry::def(UI_POPUP_CARDS).expect("the registry has the row");
+        // The row is faustiand's own, not a copy.
+        let real = registry::row_of(UI_POPUP_CARDS).unwrap();
+        assert!(std::ptr::eq(def.name, real.key), "the registry's key");
         assert_eq!(row[1], def.default.to_string(), "default");
         assert_eq!(row[2], format!("{}–{}", def.min, def.max), "range");
-        assert_eq!(row[3], def.unit, "unit");
-        assert_eq!(row[5], def.class.letter(), "class");
+        // plan/18 is in Turkish, the registry's units in English.
+        assert_eq!((row[3].as_str(), def.unit), ("kart", "cards"), "unit");
+        assert_eq!(row[5], def.class.letter().to_string(), "class");
         assert!(
             row[6].contains("8vqsp0"),
             "plan/18 names this item: {:?}",
@@ -204,27 +170,33 @@ mod tests {
         let mut r = Registry::new();
         assert_eq!(r.get(UI_POPUP_CARDS), Some(24));
         let v = r.version();
-        r.set(UI_POPUP_CARDS, 6, "test").unwrap();
+        r.set(UI_POPUP_CARDS, 6).unwrap();
         assert_eq!(r.get(UI_POPUP_CARDS), Some(6));
         assert!(r.version() > v);
+        let lines = r.history();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let c = lines[0];
         assert_eq!(
-            r.history(),
-            &[Change {
-                name: UI_POPUP_CARDS.into(),
-                old: 24,
-                new: 6,
-                by: "test".into()
-            }]
+            (c.id, c.key, c.who, c.from, c.approval),
+            (1, UI_POPUP_CARDS, "owner", "ui", "owner")
         );
-        r.reset(UI_POPUP_CARDS, "test").unwrap();
+        assert_eq!((c.old.as_slice(), c.new.as_slice()), (&[][..], &[6][..]));
+        // The hub reads the same value from what is kept.
+        assert_eq!(r.kept().get(UI_POPUP_CARDS), Some(6));
+        r.reset(UI_POPUP_CARDS).unwrap();
         assert_eq!(r.get(UI_POPUP_CARDS), Some(24));
+        assert_eq!(r.history().len(), 2);
+        // A value the hub kept is the value in force.
+        let mut kept = MemLimits::default();
+        kept.set(UI_POPUP_CARDS, 9).unwrap();
+        assert_eq!(Registry::from_kept(kept).get(UI_POPUP_CARDS), Some(9));
     }
 
     #[test]
     fn out_of_range_is_refused_not_clamped() {
         let mut r = Registry::new();
         for bad in [3, 0, -1, 101, 1000] {
-            let err = r.set(UI_POPUP_CARDS, bad, "test").unwrap_err();
+            let err = r.set(UI_POPUP_CARDS, bad).unwrap_err();
             assert!(
                 matches!(
                     err,
@@ -236,14 +208,15 @@ mod tests {
                 ),
                 "{err:?}"
             );
-            assert!(err.to_string().contains("4–100 kart"), "{err}");
+            assert!(err.to_string().contains("4–100 cards"), "{err}");
             assert_eq!(r.get(UI_POPUP_CARDS), Some(24), "value kept after {bad}");
         }
-        r.set(UI_POPUP_CARDS, 4, "test").unwrap();
-        r.set(UI_POPUP_CARDS, 100, "test").unwrap();
+        assert!(r.history().is_empty(), "a refused value is no history line");
+        r.set(UI_POPUP_CARDS, 4).unwrap();
+        r.set(UI_POPUP_CARDS, 100).unwrap();
         assert!(matches!(
-            r.set("ui.nope", 5, "test"),
-            Err(LimitError::Unknown(_))
+            r.set("ui.nope", 5),
+            Err(LimitError::UnknownKey(_))
         ));
     }
 }

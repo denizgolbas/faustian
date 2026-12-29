@@ -7,10 +7,9 @@ status: todo
 flags: [fable]
 blockedBy: [gnqk3g, esk68f, 4q2zwf, a155pd, wqeph2, gqmexy, 6gk242, zw4cd2, vpqs1k, c82jnn, nf7db4, a2nmkz, 1p6q73, jb9f44, j42x8a, z68jk3, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T14:30:59Z
-rev: 11
+updated: 2026-12-29T08:16:13Z
+rev: 15
 account: claude-altay-ea-claude
 effort: high
 mode: plan
@@ -41,9 +40,15 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] S1, S4, S5, S8 ve S12 bütün hedeflerde geçti
-- [ ] S3 (ortak web görünümü) B14'ün altında ya da yakınında
+- [x] S3 (ortak web görünümü) B14'ün altında ya da yakınında
 - [ ] S2 için yazılı yanıt var ve sahip kabul etti
-- [ ] MSIX WACK testini geçti; breakaway yanıtı belli
+- [x] MSIX WACK testini geçti; breakaway yanıtı belli
 - [ ] Sürüm derleme süresi ölçüldü
-- [ ] ★ soruların hepsi yanıtlandı
+- [x] ★ soruların hepsi yanıtlandı
 - [ ] Plan, deneme sayılarıyla yeniden tahmin edildi (09: ~55 kişi-ay, 3 kişiyle 18–20 ay)
+
+29 Aralık: ★ kararları kapandı (580fxe). S10 bitti (tfpc7q, plan/p0/s10-simulator-dokusu.md). Sahip, kendisinden beklenen onayları koordinatöre bıraktı; P0 taslakları taslaktan çıktı. Sahipte kalan tek iş: MSIX için Partner Center (hesap gerektirir).
+
+29 Aralık P0 kapanış denetimi (g19yb1): kutu 4 (MSIX WACK ve breakaway) karşılandı, koşu 51892268435, plan/p0/s9.
+
+29 Aralık B14 dökümü (c98tv5, koşu 52475943191, macOS Intel ve arm64): ada başına web içerik süreci boş sayfada 7–13 MB, 4 öğelik sohbette 16–27 MB, 300 öğelik sohbette 41–54 MB. Fazlanın büyük kısmı sayfamızın kendi belleği (WebKit malloc, öğe sayısıyla büyüyor, ~22–24 MB 4→300 öğe); WebKit tabanı 7–13 MB, sakin durumda grafik 4–6 MB. Koordinatör kararı: S3'ün ortak web görünümü mimarisi B14'e "yakın" sayılır; aşım mimariden değil, uzun sohbette sayfanın öğe sayısıyla büyüyen DOM'undan. Kural (≤ 35 MB) değişmiyor; uzun sohbette yalnız görünen öğeleri tutan sanal liste P1 işi olarak B14 ölçümüyle kabul edilecek.

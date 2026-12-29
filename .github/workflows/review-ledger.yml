@@ -68,6 +68,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: review-ledger
       # schema.yml runs the same check, but not for a change to the reader crate alone, and
       # generated.rs lives there. Linux only: a Windows checkout may hold these files with CRLF.

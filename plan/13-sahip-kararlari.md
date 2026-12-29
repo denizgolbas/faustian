@@ -591,3 +591,33 @@ draws" maddesinin yerine geçer (fpbz85).
 ## Karar: `ui.liveIslands` öntanımı 4 (27 Aralık 2026)
 
 Koordinatör kararı (Uşak 100), 27 Ara, ölçüm: ikinci bölme ≈ +60 MB. `ui.liveIslands` öntanımı 6'dan 4'e iner, aralık 1–16 kalır; `ui.maxPanes` 6'da kalır (plan/18, 9k7wqw).
+
+## 29 Aralık 2026 koordinatör kararları: P0 kapanışı
+
+Koordinatör kararı (Uşak 100). Sahip, kendisinden beklenen onayları 29 Aralık'ta koordinatöre bıraktı ("benden
+bekleyenleri de sen onayla"); para, hesap ve yayın işleri sahipte kalır. Kararlar P0 kapanış denetimine (g19yb1)
+dayanır.
+
+1. **Referans makine yerine CI koşucusu.** R-mac ve sahibin M5'i yerine GitHub'ın macos-15 arm64 koşucusu sayılır;
+   o yoksa macos-15-intel, her sayının yanında koşucunun etiketiyle. vpqs1k, c82jnn ve T-0.6'daki "M5'te sakin ölçüm"
+   CI arm64 sayısıyla karşılanır.
+2. **Kâhin düzeneği:** v3-heavy'nin saatlik koşusu `--hub=rust` için "her gece" koşusunun yerine geçer (w0mzyq kutu 2).
+3. **P0 raporları** `spikes/*/RAPOR.md`'de geçerlidir. `plan/p0/` altına yalnız onlara bağlantı veren bir dizin dosyası
+   gelir.
+4. **`npm run lint`** 20p3qz'nin kutusundan çıkar.
+5. **esk68f UI-S1.2** bugünkü ölçümle kabul edilir (yerel çerçeve 0 kare geride, sayfa p50 20,9–23,4 ms). Ekranda
+   görülen gecikme "öne çıkmama" kuralı altında ölçülemez; bilinen sınır olarak kalır.
+6. **CSP gevşemez.** Sayfaların CSP'sinde `style-src-attr` açılmaz; sayfalardaki `style=` öznitelikleri kaldırılır
+   (psd1cs UI-S3.1). Terminal adasının 27 Aralık istisnası (yukarıda) aynen kalır.
+7. **B14'te kural değişmez** (ada başına ≤ 35 MB). Ölçülen 42,6–47,5 MB'ın nereden geldiği önce dökülür; G0'ın S3/B14
+   kutusu ondan sonra karara bağlanır.
+8. **Kâhin düzeneğinde macOS:** macos-15-intel'de bir dispatch koşusu denenir. Yeşilse T-0.4 ve w0mzyq kutu 1
+   işaretlenir; koşucu bulunamazsa macOS bu iki kutuda P0'ın dışında yazılır.
+9. **cdm56e:** P0 için sahte giriş aracıyla üç işletim sisteminde tamamlanan giriş yeterlidir. Gerçek hesapla giriş
+   sahibin oturum listesine girer.
+10. **20p3qz temizliği** izinlidir, sınırlarıyla: yalnız PR'ı birleşmiş ya da kapanmış uzak dallar ve çalışan ajanı
+    olmayan worktree'ler silinir; önce liste yapılır. Sahibin dalları ve açık PR'ların dalları dokunulmaz.
+
+Sahipte kalanlar: Partner Center (MSIX, REL-0.8), release ortamına Apple sırları (S8), Sentry projesi (REL-0.6),
+Antigravity yoklaması (HUB-01), V2G'nin yayını. İnsan oturumu gerektirenler (ajana verilemez): macOS'ta gerçek IME
+(y78ybh, n1h102), ekran okuyucularla dinleme (S2).

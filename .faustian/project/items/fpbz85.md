@@ -3,14 +3,14 @@ id: fpbz85
 parent: b02v7z
 order: "n"
 title: "faustian-term üretim: term.* işlemleri, ikili çerçeveler, geri kaydırma, anlık görüntü"
-status: todo
+status: running
 flags: [p1, hub, ui, opus]
 blockedBy: [cdm56e, zzweap]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-27T14:17:38Z
+rev: 3
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -42,4 +42,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] HUB-33: `term.*` ops per schema; snapshot for late attach; slow viewer → gap; kill tree on 3 OSes
+- [x] HUB-33: `term.*` ops per schema; snapshot for late attach; slow viewer → gap; kill tree on 3 OSes (koşu 52202634264, 3dc762aa: Windows pty 11/11, faustiand::term 12/12, giriş testleri yeşil, `a_sign_in_terminal_gets_its_tools_folder` dahil; Linux pty 16/16, faustiand::term 12/12, giriş yeşil; macOS yerelde pty 16/16, term 13/13)
+- Sonraya (küçük): macOS 15'te pencere yeniden boyutlanınca kabuk sayfası sohbetlerin yerini (`chat_slots`) resize olayında eski stille ölçüp gönderiyor, sohbetler bir kare (~50 ms) yanlış yerde kalıyor; compat.js bir sonraki kareden (rAF) sonra ölçüp göndersin (gösterilen pencere probe'u, run 52241614901).

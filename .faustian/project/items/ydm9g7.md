@@ -41,4 +41,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-1.4: yeniden başlatınca düzen geri geliyor; bozuk dosyada .bak'a dönülüyor
+- [x] UI-1.4: yeniden başlatınca düzen geri geliyor; bozuk dosyada .bak'a dönülüyor
+
+Düzen yeniden açılışta geri geliyor: bölmeler ve dizilişleri (`app/panes.json`, drive testi `the_panes_and_their_layout_come_back_when_the_app_opens_again`), pencerenin yeri ve boyu (`app/window.json`). #1102 ile: okunamayan window.json, panes.json ve last-chat.json `.bak`'a taşınıyor, uygulama o kısmı temiz açıyor (drive testi `files_of_the_app_that_cannot_be_read_are_moved_aside_and_the_app_opens_clean`). Anlam, koordinatörün kararıyla: kenara koy, temiz başla; son sağlam kopyaya dönülmez. Snapshot cache bu kutunun dışında.

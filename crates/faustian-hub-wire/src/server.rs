@@ -192,8 +192,8 @@ pub(crate) struct ConnShared {
     pub(crate) reason: Mutex<Option<ErrorCode>>,
     /// The proven window ([`Conn::proven_ui`]); set before [`Handler::opened`], never after.
     pub(crate) proven_ui: AtomicBool,
-    /// The client's process, as the system named it at accept ([`Conn::peer_pid`]).
-    peer_pid: Option<u32>,
+    /// The client's process, as the system named it at accept ([`Conn::peer`]).
+    peer: Option<crate::verify::Peer>,
     clock: Arc<dyn Clock>,
 }
 
@@ -225,7 +225,13 @@ impl Conn {
     /// what the client says): `None` when the system did not say, or for a connection served
     /// with [`Server::serve_io`].
     pub fn peer_pid(&self) -> Option<u32> {
-        self.0.peer_pid
+        self.0.peer.map(|p| p.pid)
+    }
+
+    /// The client's process as the system named it at accept: its pid, and on macOS its audit
+    /// token. `None` as for [`Conn::peer_pid`].
+    pub fn peer(&self) -> Option<crate::verify::Peer> {
+        self.0.peer
     }
 
     /// `hello.client.name`.
@@ -454,9 +460,9 @@ impl Server {
     /// Accepts until the listener fails; each connection runs on its own task.
     pub async fn serve(&self, mut listener: Listener) -> std::io::Result<()> {
         loop {
-            let (io, pid) = listener.accept_peer().await?;
+            let (io, peer) = listener.accept_peer().await?;
             let me = self.clone();
-            tokio::spawn(async move { me.serve_io_from(io, pid).await });
+            tokio::spawn(async move { me.serve_io_peer(io, peer).await });
         }
     }
 
@@ -486,10 +492,10 @@ impl Server {
             _ => false,
         };
         if !proven {
-            let (Some(v), Some(pid)) = (&self.0.opts.verifier, conn.peer_pid()) else {
+            let (Some(v), Some(peer)) = (&self.0.opts.verifier, conn.peer()) else {
                 return;
             };
-            if v.genuine(pid).is_err() {
+            if v.genuine_peer(&peer).is_err() {
                 return;
             }
             let Ok(fresh) = auth::UiKey::new() else {
@@ -525,9 +531,15 @@ impl Server {
         self.serve_io_from(io, None).await
     }
 
-    /// [`Server::serve_io`] for a client whose process id the listener knows
-    /// ([`Listener::accept_peer`]).
+    /// [`Server::serve_io`] for a client whose process id the listener knows.
     pub async fn serve_io_from(&self, io: BoxIo, peer_pid: Option<u32>) {
+        self.serve_io_peer(io, peer_pid.map(crate::verify::Peer::pid))
+            .await
+    }
+
+    /// [`Server::serve_io`] for a client whose process the listener named
+    /// ([`Listener::accept_peer`]).
+    pub async fn serve_io_peer(&self, io: BoxIo, peer: Option<crate::verify::Peer>) {
         let opts = &self.0.opts;
         let (r, mut w) = tokio::io::split(io);
         let mut reader = ConnReader::new(r).with_cap(Some(opts.pre_auth_cap));
@@ -589,7 +601,7 @@ impl Server {
             chunked_out: AtomicU64::new(0),
             reason: Mutex::new(None),
             proven_ui: AtomicBool::new(false),
-            peer_pid,
+            peer,
             clock: opts.clock.clone(),
         });
         let conn = Conn(shared.clone());

@@ -1,0 +1,2 @@
+{"at": "2026-12-27T23:22:30Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-27T23:22:30Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "v3'te birleşti (#926). Durdur'a basıldıktan sonra ajan 5 sn içinde turu bitirmezse sohbette \"Ajan durdurma isteğine cevap vermedi; sohbet yeniden serbest.\" notu çıkıyor, açık komut kartı başarısız oluyor, yazma kutusu yeniden açılıyor ve sıradaki mesaj gidiyor."}

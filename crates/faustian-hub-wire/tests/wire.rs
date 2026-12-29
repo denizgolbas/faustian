@@ -484,7 +484,8 @@ async fn with_this_builds_verifier_no_key_is_given_and_the_piped_one_still_prove
 }
 
 /// The hub knows each client's process from the system, not from what the client says: here the
-/// test itself, over the real socket or pipe.
+/// test itself, over the real socket or pipe. On macOS also by its audit token, whose sixth word
+/// is that process's pid.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connection_knows_its_clients_process_from_the_system() {
     let dir = scratch();
@@ -500,6 +501,15 @@ async fn a_connection_knows_its_clients_process_from_the_system() {
         .find(|c| c.label() == me)
         .unwrap();
     assert_eq!(conn.peer_pid(), Some(std::process::id()));
+    let token = conn.peer().and_then(|p| p.audit_token);
+    #[cfg(target_os = "macos")]
+    {
+        let t = token.expect("macOS names the client by its audit token");
+        let pid = u32::from_ne_bytes(t[20..24].try_into().unwrap());
+        assert_eq!(pid, std::process::id());
+    }
+    #[cfg(not(target_os = "macos"))]
+    assert_eq!(token, None);
     l.close().await;
     hub.stop();
 }

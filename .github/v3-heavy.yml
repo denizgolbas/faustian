@@ -1,6 +1,23 @@
 # The workflows .github/scripts/v3_heavy.rb starts on v3, each with the paths that started it on
 # every push before (v3-heavy.yml says why). A change to one of them since its last run on v3
 # makes it due.
+# ci-pr-fast never started on push: it runs on v3 only so that its cache is saved there, for the
+# pull requests to read (.github/actions/rust-setup, save).
+ci-pr-fast:
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- deny.toml
+- crates/**
+- xtask/**
+- hub/**
+- ci/**
+- quarantine.toml
+- ".config/nextest.toml"
+- ".github/actions/rust-setup/**"
+- ".gitattributes"
+- ".cargo/**"
+- ".github/workflows/ci-pr-fast.yml"
 ci-pr-full:
 - Cargo.toml
 - Cargo.lock

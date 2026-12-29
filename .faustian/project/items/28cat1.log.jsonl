@@ -1,0 +1,4 @@
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "Üzerinde çalışılıyor."}
+{"at": "2026-12-27T13:58:18Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "\"Alt ajan başlattı\" v3'te (#677). Kalan: araç adımında süre (hub verisi #682 ile hazır, sayfada henüz çizilmiyor)."}
+{"at": "2026-12-27T14:08:09Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "Araç adımında süre de girdi (#699): satırın sağ ucunda \"0,3 sn\"."}

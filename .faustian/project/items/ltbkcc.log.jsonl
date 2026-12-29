@@ -1,0 +1,3 @@
+{"at": "2026-12-27T14:29:03Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T14:29:03Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "Kartta harfler görünüyor ama tuşlar çalışmıyor (gerçek ajanla pencereden görüldü). Tuşların PR'ı #695 dalı silinince kapanmıştı; Uşak 93 yeniden açıyor."}
+{"at": "2026-12-27T15:06:08Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "27 Ara: v3'te (#724, 33a651f1)."}

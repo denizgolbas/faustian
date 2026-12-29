@@ -8,8 +8,8 @@ flags: [p1, ui, sonnet]
 blockedBy: [3d71k6, yz9pm4]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T18:44:09Z
-rev: 5
+updated: 2026-12-27T23:56:16Z
+rev: 6
 account: claude-retrocket
 effort: high
 mode: auto
@@ -41,5 +41,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-1.18: her sayfa kendi sahnesiyle açılıyor
+- [ ] UI-1.18: her sayfa kendi sahnesiyle açılıyor — bekliyor: İşler, Notlar, Eşleştirme, Pano (sahneleri maddeleriyle gelir); var olan sayfalar #1111 ile
 - [ ] Pano, Ajanlar, Hesaplar, İşler, Projeler, Notlar ve Ayarlar sayfaları v2'nin shell-ajanlar, shell-isler, shell-projeler, shell-panels, shell-panels-audit, shell-fixes testlerini v3 kabuğunda geçiyor

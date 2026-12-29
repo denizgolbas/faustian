@@ -478,6 +478,78 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
     });
 }
 
+/// A row v2 keeps as it is while it draws the list anew (ajanlar.js `railRows`; the page reads
+/// again only the rows a change touched) is named anew when what it shows changes in place: its
+/// text as it is (`characterData`) and a part put in anew. Moved under another heading, that
+/// heading's group owns it, and its name is still its own (nothing of the heading is in it).
+#[test]
+fn a_kept_rows_name_follows_what_it_shows() {
+    driven(|d| {
+        d.start_chat()?;
+        d.there("shell", "#root .inbox .list > .it.on .l3:not(:has(.dot))")?;
+        const ROW: &str = "const list = document.querySelector('#root .inbox .list'); \
+             const rows = [...list.querySelectorAll(':scope > .it')];";
+        // Makes the row of Sohbet 1 (named "Yeni ad" once changed) as `edit` (script on `row`)
+        // says, and reads it once the page did. v2 may draw the list anew meanwhile (a late
+        // state from the hub) and put the row back as it was: then it is changed again, so each
+        // edit holds the ones before it.
+        let changed = |edit: &str| -> Result<Value, String> {
+            let find = "rows.find((r) => ['Sohbet 1', 'Yeni ad'].includes(r.querySelector('.nm').textContent))";
+            for _ in 0..100 {
+                let done = d.shell(&format!(
+                    "{ROW} const row = {find}; if (!row) return false; {edit} return true;"
+                ))?;
+                if done != true {
+                    continue;
+                }
+                let read = d.shell(&format!(
+                    "{ROW} const row = {find}; \
+                     if (!row || row.querySelector('.nm').textContent !== 'Yeni ad') return null; \
+                     const owner = [...list.querySelectorAll(':scope > .grp')].find((g) => (g.getAttribute('aria-owns') || '').split(' ').includes(row.id)); \
+                     return {{ name: row.getAttribute('aria-label'), group: owner ? owner.getAttribute('aria-label') : null }};"
+                ))?;
+                if !read.is_null() {
+                    return Ok(read);
+                }
+            }
+            Err(format!("v2 kept drawing the list anew ({edit})"))
+        };
+        // Its name's text changed as it is, in the same text node.
+        const NAME: &str = "row.querySelector('.nm').firstChild.data = 'Yeni ad';";
+        let read = changed(NAME)?;
+        assert!(
+            read["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Yeni ad, ")),
+            "{read}"
+        );
+        // A part of it put in anew: its state line.
+        const LINE: &str = "row.querySelector('.l3').textContent = 'Başka bir satır';";
+        let read = changed(&format!("{NAME} {LINE}"))?;
+        assert!(
+            read["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Yeni ad, ") && n.contains("Başka bir satır")),
+            "{read}"
+        );
+        // Under another heading: that heading's group owns it; its name stays its own.
+        let read = changed(&format!(
+            "{NAME} {LINE} const g = document.createElement('div'); g.className = 'grp'; \
+             g.textContent = 'Başka grup'; list.append(g, row);"
+        ))?;
+        assert_eq!(read["group"], "Başka grup", "{read}");
+        assert!(
+            read["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Yeni ad, ")
+                    && n.contains("Başka bir satır")
+                    && !n.contains("Başka grup")),
+            "{read}"
+        );
+        Ok(())
+    });
+}
+
 /// The history view: its columns, its list and a chat's card, the day as a group, the period
 /// and the account filter as groups of choices and the search box have roles and names.
 #[test]

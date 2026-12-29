@@ -8,8 +8,8 @@ owner: agent Uzun Hasan
 flags: [p0, hub, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T19:59:44Z
-rev: 20
+updated: 2026-12-29T07:17:35Z
+rev: 21
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -51,4 +51,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] T-0.4: v2 hub testleri Node SEA hub'a karşı yeşil
 - [ ] HUB-01: A script runs `initialize` on all seven tools and records `mcpCapabilities` and versions in a table in the plan folder
 - [x] HUB-02: `link-hub` and `mcp-agents` flows pass over all three transports with one `serve` process; RSS of `serve` with 20 chats and of one relay recorded
-- [ ] HUB-05: The SEA starts from the app bundle on 3 OSes; 10 parallel starters → exactly one hub; `hub.json` written; stale socket cleared only by the lock holder
+- [x] HUB-05 (Rust hub için yeniden yazıldı, koordinatör kararı 29 Aralık): hub uygulama paketinden 3 işletim sisteminde başlıyor; 10 paralel başlatıcı → tam bir hub; `hub.json` yazılıyor; bayat soketi yalnız kilidi tutan temizliyor. Eski metin Node SEA içindi; v3 Rust hub kullanıyor.
+
+29 Aralık P0 kapanış denetimi (g19yb1): HUB-05 Rust hub'a göre yeniden yazıldı ve karşılandı (crates/faustiand/tests/start_stop.rs:231).

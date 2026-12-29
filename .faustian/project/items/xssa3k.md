@@ -9,8 +9,8 @@ blockedBy: [9k7wqw]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-27T21:55:20Z
+rev: 3
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -42,7 +42,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-1.32: ⌃` açıp kapatıyor; odak sırası doğru
+- [x] UI-1.32: ⌃` açıp kapatıyor; odak sırası doğru
 - [ ] Yedi ajanın girişi üç sistemde çalışıyor
 - [ ] docker exec kabuğu açılıyor
-- [ ] T-1.9: terminal/PTY testleri; sahte giriş programıyla giriş kartı testi
+- [x] T-1.9: terminal/PTY testleri; sahte giriş programıyla giriş kartı testi

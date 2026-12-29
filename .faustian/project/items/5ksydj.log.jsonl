@@ -1,0 +1,3 @@
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "v3'te birleşti."}
+{"at": "2026-12-28T19:57:53Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "#1152 (v3 af432d88): uygulama kapanınca boştaki hub ve ajanı hemen bitiyor. Önceden ajan bazen 30 saniye daha çalışıyordu (hub, uygulamanın kapanan bağlantısını hâlâ sayıyordu)."}

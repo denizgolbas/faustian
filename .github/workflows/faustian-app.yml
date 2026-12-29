@@ -31,6 +31,13 @@ on:
       - "crates/s1-bridge/**"
       - ".github/workflows/faustian-app.yml"
   workflow_dispatch:
+    inputs:
+      # A run by hand may take the macOS job to Intel when no Apple silicon runner comes.
+      macos-runner:
+        description: "the macOS job's runner"
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
 
 permissions:
   contents: read
@@ -52,9 +59,9 @@ defaults:
 
 jobs:
   macos:
-    name: faustian-app macos-15
+    name: faustian-app ${{ inputs.macos-runner || 'macos-15' }}
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos-runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -65,9 +72,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-macos
-          # Saved on v3 only (.github/actions/rust-setup, save says why); v3-heavy runs it there.
-          save-if: ${{ github.ref == 'refs/heads/v3' }}
-          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
+          # Not saved: the repository's 10 GB of cache holds only the caches every pull request
+          # reads (.github/actions/rust-setup, save says which).
+          save-if: false
       - name: build the tests
         run: cargo test --locked -p faustian-app --all-features --no-run
       - name: tests (tests/drive.rs among them; the window stays hidden)
@@ -78,6 +85,74 @@ jobs:
           cargo test --locked -p faustian-app --all-features --test drive -- --list --format terse \
             | tee "$RUNNER_TEMP/drive.list"
           test "$(grep -c ': test$' "$RUNNER_TEMP/drive.list")" -ge 4
+      # plan/19-pencere-kaniti-tr.md §2 (2b-3): the app as shipped (no TEST ONLY feature), a copy
+      # signed with the hardened runtime by a throwaway identity made here. It goes straight into a
+      # keychain of this run only, with a random password that is never printed; the key stays in
+      # the shell's memory and goes through pipes to openssl, which seals it with that password in
+      # a PKCS#12 file, in a private folder of the runner's temp, removed as soon as the keychain
+      # has it (never in a log, an artifact or a cache; no secret is used). That keychain is on
+      # the search list for this run only; at the end, whatever happened, it and the folder are
+      # deleted and the list is as it was. Nothing goes into the login keychain and no trust
+      # setting is changed. The signed hub takes the piped key only from the app that started it.
+      - name: build (as shipped)
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p faustian-app
+      - name: a throwaway signing identity, in a keychain of this run only; the app signed with it
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/ui-proof.keychain-db"
+          pw="$(/usr/bin/openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          security list-keychains -d user > "$RUNNER_TEMP/search-list"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          keys="$(mktemp -d "$RUNNER_TEMP/ui-proof-keys.XXXXXX")"
+          chmod 700 "$keys"
+          printf '%s\n' '[req]' 'distinguished_name = dn' '[dn]' '[ext]' \
+            'basicConstraints = critical, CA:false' 'keyUsage = critical, digitalSignature' \
+            'extendedKeyUsage = critical, codeSigning' > "$keys/req.cnf"
+          # The key in this shell's memory, to openssl through pipes only; the certificate
+          # (public) in a file.
+          key="$(/usr/bin/openssl genrsa 2048 2>/dev/null)"
+          printf '%s\n' "$key" | /usr/bin/openssl req -x509 -new -key /dev/stdin -days 1 -sha256 \
+            -subj "/CN=faustian ui-proof throwaway app" -config "$keys/req.cnf" -extensions ext \
+            -out "$keys/cert.pem"
+          printf '%s\n' "$key" | PW="$pw" /usr/bin/openssl pkcs12 -export -inkey /dev/stdin \
+            -in "$keys/cert.pem" -out "$keys/id.p12" -passout env:PW
+          unset key
+          security import "$keys/id.p12" -k "$kc" -P "$pw" -x -T /usr/bin/codesign >/dev/null
+          rm -rf "$keys"
+          sha1="$(security find-certificate -c "faustian ui-proof throwaway app" -Z "$kc" | awk '/^SHA-1/ { print $NF }')"
+          [ -n "$sha1" ] || { echo "::error::no certificate in the keychain"; exit 1; }
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+          xargs security list-keychains -d user -s "$kc" < "$RUNNER_TEMP/search-list"
+          app="$RUNNER_TEMP/signed-app/faustian-app"
+          mkdir -p "$(dirname "$app")"
+          cp target/debug/faustian-app "$app"
+          codesign --force --sign "$sha1" --keychain "$kc" --options runtime "$app"
+          codesign --display --verbose=1 "$app" 2>&1 | grep -E "^(Identifier|CodeDirectory)"
+          echo "FAUSTIAN_INSTALLED_APP=$app" >> "$GITHUB_ENV"
+      - name: the signed hub takes the pipe from its app alone
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p faustian-app --test hub -- --ignored --exact --nocapture \
+            a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it
+      - name: the throwaway keychain and its key's folder are deleted; the search list is as it was
+        if: always()
+        run: |
+          set -uo pipefail
+          kc="$RUNNER_TEMP/ui-proof.keychain-db"
+          [ -e "$kc" ] && security delete-keychain "$kc"
+          rm -rf "$RUNNER_TEMP"/ui-proof-keys.*
+          if [ -f "$RUNNER_TEMP/search-list" ]; then
+            xargs security list-keychains -d user -s < "$RUNNER_TEMP/search-list"
+            diff <(security list-keychains -d user) "$RUNNER_TEMP/search-list"
+          fi
+          if [ -e "$kc" ] || ls -d "$RUNNER_TEMP"/ui-proof-keys.* 2>/dev/null; then
+            echo "::error::the throwaway keychain or its key's folder is left"; exit 1
+          fi
 
   linux:
     name: faustian-app window, ubuntu-24.04 (Xvfb)
@@ -100,6 +175,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-linux
+          # Saved on v3 only, where v3-heavy runs it: every pull request that touches the app reads it.
           save-if: ${{ github.ref == 'refs/heads/v3' }}
           cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
       - name: build
@@ -178,8 +254,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-windows
-          save-if: ${{ github.ref == 'refs/heads/v3' }}
-          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
+          save-if: false
       # The runner's screen is 1024 x 768: the app's 1280 x 800 window does not fit it and
       # opens 1024 x 720 (seen in tests/drive.rs, `the_window_opens_where_it_was_when_it_closed`).
       # A refusal is said and the job goes on: the size that was set is printed either way.

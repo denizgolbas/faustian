@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent
 owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T19:41:07Z
-rev: 13
+updated: 2026-12-29T08:16:41Z
+rev: 15
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -57,4 +57,8 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [x] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi — ÖLÇÜLDÜ (kutu "ölçüldü" kutusudur, "geçti" değil); Intel koşucuda G0'ın ≤ 35 MB kuralı tutmuyor; arm64 (Apple silikon) rakamı yok; kuralın tutmaması sahibin G0 kararına gidiyor. Referans makine yok: üç işletim sistemi için CI koşucusu rakamları (macOS: macos-15-intel, ada başına 42,6–47,5 MB, bir tur sonra 47,1–51,4 MB; G0'ın ≤ 35 MB kuralı tutmuyor); yöntem üçünde aynı (yaratılırken süreç farkı). Apple silikonlu koşucudan rakam yok
 - [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS CI koşucusunda ölçüldü, tutmuyor (ortanca 710 ms, en çok 1.057 ms; Intel sanal makinesi, R-mac değil). Windows CI'da 229–255 ms, Linux CI'da 0,4–1,4 s
 - [x] UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık — yazılı açık (RAPOR §7): 120 Hz ve macOS yok; 5.000 öğe çizilince WebView2'de de kare düşüyor
-- [ ] UI-S3.6: G0 için karar yazıldı; sahip okudu — açık: öneri yazıldı (RAPOR §8, RAPOR-macos §6: ≤ 35 MB kuralı tutmuyor); sahibin okuması bekleniyor
+- [x] UI-S3.6: G0 için karar yazıldı; sahip okudu — açık: öneri yazıldı (RAPOR §8, RAPOR-macos §6: ≤ 35 MB kuralı tutmuyor); sahibin okuması bekleniyor
+
+29 Aralık B14 dökümü (c98tv5, koşu 52475943191, macOS Intel ve arm64): ada başına web içerik süreci boş sayfada 7–13 MB, 4 öğelik sohbette 16–27 MB, 300 öğelik sohbette 41–54 MB. Fazlanın büyük kısmı sayfamızın kendi belleği (WebKit malloc, öğe sayısıyla büyüyor, ~22–24 MB 4→300 öğe); WebKit tabanı 7–13 MB, sakin durumda grafik 4–6 MB. Koordinatör kararı: S3'ün ortak web görünümü mimarisi B14'e "yakın" sayılır; aşım mimariden değil, uzun sohbette sayfanın öğe sayısıyla büyüyen DOM'undan. Kural (≤ 35 MB) değişmiyor; uzun sohbette yalnız görünen öğeleri tutan sanal liste P1 işi olarak B14 ölçümüyle kabul edilecek.
+
+UI-S3.6: RAPOR §8 ve B14 dökümü okundu; karar yukarıdaki notta (sahip onayları 29 Aralık'ta koordinatöre bıraktı).
