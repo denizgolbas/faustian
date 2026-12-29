@@ -1137,6 +1137,51 @@ fn the_drawer_lies_under_two_chats_side_by_side() {
     });
 }
 
+/// The shell page's column for the chat, `[x, y, w, h]` in its CSS px, once the chat page is
+/// laid out in it: the shell says a new column (`chat_slot`), the window moves the chat island
+/// on a later frame, and the chat page lays out at its new size after that; a change can bring
+/// more than one column on the way. So the column is read, the chat page waited for until it is
+/// that size (its CSS px are the shell's at every zoom), and the column read again: the same,
+/// the chat is on it. A loaded machine took longer than one read for these steps (#1106's test
+/// failed once in a full local run).
+fn chat_on_its_column(d: &Driven) -> Result<Vec<f64>, String> {
+    let column = || -> Result<Vec<f64>, String> {
+        let got = d.call(
+            "island.eval",
+            json!({"island": "shell", "js": "const r = document.querySelector('#root .ajan .slot') \
+                .getBoundingClientRect(); return [r.x, r.y, r.width, r.height];"}),
+        )?;
+        got.as_array()
+            .and_then(|c| c.iter().map(Value::as_f64).collect())
+            .ok_or(format!("no column: {got}"))
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(WAIT_MS);
+    loop {
+        let at = column()?;
+        let laid = d.call(
+            "island.wait_for",
+            json!({"island": "chat", "timeout_ms": 5_000, "until": format!(
+                "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
+                at[2], at[3])}),
+        );
+        let now = column()?;
+        let same = now.iter().zip(&at).all(|(a, b)| (a - b).abs() < 0.5);
+        if laid.is_ok() && same {
+            return Ok(now);
+        }
+        if std::time::Instant::now() > until {
+            let chat = d.call(
+                "island.eval",
+                json!({"island": "chat", "js": "return [innerWidth, innerHeight];"}),
+            );
+            return Err(format!(
+                "the chat page is not laid out on the shell's column {now:?} (it is {chat:?}): \
+                 {laid:?}"
+            ));
+        }
+    }
+}
+
 /// The pages drawn 1.25 times their size (the text size at 16 pt; `window.zoom`) in a window
 /// 760 px tall line up as at 1: each page lays out in a viewport 1.25 times smaller than its
 /// island (the web view's own zoom, so its vh and vw follow), the chat is drawn where the shell
@@ -1206,6 +1251,12 @@ fn at_a_larger_text_size_the_chat_the_drawer_and_the_shell_line_up() {
             Ok(())
         };
         let near = |a: f64, b: f64| (a - b).abs() <= 1.5;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": WAIT_MS,
+                   "until": "return Math.abs(innerWidth - 1280) < 1 ? innerWidth : null;"}),
+        )
+        .map_err(|e| format!("the shell page is not 1280 wide: {e}"))?;
         let before = size("shell")?;
         assert!(near(before[0], 1280.0), "the shell at 1: {before:?}");
 
@@ -1226,15 +1277,7 @@ fn at_a_larger_text_size_the_chat_the_drawer_and_the_shell_line_up() {
         // The shell's column for the chat (its CSS px), and where the window drew the chat (its
         // px): the column's times the zoom.
         let on_column = |picture: &str| -> Result<(Vec<f64>, Vec<f64>), String> {
-            let column = d.call(
-                "island.eval",
-                json!({"island": "shell", "js": "const r = document.querySelector('#root .ajan .slot') \
-                    .getBoundingClientRect(); return [r.x, r.y, r.width, r.height];"}),
-            )?;
-            let column: Vec<f64> = column
-                .as_array()
-                .and_then(|c| c.iter().map(Value::as_f64).collect())
-                .ok_or(format!("no column: {column}"))?;
+            let column = chat_on_its_column(d)?;
             let got = d.call(
                 "island.snapshot",
                 json!({"island": "chat", "path": dir.join(picture), "timeout_ms": WAIT_MS}),
@@ -1270,6 +1313,26 @@ fn at_a_larger_text_size_the_chat_the_drawer_and_the_shell_line_up() {
         let t = d.last_seq()?;
         open_drawer(d)?;
         d.event("chat_slot", t)?;
+        // The shell page shorter by the drawer, the terminal 280 px tall, and the chat on its
+        // new column: each laid out a moment after the window moved it.
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "timeout_ms": WAIT_MS, "until": format!(
+                "return Math.abs((innerHeight - {}) * {Z} + 280) < 2 || null;", shell[1])}),
+        )
+        .map_err(|e| {
+            format!(
+                "the shell is not shorter by the drawer: {e}; {:?}",
+                size("shell")
+            )
+        })?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "term", "timeout_ms": WAIT_MS, "until": format!(
+                "return Math.abs(innerHeight * {Z} - 280) < 2 || null;")}),
+        )
+        .map_err(|e| format!("the terminal is not 280 px tall: {e}; {:?}", size("term")))?;
+        chat_on_its_column(d)?;
         let (shorter, term) = (size("shell")?, size("term")?);
         assert!(
             near(term[0], 1024.0) && near(shorter[0], 1024.0),
