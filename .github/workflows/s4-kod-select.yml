@@ -145,7 +145,12 @@ jobs:
         run: cargo deny --locked check licenses bans sources advisories
       - name: fuzz
         # Starts from the corpus above and adds what it finds to it (in this checkout only).
-        run: cargo fuzz run multi_cursor corpus/multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+        # pipefail: without it the pipe's last command (tee) decided the step, and a crash the
+        # fuzzer found left the job green.
+        run: |
+          set -o pipefail
+          mkdir -p corpus/multi_cursor
+          cargo fuzz run multi_cursor corpus/multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: the corpus, minimised
         # The smallest set with the same coverage. To update the repository's corpus, put this
         # artifact's files in fuzz/corpus/multi_cursor in a pull request.
