@@ -571,8 +571,9 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
             "{sub}"
         );
         // A change's lines: a sign in the line number column (generated content, so the line's
-        // text stays as v2 wrote it), with a word for a reader where the engine has alternative
-        // text for generated content; added and removed no longer differ by colour only.
+        // text stays as v2 wrote it, its number first: line 2, where the agent said the edit
+        // is), with a word for a reader where the engine has alternative text for generated
+        // content; added and removed no longer differ by colour only.
         let lines = d.chat(
             "return [...document.querySelectorAll('#log .diff .l.a, #log .diff .l.d')].map((l) => \
                [l.classList.contains('a') ? 'a' : 'd', \
@@ -590,8 +591,8 @@ fn the_chat_pages_newer_parts_say_what_a_screen_reader_needs() {
         assert_eq!(
             lines,
             json!([
-                ["d", sign("−", "silindi", "removed"), "old"],
-                ["a", sign("+", "eklendi", "added"), "new"],
+                ["d", sign("−", "silindi", "removed"), "2old"],
+                ["a", sign("+", "eklendi", "added"), "2new"],
                 [alt],
             ]),
             "a change's lines are not marked"
