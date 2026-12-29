@@ -180,6 +180,7 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
     // Signed in again, as the agent says: said at once, with what it is signed in as.
     send(&c, &chat, "auth-account").await;
     let row = changed(&mut events).await;
+    let signed_in = row.clone();
     assert_eq!(row["signedIn"], true, "{row}");
     assert_eq!(
         row["auth"],
@@ -187,9 +188,9 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
     );
     assert!(row.get("signIn").is_none(), "{row}");
     // The same again is no news, even with the folder written again meanwhile as it was (what
-    // the agent said is kept anew, but who the account is signed in as reads the same). The
-    // word may be taken in after its turn ended: the row then says one chat less at work, and
-    // only that.
+    // the agent said is kept anew, but who the account is signed in as reads the same). Each
+    // word may be taken in while its turn runs or after it ended, so a row may still go that
+    // says how many chats are at work, and only that: none says anything new of the sign-in.
     sign_in(&folder);
     send(&c, &chat, "auth-account").await;
     answered(&c, &chat, 4).await;
@@ -201,12 +202,16 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
         if row["signedIn"] == false {
             break row;
         }
-        assert_eq!(
-            (&row["auth"], &row["running"]),
+        let sign_in = |r: &Value| {
             (
-                &json!({"kind": "account", "label": "Claude Max"}),
-                &json!(0)
-            ),
+                r["signedIn"].clone(),
+                r["auth"].clone(),
+                r["signIn"].clone(),
+            )
+        };
+        assert_eq!(
+            sign_in(&row),
+            sign_in(&signed_in),
             "no news of the sign-in: {row}"
         );
     };
