@@ -105,6 +105,20 @@ jobs:
           done
           cp "$RUNNER_TEMP/machine.txt" "$RUNNER_TEMP/load.txt" "$RUNNER_TEMP/out/"
           exit $f
+      - name: why the copy did not start (only after a failure)
+        if: ${{ failure() }}
+        run: |
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -5
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Faustian* 2>/dev/null | head -1); do head -60 "$f"; done
+          home=$(mktemp -d); ud=$(mktemp -d)
+          env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp/ \
+            /tmp/s12/v2/Faustian.app/Contents/MacOS/Faustian --user-data-dir="$ud" --remote-debugging-port=9342 \
+            --use-mock-keychain --disable-crash-reporter > "$RUNNER_TEMP/direct.log" 2>&1 &
+          p=$!
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:9342/json/list >/dev/null && { echo "CDP up after ${i}s"; break; }; sleep 1; done
+          curl -fs http://127.0.0.1:9342/json/list | head -c 1500 || echo "no CDP"
+          kill $p 2>/dev/null; sleep 2; pkill -9 -f /tmp/s12/v2/Faustian.app/Contents/ || true
+          head -80 "$RUNNER_TEMP/direct.log"
       - name: what came to the front (guard, report only)
         if: ${{ always() }}
         run: cat "$RUNNER_TEMP"/out/run*/guard-front.log 2>/dev/null || echo "the copy never came to the front"
