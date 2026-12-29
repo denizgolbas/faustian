@@ -411,6 +411,25 @@ fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
     }
     driven(|d| {
         d.event("ready", 0)?;
+        // The shell page has named its parts, the list among them: Tab before that enters the
+        // page as a whole ("shell"), not its list (seen on Linux, where the run is quick).
+        let mut seen = 0;
+        loop {
+            let e = d.call(
+                "wait_for",
+                json!({"cond": {"event": "page_focus", "after": seen}, "timeout_ms": WAIT_MS}),
+            )?;
+            seen = e["event"]["seq"]
+                .as_u64()
+                .ok_or("a page_focus event with no seq")?;
+            let parts = &e["event"]["data"]["said"]["parts"];
+            if parts
+                .as_array()
+                .is_some_and(|p| p.iter().any(|x| x == "inbox"))
+            {
+                break;
+            }
+        }
         let t = d.last_seq()?;
         d.call("window.activate", json!({}))?;
         // No window manager under Xvfb: the test gives the window the input focus as one does.
