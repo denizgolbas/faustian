@@ -49,7 +49,11 @@ try {
   const headView = join(design, 'view.html');
   const u = (view, q) => pathToFileURL(view).href + '?' + q;
 
-  const browser = await chromium.launch({ headless: true });
+  // --disable-partial-raster: Chromium bir bölgeyi ilk çizdikten sonra yeniden boyarsa yalnız değişen dikdörtgeni yeniden çizer;
+  // o dikdörtgenin içinden geçen yuvarlak bir kenarın yumuşatması birkaç pikselde farklı çıkar (ayarlar/limitler'deki sayı kutusu).
+  // Yeniden boyamanın ilk çizimden önce mi sonra mı geldiği zamanlamaya bağlı olduğundan aynı sayfa iki ayrı görüntü veriyordu.
+  // Bayrakla her çizim karoyu baştan çizer: görüntü zamanlamadan bağımsız olur. Karşılaştırma kuralı değişmez (bayt eşitliği).
+  const browser = await chromium.launch({ headless: true, args: ['--disable-partial-raster'] });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await page.goto(u(headView, 'screen=__none__'));
