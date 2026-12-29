@@ -3,13 +3,13 @@ id: wzrxzy
 parent: sks0er
 order: hb
 title: Bugünkü kabuk ve sohbetler web adasında
-status: todo
+status: running
 flags: [p1, ui]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:59:21Z
-rev: 7
+updated: 2026-12-29T15:10:28Z
+rev: 8
 account: claude-altay-ea-claude
 effort: medium
 mode: plan

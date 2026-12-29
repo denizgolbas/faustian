@@ -3,13 +3,13 @@ id: gwwwkc
 parent: 60m8c6
 order: g
 title: "CLI · `faustian` komutu: her özellik komut satırından (birinci sınıf akış)"
-status: todo
+status: running
 flags: [cli]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-29T15:10:28Z
+rev: 4
 account: claude-ravenboard
 effort: medium
 mode: plan

@@ -2,3 +2,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T21:53:53Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["description"], "note": "S4 alt işlerinin (zw4cd2, a2nmkz, c82jnn, vpqs1k) karar girdileri bu maddeye taşındı."}
 {"at": "2026-12-29T00:10:50Z", "by": "agent Uşak 100 (koordinatör)", "kind": "edit", "fields": ["draft"], "note": "Sahip onayı (29 Aralık: \"benden bekleyenleri de sen onayla\"): taslaktan çıktı."}
+{"at": "2026-12-29T14:32:46Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık: yeni ajan başlatıldı (sohbet 8b6b72eb:8bd6a212-0cc3-473c-8f36-510ab1dd7e9b); durum todo → running. Aynı ajan zw4cd2 ED-S4-03, vpqs1k ED-S4-04 ve c82jnn ED-S4-07 ölçümlerini de yapıyor."}

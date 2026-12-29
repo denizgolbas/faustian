@@ -8,8 +8,8 @@ flags: [p0, ui, opus]
 blockedBy: [h5mf9j]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-29T09:02:03Z
-rev: 5
+updated: 2026-12-29T14:42:27Z
+rev: 6
 account: claude-ravenboard
 owner: agent g19yb1
 effort: high
@@ -45,3 +45,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] UI-S1.8: derinlik 0'da TR/JA/ZH/KO ve kopyala/yapıştır hücrelerinin hepsi geçiyor; sonuç tablosu yazıldı
 
 29 Aralık: g19yb1 başladı. Linux düzeneği PR #1186'da (IBus: Türkçe Q/F, Çince, Korece; Japonca motoru runner'da kayıtlı çıkmadı, bakılıyor). Sonra Linux pano, Windows TSF, GPUI alanı ve rapor; toplam ~20 ajan saati. macOS gerçek IME insan oturumunda.
+
+A birleşti (#1186, 7a66940b): Linux'ta IBus iki adaya da GTK girişiyle karşılaştırmalı yazıyor, matris 82 hücre yeşil. Linux ölçütü yalnız doğru metin; IBus/WebKitGTK sayfaya compositionupdate vermediği için isComposing koruması Linux'ta sınanamıyor, koruma kırmızıları C'de (Windows) gösterilecek. Sync kipi kalıyor (IBUS_ENABLE_SYNC_MODE=1). Sırada B: Linux pano hücreleri.

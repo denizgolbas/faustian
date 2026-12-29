@@ -3,12 +3,12 @@ id: 37fmyg
 parent: 60m8c6
 order: ds
 title: "P0 · Karar ve denemeler (3–3,5 ay)"
-status: todo
+status: running
 flags: []
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:07:30Z
-rev: 6
+updated: 2026-12-29T15:10:28Z
+rev: 7
 account: claude-altay-ea-claude
 effort: medium
 mode: plan

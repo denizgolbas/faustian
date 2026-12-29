@@ -9,8 +9,8 @@ owner: agent Fırtına Murat
 pr: "https://github.com/denizgolbas/faustian/pull/135, https://github.com/denizgolbas/faustian/pull/136"
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T14:30:59Z
-rev: 10
+updated: 2026-12-29T15:03:05Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -50,10 +50,12 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] V2G yayında ve 14 gün içinde etkin v2 kurulumlarının ≥ %80'i almış (güncelleme sayacı)
-- [ ] v2 hub'ı bir v3 hub'ını durdurmuyor (test)
+- [x] v2 hub'ı bir v3 hub'ını durdurmuyor (test)
 - [x] V2G-1: The command writes `~/.faustian/export/<ts>/` with every Faustian-owned file after flushing `open-chats.json`. The tunnel token is written only after consent. v2 tests are green.
 - [x] V2G-2: With `owner.json` (`app: faustian3`) and the lock held, a v2 window never sends `quit`/`off` and shows the "managed by Faustian 3" notice with "Roll back". Tested with a fake protocol-4 hub.
 - [x] V2G-3: `newerRelease` skips other majors unless the cutover marker is present (unit tests with a `3.0.0-beta.1` in the list). Sign-in and removal accept `~/.faustian-preview/accounts/`.
 - [x] V2G-4: v2 skips jobs owned by Preview. The lock is respected and recovered after 30 s if stale. `*.v3.json` is never read as a job. The run-once test (with a fake second scheduler) passes for 7 simulated days.
 - [x] V2G-5: `macupdate.js`/`winupdate.js` stream to `.part`, show percent, MB and rate in the notice from the first second, and resume with `Range` after a cut (5 retries). Stall timeout 30 s. A throttled test (1 Mbit/s) shows progress.
 - [x] MIG-0.1: Every row of §2.3–2.5 is in the TOML with path pattern, format, strictness and action. A generator builds a v2-shaped home from v2's test fixtures. A test fails on any file it creates that has no row.
+
+29 Aralık, #1205 (ba55e2ca): testing/v2-guard/real-hub-test.js gerçek faustiand'ı geçici HOME'da v2'nin soketinde çalıştırıyor; v2 sürümü pin.json'da sabit (2d752b89, dosya SHA-256'larıyla). owner.json yokken v2 hub.js "another hub is running" deyip 0 ile çekiliyor, pencere V3_OWNS'u duyup quit/off göndermiyor; owner.json app:faustian3 iken pencere "managed by Faustian 3" diyor, sokete ve veri klasörüne hiçbir şey yazmıyor. Her adımdan sonra v3 hub'ı aynı süreç ve whoami'ye cevap veriyor. owner_file.rs: hub ne çalışırken ne kapanınca owner.json yazmıyor; owner.json yalnız faustian-migrate'te (MIG-1.10). Kırmızı kanıt: v2 penceresine boyun eğen hub 10 kontrolde, owner.json yazan kilit owner_file.rs:41 ve :76'da düştü. Sınır: yalnız Linux (ubuntu-24.04); Windows pipe adı ve FAUSTIAN_HOME ölçülmedi, sonraki iş.

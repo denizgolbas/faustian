@@ -3,14 +3,14 @@ id: sks0er
 parent: 60m8c6
 order: hk
 title: "P1 · İskelet, yalnız sahip kullanır (~7,5 ay)"
-status: todo
+status: running
 flags: []
 blockedBy: [pekyk9]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-29T15:10:28Z
+rev: 6
 account: claude-altay-ea-claude
 effort: medium
 mode: plan

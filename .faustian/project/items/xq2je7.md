@@ -9,8 +9,8 @@ blockedBy: [gehhva, wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:39:44Z
-rev: 5
+updated: 2026-12-29T15:01:19Z
+rev: 6
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -46,3 +46,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] REL-1.9: Panic, native crash, hub crash loop and hang each produce a scrubbed report in `R/crashes`. Upload only with consent. `faustian crash list/show/send/delete --json` works. A redaction test finds no home path, token or chat text.
 - [ ] REL-1.10: dSYM/PDB/DWARF and hub source maps upload per release. A test crash in a release build is symbolicated. Opt-in session start/end events give a crash-free rate per channel.
 - [ ] Çökme raporu gönderme seçimi (sor / her zaman / asla) limit kaydında; ajan 'her zaman'a çeviremiyor (test)
+
+29 Aralık, REL-0.6 bulgusu (wbs1te, #1212): Windows'ta süreç içi panik geri izlemesi adları PDB'den okur; üründe PDB dağıtılmaz. Bu yüzden Windows'ta panik raporu da ad yerine minidump ya da adres + debug id taşımalı, adlar sunucu tarafında sembol dosyasından çözülmeli (bu maddenin sembol yükleme kısmı).

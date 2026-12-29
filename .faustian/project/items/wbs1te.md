@@ -3,14 +3,14 @@ id: wbs1te
 parent: 37fmyg
 order: zy
 title: "Deneme: sürdürülebilir güncelleyici, dosya başına delta ve çökme yakalama"
-status: accepted
+status: running
 flags: [p0, release, opus]
 createdBy: agent
 owner: agent Fable (wbs1te)
 pr: https://github.com/denizgolbas/faustian/pull/122
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-29T14:11:38Z
-rev: 10
+updated: 2026-12-29T14:32:46Z
+rev: 11
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

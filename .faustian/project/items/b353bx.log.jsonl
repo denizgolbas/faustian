@@ -4,3 +4,4 @@
 {"at":"2026-12-24T07:58:44Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","blockedBy","description","criteria"]}
 {"at":"2026-12-24T10:01:40Z","by":"agent Planlayıcı","kind":"edit","fields":["flags"]}
+{"at": "2026-12-29T15:10:28Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "from": "todo", "to": "running", "note": "alt maddeleri çalışıyor ya da bitti; üst madde güncellendi"}
