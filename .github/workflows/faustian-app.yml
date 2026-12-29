@@ -108,12 +108,16 @@ jobs:
       # - as shipped, its hub gives no window's key whatever FAUSTIAN_TEST_GENUINE says (red if
       #   faustiand's `test-verifier` is ever on in it);
       # - installed where only root can write, its hub is signed and takes the piped key only
-      #   from the app that started it.
+      #   from the app that started it. It goes under /usr/lib, as a package puts it (namei shows
+      #   each folder's owner and mode; the test first asks the hub's own check of the install).
       - name: the shipped hub gives no key by FAUSTIAN_TEST_GENUINE; a root-only install takes the pipe from its app alone
         run: |
           cp target/debug/faustian-app "$RUNNER_TEMP/shipped-faustian-app"
-          sudo install -D -o root -g root -m 0755 target/debug/faustian-app /opt/faustian-ui-proof/faustian-app
-          FAUSTIAN_SHIPPED_APP="$RUNNER_TEMP/shipped-faustian-app" FAUSTIAN_INSTALLED_APP=/opt/faustian-ui-proof/faustian-app \
+          app=/usr/lib/faustian-ui-proof/faustian-app
+          namei -l /opt /usr/lib
+          sudo install -D -o root -g root -m 0755 target/debug/faustian-app "$app"
+          namei -l "$app"
+          FAUSTIAN_SHIPPED_APP="$RUNNER_TEMP/shipped-faustian-app" FAUSTIAN_INSTALLED_APP="$app" \
             cargo test --locked -p faustian-app --test hub -- --ignored --exact --nocapture \
               a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says \
               a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it

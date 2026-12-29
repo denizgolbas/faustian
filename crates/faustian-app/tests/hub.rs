@@ -495,6 +495,14 @@ fn a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it() {
     let exe = std::path::PathBuf::from(
         std::env::var_os("FAUSTIAN_INSTALLED_APP").expect("FAUSTIAN_INSTALLED_APP names the app"),
     );
+    // First, the hub's own word on that install: signed, or which folder and mode say no.
+    let signed = faustian_hub_wire::verify::linux::Installed { exe: exe.clone() }.signed();
+    assert_eq!(
+        signed,
+        Ok(()),
+        "the hub of {} does not count itself signed",
+        exe.display()
+    );
     // The app, with a clean loader environment (cargo gives a test LD_LIBRARY_PATH).
     let run = |s: &Scratch, env: &[(&str, &str)]| {
         let out = s
