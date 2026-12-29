@@ -161,3 +161,294 @@ fn a_chord_while_a_page_has_the_keyboard_reaches_the_window() {
 fn tab_goes_from_the_top_bar_into_a_page_and_back_out_both_ways() {
     driven(driven::tab_round);
 }
+
+/// Keys typed through the OS (`SendInput`): they go to whatever has the OS focus, as a user's.
+#[cfg(windows)]
+mod os_keys {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY,
+    };
+
+    fn input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        }
+    }
+
+    fn send(inputs: &[INPUT]) -> Result<(), String> {
+        // SAFETY: a slice of initialised INPUTs and their size; SendInput reads them only.
+        let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize == inputs.len() {
+            Ok(())
+        } else {
+            Err(format!("SendInput took {sent} of {} inputs", inputs.len()))
+        }
+    }
+
+    /// A key pressed and let go.
+    pub fn key(vk: VIRTUAL_KEY) -> Result<(), String> {
+        let none = KEYBD_EVENT_FLAGS(0);
+        send(&[input(vk, 0, none), input(vk, 0, KEYEVENTF_KEYUP)])
+    }
+
+    /// Each letter of `text` typed as a key of its own.
+    pub fn text(text: &str) -> Result<(), String> {
+        for unit in text.encode_utf16() {
+            send(&[
+                input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE),
+                input(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+            ])?;
+        }
+        Ok(())
+    }
+}
+
+/// Keys typed through the X server (XTest): they go where its input focus is, as a user's.
+/// Under Xvfb no window manager makes a window the active one, so [`activate`] does what one
+/// does on a click: it gives the app's window the input focus.
+#[cfg(target_os = "linux")]
+mod os_keys {
+    use x11rb::{
+        connection::Connection as _,
+        protocol::{
+            xproto::{AtomEnum, ConnectionExt as _, InputFocus, MapState, Window},
+            xtest::ConnectionExt as _,
+        },
+        rust_connection::RustConnection,
+        wrapper::ConnectionExt as _,
+    };
+
+    pub const TAB: u32 = 0xff09;
+    pub const RETURN: u32 = 0xff0d;
+
+    fn x() -> Result<RustConnection, String> {
+        RustConnection::connect(None)
+            .map(|(x, _)| x)
+            .map_err(|e| format!("X connection: {e}"))
+    }
+
+    fn err(e: impl std::fmt::Display) -> String {
+        e.to_string()
+    }
+
+    /// The app's window: the shown top-level window with a process id (GPUI sets
+    /// `_NET_WM_PID`). The test runs alone on its X server.
+    fn app_window(x: &RustConnection) -> Result<(Window, i16, i16, u16, u16), String> {
+        let root = x.setup().roots[0].root;
+        let pid = x
+            .intern_atom(false, b"_NET_WM_PID")
+            .map_err(err)?
+            .reply()
+            .map_err(err)?
+            .atom;
+        let mut found = Vec::new();
+        for w in x
+            .query_tree(root)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?
+            .children
+        {
+            let shown = x
+                .get_window_attributes(w)
+                .map_err(err)?
+                .reply()
+                .is_ok_and(|a| a.map_state == MapState::VIEWABLE);
+            let has_pid = x
+                .get_property(false, w, pid, AtomEnum::CARDINAL, 0, 1)
+                .map_err(err)?
+                .reply()
+                .is_ok_and(|p| p.value_len == 1);
+            if shown && has_pid {
+                let g = x.get_geometry(w).map_err(err)?.reply().map_err(err)?;
+                found.push((w, g.x, g.y, g.width, g.height));
+            }
+        }
+        match found.as_slice() {
+            [one] => Ok(*one),
+            _ => Err(format!("not one app window on the X server: {found:?}")),
+        }
+    }
+
+    /// The app's window gets the X input focus, and the pointer leaves it: a key goes to the
+    /// window with the focus, or to a window of its own under the pointer, so with the
+    /// pointer over a page a key would reach the page whatever the focus.
+    pub fn activate() -> Result<(), String> {
+        let x = x()?;
+        let (w, wx, wy, ww, wh) = app_window(&x)?;
+        x.set_input_focus(InputFocus::PARENT, w, x11rb::CURRENT_TIME)
+            .map_err(err)?
+            .check()
+            .map_err(err)?;
+        let screen = &x.setup().roots[0];
+        let (sx, sy) = (
+            screen.width_in_pixels as i16 - 1,
+            screen.height_in_pixels as i16 - 1,
+        );
+        if sx < wx + ww as i16 || sy < wy + wh as i16 {
+            if wx < 1 && wy < 1 {
+                return Err(format!("the app's window covers the screen ({ww}x{wh})"));
+            }
+            // 6 = MotionNotify, absolute on the root window.
+            x.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, screen.root, 0, 0, 0)
+                .map_err(err)?;
+        } else {
+            x.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, screen.root, sx, sy, 0)
+                .map_err(err)?;
+        }
+        x.sync().map_err(err)
+    }
+
+    /// The keycode a keysym is on, in the X server's keyboard map (unshifted).
+    fn keycode(x: &RustConnection, sym: u32) -> Result<u8, String> {
+        let setup = x.setup();
+        let (min, max) = (setup.min_keycode, setup.max_keycode);
+        let map = x
+            .get_keyboard_mapping(min, max - min + 1)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?;
+        let per = usize::from(map.keysyms_per_keycode.max(1));
+        map.keysyms
+            .chunks(per)
+            .position(|syms| syms.first() == Some(&sym))
+            .map(|i| min + i as u8)
+            .ok_or_else(|| format!("no keycode for keysym {sym:#x}"))
+    }
+
+    fn press(x: &RustConnection, code: u8) -> Result<(), String> {
+        let root = x.setup().roots[0].root;
+        // 2 = KeyPress, 3 = KeyRelease.
+        for kind in [2u8, 3u8] {
+            x.xtest_fake_input(kind, code, x11rb::CURRENT_TIME, root, 0, 0, 0)
+                .map_err(err)?;
+        }
+        x.sync().map_err(err)
+    }
+
+    /// A key pressed and let go, by its keysym.
+    pub fn key(sym: u32) -> Result<(), String> {
+        let x = x()?;
+        press(&x, keycode(&x, sym)?)
+    }
+
+    /// Each letter of `text` typed as a key of its own: lower-case Latin letters and the
+    /// space, the keys Xvfb's keyboard map has unshifted (a Latin-1 keysym is its letter).
+    pub fn text(text: &str) -> Result<(), String> {
+        let x = x()?;
+        for ch in text.chars() {
+            press(&x, keycode(&x, ch as u32)?)?;
+        }
+        Ok(())
+    }
+}
+
+/// Keys typed through the OS, in the active window, reach the page the keyboard went to: Tab
+/// from the title into the list's first stop (the new agent button), Enter there opens the
+/// dialog, and the letters typed then are in its box. The window's own events say where the
+/// keyboard is; the keys themselves go where the OS focus is, so this fails if the web view
+/// does not get it (`OsFocus`, UI-S1.7).
+///
+/// Only on a CI runner that allows the window to come to the front (`CI=true`,
+/// `FAUSTIAN_TEST_MAY_ACTIVATE=1`: faustian-app.yml's Windows job); elsewhere it says so and
+/// does nothing, and the app refuses `window.activate`. On Linux (Xvfb, with the variable) it
+/// is red for now: nothing gives a page's web view the X input focus, so the keys stay with
+/// the GPUI window; its CI step comes with that move. There the letters are Latin ones only:
+/// Xvfb's keyboard map has no Turkish letter on a key.
+#[test]
+fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
+    #[cfg(windows)]
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN as RETURN, VK_TAB as TAB};
+    #[cfg(windows)]
+    const TYPED: &str = "selam ğü";
+    #[cfg(target_os = "linux")]
+    use os_keys::{RETURN, TAB};
+    #[cfg(target_os = "linux")]
+    const TYPED: &str = "selam yeni";
+    let ci = std::env::var("CI").is_ok_and(|v| v == "true");
+    let allowed = std::env::var("FAUSTIAN_TEST_MAY_ACTIVATE").is_ok_and(|v| v == "1");
+    if !(ci && allowed) {
+        eprintln!(
+            "not run: only on a CI runner that allows the window to come to the front \
+             (CI=true, FAUSTIAN_TEST_MAY_ACTIVATE=1)"
+        );
+        return;
+    }
+    driven(|d| {
+        d.event("ready", 0)?;
+        let t = d.last_seq()?;
+        d.call("window.activate", json!({}))?;
+        // No window manager under Xvfb: the test gives the window the input focus as one does.
+        #[cfg(target_os = "linux")]
+        os_keys::activate()?;
+        // The window says it became the active one (it reads the accounts again).
+        d.event("accounts_read", t)?;
+        // The keyboard is the title's: where the window starts, which no focus event says
+        // (only a change is one), or a click gives it. A click on the title that has it
+        // changes nothing, and no event would say so either.
+        let owners = events(d, "focus", 0)?;
+        let now = owners.last().map_or(Some("title"), |e| e["owner"].as_str());
+        let mut t = if now == Some("title") {
+            d.last_seq()?
+        } else {
+            let t = d.last_seq()?;
+            d.call("click", json!({"test_id": "app.label.title"}))?;
+            d.owner(t, "title")
+                .map_err(|e| format!("{e}; the keyboard's owners so far: {owners:?}"))?
+        };
+        let mut bar = Vec::new();
+        let page = loop {
+            if bar.len() > 8 {
+                return Err(format!(
+                    "Tab typed through the OS did not reach a page: {bar:?}"
+                ));
+            }
+            os_keys::key(TAB)?;
+            let (owner, seq) = driven::next_owner(d, t)?;
+            t = seq;
+            if driven::on_a_page(&owner) {
+                break owner;
+            }
+            bar.push(owner);
+        };
+        assert_eq!(page, "shell:inbox", "after {bar:?}");
+        // The page has the keyboard and the OS focus: its first stop is focused in a document
+        // that has the focus.
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": WAIT_MS,
+                   "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
+        )
+        .map_err(|e| {
+            let os = events(d, "os_focus", 0).unwrap_or_default();
+            format!("the list's first stop without the OS focus (os_focus {os:?}): {e}")
+        })?;
+        os_keys::key(RETURN)?;
+        d.event("new_agent_dialog", t)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": WAIT_MS,
+                   "until": "return document.activeElement === document.querySelector('.na-modal textarea.txt') || null;"}),
+        )?;
+        os_keys::text(TYPED)?;
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": WAIT_MS,
+                   "until": format!("return document.querySelector('.na-modal textarea.txt').value === {} || null;", json!(TYPED))}),
+        )
+        .map_err(|e| {
+            let typed = d.shell("return document.querySelector('.na-modal textarea.txt').value;");
+            format!("the letters typed did not reach the dialog's box ({typed:?}): {e}")
+        })?;
+        Ok(())
+    });
+}

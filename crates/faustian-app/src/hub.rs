@@ -12,7 +12,7 @@ use crate::{kept, last};
 use fa_chat_live::PageIn;
 use fa_shell_live::{ShellIn, ToWindow};
 use faustian_hub_client::{
-    Account, AppHub, ConnectError, HubClient, HubOpts, HubProgram, StartError, Starter,
+    Account, AppHub, ConnectError, HubOpts, HubProgram, StartError, Starter,
 };
 use faustian_link::{EventStream, StreamItem, Subscription};
 use s1_bridge::envelope::Envelope;
@@ -65,7 +65,9 @@ pub enum FromHub {
     /// chats is in the hub) or `no_list` (`chats.list` did not answer). No path, no chat.
     NoPanes { why: &'static str },
     /// [`ToHub::Close`] is done: the hub was asked to stop if idle, the connection closed.
-    Closed,
+    /// What `hub.stop` answered (`{stopping}`, and when it stays up `clients`, `working`,
+    /// `terminals`: counts only), none when it was not answered.
+    Closed(Option<serde_json::Value>),
     /// [`ToHub::Shown`]: the chat's project and branch (none when the hub does not list it).
     Shown {
         chat: String,
@@ -240,10 +242,6 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     Err(e) => return drop(tx.send(failed(&e))),
                 };
                 let root = opts.root.path().to_path_buf();
-                // For hub.stop at the close: a connection that never starts or reconnects a hub.
-                let mut stop_opts = opts.clone();
-                stop_opts.may_start = false;
-                stop_opts.link.reconnect = None;
                 let app = match AppHub::open_with(opts).await {
                     Ok(a) => a,
                     Err(e) => return drop(tx.send(failed(&e))),
@@ -305,15 +303,18 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                     }
                     if let ToHub::Close | ToHub::CloseStopping = what {
                         let if_idle = matches!(what, ToHub::Close);
-                        // First the app's own connection (it may start a hub: asking on it,
-                        // the hub stopping could start another), then hub.stop on one that
-                        // cannot.
+                        // Asked on the app's own connection, then it is closed: the hub counts
+                        // the asker out, and only the asker. A connection closed just before
+                        // is still counted for a moment (its writer gets up to 2 s), and the
+                        // hub would stay up with its agents for its idle time. The starter is
+                        // closed already ([`HubThread::ask`]): the hub stopping starts none.
+                        let answer = app
+                            .hub()
+                            .call_raw("hub.stop", json!({"ifIdle": if_idle}))
+                            .await
+                            .ok();
                         app.close().await;
-                        if let Ok(c) = HubClient::connect(stop_opts).await {
-                            let _ = c.call_raw("hub.stop", json!({"ifIdle": if_idle})).await;
-                            c.close().await;
-                        }
-                        let _ = tx.send(FromHub::Closed);
+                        let _ = tx.send(FromHub::Closed(answer));
                         return;
                     }
                     let (app, tx, root) = (app.clone(), tx.clone(), root.clone());

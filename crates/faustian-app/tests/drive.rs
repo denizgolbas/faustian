@@ -6822,16 +6822,56 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         let picked = picked.as_str().unwrap_or_default();
         assert!(picked.ends_with("·yeni worktree"), "{picked}");
         let after = r.seq()?;
-        let started = shell(&format!(
+        // "Başlat" pressed: it must be enabled, and the dialog says "Başlıyor…" at once (its
+        // newStart has left the page then, in the same click).
+        let pressed = shell(&format!(
             "const ta = document.querySelector('.na-modal textarea.txt'); \
              const go = [...document.querySelectorAll('.na-modal .foot button')]\
                .find(b => b.textContent.trim().startsWith('Başlat')); \
-             if (!ta || !go) return 'none'; ta.value = {}; \
-             ta.dispatchEvent(new Event('input', {{ bubbles: true }})); go.click(); \
-             return 'started';",
+             if (!ta || !go) return JSON.stringify({{ none: true }}); ta.value = {}; \
+             ta.dispatchEvent(new Event('input', {{ bubbles: true }})); \
+             const disabled = go.disabled; go.click(); \
+             const foot = document.querySelector('.na-modal .foot'); \
+             return JSON.stringify({{ disabled, foot: foot ? foot.textContent : null }});",
             json!("burada")
         ))?;
-        assert_eq!(started, "started");
+        let pressed: Value = serde_json::from_str(pressed.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {pressed}"))?;
+        if pressed["none"] == true || pressed["disabled"] != false {
+            return Err(format!(
+                "\"Başlat\" was not there to press, or disabled: {pressed}"
+            ));
+        }
+        if !pressed["foot"].as_str().unwrap_or("").contains("Başlıyor") {
+            return Err(format!("the dialog did not start: {pressed}"));
+        }
+        // Then the start's end, as the dialog has it: it closes (the chat started), or its foot
+        // says why not (the hub refused, or another start was on its way).
+        let foot = "const m = document.querySelector('.na-modal'); \
+            const f = m && m.querySelector('.foot'); \
+            const go = f && [...f.querySelectorAll('button')].find(b => /^Başla/.test(b.textContent.trim())); \
+            const said = { open: !!m, foot: f ? f.textContent : null, err: f && f.querySelector('.err') ? f.querySelector('.err').textContent : null, \
+              disabled: go ? go.disabled : null };";
+        let ended = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "until": format!("{foot} return !said.open || said.err ? JSON.stringify(said) : null;"),
+                "timeout_ms": 20000}),
+        );
+        let ended = match ended {
+            Ok(v) => v,
+            Err(e) => {
+                let now = shell(&format!("{foot} return JSON.stringify(said);"))
+                    .unwrap_or_else(|e| json!(e));
+                return Err(format!("the start did not end: {e}; the dialog: {now}"));
+            }
+        };
+        let said: Value = ended["text"]
+            .as_str()
+            .and_then(|t| serde_json::from_str(t).ok())
+            .ok_or_else(|| format!("the start's end is not the dialog's: {ended}"))?;
+        if said["open"] == true {
+            return Err(format!("the dialog says the start failed: {said}"));
+        }
         let chat = r.event("chat_started", after)?;
         let folder = chat["folder"].as_str().unwrap_or_default().to_string();
         assert!(
@@ -10412,16 +10452,29 @@ fn quitting_the_app_ends_an_idle_hub_and_its_agent_at_once() {
             .collect::<Vec<_>>();
         format!("{}: {names:?}", d.display())
     });
-    r.end(key.map(drop), "quit");
+    let quit = key.and_then(|_| r.call("quit", json!({})).map(drop));
+    let lines = r.exited(quit);
     let agent = agent.unwrap_or_else(|| panic!("the agent wrote no pid: {folders:?}"));
     let hub = hub.expect("the hub runs");
+    // What the hub answered to stopping (on the closed line): with the hub up, it says whether
+    // another client or an agent at work kept it.
+    let closed = lines
+        .iter()
+        .find(|l| l.contains("\"closed\""))
+        .cloned()
+        .unwrap_or_default();
     assert!(
-        ends_within(agent, Duration::from_secs(10)),
-        "agent {agent} still runs 10 s after the app quit"
+        closed.contains("\"stopping\":true"),
+        "the hub did not stop: {closed}"
     );
+    // The hub first: a hub that stays up keeps its agent too.
     assert!(
         ends_within(hub, Duration::from_secs(10)),
-        "hub {hub} still runs 10 s after the app quit"
+        "hub {hub} still runs 10 s after the app quit: {closed}"
+    );
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs 10 s after the app quit, its hub gone: {closed}"
     );
 }
 
