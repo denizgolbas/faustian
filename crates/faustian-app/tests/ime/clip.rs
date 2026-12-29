@@ -60,7 +60,7 @@ const EXPECTED_RED: &[Red] = &[
         kind: "app",
         why: "Ctrl+Z reaches the page untaken, but WebKitGTK (GTK 3) binds no undo to it; the \
               page's own undo command brings the cut back, so the page can bind it",
-        by: "y78ybh B: to be given out",
+        by: "v00xf5",
     },
     Red {
         place: "composer",
@@ -68,7 +68,7 @@ const EXPECTED_RED: &[Red] = &[
         lang: "*",
         kind: "app",
         why: "Ctrl+Z reaches the page untaken and does not bring the cut back, as in the dialog",
-        by: "y78ybh B: to be given out",
+        by: "v00xf5",
     },
     Red {
         place: "dialog",
@@ -77,7 +77,7 @@ const EXPECTED_RED: &[Red] = &[
         kind: "app",
         why: "Shift+F10 opens WebKitGTK's own menu: the dialog's page leaves the contextmenu \
               event to the browser",
-        by: "y78ybh B: to be given out",
+        by: "k5twq1",
     },
     Red {
         place: "composer",
@@ -86,7 +86,7 @@ const EXPECTED_RED: &[Red] = &[
         kind: "app",
         why: "Shift+F10 opens a menu window, but no contextmenu event reaches the page; which \
               menu it is is not known",
-        by: "y78ybh B: to be given out",
+        by: "k5twq1",
     },
     Red {
         place: "composer",
@@ -95,7 +95,7 @@ const EXPECTED_RED: &[Red] = &[
         kind: "app",
         why: "the clipboard offers image/png, but the paste reaches the page with no types and \
               no files (WebKitGTK gives it no picture); the host can read the picture itself",
-        by: "y78ybh B: to be given out",
+        by: "36blqb",
     },
 ];
 
