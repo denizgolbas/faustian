@@ -207,6 +207,44 @@ jobs:
           FAUSTIAN_SHIPPED_APP="$(cygpath -w "$dst")" \
             cargo test --locked -p faustian-app --test hub -- --ignored --exact --nocapture \
               a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says
+      # plan/19-pencere-kaniti-tr.md §2 (2b-2): a copy of that app signed with a throwaway
+      # code-signing certificate made here, in the runner's own store (its private key stays
+      # there: never written to a file, a log, an artifact or a cache; no secret is used). Only its
+      # public part is trusted, for this run; it is deleted at the end whatever happened. The
+      # signed hub takes the piped key only from the app that started it.
+      - name: a throwaway signing certificate, trusted for this run only; the app signed with it
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { throw "no signtool" }
+          $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=faustian ui-proof throwaway app" `
+            -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(1)
+          $cer = Join-Path $env:RUNNER_TEMP "throwaway-app.cer"
+          Export-Certificate -Cert $c -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Remove-Item $cer
+          $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP "signed-app")
+          $app = Join-Path $dir "faustian-app.exe"
+          Copy-Item target\debug\faustian-app.exe $app
+          & $signtool.FullName sign /fd SHA256 /s My /sha1 $c.Thumbprint $app
+          if ($LASTEXITCODE -ne 0) { throw "signtool: $LASTEXITCODE" }
+          "FAUSTIAN_INSTALLED_APP=$app" >> $env:GITHUB_ENV
+      - name: the signed hub takes the pipe from its app alone
+        run: |
+          cargo test --locked -p faustian-app --test hub -- --ignored --exact --nocapture \
+            a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it
+      - name: the throwaway certificate is deleted
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($store in @("Cert:\CurrentUser\My", "Cert:\LocalMachine\Root")) {
+            Get-ChildItem $store | Where-Object { $_.Subject -eq "CN=faustian ui-proof throwaway app" } |
+              ForEach-Object { Remove-Item -Path $_.PSPath -DeleteKey -ErrorAction SilentlyContinue; Remove-Item -Path $_.PSPath -ErrorAction SilentlyContinue }
+          }
+          $left = @(Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\Root |
+            Where-Object { $_.Subject -eq "CN=faustian ui-proof throwaway app" })
+          if ($left.Count -ne 0) { throw "throwaway certificate left: $($left.Count)" }
       # The Windows host has a thread of its own for the web views; its test runs only here.
       - name: the island host's own tests
         if: ${{ !cancelled() }}
