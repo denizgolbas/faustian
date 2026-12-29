@@ -94,6 +94,7 @@ jobs:
           RUNS: ${{ inputs.runs }}
         run: |
           echo "runner: $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cpus, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion)" | tee "$RUNNER_TEMP/machine.txt"
+          mkdir -p "$RUNNER_TEMP/out"
           f=0
           for i in $(seq 1 "$RUNS"); do
             for s in $SCENARIOS; do

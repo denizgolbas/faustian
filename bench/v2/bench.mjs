@@ -172,10 +172,13 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
   fs.mkdirSync(path.join(ROOT, 'ext'), { recursive: true });
   const envs = Object.entries({ HOME, FAUSTIAN_TEST_AGENT: STUB, ...env }).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
   const t0 = Date.now();
+  // No `-ApplePersistenceIgnoreState YES`: v2's argument parser reads it as short flags, `-s` among
+  // them (--status), and the copy exits at once ("The --status argument can only be used if
+  // Faustian is already running"). window.restoreWindows: none keeps the windows from coming back.
   const appLog = path.join(ROOT, `app-${path.basename(ud)}.log`);
   fs.rmSync(appLog, { force: true });
   execFileSync('/usr/bin/open', ['-g', '-j', '-n', '--stdout', appLog, '--stderr', appLog, '-a', APP, ...envs, '--args', `--user-data-dir=${ud}`, `--extensions-dir=${path.join(ROOT, 'ext')}`, `--remote-debugging-port=${PORT}`,
-    '--use-mock-keychain', '--disable-crash-reporter', ...(throttled ? [] : UNTHROTTLED), '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', '-ApplePersistenceIgnoreState', 'YES', ...files], { env: clean() });
+    '--use-mock-keychain', '--disable-crash-reporter', ...(throttled ? [] : UNTHROTTLED), '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', ...files], { env: clean() });
   let pid;
   for (let i = 0; i < 200 && !pid; i++) { pid = mainPid(ud); if (!pid) { await sleep(20); } }
   if (!pid) { throw new Error('v2 did not start'); }
