@@ -1852,6 +1852,11 @@ impl Hub {
             &mut crate::limits::MemLimits,
         ) -> Result<Result<(), crate::limits::LimitError>, HubError>,
     ) -> Result<Value, HubError> {
+        // The finished chats' switch applies to what changes after it (v2's window saw each
+        // change at once): what the files say is seen before it changes.
+        if key == "projects.closeFinishedChats" {
+            self.before_close_setting();
+        }
         use crate::limits::{LimitError, history};
         let mut limits = self.limits.lock().unwrap();
         let mut next = limits.clone();
@@ -2879,6 +2884,7 @@ impl Hub {
             .lock()
             .unwrap()
             .insert(chat.to_string(), b.clone());
+        self.seen_at_bind(chat, &b);
         let known = self
             .with_chat(chat, |e| e.session.session_id.as_ref().map(|s| s.0.clone()))
             .flatten();
