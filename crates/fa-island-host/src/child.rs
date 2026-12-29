@@ -272,17 +272,16 @@ impl Island {
         false
     }
 
-    /// Windows: gives the web view the keyboard. Nothing while the web view is not there.
-    #[cfg(windows)]
+    /// Windows and Linux: gives the web view the keyboard (the OS focus). Nothing while the
+    /// web view is not there.
     pub fn focus(&self) {
         if let State::Live(web) = &*self.state.borrow() {
             web.focus();
         }
     }
 
-    /// Windows: gives the keyboard back to the GPUI window; true if it has it afterwards.
-    /// False while the web view is not there.
-    #[cfg(windows)]
+    /// Windows and Linux: gives the keyboard back to the GPUI window; true if it has it
+    /// afterwards. False while the web view is not there.
     pub fn unfocus(&self) -> bool {
         match &*self.state.borrow() {
             State::Live(web) => web.unfocus(),
