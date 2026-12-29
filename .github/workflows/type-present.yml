@@ -1,0 +1,86 @@
+name: type-present
+
+# ED-S4-13 (j42x8a): a GPUI window's key → presented time from OS timestamps, on a GitHub-hosted
+# macOS runner, where no one's screen is in front: `faustian --bench type-present` runs
+# crates/s4-type-probe, which shows a small window, posts key events to it and reads Metal's
+# presented time for each frame (plan/p0/ed-s4-13-yazma-gecikmesi.md). Started by hand only; never
+# on a pull request or a push, and apart from bench-smoke (`--bench all` never runs it).
+#
+# - No secret, key or account. Nothing is downloaded but the Rust toolchain.
+# - The probe refuses to run anywhere but a GitHub-hosted runner (exit 4, tests/guard.rs).
+# - Numbers are at the runner's display pace, not 120 or 60 Hz; each result says the pace it saw.
+#
+# The pull_request trigger is there only so GitHub knows the workflow (a workflow that never ran
+# cannot be started by hand from a branch other than the default one): on a pull request that
+# changes this file, the job is skipped and nothing is measured.
+on:
+  pull_request:
+    paths: [".github/workflows/type-present.yml"]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner"
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
+      runs:
+        description: "times the probe runs"
+        default: "5"
+      quick:
+        description: "fewer keys (smoke)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One group per pull request; manual runs are alone in their group and never cancelled.
+concurrency:
+  group: type-present-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: type-present, ${{ inputs.runner }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      # runtime-shaders keeps the job independent of the Metal Toolchain download.
+      - name: the probe's own tests (it refuses off a runner)
+        run: cargo test --locked -p s4-type-probe --features runtime-shaders
+      - name: build
+        run: cargo build --locked --release -p faustian-bench -p s4-type-probe --features s4-type-probe/runtime-shaders
+      - name: the runs
+        env:
+          RUNS: ${{ inputs.runs }}
+          QUICK: ${{ inputs.quick && '--quick' || '' }}
+        run: |
+          echo "runner: $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cpus, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion), $(uname -m)" | tee "$RUNNER_TEMP/machine.txt"
+          system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Chipset|Resolution|Refresh|Display Type|Metal" | tee -a "$RUNNER_TEMP/machine.txt" || true
+          mkdir -p "$RUNNER_TEMP/out"
+          f=0
+          for i in $(seq 1 "$RUNS"); do
+            echo "$(date -u +%FT%TZ) run $i load $(sysctl -n vm.loadavg)" >> "$RUNNER_TEMP/load.txt"
+            # shellcheck disable=SC2086 # QUICK is empty or one flag
+            ./target/release/faustian --bench type-present $QUICK --bench-out "$RUNNER_TEMP/out/run$i.json" || { echo "::warning::run $i exited $?"; f=1; }
+          done
+          cp "$RUNNER_TEMP/machine.txt" "$RUNNER_TEMP/load.txt" "$RUNNER_TEMP/out/"
+          exit $f
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: type-present-${{ inputs.runner }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
