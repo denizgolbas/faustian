@@ -221,9 +221,15 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// The island's page notes what the focused box holds at each Pause key, then empties it (as
 /// the reference view does): how many items the chat's log has then, whether the dialog is
 /// open, and what the box held when a Return no input method took last reached the page (the
-/// message a Return there sends), before the page's own handlers.
+/// message a Return there sends), before the page's own handlers; and the events the page got
+/// for the cell's keys (key downs, composition, input), as the report's account of them.
 #[cfg(target_os = "linux")]
-const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; \
+const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; \
+    const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
+    document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
+    for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
+      document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
+    document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
     document.addEventListener('keydown', (e) => { \
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
       const box = document.activeElement; window.__enter = box && 'value' in box ? box.value : ''; \
@@ -231,9 +237,9 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
     document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
       const box = document.activeElement; const log = document.querySelector('#log'); \
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
-        log: log ? log.children.length : null, enter: window.__enter, \
+        log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
         dialog: !!document.querySelector('.na-modal') }); \
-      window.__enter = null; \
+      window.__enter = null; window.__got = []; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
     }, true); } return window.__ime.length;";
 
@@ -479,7 +485,8 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
             let wrong = verdict(place, c, h, e, &log_before);
             log_before = h["log"].clone();
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
-                "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"], "entry": e.as_ref().ok(), "corpus": c.corpus,
+                "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
+                "got": if c.corpus.is_none() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pass": wrong.is_empty(), "wrong": wrong});
             println!("{row}");
