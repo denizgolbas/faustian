@@ -49,6 +49,10 @@
 //! a notice when the client said it takes them (`session.notices`), else as a quoted line of
 //! the answer, as the adapter does.
 //!
+//! A prompt containing "say-mcp" first says, as notices (to a client that takes them), the MCP
+//! servers that did not start, as the adapter words them: "pg" (its error has a path),
+//! "linear" (needs a sign-in), "db" and "web" in one notice, then "pg" again.
+//!
 //! The sign-in ended: a prompt containing "auth-required" fails its turn as Claude's adapter
 //! does then, with ACP's `authRequired` (-32000, "Authentication required"); the next prompt is
 //! answered as ever (the adapter starts Claude Code anew once signed in).
@@ -518,6 +522,34 @@ fn main() {
                     send(
                         &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": update}}),
                     );
+                }
+                if cue.contains("say-mcp") && notices {
+                    // As Claude's adapter tells of the session's MCP servers that did not
+                    // start: one, one that needs a sign-in, two that failed alike, the first again.
+                    for (title, description) in [
+                        (
+                            "MCP server \"pg\" failed to start",
+                            "Its tools are unavailable in this session. spawn /home/u/bin/pg-mcp ENOENT",
+                        ),
+                        (
+                            "MCP server \"linear\" needs authentication",
+                            "Its tools are unavailable until the server is authenticated.",
+                        ),
+                        (
+                            "2 MCP servers failed to start",
+                            "The tools of \"db\" and \"web\" are unavailable in this session. connect \"127.0.0.1:5432\" refused",
+                        ),
+                        (
+                            "MCP server \"pg\" failed to start",
+                            "Its tools are unavailable in this session. Run /mcp for the error.",
+                        ),
+                    ] {
+                        send(
+                            &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
+                            "update": {"sessionUpdate": "notice", "severity": "warning",
+                                "title": title, "description": description}}}),
+                        );
+                    }
                 }
                 if cue.contains("mode-self") {
                     mode = "default".into();

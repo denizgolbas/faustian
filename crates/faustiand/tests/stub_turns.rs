@@ -279,6 +279,30 @@ async fn a_real_agents_turns_come_out_of_the_subscription_as_their_items() {
     );
     same_as_page(&c, &chat, &kept).await;
 
+    // MCP servers that did not start: one line, each server once, by name only (the agent's
+    // words on why may carry a path), those that need a sign-in apart.
+    let from = kept.items.len();
+    c.call_raw("chat.send", json!({"chat": chat, "text": "say-mcp"}))
+        .await
+        .unwrap();
+    kept.until(&mut events, |k| k.meta["state"] == "running")
+        .await;
+    kept.until(&mut events, idle).await;
+    assert_eq!(kept.turn(from), ["user", "mcp", "agent"]);
+    let line = &kept.items[from + 1];
+    assert_eq!(
+        (&line["failed"], &line["auth"]),
+        (
+            &json!([{"name": "pg"}, {"name": "db"}, {"name": "web"}]),
+            &json!([{"name": "linear"}])
+        ),
+        "{line}"
+    );
+    for word in ["/home", "spawn", "127.0.0.1", "unavailable"] {
+        assert!(!line.to_string().contains(word), "{word} in {line}");
+    }
+    same_as_page(&c, &chat, &kept).await;
+
     // A turn that fails midway: what came before stays, its tool call is over, a notice says why.
     let from = kept.items.len();
     c.call_raw("chat.send", json!({"chat": chat, "text": "fail-midway"}))
