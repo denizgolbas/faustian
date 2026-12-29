@@ -256,8 +256,19 @@ async function clickChatRow(nickname) {
   }, 30000, 300);
   if (!ok) { throw new Error(`no row for chat ${nickname} in the shell`); }
 }
+/**
+ * Waits until the copy's hub answers with a window (`faustian status`), so `start` does not find
+ * "not running": on a loaded runner the hub comes up well after the workbench page.
+ */
+async function waitHub(timeout = 120000) {
+  let last = '';
+  const up = await poll(async () => { try { const s = cli('status'); last = JSON.stringify(s).slice(0, 200); return s && s.running ? s : null; } catch (e) { last = String(e.message).slice(0, 300); return null; } }, timeout, 500);
+  if (!up) { throw new Error(`the copy's hub did not answer in ${timeout / 1000} s (${path.join(HOME, '.faustian/remote/hub.sock')} ${fs.existsSync(path.join(HOME, '.faustian/remote/hub.sock')) ? 'is there' : 'is missing'}); last: ${last}`); }
+  return up;
+}
 /** Starts a stand-in chat and brings its tab forward; returns the chat page's CDP connection. */
 async function openChat(...startArgs) {
+  await waitHub();
   const r = cli('start', '--account', 'claude-bench', '--folder', path.join(ROOT, 'ws'), ...startArgs);
   if (!r || !r.key) { throw new Error(`faustian start: ${JSON.stringify(r).slice(0, 300)}`); }
   // Not `faustian reveal`: it reveals the webview with focus, and the app activated itself.
@@ -367,7 +378,6 @@ S['type-200'] = async () => {
   }
   // B6: the chat composer (a webview).
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat') });
-  await sleep(3000);
   const f = await openChat('--prompt', 'REPLY: hazır');
   await sleep(1000);
   await f.evalJs(`${IN}.getElementById('input').focus();1`);
@@ -479,7 +489,7 @@ S['open-1gb'] = async () => {
  */
 async function fiveChats(throttled = false) {
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat'), env: { STUB_AGENT_MCP: '1' }, throttled });
-  await sleep(3000);
+  await waitHub();
   for (let i = 0; i < 5; i++) {
     cli('start', '--account', 'claude-bench', '--folder', path.join(ROOT, 'ws'), '--prompt', `chat ${i}\nREPLY: Merhaba, buradayım.\nREPLY: ${'Uzun bir cevap satırı. '.repeat(40)}`);
   }
