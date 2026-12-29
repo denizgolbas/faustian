@@ -1,0 +1,73 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "idle-cpu",
+  "target": "v2",
+  "version": "2.0.0-beta.22",
+  "machine": {
+    "os": "macos",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz",
+    "mem_gb": 14,
+    "reference": ""
+  },
+  "started": 1798520697,
+  "metrics": [
+    {
+      "id": "cpu_pct",
+      "budget": "B16",
+      "unit": "% of one core",
+      "n": 1,
+      "p50": 2.947683985378688,
+      "p95": 2.947683985378688,
+      "max": 2.947683985378688,
+      "samples": [
+        2.948
+      ],
+      "gate": 0.5,
+      "pass": false
+    },
+    {
+      "id": "wakeups_per_s",
+      "budget": "B16",
+      "unit": "1/s",
+      "n": 1,
+      "p50": 31.3223797868565,
+      "p95": 31.3223797868565,
+      "max": 31.3223797868565,
+      "samples": [
+        31.322
+      ],
+      "gate": 10,
+      "pass": false
+    },
+    {
+      "id": "tree_cpu_pct",
+      "budget": "",
+      "unit": "% of one core",
+      "n": 1,
+      "p50": 2.947683985378688,
+      "p95": 2.947683985378688,
+      "max": 2.947683985378688,
+      "samples": [
+        2.948
+      ]
+    },
+    {
+      "id": "tree_wakeups_per_s",
+      "budget": "",
+      "unit": "1/s",
+      "n": 1,
+      "p50": 31.3223797868565,
+      "p95": 31.3223797868565,
+      "max": 31.3223797868565,
+      "samples": [
+        31.322
+      ]
+    }
+  ],
+  "notes": [
+    "5 idle stand-in chats; window hidden (LSUIElement copy, never shown); editor-owned processes; macOS package-idle + interrupt wakeups",
+    "launched without --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling (a background window as it normally runs)",
+    "guard (GitHub runner, report only): the copy came to the front 0 time(s) in this scenario"
+  ]
+}
