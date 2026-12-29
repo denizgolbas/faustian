@@ -1,8 +1,11 @@
 //! Scrubbing: runs before a report is written to disk (plan §3.10, "Privacy and consent").
 //!
 //! - the home folder becomes `~`, and a user name in a path becomes `<user>`;
-//! - token shapes (`sk-…`, `ghp_…`, JWTs, long base64) become `<redacted>`;
+//! - token shapes (`sk-…`, `ghp_…`, JWTs, long base64) and e-mail addresses become `<redacted>`;
+//! - values the app names as secret (the login name, the signed-in accounts) become `<redacted>`;
 //! - a URL loses its query.
+//!
+//! In a minidump the same things are overwritten in place, as UTF-8 and as UTF-16LE.
 //!
 //! This is the spike's version of the rule; the redaction test with real chat text is REL-1.9.
 
@@ -12,6 +15,10 @@ pub struct Scrubber {
     homes: Vec<String>,
     /// The home folder's own name (the user name), if it is long enough to search for alone.
     name: Option<String>,
+    /// Exact values to remove: the login name, account names. Longest first.
+    secrets: Vec<String>,
+    /// `Scrubber::none()`: leave everything as it is.
+    off: bool,
 }
 
 /// A user name shorter than this is not searched for on its own: it would hit unrelated bytes.
@@ -45,19 +52,56 @@ impl Scrubber {
             }
         }
         homes.sort_by_key(|h| std::cmp::Reverse(h.len()));
-        Self { homes, name }
+        Self {
+            homes,
+            name,
+            ..Self::default()
+        }
     }
 
+    /// The home folder from `HOME` (`USERPROFILE` on Windows) and the login name from `USER`
+    /// (`USERNAME`), which need not be the home folder's name.
     pub fn from_env() -> Self {
         let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok();
-        Self::new(home.as_deref())
+        let mut s = Self::new(home.as_deref());
+        if let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("USERNAME")) {
+            s = s.with_secret(&user);
+        }
+        s
+    }
+
+    /// Also remove this exact value (an account name, a login name). Values shorter than
+    /// `MIN_NAME_LEN` are skipped: in binary data they would hit unrelated bytes.
+    pub fn with_secret(mut self, value: &str) -> Self {
+        let v = value.trim();
+        if v.chars().count() >= MIN_NAME_LEN && self.name.as_deref() != Some(v) && !self.secrets.iter().any(|s| s == v)
+        {
+            self.secrets.push(v.to_string());
+            self.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        }
+        self
+    }
+
+    /// A scrubber that keeps everything. Only for a checker's red run, which must show that the
+    /// check sees what scrubbing removes; an app never builds this.
+    pub fn none() -> Self {
+        Self {
+            off: true,
+            ..Self::default()
+        }
     }
 
     /// Scrub text (a whole serialized report).
     pub fn text(&self, input: &str) -> String {
+        if self.off {
+            return input.to_string();
+        }
         let mut s = input.to_string();
         for h in &self.homes {
             s = s.replace(h.as_str(), "~");
+        }
+        for v in &self.secrets {
+            s = s.replace(v.as_str(), "<redacted>");
         }
         s = scrub_user_dirs(&s);
         scrub_words(&s)
@@ -69,7 +113,13 @@ impl Scrubber {
     /// Stack memory also holds **fragments** of the path: a buffer that once held it and was
     /// partly reused (seen on Linux: `…06/home-name/bin/app`). The whole path does not match
     /// those, so the home folder's own name is overwritten wherever it still appears.
+    ///
+    /// Then the exact secrets, and every run of word characters that has the shape of a token or
+    /// an e-mail address (`is_token`, `is_email`).
     pub fn binary(&self, data: &mut [u8]) -> usize {
+        if self.off {
+            return 0;
+        }
         let mut count = 0;
         for h in &self.homes {
             let utf8 = h.as_bytes().to_vec();
@@ -82,8 +132,45 @@ impl Scrubber {
             count += overwrite(data, n.as_bytes(), 1, 0);
             count += overwrite(data, &utf16, 2, 0);
         }
-        count
+        for v in &self.secrets {
+            let utf16: Vec<u8> = v.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            count += overwrite(data, v.as_bytes(), 1, 0);
+            count += overwrite(data, &utf16, 2, 0);
+        }
+        count + overwrite_shapes(data, 1) + overwrite_shapes(data, 2)
     }
+}
+
+/// Overwrite with `x` every run of word characters (ASCII, `unit` bytes each, UTF-16LE when 2)
+/// that looks like a token or an e-mail address. Returns how many runs were overwritten.
+fn overwrite_shapes(data: &mut [u8], unit: usize) -> usize {
+    let char_at = |data: &[u8], i: usize| -> Option<char> {
+        let c = *data.get(i)? as char;
+        let rest_zero = (1..unit).all(|k| data.get(i + k) == Some(&0));
+        (rest_zero && (is_word_char(c) || c == '@')).then_some(c)
+    };
+    let mut count = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let Some(first) = char_at(data, i) else {
+            i += 1;
+            continue;
+        };
+        let mut word = String::from(first);
+        let mut end = i + unit;
+        while let Some(c) = char_at(data, end) {
+            word.push(c);
+            end += unit;
+        }
+        if word.len() >= 6 && (is_token(&word) || is_email(&word)) {
+            for k in (i..end).step_by(unit) {
+                data[k] = b'x';
+            }
+            count += 1;
+        }
+        i = end;
+    }
+    count
 }
 
 /// Replace every `needle` by a filler of the same length: the first `keep` characters stay (so a
@@ -141,6 +228,21 @@ fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '.')
 }
 
+/// `local@domain.tld`: a local part, one `@`, and a domain with a dot and a letter-only end.
+fn is_email(word: &str) -> bool {
+    let w = word.trim_matches('.');
+    let Some((local, domain)) = w.split_once('@') else {
+        return false;
+    };
+    let tld = domain.rsplit('.').next().unwrap_or("");
+    !local.is_empty()
+        && !domain.contains('@')
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && tld.len() >= 2
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+}
+
 fn is_token(word: &str) -> bool {
     let w = word.trim_matches('.');
     let prefixed = ["sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-"];
@@ -159,7 +261,7 @@ fn is_token(word: &str) -> bool {
         && w.chars().any(|c| c.is_ascii_lowercase())
 }
 
-/// Drop token-shaped words and URL queries.
+/// Drop token-shaped words, e-mail addresses and URL queries.
 fn scrub_words(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut word = String::new();
@@ -167,7 +269,8 @@ fn scrub_words(s: &str) -> String {
     let mut skipping_query = false;
     let flush = |word: &mut String, out: &mut String| {
         if !word.is_empty() {
-            out.push_str(if is_token(word) { "<redacted>" } else { word });
+            let secret = is_token(word) || is_email(word);
+            out.push_str(if secret { "<redacted>" } else { word });
             word.clear();
         }
     };
@@ -181,7 +284,7 @@ fn scrub_words(s: &str) -> String {
             }
             continue;
         }
-        if is_word_char(c) {
+        if is_word_char(c) || c == '@' {
             word.push(c);
             continue;
         }
@@ -289,5 +392,53 @@ mod tests {
         let short = Scrubber::new(Some("/home/al"));
         let mut data = b"signal handler".to_vec();
         assert_eq!(short.binary(&mut data), 0);
+    }
+
+    #[test]
+    fn accounts_and_login_names_go() {
+        let s = Scrubber::new(Some("/Users/testhome-zz9"))
+            .with_secret("zz9usr-test")
+            .with_secret("al"); // too short to search for: kept, as in binary data
+        let out = s.text("user zz9usr-test signed in as zz9acct@example.invalid; al");
+        assert_eq!(out, "user <redacted> signed in as <redacted>; al");
+        assert_eq!(s.text("rust 1.2 at a@b and x@y.z9"), "rust 1.2 at a@b and x@y.z9");
+    }
+
+    #[test]
+    fn binary_overwrite_takes_tokens_accounts_and_login_names() {
+        let s = Scrubber::new(Some("/tmp/rel06/testhome-zz9")).with_secret("zz9usr-test");
+        let secrets = [
+            "zz9usr-test",
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "zz9acct@example.invalid",
+        ];
+        let mut data = b"\x01\x02USER=zz9usr-test\0".to_vec();
+        for v in &secrets[1..] {
+            data.extend_from_slice(b"\0\xff ");
+            data.extend_from_slice(v.as_bytes());
+        }
+        for v in secrets {
+            data.extend_from_slice(b"\x07");
+            data.extend(v.encode_utf16().flat_map(u16::to_le_bytes));
+        }
+        let len = data.len();
+        assert_eq!(s.binary(&mut data), 6);
+        assert_eq!(data.len(), len);
+        for v in secrets {
+            let utf16: Vec<u8> = v.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            assert!(!data.windows(v.len()).any(|w| w == v.as_bytes()), "{v} (UTF-8)");
+            assert!(!data.windows(utf16.len()).any(|w| w == utf16), "{v} (UTF-16)");
+        }
+        assert!(data.starts_with(b"\x01\x02USER=xxxxxxxxxxx\0"));
+    }
+
+    #[test]
+    fn none_keeps_everything() {
+        let s = Scrubber::none();
+        let text = "/Users/a/x ghp_abcdefghijklmnopqrstuvwxyz0123456789 zz9acct@example.invalid";
+        assert_eq!(s.text(text), text);
+        let mut data = text.as_bytes().to_vec();
+        assert_eq!(s.binary(&mut data), 0);
+        assert_eq!(data, text.as_bytes());
     }
 }
