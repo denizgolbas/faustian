@@ -3104,6 +3104,17 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
                 later["last"], true,
                 "the tail is still the log's last row: {later}"
             );
+            // Which way none played: gone (over at their first frame), or pending in a window
+            // that draws no frame, none longer than 0.01 ms and none new (by identity).
+            let gone = |v: &Value| v["timing"].as_array().is_some_and(Vec::is_empty);
+            eprintln!(
+                "the working mark: reduced motion checked as {} ({later})",
+                if gone(&first) && gone(&later) {
+                    "the list empty"
+                } else {
+                    "pending, none longer than 0.01 ms and none new"
+                }
+            );
             return Ok(());
         }
         assert_eq!(first["names"], json!(["spin", "shimmer"]), "{first}");
