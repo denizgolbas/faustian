@@ -84,9 +84,9 @@ def main():
         targets = ["text/html"] if "html" in own else []
         targets += ["text/uri-list"] if "uris" in own else []
         targets += TEXT_TARGETS if "text" in own else []
-        owner.selection_clear_targets(Gdk.SELECTION_CLIPBOARD)
+        Gtk.selection_clear_targets(owner, Gdk.SELECTION_CLIPBOARD)
         for t in targets:
-            owner.selection_add_target(Gdk.SELECTION_CLIPBOARD, Gdk.Atom.intern(t, False), 0)
+            Gtk.selection_add_target(owner, Gdk.SELECTION_CLIPBOARD, Gdk.Atom.intern(t, False), 0)
         if not Gtk.selection_owner_set(owner, Gdk.SELECTION_CLIPBOARD, Gdk.CURRENT_TIME):
             return None
         return targets
@@ -137,7 +137,10 @@ def main():
         if not line:
             Gtk.main_quit()
             return False
-        order(line)
+        try:
+            order(line)
+        except Exception as e:  # noqa: BLE001 - any failure is the order's answer, not a hang
+            say({"error": f"{type(e).__name__}: {e}"})
         return True
 
     # After the window's own handler, which gives the key to the view (and its input method)

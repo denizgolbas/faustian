@@ -120,7 +120,11 @@ impl Gtk {
         let stdin = self.child.stdin.as_mut().ok_or("no stdin")?;
         writeln!(stdin, "{order}").map_err(|e| e.to_string())?;
         stdin.flush().map_err(|e| e.to_string())?;
-        self.line()
+        let said = self.line()?;
+        match said["error"].as_str() {
+            Some(e) => Err(format!("the GTK program, at {order}: {e}")),
+            None => Ok(said),
+        }
     }
 
     /// The CLIPBOARD this program's, holding `text`.
