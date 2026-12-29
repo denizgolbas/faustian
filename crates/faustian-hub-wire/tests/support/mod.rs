@@ -207,7 +207,11 @@ pub struct Raw {
 
 impl Raw {
     pub async fn open(target: &Target, framing: Framing) -> Raw {
-        let io = target.dial().await.unwrap().io;
+        Self::from_io(target.dial().await.unwrap().io, framing).await
+    }
+
+    /// A raw client on `io`, the other end of which a test serves itself.
+    pub async fn from_io(io: BoxIo, framing: Framing) -> Raw {
         let (r, mut w) = tokio::io::split(io);
         if framing == Framing::Framed {
             w.write_all(frame::magic()).await.unwrap();

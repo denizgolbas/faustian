@@ -6,6 +6,12 @@ license.workspace = true
 publish.workspace = true
 description = "srgfc4 (Ü0 scope): the hub process. Life cycle from faustian-hub-life, wire from faustian-hub-wire, agent sessions over ACP (claude-agent-acp), chat ops: agent.start, chat.send, chat.subscribe."
 
+[features]
+# TEST ONLY: `FAUSTIAN_TEST_GENUINE=<pid,…>` makes those processes "the app" to the hub's
+# verifier (faustian_hub_wire::verify::Fixed), so a test can see a fresh window's key given and
+# look for it where it must not be. A shipped build leaves it off and the variable does nothing.
+test-verifier = []
+
 [[bin]]
 name = "faustiand"
 path = "src/main.rs"

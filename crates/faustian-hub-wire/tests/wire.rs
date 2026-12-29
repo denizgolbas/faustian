@@ -114,15 +114,27 @@ async fn a_wrong_cookie_or_a_call_before_auth_gets_bye_unauthenticated() {
 }
 
 /// hello → welcome → auth with the cookie's MAC and `ui` as given, then one call answered (so the
-/// hub has taken the auth); whether the hub counts it the proven window, by its metrics.
+/// hub has taken the auth); whether the hub counts it the proven window, by its metrics, and the
+/// key it was given (event `ui.key`, before the answer), if one was.
 async fn proves(
     hub: &TestHub,
     role: Role,
     cookie: &[u8],
     ui: impl FnOnce(&str) -> Option<String>,
-) -> (Raw, bool) {
+) -> (Raw, bool, Option<String>) {
+    let c = Raw::open(&hub.target(), Framing::Ndjson).await;
+    proves_on(&hub.server, c, role, cookie, ui).await
+}
+
+/// [`proves`] on a connection `c` that `server` serves.
+async fn proves_on(
+    server: &faustian_hub_wire::Server,
+    mut c: Raw,
+    role: Role,
+    cookie: &[u8],
+    ui: impl FnOnce(&str) -> Option<String>,
+) -> (Raw, bool, Option<String>) {
     let name = "faustian-app";
-    let mut c = Raw::open(&hub.target(), Framing::Ndjson).await;
     c.send(&Raw::hello_msg(role, Some(4), name)).await;
     let Some(Msg::Welcome(w)) = c.next().await else {
         panic!("no welcome")
@@ -132,9 +144,20 @@ async fn proves(
     let ui = ui(&nonce);
     c.send(&Msg::Auth(faustian_proto::Auth { mac, ui })).await;
     c.call(1, "echo", json!({})).await;
-    assert!(result_of(&c.next().await.unwrap()).is_some(), "not let in");
+    let mut given = None;
+    loop {
+        match c.next().await.expect("not let in") {
+            Msg::Event(e) if e.event == "ui.key" && given.is_none() => {
+                given = Some(e.data["key"].as_str().expect("a key").to_string());
+            }
+            m => {
+                assert!(result_of(&m).is_some(), "not let in: {m:?}");
+                break;
+            }
+        }
+    }
     let me = w.client;
-    let metrics = hub.server.metrics();
+    let metrics = server.metrics();
     let row = metrics["clients"]
         .as_array()
         .unwrap()
@@ -143,8 +166,7 @@ async fn proves(
         .unwrap_or_else(|| panic!("{me} not in {metrics}"))
         .clone();
     let proven = row["provenUi"].as_bool().expect("provenUi");
-    let conn = hub
-        .server
+    let conn = server
         .conns()
         .into_iter()
         .find(|c| c.label() == me)
@@ -154,7 +176,7 @@ async fn proves(
         proven,
         "the metrics say what the connection says"
     );
-    (c, proven)
+    (c, proven, given)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -175,16 +197,16 @@ async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
 
     // No proof, a wrong key, a proof for another nonce, or the right proof from a role other
     // than ui: let in as before, none of them proven.
-    let (_none, p) = proves(&hub, Role::Ui, &cookie, |_| None).await;
+    let (_none, p, _) = proves(&hub, Role::Ui, &cookie, |_| None).await;
     assert!(!p, "a ui with no proof is not the proven window");
-    let (_wrong, p) = proves(&hub, Role::Ui, &cookie, right(&UiKey::new().unwrap())).await;
+    let (_wrong, p, _) = proves(&hub, Role::Ui, &cookie, right(&UiKey::new().unwrap())).await;
     assert!(!p, "a proof made with another key");
-    let (_stale, p) = proves(&hub, Role::Ui, &cookie, |_| {
+    let (_stale, p, _) = proves(&hub, Role::Ui, &cookie, |_| {
         Some(ui_mac(&key, &"ab".repeat(32), "faustian-app"))
     })
     .await;
     assert!(!p, "a proof for another welcome's nonce");
-    let (_cli, p) = proves(&hub, Role::Cli, &cookie, right(&key)).await;
+    let (_cli, p, _) = proves(&hub, Role::Cli, &cookie, right(&key)).await;
     assert!(!p, "a cli with the key's proof");
     // A right proof, but a wrong cookie: closed as any wrong cookie is.
     let mut bad = Raw::open(&hub.target(), Framing::Ndjson).await;
@@ -228,7 +250,7 @@ async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
         conn.proven_ui(),
         "the window with the hub's key is the proven one"
     );
-    let (_second, p) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
+    let (_second, p, _) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
     assert!(!p, "a second window with the key while the first is open");
     // The first goes: the next one with the key is the proven window again. Waited for by its
     // id, not its name: the wrong-cookie one above is closed under the same name already.
@@ -240,7 +262,7 @@ async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
     )
     .await;
     assert_eq!(gone.role, "ui");
-    let (_next, p) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
+    let (_next, p, _) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
     assert!(p, "the place was not freed when the proven window went");
     // A cli link with the key sends no proof.
     c.role = Role::Cli;
@@ -262,8 +284,223 @@ async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
     let mut o = opts();
     o.cookie = Some(cookie.clone());
     let hub = TestHub::start(&root, o).await;
-    let (_k, p) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
+    let (_k, p, _) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
     assert!(!p, "a hub with no key took a proof");
+    hub.stop();
+}
+
+/// A verifier for these tests that takes this process (every client here) as the app, or no one.
+struct Switch(std::sync::atomic::AtomicBool);
+
+impl faustian_hub_wire::verify::Verifier for Switch {
+    fn genuine(&self, pid: u32) -> faustian_hub_wire::verify::Verdict {
+        if self.0.load(std::sync::atomic::Ordering::SeqCst) && pid == std::process::id() {
+            Ok(())
+        } else {
+            Err("not the app".into())
+        }
+    }
+    fn signed(&self) -> bool {
+        false
+    }
+}
+
+/// With no proven window open, a ui whose process the verifier takes as the app is given a fresh
+/// key on its own connection and is the proven window; the key is the hub's from then on. Given
+/// to no one else: not a second verified ui while one is proven, not an unverified ui, never a
+/// cli; and it is in no other connection's message and not in `hub.metrics`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_window_the_verifier_takes_is_given_a_key_on_its_own_connection_and_no_one_else_is() {
+    use faustian_link::auth::{UiKey, ui_mac};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let cookie = vec![7u8; 32];
+    let piped = UiKey::new().unwrap();
+    let switch = std::sync::Arc::new(Switch(AtomicBool::new(false)));
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.ui_key = Some(piped.clone());
+    o.verifier = Some(switch.clone());
+    let hub = TestHub::start(&root, o).await;
+    let with = |k: &UiKey| {
+        let k = k.clone();
+        move |nonce: &str| Some(ui_mac(&k, nonce, "faustian-app"))
+    };
+
+    // Not verified: no key, not proven.
+    let (_unverified, p, given) = proves(&hub, Role::Ui, &cookie, |_| None).await;
+    assert!(!p && given.is_none(), "an unverified ui: {p} {given:?}");
+    // Verified, but a cli: never a key.
+    switch.0.store(true, Ordering::SeqCst);
+    let (mut cli, p, given) = proves(&hub, Role::Cli, &cookie, |_| None).await;
+    assert!(!p && given.is_none(), "a cli: {p} {given:?}");
+    // Verified ui, no proven window: given a key, proven.
+    let (first, p, given) = proves(&hub, Role::Ui, &cookie, |_| None).await;
+    let fresh = given.expect("the verified window was given no key");
+    assert!(p, "given a key but not proven");
+    assert_eq!(fresh.len(), 64);
+    assert_ne!(
+        fresh,
+        piped.to_line().trim_end(),
+        "the same key as the piped one"
+    );
+    let fresh = UiKey::from_line(&fresh).expect("a key");
+    // A second verified ui while it is open: no key, not proven, even with the new key's proof.
+    let (_second, p, given) = proves(&hub, Role::Ui, &cookie, |_| None).await;
+    assert!(!p && given.is_none(), "a second verified ui: {p} {given:?}");
+    let (_third, p, given) = proves(&hub, Role::Ui, &cookie, with(&fresh)).await;
+    assert!(
+        !p && given.is_none(),
+        "a second ui with the key: {p} {given:?}"
+    );
+    // The key is nowhere else: not in hub.metrics, not in what the cli got.
+    let hex = fresh.to_line().trim_end().to_string();
+    assert!(
+        !hub.server.metrics().to_string().contains(&hex),
+        "the key in hub.metrics"
+    );
+    cli.call(2, "hub.metrics", json!({})).await;
+    let answer = cli.next().await.unwrap();
+    assert!(
+        !format!("{answer:?}").contains(&hex),
+        "the key in another connection's answer"
+    );
+    // The first goes; with the verifier off, the new key proves the next window and the piped
+    // one no longer does.
+    let first_id = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|c| c.proven_ui())
+        .expect("the first is the proven window")
+        .label();
+    drop(first);
+    // Waited for by its id: the others under the same name are still open, but need not be.
+    wait_some(
+        "the first window to be closed",
+        Duration::from_secs(10),
+        || hub.server.closed().into_iter().find(|c| c.id == first_id),
+    )
+    .await;
+    switch.0.store(false, Ordering::SeqCst);
+    let (old, p, _) = proves(&hub, Role::Ui, &cookie, with(&piped)).await;
+    assert!(!p, "the piped key still proves after a new one was given");
+    drop(old);
+    let (_next, p, given) = proves(&hub, Role::Ui, &cookie, with(&fresh)).await;
+    assert!(
+        p && given.is_none(),
+        "the given key does not prove: {p} {given:?}"
+    );
+    hub.stop();
+
+    // faustian-link takes the key it is given: its key (and every clone's) is the new one.
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.verifier = Some(std::sync::Arc::new(Switch(AtomicBool::new(true))));
+    let hub = TestHub::start(&root, o).await;
+    let path = dir.path().join("cookie");
+    std::fs::write(&path, &cookie).unwrap();
+    let mut c = ConnectOpts::new(hub.target(), "faustian-app");
+    c.cookie = Some(path);
+    c.timeout = Duration::from_secs(10);
+    c.role = Role::Ui;
+    let mine = UiKey::new().unwrap();
+    let before = mine.bytes();
+    let shared = mine.clone();
+    c.ui_key = Some(mine);
+    let l = Link::connect(c).await.unwrap();
+    l.call_raw("echo", json!({}), None).await.unwrap();
+    assert_ne!(
+        shared.bytes(),
+        before,
+        "faustian-link did not take the key it was given"
+    );
+    l.close().await;
+    hub.closed("faustian-app", Duration::from_secs(10)).await;
+    let (_again, p, given) = proves(&hub, Role::Ui, &cookie, with(&shared)).await;
+    assert!(p, "the key faustian-link took does not prove");
+    assert!(given.is_none(), "a right proof is not given another key");
+    hub.stop();
+}
+
+/// Fails closed: a connection whose process the system did not name (no `peer_pid`) is given no
+/// key and is not the proven window, even by a verifier that takes every process as the app. The
+/// same hub, the same verifier, a connection whose process is known: given a key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_window_whose_process_is_not_known_is_given_no_key_by_a_verifier_that_takes_all() {
+    use faustian_hub_wire::Server;
+    use std::sync::atomic::AtomicBool;
+    let cookie = vec![7u8; 32];
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.verifier = Some(std::sync::Arc::new(Switch(AtomicBool::new(true))));
+    let server = Server::new(o, std::sync::Arc::new(TestOps));
+    let served = |pid: Option<u32>| {
+        let (ours, theirs) = tokio::io::duplex(64 * 1024);
+        let s = server.clone();
+        tokio::spawn(async move { s.serve_io_from(Box::new(theirs), pid).await });
+        Box::new(ours) as faustian_link::transport::BoxIo
+    };
+
+    let unknown = Raw::from_io(served(None), Framing::Ndjson).await;
+    let (_unknown, p, given) = proves_on(&server, unknown, Role::Ui, &cookie, |_| None).await;
+    assert!(
+        !p && given.is_none(),
+        "a ui whose process is not known: {p} {given:?}"
+    );
+    let known = Raw::from_io(served(Some(std::process::id())), Framing::Ndjson).await;
+    let (_known, p, given) = proves_on(&server, known, Role::Ui, &cookie, |_| None).await;
+    assert!(
+        p && given.is_some(),
+        "the same verifier, the process known: {p} {given:?}"
+    );
+}
+
+/// A hub whose verifier verifies nothing (this build's, `verify::Real`) gives no key to any
+/// process, and the piped key proves the window as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_this_builds_verifier_no_key_is_given_and_the_piped_one_still_proves() {
+    use faustian_link::auth::{UiKey, ui_mac};
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let cookie = vec![7u8; 32];
+    let piped = UiKey::new().unwrap();
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.ui_key = Some(piped.clone());
+    o.verifier = Some(std::sync::Arc::new(faustian_hub_wire::verify::Real));
+    let hub = TestHub::start(&root, o).await;
+    let (_none, p, given) = proves(&hub, Role::Ui, &cookie, |_| None).await;
+    assert!(!p && given.is_none(), "{p} {given:?}");
+    let (_proven, p, given) = proves(&hub, Role::Ui, &cookie, |nonce| {
+        Some(ui_mac(&piped, nonce, "faustian-app"))
+    })
+    .await;
+    assert!(p && given.is_none(), "{p} {given:?}");
+    hub.stop();
+}
+
+/// The hub knows each client's process from the system, not from what the client says: here the
+/// test itself, over the real socket or pipe.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_connection_knows_its_clients_process_from_the_system() {
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let hub = TestHub::start(&root, opts()).await;
+    let l = link(&hub, "faustian-cli", Framing::Ndjson).await;
+    l.call_raw("echo", json!({}), None).await.unwrap();
+    let me = l.hub().client.clone();
+    let conn = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|c| c.label() == me)
+        .unwrap();
+    assert_eq!(conn.peer_pid(), Some(std::process::id()));
+    l.close().await;
     hub.stop();
 }
 

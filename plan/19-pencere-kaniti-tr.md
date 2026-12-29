@@ -2,7 +2,7 @@
 
 Koordinatör kararı (29 Aralık 2026). Bunu kuran madde `0zx3k0`'ın "sahip yazdı" kutusundan önce gelen "ui rolünün kanıtı" işidir.
 
-**Sorun.** Bağlantının rolü (`ui`, `cli`, `client`, …) hello'da bağlananın kendi beyanıdır. `remote/local.cookie` dosyasını aynı kullanıcının her programı okuyabilir. Bu yüzden kabuğu olan bir ajan da kendini `ui` ya da `cli` diye tanıtabilir. Yalnız sahibin yapabileceği işler (limit gevşetmek, onay kartı cevaplamak, "sahip yazdı") rolün beyanına bağlı kalamaz. Bu işler yalnız **kanıtlı pencereye** açılır. `cli` hiçbir zaman sahip sayılmaz.
+**Sorun.** Bağlantının rolü (`ui`, `cli`, `client`, …) hello'da bağlananın kendi beyanıdır. `remote/local.cookie` dosyasını aynı kullanıcının her programı okuyabilir. Bu yüzden kabuğu olan bir ajan da kendini `ui` ya da `cli` diye tanıtabilir. Yalnız sahibin yapabileceği işler (limit gevşetmek, onay kartı cevaplamak, bir hesaba giriş başlatmak (`chat.signin`), "sahip yazdı") rolün beyanına bağlı kalamaz. Bu işler yalnız **kanıtlı pencereye** açılır. `cli` hiçbir zaman sahip sayılmaz.
 
 ## 1. El sıkışma (ilk PR)
 
@@ -20,11 +20,22 @@ Koordinatör kararı (29 Aralık 2026). Bunu kuran madde `0zx3k0`'ın "sahip yaz
 - **Görünen:** `hub.metrics` her bağlantı için `provenUi` alanını yazar; hub kodunda karşılığı `Conn::proven_ui()`.
 - **Bu PR'da işler henüz kanıta bağlı değil.** Bağlama bir sonraki PR'dadır.
 
-## 2. Hub ayaktayken açılan uygulama (sonraki PR'lar)
+## 2. Hub ayaktayken açılan uygulama
+
+Bu bölüm üç PR'a bölündü:
+- **2a, hub tarafı (bu PR):**
+  - Her bağlantının karşı süreç pid'i sistemden alınır (`Conn::peer_pid`): macOS'ta `LOCAL_PEEREPID`, Linux'ta `SO_PEERCRED`, Windows'ta `GetNamedPipeClientProcessId`.
+  - `Verifier` trait'i, sahtesi `verify::Fixed` ve K verme yolu.
+  - Yeni K aynı bağlantıdan `ui.key` olayıyla gider. faustian-link onu alır ve anahtarının bütün kopyaları yeni K olur.
+  - Kapalı kalır: sistem bağlantının sürecini söyleyemezse (`peer_pid` yok), doğrulayıcı herkesi geçirse bile K verilmez. Doğrulayıcı yoksa (`FAUSTIAN_TEST_OPS`), reddederse ya da K gönderilemezse de verilmez.
+  - Gerçek doğrulayıcı `verify::Real` bu PR'da hep "doğrulanamadı" der, hub da hep imzasız sayılır. Böylece K verme yolu hiç açılmaz, boru yolu bugünkü gibi çalışır.
+  - Testlerde gerçek hub'da sahte doğrulayıcıyı yalnız `test-verifier` cargo özelliği açar (`FAUSTIAN_TEST_GENUINE`). Dağıtılan derlemede bu özellik yoktur.
+- **2b:** gerçek doğrulayıcılar.
+- **2c:** uygulamanın Türkçe uyarısı ve "Ajanları durdurup hub'ı yeniden başlat" seçeneği.
 
 K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden açılırsa yeni pencerenin K'sı olmaz. Kilitlenmemek için:
 
-- **Doğrulayıcı:** Kanıtlı ui bağlı değilken hub, bağlanan sürecin gerçek uygulama olup olmadığını doğrulayıcıya sorar. Gerçekse ona yeni bir K verir. Doğrulayıcı bir trait'tir; testler bir sahtesiyle hem geçme hem reddetme yolunu sınar.
+- **Doğrulayıcı:** Kanıtlı ui bağlı değilken hub, doğru kanıtı olmayan bir ui bağlantısının sürecini doğrulayıcıya sorar. Süreç gerçek uygulamaysa ona yeni bir K verir. Kanıtlı bir pencere açıkken ikinci ui'ye K verilmez. Rolü ui olmayan bir bağlantıya hiç K verilmez. Doğrulayıcı bir trait'tir; testler sahtesiyle hem geçme hem reddetme yolunu sınar.
   - macOS: Team ID ve hardened runtime.
   - Windows: görüntü yolu ve Authenticode.
   - Linux: aşağıdaki koşullar.
@@ -44,7 +55,7 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 - **Otomasyon kipi:** `--automation` ve sürücü yalnız `automation` cargo özelliğiyle derlenir. Dağıtılan derlemede bu özellik yoktur, `--automation` reddedilir.
   - Bunu faustian-app iş akışındaki `window-smoke.sh` gösterir: `no-driver` adımı, çıkış 3.
   - Otomasyon kipindeki bir uygulama doğrulama yoluyla K almaz. `FAUSTIAN_TEST_OPS=1` ile açılmış bir hub da doğrulama yoluyla K vermez.
-- **Hub'ı öldürüp yenisini başlatmak:** Aynı kullanıcı hub'ı öldürüp kendi K'sıyla yeni bir hub başlatabilir. Bu hub'ı ilk bulan sahte ui kanıtlı olur. Doğrulayıcı PR'ı şunu da ekler: imzalı bir hub, borudan gelen K'yı yalnız doğrulanmış bir üst süreçten alır. Böyle başlatılmış bir hub'da kanıtlı pencere yoktur; gerçek uygulama bağlanınca K'yı doğrulama yoluyla alır.
+- **Hub'ı öldürüp yenisini başlatmak:** Aynı kullanıcı hub'ı öldürüp kendi K'sıyla yeni bir hub başlatabilir. Bu hub'ı ilk bulan sahte ui kanıtlı olur. 2a bunu da ekler: imzalı bir hub, borudan gelen K'yı yalnız doğrulanmış bir üst süreçten alır (`verify::piped_key`, `verify::parent_pid`). 2b'nin bir testi daha olur: imzalı hub ve gerçek doğrulayıcıyla, uygulamanın kendi başlattığı hub'da boru yolu çalışmaya devam eder. Böyle başlatılmış bir hub'da kanıtlı pencere yoktur; gerçek uygulama bağlanınca K'yı doğrulama yoluyla alır.
 - **Hub'ı başlatan başkası:** Aynı doğrulayıcı PR'ında uygulama, bağlandığı hub'ı kendisinin başlatmadığını fark eder. Bunu Türkçe söyler ve "Ajanları durdurup hub'ı yeniden başlat" seçeneğini sunar.
 
 ## 3. Bilinen sınırlar (şimdilik çözülmüyor)

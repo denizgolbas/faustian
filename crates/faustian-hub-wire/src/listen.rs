@@ -12,6 +12,10 @@
 //!   instead of joining that pipe as one more instance. Remote clients are refused. This is the
 //!   listener's half of the squatting defence; the client's half (refusing a pipe whose server is
 //!   another user) is `faustian_link::transport::npipe`.
+//!
+//! Each accepted client comes with the id of its process, as the system says it
+//! ([`Listener::accept_peer`]): `LOCAL_PEEREPID` on macOS, `SO_PEERCRED` on Linux,
+//! `GetNamedPipeClientProcessId` on Windows. `None` when the system does not say.
 
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
@@ -38,6 +42,11 @@ impl Listener {
 
     /// The next client.
     pub async fn accept(&mut self) -> io::Result<BoxIo> {
+        Ok(self.imp.accept().await?.0)
+    }
+
+    /// The next client, and its process id (see the module docs).
+    pub async fn accept_peer(&mut self) -> io::Result<(BoxIo, Option<u32>)> {
         self.imp.accept().await
     }
 }
@@ -63,9 +72,15 @@ mod imp {
             Ok(Listener(l))
         }
 
-        pub async fn accept(&mut self) -> io::Result<BoxIo> {
+        pub async fn accept(&mut self) -> io::Result<(BoxIo, Option<u32>)> {
             let (s, _) = self.0.accept().await?;
-            Ok(Box::new(s))
+            let pid = s
+                .peer_cred()
+                .ok()
+                .and_then(|c| c.pid())
+                .and_then(|p| u32::try_from(p).ok())
+                .filter(|&p| p != 0);
+            Ok((Box::new(s), pid))
         }
     }
 }
@@ -111,12 +126,26 @@ mod imp {
             })
         }
 
-        pub async fn accept(&mut self) -> io::Result<BoxIo> {
+        pub async fn accept(&mut self) -> io::Result<(BoxIo, Option<u32>)> {
             self.next.connect().await?;
             let fresh = create(&self.name, &self.sd, false)?;
             let conn = std::mem::replace(&mut self.next, fresh);
-            Ok(Box::new(conn))
+            let pid = client_pid(&conn);
+            Ok((Box::new(conn), pid))
         }
+    }
+
+    fn client_pid(pipe: &NamedPipeServer) -> Option<u32> {
+        use std::os::windows::io::AsRawHandle;
+        let mut pid = 0u32;
+        // SAFETY: the handle is the live, connected pipe `pipe` owns; `pid` is ours to write.
+        let ok = unsafe {
+            windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId(
+                pipe.as_raw_handle() as _,
+                &mut pid,
+            )
+        };
+        (ok != 0 && pid != 0).then_some(pid)
     }
 
     fn create(name: &str, sd: &sd::OwnerOnly, first: bool) -> io::Result<NamedPipeServer> {
