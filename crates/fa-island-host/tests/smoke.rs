@@ -46,6 +46,24 @@ fn quitting_with_a_live_island_ends_cleanly() {
     assert!(said.contains("ready") && said.contains("done in"), "{said}");
 }
 
+/// Envelopes posted at once reach the page in their order, as do scripts that are no
+/// envelope's among them (the host hands the two to the engine in different ways).
+#[test]
+fn envelopes_posted_at_once_reach_the_page_in_their_order() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_fa-island-host-smoke"))
+        .arg("--order")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("400 pings answered in their order"), "{said}");
+}
+
 /// The engine's picture of a hidden island (`Island::snapshot`): a PNG at least as wide as
 /// the island's slot.
 #[test]

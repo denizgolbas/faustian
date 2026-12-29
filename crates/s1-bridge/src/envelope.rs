@@ -155,12 +155,11 @@ impl Envelope {
     /// The script that hands this envelope to the page: `window.__faustian.receive(<json>)`.
     /// The argument is JSON, which is a JavaScript expression (ES2019 made U+2028/9 legal in
     /// strings), so nothing from the message is ever spliced in as code. The same script on
-    /// all three engines: wry's `evaluate_script` is the one host → page path it offers.
+    /// all three engines: wry's `evaluate_script` is the one host → page path it offers. A
+    /// host that can give the page a value with a script that is always the same takes the
+    /// JSON back out of it ([`page_json`]).
     pub fn to_page_script(&self) -> String {
-        format!(
-            "window.__faustian&&window.__faustian.receive({});",
-            self.to_json()
-        )
+        format!("{PAGE_HEAD}{}{PAGE_TAIL}", self.to_json())
     }
 
     fn check_shape(&self) -> Result<(), ParseError> {
@@ -179,6 +178,19 @@ impl Envelope {
             (true, Some(_), _) => Ok(()),
         }
     }
+}
+
+/// What [`Envelope::to_page_script`] puts before the envelope's JSON, and after it.
+const PAGE_HEAD: &str = "window.__faustian&&window.__faustian.receive(";
+const PAGE_TAIL: &str = ");";
+
+/// The envelope's JSON in a script [`Envelope::to_page_script`] made; none for another script.
+/// A page keeps each script it was given by its text (WebKit's code cache), so a host that
+/// can pass the page a value hands it this with a script that is always the same, and a page
+/// given many envelopes keeps one script, not one per envelope.
+pub fn page_json(script: &str) -> Option<&str> {
+    let json = script.strip_prefix(PAGE_HEAD)?.strip_suffix(PAGE_TAIL)?;
+    (json.starts_with('{') && json.ends_with('}')).then_some(json)
 }
 
 #[cfg(test)]
@@ -285,5 +297,24 @@ mod tests {
         assert!(js.starts_with("window.__faustian&&window.__faustian.receive({"));
         assert!(js.ends_with("});"));
         assert!(js.contains(r#"probe\");alert(1);//"#));
+    }
+
+    #[test]
+    fn a_page_scripts_json_is_the_envelopes_and_no_other_script_has_one() {
+        let env = Envelope::event(
+            "sys.init",
+            Some(json!({"kind": "probe\");alert(1);//\u{2028}</script>"})),
+        );
+        let js = env.to_page_script();
+        assert_eq!(page_json(&js), Some(env.to_json().as_str()));
+        assert_eq!(parse(page_json(&js).unwrap()).unwrap(), env);
+        for other in [
+            "window.frame()",
+            "window.__faustian&&window.__faustian.receive(1);",
+            "window.__faustian&&window.__faustian.receive({}); alert(1);",
+            "",
+        ] {
+            assert_eq!(page_json(other), None, "{other}");
+        }
     }
 }
