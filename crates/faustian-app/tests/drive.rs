@@ -6755,7 +6755,8 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
 /// branch of its own naming, and the chat works there; its card names the repository and that
 /// branch, and its row in the list the branch. Opened again on the repository, "Var olan
 /// worktree" lists the worktree still standing (its branch, its work not committed, its chat),
-/// and a chat started on it works there; nothing there removes it.
+/// and a chat started on it works there; nothing there removes it. Nothing the pages sent on
+/// the way was dropped.
 #[test]
 fn the_dialogs_new_worktree_is_where_the_chat_works() {
     let s = Scratch::new();
@@ -7005,6 +7006,17 @@ fn the_dialogs_new_worktree_is_where_the_chat_works() {
         )?;
         let listed = shell("return !!document.querySelector('.na-modal .fa-wts');")?;
         assert_eq!(listed, false, "{listed}");
+        // Nothing the pages sent (the shell's, two chats') was dropped: each said hello before
+        // anything else, and took its answer once its scripts ran (#1158).
+        let dropped: Vec<Value> = r
+            .call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["name"] == "dropped")
+            .cloned()
+            .collect();
+        assert_eq!(dropped, Vec::<Value>::new(), "a page's message was dropped");
         Ok(())
     })();
     r.end(steps, "quit");
