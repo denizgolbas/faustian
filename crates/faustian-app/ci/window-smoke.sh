@@ -21,6 +21,10 @@
 #               host takes it and queues its path; on Windows nothing is taken
 #   host-order  400 pings posted at once, every third one as a script that is no envelope's:
 #               the page answers each, in the order they were posted
+#   host-memory-old, host-memory-new  Linux: 4000 envelopes of 12 KB, each unlike the others,
+#               posted by the path every envelope took before (old) and by the one it takes
+#               now (new); the WebKitWebProcess's resident memory before and after is said
+#               at the end. A measure: neither fails on its numbers
 #   shell       faustian-app --smoke: window, shell island ready over the bridge, hub connected
 #   not-ready   a fault on purpose: the same with a 1 ms exit timer must exit 1, or the step
 #               above could not fail
@@ -113,6 +117,10 @@ case "$(uname -s)" in
 esac
 step host-drop 0 120 "$drop_says" "$host" --drop
 step host-order 0 120 "400 pings answered in their order" "$host" --order
+if [ "$(uname -s)" = Linux ]; then
+  step host-memory-old 0 120 "memory old: " "$host" --memory old
+  step host-memory-new 0 120 "memory new: " "$host" --memory new
+fi
 step shell 0 150 '"event":"ready"' "$app" --smoke --exit-after-ms 90000
 step not-ready 1 60 "" "$app" --smoke --exit-after-ms 1
 step chat 0 180 '"event":"chat_drawn"' "$app" --smoke-chat merhaba --exit-after-ms 120000
@@ -122,4 +130,8 @@ echo
 echo "| step | exit | wanted | ok |"
 echo "|---|---|---|---|"
 printf '%s\n' "${rows[@]}"
+if [ "$(uname -s)" = Linux ]; then
+  echo
+  cat "$out"/host-memory-*/stdout.txt 2>/dev/null | grep "^memory " || true
+fi
 [ "$failed" -eq 0 ]
