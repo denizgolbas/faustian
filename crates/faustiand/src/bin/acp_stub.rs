@@ -27,7 +27,9 @@
 //! adds to the models.
 //! One containing "hang-turn" starts a command (`toolu_hang`, in progress), says "hanging" and
 //! never ends its turn, a `session/cancel` too (v2's stub `HANG`): the next prompt is answered
-//! as ever.
+//! as ever. Each `session/cancel` it takes outside a slow answer is counted in `stub.cancels`
+//! in its session's folder (a scratch one only), so a test can tell a stop that never reached
+//! it from one it was given.
 //! Started in a folder whose name contains "can-steer", it says it takes messages into a running
 //! turn (`_meta.steering.supported`): during a slow answer a `_session/steering` is taken in
 //! (outcome "injected", then a line "steered: <text>"), unless its text contains "decline"
@@ -248,6 +250,8 @@ fn main() {
     let mut servers: Vec<Value> = Vec::new();
     // What its session has cost so far ("spend").
     let mut spent = 0.0f64;
+    // Its session's folder, and how many `session/cancel` it took outside a slow answer.
+    let (mut folder, mut cancels) = (String::new(), 0u32);
     let stuck = here.to_string_lossy().contains("stuck-mode");
     if here.to_string_lossy().contains("auto-mode") || stuck {
         mode = "bypassPermissions".into();
@@ -256,6 +260,10 @@ fn main() {
         let Ok(m) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
+        if m["method"] == "session/cancel" && !folder.is_empty() {
+            cancels += 1;
+            write_in_scratch(&folder, "stub.cancels", &cancels.to_string());
+        }
         let (Some(method), Some(id)) = (m["method"].as_str(), m.get("id").cloned()) else {
             continue;
         };
@@ -279,6 +287,7 @@ fn main() {
             }
             "session/new" => {
                 let cwd = m["params"]["cwd"].as_str().unwrap_or("");
+                folder = cwd.to_string();
                 write_in_scratch(cwd, "stub.pid", &std::process::id().to_string());
                 // Who started it: the hub, never the app (a Unix process's parent).
                 #[cfg(unix)]

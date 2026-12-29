@@ -11414,7 +11414,7 @@ fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() 
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     let r = Run::start(&s, &drv);
     let steps = (|| {
-        open_chat(&r)?;
+        let key = open_chat(&r)?;
         send(&r, "hang-turn")?;
         drawn(&r, "hanging")?;
         const STOP: &str = "#go[data-act=\"cancel\"]";
@@ -11430,7 +11430,12 @@ fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() 
                 json!({"selector": "#log > .notice[data-code=\"stop_forced\"]",
                     "timeout_ms": 20000}),
             )
-            .map_err(|e| format!("the turn is not given up: {e}"))?;
+            .map_err(|e| {
+                format!(
+                    "the turn is not given up: {e}; {}",
+                    stop_not_given_up(&s, &r, &key)
+                )
+            })?;
         assert!(
             notice["text"].as_str().is_some_and(
                 |t| t.contains("Ajan durdurma isteğine cevap vermedi; sohbet yeniden serbest.")
@@ -11456,6 +11461,72 @@ fn a_hanging_turn_is_given_up_after_its_stop_and_the_next_message_is_answered() 
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// What stood when a stopped turn was not given up, to tell where the stop was lost: whether
+/// the stand-in took a `session/cancel` (its `stub.cancels`), the hub log's lines of a stop, the
+/// chat as the hub has it (its state and last items), and the page now (its button, whether the
+/// notice came after the wait, the log's last parts).
+fn stop_not_given_up(s: &Scratch, r: &Run, key: &str) -> String {
+    let cancels = [s.user(), s.work()]
+        .iter()
+        .find_map(|d| std::fs::read_to_string(d.join("stub.cancels")).ok())
+        .unwrap_or_else(|| "none".into());
+    let log = std::fs::read_to_string(faustian_hub_life::Root::new(s.home()).log_file())
+        .unwrap_or_default();
+    let stops: Vec<&str> = log.lines().filter(|l| l.contains("stop")).collect();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let hub = rt
+        .block_on(faustian_hub_client::HubClient::connect(
+            faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(s.home()), "test"),
+        ))
+        .map_err(|e| format!("no hub: {e}"))
+        .and_then(|c| {
+            let page = rt.block_on(c.call_raw("chat.page", json!({"chat": key, "tail": 6})));
+            rt.block_on(c.close());
+            page.map_err(|e| format!("chat.page: {e}"))
+        })
+        .map_or_else(
+            |e| e,
+            |p| {
+                let items: Vec<String> = p["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|i| {
+                        let text = i["text"].as_str().unwrap_or_default();
+                        format!(
+                            "{} {} {} {:?}",
+                            i["kind"],
+                            i.get("state").or(i.get("status")).unwrap_or(&Value::Null),
+                            i["code"],
+                            text.chars().take(40).collect::<String>()
+                        )
+                    })
+                    .collect();
+                format!(
+                    "state {} outcome {} queued {}; items {items:?}",
+                    p["meta"]["state"], p["meta"]["outcome"], p["meta"]["queued"]
+                )
+            },
+        );
+    let page = r
+        .raw(
+            "island.eval",
+            json!({"js": "const g = document.getElementById('go'), l = document.getElementById('log'); \
+                return JSON.stringify({go: g && g.dataset.act, \
+                  notice: !!document.querySelector('#log > .notice[data-code=\"stop_forced\"]'), \
+                  last: l ? [...l.children].slice(-5).map((e) => e.className \
+                    + (e.dataset.code ? '[' + e.dataset.code + ']' : '') + ' ' \
+                    + e.textContent.slice(0, 40)) : null});", "timeout_ms": 5000}),
+        )
+        .map_or_else(|e| format!("no answer: {e}"), |v| v.to_string());
+    format!(
+        "the stand-in's cancels: {cancels}; the hub log's stops: {stops:?}; the hub's chat: {hub}; the page now: {page}"
+    )
 }
 
 /// The first screen, no chat yet: while no account is signed in, the middle column says how to
