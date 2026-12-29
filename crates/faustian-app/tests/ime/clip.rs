@@ -173,16 +173,24 @@ struct Place<'a> {
 }
 
 /// The island's page notes at each Pause key what its focused box holds (and leaves it), whether
-/// the dialog is open, and the last context menu event that reached the window (after the page's
-/// own handlers: whether one of them kept the browser's menu from opening).
+/// the dialog is open, and what reached the window since the last one, after the page's own
+/// handlers: the last context menu event (whether a handler kept the browser's menu from
+/// opening), the last key (whether a handler took it), the last paste (its types and files).
 const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menu = null; \
+    window.__key = null; window.__paste = null; \
     window.addEventListener('contextmenu', (e) => { \
       window.__menu = { prevented: e.defaultPrevented, on: e.target && e.target.tagName }; }); \
+    window.addEventListener('keydown', (e) => { if (e.key === 'Pause') return; \
+      window.__key = { key: e.key, ctrl: e.ctrlKey, prevented: e.defaultPrevented }; }); \
+    window.addEventListener('paste', (e) => { const d = e.clipboardData; \
+      window.__paste = { types: d ? [...d.types] : null, files: d ? d.files.length : null, \
+        prevented: e.defaultPrevented }; }); \
     document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
       const box = document.activeElement; \
       window.__clip.push({ text: box && 'value' in box ? box.value : null, menu: window.__menu, \
-        dialog: !!document.querySelector('.na-modal') }); \
-      window.__menu = null; }, true); } return window.__clip.length;";
+        key: window.__key, paste: window.__paste, dialog: !!document.querySelector('.na-modal') }); \
+      window.__menu = null; window.__key = null; window.__paste = null; }, true); } \
+    return window.__clip.length;";
 
 /// The focused box emptied, as a cell's start (not one of the cells' keys).
 const CLEAR: &str = "const box = document.activeElement; \
@@ -287,13 +295,15 @@ fn run(
                 json!({ "text": c.text })
             })?;
             kb.press(Key::Ctrl('v'))?;
-            json!({"text": p.held(g, kb)?["text"]})
+            let held = p.held(g, kb)?;
+            json!({"text": held["text"], "paste": held["paste"]})
         }
         "copy" => copied(p, g, 'c')?,
         "cut" => copied(p, g, 'x')?,
         "undo" => {
             kb.press(Key::Ctrl('z'))?;
-            json!({"text": p.held(g, kb)?["text"]})
+            let held = p.held(g, kb)?;
+            json!({"text": held["text"], "key": held["key"]})
         }
         "shift-insert" => {
             p.clear(g)?;
@@ -313,6 +323,10 @@ fn run(
             g.own(json!({ "text": c.text }))?;
             kb.press(Key::Ctrl('v'))?;
             while pops.try_recv().is_ok() {}
+            let before = match p.island {
+                Some((d, _)) => d.last_seq()?,
+                None => 0,
+            };
             kb.press(Key::ShiftF10)?;
             let page = match p.island {
                 Some((d, island)) => d
@@ -327,13 +341,26 @@ fn run(
                 None => Value::Null,
             };
             let menu = shown(pops);
+            // Which menu: its window's class and type, and what the app said meanwhile.
+            let window = menu.map(|w| kb.describe(w));
+            let said: Vec<Value> = match p.island {
+                Some((d, _)) => d
+                    .call("events", json!({}))?
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|e| e["seq"].as_u64().unwrap_or(0) > before)
+                    .map(|e| json!([e["name"], e["data"]]))
+                    .collect(),
+                None => Vec::new(),
+            };
             if let Some(w) = menu {
                 kb.press(Key::Escape)?;
                 gone(pops, w)?;
             }
             let held = p.held(g, kb)?;
             json!({"text": held["text"], "menu_shown": menu.is_some(), "page": page,
-                "dialog": held["dialog"]})
+                "window": window, "app_said": said, "dialog": held["dialog"]})
         }
         "image" => {
             p.clear(g)?;
@@ -347,7 +374,8 @@ fn run(
                         "until": "const b = document.activeElement; return b && b.value || null;"}),
                 );
             }
-            json!({"text": p.held(g, kb)?["text"]})
+            let held = p.held(g, kb)?;
+            json!({"text": held["text"], "paste": held["paste"]})
         }
         "uris" => {
             p.clear(g)?;

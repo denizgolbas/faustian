@@ -172,6 +172,41 @@ impl Keyboard {
         self.x.sync().map_err(err)
     }
 
+    /// Window `w`'s class (`WM_CLASS`) and type (`_NET_WM_WINDOW_TYPE`), as words.
+    pub fn describe(&self, w: Window) -> String {
+        let atom = |name: &[u8]| {
+            self.x
+                .intern_atom(false, name)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .map(|r| r.atom)
+        };
+        let class = self
+            .x
+            .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 64)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|p| {
+                String::from_utf8_lossy(&p.value)
+                    .replace('\0', " ")
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default();
+        let kind = atom(b"_NET_WM_WINDOW_TYPE")
+            .and_then(|t| {
+                self.x
+                    .get_property(false, w, t, AtomEnum::ATOM, 0, 4)
+                    .ok()
+                    .and_then(|c| c.reply().ok())
+            })
+            .and_then(|p| p.value32().and_then(|mut v| v.next()))
+            .and_then(|a| self.x.get_atom_name(a).ok().and_then(|c| c.reply().ok()))
+            .map(|n| String::from_utf8_lossy(&n.name).to_string())
+            .unwrap_or_default();
+        format!("class {class:?}, type {kind:?}")
+    }
+
     /// The one shown top-level window of a process this test started (GPUI and GTK set
     /// `_NET_WM_PID`), but for `except`: the app's, not the input method's panel's (nor the
     /// reference view's, when it is still open).
