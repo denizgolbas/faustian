@@ -9,6 +9,7 @@ pub mod clients;
 pub mod keep;
 pub mod launcher;
 pub mod serve;
+pub mod servers;
 
 use crate::team::{self, LINE_MAX};
 use serde_json::{Value, json};

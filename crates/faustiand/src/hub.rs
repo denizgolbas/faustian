@@ -1465,6 +1465,91 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
     Err(refused(ErrorCode::Refused, proven_window_only(op)))
 }
 
+/// The home whose MCP settings the hub reads ([`crate::mcp::servers`]): the user's, when the
+/// root is one of its Faustian folders (`~/.faustian-preview`, `~/.faustian`), or a home inside
+/// the root (a test's hub, [`faustian_hub_client::HubProgram::own_home`]). Any other root reads
+/// nothing of a home, so a hub started on a scratch root never opens the user's own files.
+fn servers_home(home: Option<&Path>, root: &Path) -> Option<PathBuf> {
+    let home = home?;
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (h, r) = (real(home), real(root));
+    let own = [".faustian-preview", ".faustian"]
+        .iter()
+        .any(|d| root == home.join(d) || r == h.join(d));
+    (own || home.starts_with(root) || h.starts_with(&r)).then(|| home.to_path_buf())
+}
+
+/// [`Hub::mcp_servers_list`]'s rows: every server for `folders` (each once, and the folders
+/// above each up to the home), with the accounts in `root`.
+fn mcp_servers_rows(root: &Path, folders: &[String]) -> Vec<Value> {
+    use crate::mcp::servers;
+    let home = servers_home(places::home().as_deref(), root);
+    let mut looked: Vec<PathBuf> = Vec::new();
+    for f in folders {
+        for d in servers::folders_up(Path::new(f), home.as_deref()) {
+            if !looked.contains(&d) {
+                looked.push(d);
+            }
+        }
+    }
+    let places = servers::Places {
+        home: home.as_deref(),
+        root,
+    };
+    let env = |k: &str| std::env::var(k).ok();
+    let list = servers::all(&places, &looked, &servers::read_file, &env);
+    let entries = crate::accounts::entries(root);
+    let is_default = |id: &str| {
+        entries
+            .iter()
+            .any(|e| e["id"].as_str() == Some(id) && e["isDefault"] == true)
+    };
+    let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|e| std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    ids.sort();
+    let mut accounts: Vec<(servers::Account, Vec<&'static str>)> = ids
+        .iter()
+        .map(|id| {
+            let a = servers::Account {
+                id: id.clone(),
+                tool: crate::accounts::tool_of(&entries, id).id.to_string(),
+                is_default: is_default(id),
+            };
+            let n = servers::native(&a, Some(&agent::account_dir(root, id)), home.as_deref());
+            (a, n)
+        })
+        .collect();
+    // A tool with one sign-in for the computer (Antigravity) has a card and no folder.
+    for e in &entries {
+        let (Some(id), Some(tool)) = (e["id"].as_str(), e["tool"].as_str()) else {
+            continue;
+        };
+        if faustian_agent::tool(tool).is_some_and(|t| t.env.is_none())
+            && !ids.iter().any(|i| i == id)
+        {
+            let a = servers::Account {
+                id: id.to_string(),
+                tool: tool.to_string(),
+                is_default: is_default(id),
+            };
+            let n = servers::native(&a, None, home.as_deref());
+            accounts.push((a, n));
+        }
+    }
+    let dirs: Vec<PathBuf> = agent::program_path()
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    list.iter()
+        .map(|s| servers::row(s, &accounts, &dirs, home.as_deref()))
+        .collect()
+}
+
 /// [`proven_window`]'s refusal, in the hub's language ([`LANG_ENV`]): the CLI says the message
 /// as it is.
 fn proven_window_only(op: &str) -> Notice {
@@ -5500,6 +5585,7 @@ impl Handler for Hub {
             "events.subscribe" => return self.subscribe_events(conn, call.id, &args),
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
+            "mcpServers.list" => return self.mcp_servers_list(conn, call.id, &args),
             op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
@@ -5639,6 +5725,35 @@ impl Hub {
             }
         };
         done.map_err(bad)
+    }
+
+    /// `mcpServers.list`: the MCP servers the agents may be given ([`crate::mcp::servers`]),
+    /// for the open chats' folders and those asked for, each as [`crate::mcp::servers::row`]
+    /// says it (never a key's value). The files are read off the hub's own threads.
+    fn mcp_servers_list(&self, conn: &Conn, id: u64, args: &Map<String, Value>) {
+        let mut folders: Vec<String> = self
+            .chats
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|e| !e.chat.closed && !e.chat.folder.is_empty())
+            .map(|e| e.chat.folder.clone())
+            .collect();
+        folders.extend(
+            args.get("folders")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|f| Path::new(f).is_absolute())
+                .map(str::to_string),
+        );
+        let root = self.root.clone();
+        let conn = conn.clone();
+        tokio::task::spawn_blocking(move || {
+            let rows = mcp_servers_rows(&root, &folders);
+            conn.reply(id, Ok(json!({"servers": rows})));
+        });
     }
 
     /// `reach.set {reach?, mayStart?, mayCreateProjects?}`: the user's only. Refused
@@ -6702,6 +6817,25 @@ impl Hub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The MCP settings of a home are read only for a root that is one of its Faustian folders
+    /// or holds it (a test's hub): a hub on any other root opens nothing of the user's home.
+    #[test]
+    fn a_hub_reads_mcp_settings_only_of_its_own_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let elsewhere = tmp.path().join("scratch");
+        assert_eq!(servers_home(Some(&home), &elsewhere), None);
+        assert_eq!(servers_home(None, &home.join(".faustian-preview")), None);
+        for own in [".faustian-preview", ".faustian"] {
+            assert_eq!(
+                servers_home(Some(&home), &home.join(own)),
+                Some(home.clone())
+            );
+        }
+        assert_eq!(servers_home(Some(&home), tmp.path()), Some(home.clone()));
+    }
 
     /// A sign-in terminal gets its tool's variable with the account's folder and nothing of the
     /// home's; OpenCode's also gets mise's own data folder back, when it is there and not set;
