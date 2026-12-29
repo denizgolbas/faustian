@@ -1477,7 +1477,7 @@ impl AppWindow {
                     self.close(window);
                 }
             }
-            FromHub::Closed => {}
+            FromHub::Closed(_) => {}
             // Only for the chat shown now (another may have been shown since it was asked).
             FromHub::Shown { chat, shown } => {
                 if self.chat.as_ref().is_some_and(|c| c.chat == chat) {
@@ -2569,13 +2569,20 @@ impl AppWindow {
             ToHub::Close
         });
         let until = Instant::now() + CLOSE_WAIT;
+        // What the hub said to stopping (it stays up with an agent at work or another client),
+        // on the closed line.
+        let mut stop = None;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
             match self.hub.recv_timeout(left) {
-                Some(FromHub::Closed) | None => break,
+                Some(FromHub::Closed(said)) => {
+                    stop = said;
+                    break;
+                }
+                None => break,
                 Some(_) => {}
             }
         }
-        report("closed", json!({"ms": ms(self.started)}));
+        report("closed", json!({"ms": ms(self.started), "hubStop": stop}));
     }
 
     /// Keeps where the window is, so that it opens there next time.
