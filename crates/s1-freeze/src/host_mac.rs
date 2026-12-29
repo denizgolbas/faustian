@@ -54,10 +54,57 @@ pub fn application(shown: bool) -> gpui::Application {
 /// never shown, how often it is drawn by hand: every fourth time).
 const INBOX_EVERY: Duration = Duration::from_millis(4);
 
+/// GPUI leaves a laid-out native view a clear hole in its frame and hides a view left out of a
+/// frame at once, before that frame is on screen. Left out in the same frame the snapshot
+/// first covers it, the hole showed the window's black for a frame (macos-15-intel, run
+/// 52474823871). So the snapshot is painted above the view, which stays laid out under it
+/// for this many frames after it is hidden or shown again.
+const SETTLE_FRAMES: u8 = 2;
+
+/// Whether the web view is to be seen, and how many frames it stays laid out under the
+/// snapshot after that changed.
+struct Showing {
+    shown: Cell<bool>,
+    settle: Cell<u8>,
+}
+
+impl Default for Showing {
+    fn default() -> Self {
+        Self {
+            shown: Cell::new(true),
+            settle: Cell::new(0),
+        }
+    }
+}
+
+impl Showing {
+    fn set(&self, visible: bool) {
+        if self.shown.replace(visible) != visible {
+            self.settle.set(SETTLE_FRAMES);
+        }
+    }
+
+    /// Whether the view is laid out this frame; asked once per frame, after [`Self::cover`].
+    fn laid_out(&self) -> bool {
+        let settle = self.settle.get();
+        self.settle.set(settle.saturating_sub(1));
+        self.shown.get() || settle > 0
+    }
+
+    /// Whether the snapshot is above the view this frame.
+    fn cover(&self) -> bool {
+        !self.shown.get() || self.settle.get() > 0
+    }
+
+    fn settling(&self) -> bool {
+        self.settle.get() > 0
+    }
+}
+
 pub struct MacHost {
     island: Island,
-    /// Whether the web view is laid out ([`Host::element`]).
-    shown: Cell<bool>,
+    /// Whether the web view is to be seen, and laid out ([`Host::element`]).
+    showing: Showing,
     /// GPUI's NSView of the window.
     view: Retained<AnyObject>,
     tx: Tx,
@@ -113,7 +160,7 @@ pub fn create(window: &mut Window, cx: &mut App, tx: Tx) -> Result<Rc<dyn Host>,
     .detach();
     Ok(Rc::new(MacHost {
         island,
-        shown: Cell::new(true),
+        showing: Showing::default(),
         view,
         tx,
     }))
@@ -144,9 +191,10 @@ impl Host for MacHost {
     /// Nothing to do: the native view is where its element is laid out.
     fn set_bounds(&self, _: s1_freeze::PhysRect) {}
 
-    /// Laid out or left out from the next frame on, which the caller asks for.
+    /// To be seen or not from the next frame on, which the caller asks for. Either way the
+    /// view stays laid out, under the snapshot, for [`SETTLE_FRAMES`] frames.
     fn set_visible(&self, visible: bool) {
-        self.shown.set(visible);
+        self.showing.set(visible);
     }
 
     /// GPUI gives the view the keyboard while its focus handle is focused.
@@ -237,10 +285,20 @@ impl Host for MacHost {
         Ok(())
     }
 
+    /// Laid out while it is to be seen, and in the frames after a change (one frame fewer
+    /// each time it is asked, once per frame).
     fn element(&self) -> Option<AnyElement> {
-        self.shown
-            .get()
+        self.showing
+            .laid_out()
             .then(|| self.island.view.clone().into_any_element())
+    }
+
+    fn cover(&self) -> bool {
+        self.showing.cover()
+    }
+
+    fn settling(&self) -> bool {
+        self.showing.settling()
     }
 }
 
@@ -462,6 +520,36 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A frame as the render asks: is the snapshot above, is the view laid out.
+    fn frame(s: &Showing) -> (bool, bool) {
+        let cover = s.cover();
+        (cover, s.laid_out())
+    }
+
+    #[test]
+    fn the_view_stays_under_the_snapshot_for_two_frames_after_a_change() {
+        let s = Showing::default();
+        assert_eq!(frame(&s), (false, true), "live");
+        assert!(!s.settling());
+        s.set(false);
+        assert!(s.settling());
+        assert_eq!(
+            frame(&s),
+            (true, true),
+            "hidden: first frame covers the view"
+        );
+        assert_eq!(frame(&s), (true, true), "hidden: second frame");
+        assert_eq!(frame(&s), (true, false), "hidden: then left out");
+        assert!(!s.settling());
+        s.set(false);
+        assert!(!s.settling(), "hiding again changes nothing");
+        s.set(true);
+        assert_eq!(frame(&s), (true, true), "shown: the snapshot still above");
+        assert_eq!(frame(&s), (true, true));
+        assert_eq!(frame(&s), (false, true), "shown: live");
+        assert!(!s.settling());
+    }
 
     #[test]
     fn the_content_area_is_the_bottom_of_the_frames_picture() {

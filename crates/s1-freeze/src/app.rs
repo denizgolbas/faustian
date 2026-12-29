@@ -128,6 +128,15 @@ pub trait Host {
     fn element(&self) -> Option<AnyElement> {
         None
     }
+    /// Whether the snapshot is painted above [`Host::element`] this frame (macOS: while the
+    /// web view is hidden, and while it settles after a change). Asked before `element`.
+    fn cover(&self) -> bool {
+        false
+    }
+    /// Whether the next frames are needed for the view to settle (a frame is asked for).
+    fn settling(&self) -> bool {
+        false
+    }
 }
 
 fn emit(event: &str, mut fields: Value) {
@@ -620,13 +629,25 @@ impl Render for FreezeView {
                 .absolute()
                 .size_full(),
             );
+        let cover = self.host.as_ref().is_some_and(|h| h.cover());
         if self.underlay()
+            && !cover
             && let Some(image) = &self.cache
         {
             slot = slot.child(img(image.clone()).absolute().top_0().left_0().size_full());
         }
         if let Some(view) = self.host.as_ref().and_then(|h| h.element()) {
             slot = slot.child(div().absolute().top_0().left_0().size_full().child(view));
+        }
+        // macOS: the snapshot above the web view (a native view under GPUI's frame).
+        if cover
+            && !fault::active(Fault::NoUnderlay)
+            && let Some(image) = &self.cache
+        {
+            slot = slot.child(img(image.clone()).absolute().top_0().left_0().size_full());
+        }
+        if self.host.as_ref().is_some_and(|h| h.settling()) {
+            window.request_animation_frame();
         }
         if self.popup_open {
             slot = slot.child(
@@ -793,7 +814,7 @@ pub fn run(args: Args) -> i32 {
                         "error",
                         json!({ "stage": "open_window", "msg": e.to_string() }),
                     );
-                    cx.update(|cx| cx.quit());
+                    quit(cx, 1);
                     return;
                 }
             };
@@ -859,11 +880,28 @@ pub fn run(args: Args) -> i32 {
             }
             emit("freeze_test", json!(report));
             code.set(if report.pass { 0 } else { 1 });
-            cx.update(|cx| cx.quit());
+            quit(cx, code.get());
         })
         .detach();
     });
     code_out.get()
+}
+
+/// Ends the app with `code`. On macOS GPUI's quit is AppKit's terminate, which exits with 0
+/// before `run` returns, so the code is given to the process there.
+fn quit(cx: &mut AsyncApp, code: i32) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        let _ = cx;
+        let _ = std::io::stdout().flush();
+        std::process::exit(code);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = code;
+        cx.update(|cx| cx.quit());
+    }
 }
 
 async fn sleep(cx: &mut AsyncApp, d: Duration) {
