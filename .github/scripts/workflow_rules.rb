@@ -77,6 +77,7 @@ MACOS = {
   "ci-nightly" => "scheduled; schedules fire only on main",
   "bench-smoke" => "benchmarks per system, by hand",
   "v2-baseline" => "v2's baseline: the macOS release app driven over CDP, by hand",
+  "type-present" => "ED-S4-13: a GPUI window's key → presented time from Metal, by hand",
   "perf-t2" => "timings per system, by hand",
   "s8-mac" => "signing and notarising for macOS",
   "s8-mac-pool" => "s8-mac's runner pool",

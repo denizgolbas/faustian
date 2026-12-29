@@ -20,6 +20,9 @@ pub const READY: &[&str] = &[
     "chats-5",
     "idle-cpu",
 ];
+/// Run only by name, never by `all`: they show a window, so they run only on a GitHub-hosted
+/// runner (their probe refuses elsewhere).
+pub const WINDOWED: &[&str] = &["type-present"];
 /// Named in plan/09 §4 but waiting for the product window (GPUI) or the hub.
 pub const LATER: &[&str] = &[
     "start-restore",
@@ -59,14 +62,49 @@ pub fn run(name: &str, o: &Opts) -> Result<BenchResult, String> {
         "open-1gb" => open_1gb(o),
         "chats-5" => chats(o, false),
         "idle-cpu" => chats(o, true),
+        "type-present" => type_present(o),
         n if LATER.contains(&n) => {
             return Err(format!(
                 "{n}: needs the product window; not in this build yet"
             ));
         }
-        n => return Err(format!("unknown scenario {n}; known: {}", READY.join(", "))),
+        n => {
+            return Err(format!(
+                "unknown scenario {n}; known: {}, {}",
+                READY.join(", "),
+                WINDOWED.join(", ")
+            ));
+        }
     };
     r.map_err(|e| format!("{name}: {e}"))
+}
+
+/// ED-S4-13 (j42x8a): a GPUI window's key → presented time from OS timestamps, taken by the
+/// `fa-type-probe` binary next to this one (crates/s4-type-probe). The probe shows a window, so it
+/// runs only on a GitHub-hosted runner and refuses (exit 4) anywhere else.
+fn type_present(o: &Opts) -> std::io::Result<BenchResult> {
+    let probe = std::env::current_exe()?.with_file_name(if cfg!(windows) {
+        "fa-type-probe.exe"
+    } else {
+        "fa-type-probe"
+    });
+    let out = std::env::temp_dir().join(format!("fa-type-present-{}.json", std::process::id()));
+    let mut c = Command::new(&probe);
+    c.arg("--out").arg(&out);
+    if o.quick {
+        c.arg("--quick");
+    }
+    let status = c
+        .status()
+        .map_err(|e| std::io::Error::other(format!("{}: {e}", probe.display())))?;
+    if !status.success() {
+        return Err(std::io::Error::other(format!(
+            "fa-type-probe exited {status}"
+        )));
+    }
+    let text = std::fs::read_to_string(&out)?;
+    let _ = std::fs::remove_file(&out);
+    serde_json::from_str(&text).map_err(std::io::Error::other)
 }
 
 fn mb(bytes: u64) -> f64 {
@@ -378,6 +416,18 @@ fn chats(o: &Opts, idle: bool) -> std::io::Result<BenchResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `faustian --bench all` runs READY: a scenario that shows a window is never among them, so
+    /// no smoke run opens one.
+    #[test]
+    fn a_windowed_scenario_is_never_part_of_all() {
+        assert!(
+            WINDOWED
+                .iter()
+                .all(|w| !READY.contains(w) && !LATER.contains(w))
+        );
+        assert!(WINDOWED.contains(&"type-present"));
+    }
 
     /// The headless target checks no gate, and its results carry no absolute paths.
     #[test]

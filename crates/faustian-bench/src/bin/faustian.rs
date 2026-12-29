@@ -9,8 +9,9 @@ use std::process::ExitCode;
 fn usage() -> ExitCode {
     eprintln!(
         "usage: faustian --bench <scenario|all> [--bench-out FILE] [--runs N] [--quick] [--data-dir DIR] [--big-log-bytes N]\n\
-         scenarios: {}\nlater (need the window): {}",
+         scenarios: {}\nby name only (show a window, GitHub-hosted runner only): {}\nlater (need the window): {}",
         scenarios::READY.join(", "),
+        scenarios::WINDOWED.join(", "),
         scenarios::LATER.join(", ")
     );
     ExitCode::from(2)
