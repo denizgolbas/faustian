@@ -392,10 +392,14 @@ S['type-200'] = async () => {
   await typeKeys(L.c, QUICK ? 40 : 200);
   const typed = await f.evalJs(`${IN}.getElementById('input').value.length`);
   const watch = await f.evalJs(`JSON.stringify(${INW}.__cw)`);
+  const keys = QUICK ? 40 : 200;
   ms.push(metric('key_to_frame_composer_ms', 'B6', 'ms', await f.evalJs(`${INW}.__lat`)));
   f.close(); L.c.close(); await killAll();
-  return result('type-200', ms, ['keydown event timestamp → after the next requestAnimationFrame (frame produced, not presented); 40 ms between keys',
-    `composer: ${typed} characters in it at the end; keys by where focus was, input events, blurs, times it was emptied: ${watch}; focus emulation on the chat page: ${fe.error ? fe.error.message : 'on'}`]);
+  const r = result('type-200', ms, ['keydown event timestamp → after the next requestAnimationFrame (frame produced, not presented); 40 ms between keys',
+    `composer: ${typed} of ${keys} characters in it at the end; keys by where focus was, input events, blurs, times it was emptied: ${watch}; focus emulation on the chat page: ${fe.error ? fe.error.message : 'on'}`]);
+  // A key the composer did not get is no B6 sample: the run fails rather than measure fewer keys.
+  if (typed !== keys) { throw new Error(`B6: the composer got ${typed} of ${keys} characters (${watch}); this run's B6 is not a measurement`); }
+  return r;
 };
 
 S['scroll-100k'] = async () => {
