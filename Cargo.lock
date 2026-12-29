@@ -1873,6 +1873,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
+ "gdkx11",
  "gpui",
  "gpui_platform",
  "gtk",
@@ -1885,6 +1886,8 @@ dependencies = [
  "webview2-com",
  "windows 0.62.2",
  "wry",
+ "x11-dl",
+ "x11rb",
 ]
 
 [[package]]

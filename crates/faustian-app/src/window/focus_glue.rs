@@ -101,8 +101,9 @@ pub(super) struct FocusState {
     /// stop of the top bar (as a page's `:focus-visible`). The window starts on the title, and
     /// a ring there before any key was pressed is only noise.
     pub(super) keyed: bool,
-    /// Windows: where the OS focus is and what move is owed (`fa_island_host::os_focus`).
-    #[cfg(windows)]
+    /// Windows and Linux: where the OS focus is and what move is owed
+    /// (`fa_island_host::os_focus`).
+    #[cfg(not(target_os = "macos"))]
     os: fa_island_host::os_focus::OsFocus,
 }
 
@@ -131,7 +132,7 @@ impl FocusState {
             entered: false,
             reported,
             keyed: false,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             os: Default::default(),
         }
     }
@@ -152,9 +153,9 @@ impl FocusState {
         }
         // A key in the page moved the keyboard (Tab or F6 out of it).
         self.keyed |= env.t.starts_with("key.");
-        // Windows: what each page says of its focus, since the OS focus moves between the web
-        // views (read in a failed run's events).
-        #[cfg(windows)]
+        // Windows and Linux: what each page says of its focus, since the OS focus moves between
+        // the web views (read in a failed run's events).
+        #[cfg(not(target_os = "macos"))]
         if env.t == s1_focus::msg::CHANGED {
             report("page_focus", json!({"island": island, "said": env.b}));
         }
@@ -354,23 +355,24 @@ impl AppWindow {
         self.focus_apply(effects, window, cx);
     }
 
-    /// Windows: the keyboard went to `island`'s page (none: to a stop): the OS focus follows
-    /// it while the window is the active one, else the move is owed (`OsFocus`). Typed keys go
-    /// where the OS focus is, so a page the handover gives the keyboard must have it; a page
-    /// without it also fires no focus events (its sentinels).
-    #[cfg(windows)]
+    /// Windows and Linux: the keyboard went to `island`'s page (none: to a stop): the OS
+    /// focus follows it while the window is the active one, else the move is owed
+    /// (`OsFocus`). Typed keys go where the OS focus is, so a page the handover gives the
+    /// keyboard must have it; a page without it also fires no focus events (its sentinels).
+    #[cfg(not(target_os = "macos"))]
     fn os_focus(&mut self, island: Option<&str>, window: &Window) {
-        let to = self
-            .focus_state
-            .os
-            .keyboard_to(island, window.is_window_active());
+        let to = self.focus_state.os.keyboard_to(island, os_active(window));
         self.os_move(to);
     }
 
-    /// Windows: the window became the active one; the OS focus the keyboard's owner was owed
-    /// meanwhile is moved now.
-    #[cfg(windows)]
-    pub(super) fn os_focus_owed(&mut self) {
+    /// Windows and Linux: the window became the active one; the OS focus the keyboard's owner
+    /// was owed meanwhile is moved now. Only if it has the OS focus indeed ([`os_active`]):
+    /// GPUI says "active" on Linux also when the X focus only follows the pointer over it.
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn os_focus_owed(&mut self, window: &Window) {
+        if !os_active(window) {
+            return;
+        }
         let owner = match self.focus_state.focus.owner() {
             Owner::Island { island, .. } => Some(island.clone()),
             Owner::Native(_) => None,
@@ -379,7 +381,7 @@ impl AppWindow {
         self.os_move(to);
     }
 
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     fn os_move(&self, to: Option<fa_island_host::os_focus::Move>) {
         use fa_island_host::os_focus::Move;
         match to {
@@ -406,7 +408,7 @@ impl AppWindow {
         for effect in effects {
             match effect {
                 Effect::FocusNative { stop } => {
-                    #[cfg(windows)]
+                    #[cfg(not(target_os = "macos"))]
                     self.os_focus(None, window);
                     let handle = self.focus_state.handle(&stop, cx);
                     window.focus(&handle, cx);
@@ -422,7 +424,7 @@ impl AppWindow {
                         // The web view becomes first responder; then the page is told where.
                         focus_view(view, &self.focus_state.root, window, cx);
                         view.post(&Focus::enter(entry, part.as_deref()).to_page_script());
-                        #[cfg(windows)]
+                        #[cfg(not(target_os = "macos"))]
                         self.os_focus(Some(&island), window);
                     }
                     self.focus_state.native = None;
@@ -438,7 +440,7 @@ impl AppWindow {
                         window.focus(&self.focus_state.root, cx);
                         report("focus_host", json!({"call": "root"}));
                     }
-                    #[cfg(windows)]
+                    #[cfg(not(target_os = "macos"))]
                     self.focus_state.os.clicked_in_island();
                 }
                 Effect::Run {
@@ -711,5 +713,23 @@ impl AppWindow {
             cx.stop_propagation();
         }
         self.focus_apply(effects, window, cx);
+    }
+}
+
+/// Whether the window is the active one, for the OS focus's moves. On Linux GPUI's own
+/// "active" is not it, either way: it goes off while an island's X window has the input focus
+/// (X says the focus went out of the GPUI window, into a window inside it), and on when the
+/// focus only follows the pointer over the window (no window manager, as on the X server the
+/// CI's window tests share: a move made then takes the focus from the others). The X input
+/// focus itself is read: set on the window or on a window inside it.
+#[cfg(not(target_os = "macos"))]
+fn os_active(window: &Window) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        fa_island_host::linux::focus_in(window)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        window.is_window_active()
     }
 }
