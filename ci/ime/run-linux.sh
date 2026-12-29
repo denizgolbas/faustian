@@ -6,6 +6,8 @@
 set -euo pipefail
 out=${1:?usage: run-linux.sh OUT_DIR}
 mkdir -p "$out"
+# Absolute: cargo runs the test in the crate's folder.
+out=$(cd "$out" && pwd)
 if [ "${CI:-}" != "true" ]; then
   echo "run-linux.sh: only on a CI runner (it changes the user's IBus and Mozc settings)" >&2
   exit 2
