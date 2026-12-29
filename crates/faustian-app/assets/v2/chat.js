@@ -573,7 +573,7 @@
         ${subsPill(subagents())}
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         ${machineChip()}<span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
-        <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
+        <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" data-fa-bg="${esc(meta.account.color || TOOL_COLORS[meta.account.tool] || '#888')}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
         ${meta.sleeping ? `<span class="pill still sleep" title="${esc(T('sleepingTip'))}">☾ ${esc(T('sleepingMark'))}</span>` : ''}
         ${meta.restartable ? `<button class="pill restart" data-act="restart" title="${esc(T('startAgainTip'))}">↻ ${esc(T('startAgain'))}</button>` : ''}
         ${model ? `<button class="pill" data-act="settings"><span class="fa-model">${esc(model.currentName)}</span>${effort ? `<span class="dim fa-effort">${esc(T('effortWord'))} <b>${esc(effort.currentName)}</b></span>` : ''}</button>` : ''}
@@ -583,6 +583,8 @@
         <button class="mode${meta.autoApprove ? ' auto' : ''}" data-act="mode">⚡ ${esc(mode ? mode.currentName : T('modeMenu'))}${meta.autoApprove ? `<span class="autotag">${esc(T('autoApproveTag'))}</span>` : ''}</button>
         <button id="go" data-act="${running && !input.value.trim() ? 'cancel' : 'send'}" aria-label="${esc(T(running ? 'aStop' : 'aSend'))}">${running && !input.value.trim() ? '<span class="sq"></span>' : '↑'}</button>
       </div>`;
+    // Colours through the CSSOM: the island CSP stops a style attribute (no 'unsafe-inline').
+    for (const d of bar.querySelectorAll('[data-fa-bg]')) { d.style.background = d.dataset.faBg; }
     document.getElementById('go').toggleAttribute('disabled', !running && !input.value.trim());
     // A chat of another computer (machinesui.js): its banner, and no composer while it may only be seen.
     remoteBanner();
@@ -634,8 +636,9 @@
     const picks = [];
     menu.innerHTML = sections.map((s) => (s.title ? `<h6>${esc(s.title)}</h6>` : '') + s.items.map((it) => {
       picks.push(it.pick);
-      return `<div class="it${it.toggle ? ' tg' : ''}" data-pick="${picks.length - 1}"><span class="chk"${it.color ? ` style="color:${it.color}"` : ''}>${it.mark || (it.checked ? '✓' : '')}</span><span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`;
+      return `<div class="it${it.toggle ? ' tg' : ''}" data-pick="${picks.length - 1}"><span class="chk"${it.color ? ` data-fa-color="${esc(it.color)}"` : ''}>${it.mark || (it.checked ? '✓' : '')}</span><span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`;
     }).join('')).join('') || `<h6>${esc(T('noOptions'))}</h6>`;
+    for (const c of menu.querySelectorAll('[data-fa-color]')) { c.style.color = c.dataset.faColor; }
     menu.hidden = false;
     const r = anchor.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';

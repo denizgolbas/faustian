@@ -645,6 +645,21 @@ fn chat_spec() -> Spec {
 /// for a link in a program's output; the user picked "Tarayıcıda aç" there): the default
 /// browser opens it (http and https only, `link_to_open`); under the test driver it is only
 /// reported, with the page it came from.
+/// A page's `sys.log` at "warn" or "error" (its compat script says so what the page's CSP
+/// stopped) is written as `page_log`: the island, its chat, the words and what came with them.
+/// "info" and "debug" are the page's own.
+fn page_log(island: &str, chat: Option<&str>, env: &Envelope) {
+    let b = env.b.clone().unwrap_or_default();
+    if !matches!(b["level"].as_str(), Some("warn" | "error")) {
+        return;
+    }
+    report(
+        "page_log",
+        json!({"island": island, "chat": chat, "level": b["level"], "msg": b["msg"],
+            "data": b["data"]}),
+    );
+}
+
 fn open_link(env: &Envelope, from: &str, cx: &mut gpui::App) {
     match fa_chat_pane::pane::link_to_open(env) {
         Some(url) => {
@@ -886,6 +901,7 @@ impl AppWindow {
                 }
                 // The driver's `island.wait_for` answers from either page.
                 Inbound::App(env) if drive::on_page(&env) => {}
+                Inbound::App(env) if env.t == "sys.log" => page_log("shell", None, &env),
                 Inbound::App(env) if self.focus_state.on_page(faustian_app::focus::SHELL, &env) => {
                 }
                 Inbound::App(env) => {
@@ -972,6 +988,7 @@ impl AppWindow {
                     }
                 }
                 Inbound::App(env) if drive::on_page(&env) => {}
+                Inbound::App(env) if env.t == "sys.log" => page_log("chat", Some(&c.chat), &env),
                 Inbound::App(env) if env.t == "link.open" => open_link(&env, "chat", cx),
                 // The page's "+": the system's file picker (several files); what it gives
                 // goes to the pane by path ([`Self::files_picked`]). Under the test driver

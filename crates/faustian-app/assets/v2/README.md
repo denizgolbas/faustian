@@ -290,3 +290,11 @@ again. v2 itself (`main`) is not touched.
   "pending"`, its count `areaData.pendingCount` as İnceleme's is, in `railKey`), with Lucide's
   `inbox` icon; the route draws `pendingPage` (the app's `assets/shell/pending.js`) beside the rail,
   its list given the keyboard when it opens, and Escape leaves it as the other places.
+- `chat.js` and `shell/shell.js`, no style attribute (the island CSP stops them: no
+  `'unsafe-inline'` for styles, psd1cs S3.1): the bar's account dot (`data-fa-bg`) and a menu
+  mark's colour (`data-fa-color`) are set through the CSSOM once the bar or the menu is drawn,
+  and `shell.js`'s `svg()` sets a `style` it is given as `el.style.cssText`, not as an attribute
+  (the overview's small charts). v2 wrote them as `style="…"`. `fa-chat-pane`'s
+  `assets/tools/claude.svg`, the logo put in the bar's markup, has no `style` either (its
+  `.pill .tool` holds it as before); `tools/claude.svg` here is an `<img>`, which the page's
+  CSP does not govern, and stays as v2's.

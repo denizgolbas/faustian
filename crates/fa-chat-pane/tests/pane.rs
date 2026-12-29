@@ -572,6 +572,9 @@ fn the_page_loads_the_bridge_then_the_shim_then_v2() {
         "acquireVsCodeApi",
         // Ready without a frame: hidden at hello, or hidden before the frame came.
         "visibilitychange",
+        // What the page's CSP stops is said to the host (the window's `page_log`).
+        "securitypolicyviolation",
+        "\"sys.log\"",
         // v2's style attributes set again through the CSSOM (the island CSP has no
         // 'unsafe-inline'; fa-chat-scene checks the colour in WebKitGTK).
         "MutationObserver",

@@ -63,10 +63,25 @@
 // the hub's refusal is the last word. Back at the limit or under it, the line goes. The
 // tray itself is attach-tray.js (the shell's new agent dialog has it too), served before this.
 //
-// Style attributes: the island CSP has no 'unsafe-inline', so the `style="…"` v2's markup
-// strings carry (the account dot's colour, a menu mark's) would not apply. Each one is set
-// again through the CSSOM (`el.style.cssText`), which the CSP does not govern; the page's
-// stylesheets and scripts stay 'self' only.
+// Whatever the page's CSP stops is a fault of the page: each report goes to the host as a
+// `sys.log` warning ("csp: <directive>", where it came from), which the window writes as
+// `page_log`. The island CSP has no 'unsafe-inline' for styles, and the app's copies of v2's
+// files carry no `style="…"` (they set their colours through the CSSOM, which the CSP does not
+// govern). v2's own files do (the account dot's colour, a menu mark's: fa-chat-scene draws
+// them as they are), so a style attribute is still set again through the CSSOM
+// (`el.style.cssText`) below; the page's stylesheets and scripts stay 'self' only.
+(() => {
+  const B = window.faustianBridge;
+  const path = (u) => String(u || "").replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "").slice(0, 300);
+  document.addEventListener("securitypolicyviolation", (e) => {
+    B.send("sys.log", {
+      level: "warn",
+      msg: `csp: ${e.effectiveDirective}`,
+      data: { directive: e.effectiveDirective, source: path(e.sourceFile), line: e.lineNumber || 0,
+        blocked: path(e.blockedURI), sample: String(e.sample || "").slice(0, 120) },
+    });
+  });
+})();
 (() => {
   // The tray (`attach-tray.js`, which comes first in this file) over the message box.
   const T = window.faustianAttachTray;
