@@ -19,6 +19,8 @@
 #               GPUI window: the keyboard goes into the web view and comes back out
 #   host-drop   a file dropped on an island that takes file drops (no mouse): on Linux the
 #               host takes it and queues its path; on Windows nothing is taken
+#   host-order  400 pings posted at once, every third one as a script that is no envelope's:
+#               the page answers each, in the order they were posted
 #   shell       faustian-app --smoke: window, shell island ready over the bridge, hub connected
 #   not-ready   a fault on purpose: the same with a 1 ms exit timer must exit 1, or the step
 #               above could not fail
@@ -110,6 +112,7 @@ case "$(uname -s)" in
   *) drop_says="file drops are not bound on this system" ;;
 esac
 step host-drop 0 120 "$drop_says" "$host" --drop
+step host-order 0 120 "400 pings answered in their order" "$host" --order
 step shell 0 150 '"event":"ready"' "$app" --smoke --exit-after-ms 90000
 step not-ready 1 60 "" "$app" --smoke --exit-after-ms 1
 step chat 0 180 '"event":"chat_drawn"' "$app" --smoke-chat merhaba --exit-after-ms 120000
