@@ -81,11 +81,17 @@ fn run_mcp() -> i32 {
 fn hub_check() -> i32 {
     let t = hub::spawn(hub::opts());
     match t.recv() {
-        Some(FromHub::Ready { accounts }) => {
+        Some(FromHub::Ready {
+            accounts,
+            proven_ui,
+        }) => {
             let ids: Vec<&str> = accounts.iter().map(|a| a.id.as_str()).collect();
             faustian_app::outln!(
                 "{}",
-                faustian_app::event_line("hub_ready", json!({"accounts": ids}))
+                faustian_app::event_line(
+                    "hub_ready",
+                    json!({"accounts": ids, "provenUi": proven_ui})
+                )
             );
             0
         }
@@ -110,7 +116,7 @@ fn chat_check(text: &str) -> i32 {
     let limit = Duration::from_secs(120);
     let t = hub::spawn(hub::opts());
     let account = match t.recv() {
-        Some(FromHub::Ready { accounts }) => accounts
+        Some(FromHub::Ready { accounts, .. }) => accounts
             .first()
             .map_or_else(|| "claude".to_string(), |a| a.id.clone()),
         Some(FromHub::Failed { word, why }) => {

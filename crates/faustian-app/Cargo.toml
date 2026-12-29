@@ -121,3 +121,5 @@ windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 # input focus under Xvfb, where no window manager does.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
+# `tests/hub.rs` asks the hub's own check whether an install counts as signed.
+faustian-hub-wire = { path = "../faustian-hub-wire" }
