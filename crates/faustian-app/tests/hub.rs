@@ -483,13 +483,15 @@ fn a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says() {
 }
 
 /// A signed hub (plan/19-pencere-kaniti-tr.md §2): on Linux the app installed where only root
-/// can write (as a package puts it), on Windows the app signed with Authenticode. The app that
-/// starts it is still its proven window by the pipe: the hub keeps the piped key, as the process
-/// that started it is that app. Started by another program with a key of its own (or, on Linux,
-/// by the app with `LD_PRELOAD` in its environment), it keeps no key and has no proven window.
-/// A step of `faustian-app.yml` installs (Linux, `sudo install`) or signs (Windows, with a
-/// throwaway certificate of that run) the build and names it in FAUSTIAN_INSTALLED_APP.
-#[cfg(any(target_os = "linux", windows))]
+/// can write (as a package puts it), on Windows the app signed with Authenticode, on macOS the
+/// app signed with the hardened runtime. The app that starts it is still its proven window by
+/// the pipe: the hub keeps the piped key, as the process that started it is that app. Started
+/// by another program with a key of its own (or, on Linux, by the app with `LD_PRELOAD` in its
+/// environment), it keeps no key and has no proven window. A step of `faustian-app.yml`
+/// installs (Linux, `sudo install`) or signs (Windows, with a throwaway certificate of that run;
+/// macOS, with a throwaway identity in a keychain of that run) the build and names it in
+/// FAUSTIAN_INSTALLED_APP.
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 #[test]
 #[ignore = "needs the app installed as signed (FAUSTIAN_INSTALLED_APP), a step of faustian-app.yml"]
 fn a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it() {
@@ -502,6 +504,8 @@ fn a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it() {
     let signed = faustian_hub_wire::verify::linux::Installed { exe: exe.clone() }.signed();
     #[cfg(windows)]
     let signed = faustian_hub_wire::verify::authenticode::Signed::of(&exe).map(|_| ());
+    #[cfg(target_os = "macos")]
+    let signed = faustian_hub_wire::verify::codesign::Identity::of_path(&exe).map(|_| ());
     assert_eq!(
         signed,
         Ok(()),
@@ -534,6 +538,12 @@ fn a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it() {
             let same = faustian_hub_wire::verify::authenticode::Signed::of(&exe)
                 .and_then(|signed| signed.genuine(hub));
             assert_eq!(same, Ok(()), "the hub runs the signed file");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use faustian_hub_wire::verify::{Peer, codesign::Identity};
+            let same = Identity::of_path(&exe).and_then(|id| id.genuine(&Peer::pid(hub)));
+            assert_eq!(same, Ok(()), "the hub runs signed as the app");
         }
         ev[0]["provenUi"].clone()
     };

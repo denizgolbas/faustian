@@ -146,3 +146,89 @@ jobs:
             Where-Object { $_.Subject -like "CN=faustian ui-proof throwaway *" })
           if ($left.Count -ne 0) { throw "throwaway certificates left: $($left.Count)" }
 
+  # plan/19-pencere-kaniti-tr.md §2 (2b-3): the hub's macOS verifier (verify::codesign) on code
+  # signed in this run. Two throwaway code-signing certificates are made here and go straight
+  # into a keychain of this run only, with a random password that is never printed. A key is
+  # never written out as it is: it stays in the shell's memory and goes through pipes to openssl,
+  # which seals it with that password in a PKCS#12 file, in a private folder of the runner's
+  # temp, removed as soon as the keychain has it (never in a log, an artifact or a cache; no
+  # secret is used). That keychain is on the search
+  # list for this run only; at the end, whatever happened, it is deleted and the list is as it
+  # was. Nothing goes into the login keychain and no trust setting is changed. GitHub-hosted
+  # runners only (Apple silicon and Intel: on Intel an unsigned process runs, on Apple silicon
+  # the kernel ends it). Like every macOS job, not on a pull request: on v3 when v3-heavy starts
+  # it, or by hand on a branch.
+  codesign:
+    name: codesign ${{ matrix.os }}
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-hub-wire-codesign
+      - name: build the tests
+        run: cargo test --locked -p faustian-hub-wire --lib --no-run
+      - name: two throwaway signing identities, in a keychain of this run only
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/ui-proof.keychain-db"
+          pw="$(/usr/bin/openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          security list-keychains -d user > "$RUNNER_TEMP/search-list"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          keys="$(mktemp -d "$RUNNER_TEMP/ui-proof-keys.XXXXXX")"
+          chmod 700 "$keys"
+          printf '%s\n' '[req]' 'distinguished_name = dn' '[dn]' '[ext]' \
+            'basicConstraints = critical, CA:false' 'keyUsage = critical, digitalSignature' \
+            'extendedKeyUsage = critical, codeSigning' > "$keys/req.cnf"
+          for n in A B; do
+            # The key in this shell's memory, to openssl through pipes only; the certificate
+            # (public) in a file.
+            key="$(/usr/bin/openssl genrsa 2048 2>/dev/null)"
+            printf '%s\n' "$key" | /usr/bin/openssl req -x509 -new -key /dev/stdin -days 1 -sha256 \
+              -subj "/CN=faustian ui-proof throwaway $n" -config "$keys/req.cnf" -extensions ext \
+              -out "$keys/cert.pem"
+            printf '%s\n' "$key" | PW="$pw" /usr/bin/openssl pkcs12 -export -inkey /dev/stdin \
+              -in "$keys/cert.pem" -out "$keys/id.p12" -passout env:PW
+            unset key
+            security import "$keys/id.p12" -k "$kc" -P "$pw" -x -T /usr/bin/codesign >/dev/null
+            rm -f "$keys/id.p12" "$keys/cert.pem"
+            sha1="$(security find-certificate -c "faustian ui-proof throwaway $n" -Z "$kc" | awk '/^SHA-1/ { print $NF }')"
+            [ -n "$sha1" ] || { echo "::error::no certificate $n in the keychain"; exit 1; }
+            echo "FAUSTIAN_TEST_SIGN_$n=$sha1" >> "$GITHUB_ENV"
+          done
+          rm -rf "$keys"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+          xargs security list-keychains -d user -s "$kc" < "$RUNNER_TEMP/search-list"
+          echo "FAUSTIAN_TEST_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+          security find-identity -p codesigning "$kc"
+      - name: a process is genuine only when signed as the hub, with the hardened runtime
+        run: |
+          cargo test --locked -p faustian-hub-wire --lib -- --ignored --exact --nocapture \
+            verify::tests::on_macos_only_code_signed_as_the_hub_with_the_hardened_runtime_is_genuine
+      - name: the throwaway keychain is deleted and the search list is as it was
+        if: always()
+        run: |
+          set -uo pipefail
+          kc="$RUNNER_TEMP/ui-proof.keychain-db"
+          [ -e "$kc" ] && security delete-keychain "$kc"
+          rm -rf "$RUNNER_TEMP"/ui-proof-keys.*
+          if [ -f "$RUNNER_TEMP/search-list" ]; then
+            xargs security list-keychains -d user -s < "$RUNNER_TEMP/search-list"
+            diff <(security list-keychains -d user) "$RUNNER_TEMP/search-list"
+          fi
+          if [ -e "$kc" ] || ls -d "$RUNNER_TEMP"/ui-proof-keys.* 2>/dev/null; then
+            echo "::error::the throwaway keychain or its keys are left"; exit 1
+          fi

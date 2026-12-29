@@ -28,6 +28,11 @@ base64 = "0.23"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# verify::codesign: the hub's own signature and a client's, by its audit token.
+core-foundation = "0.10"
+security-framework = "3.7"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",

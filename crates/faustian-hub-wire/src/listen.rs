@@ -13,10 +13,12 @@
 //!   listener's half of the squatting defence; the client's half (refusing a pipe whose server is
 //!   another user) is `faustian_link::transport::npipe`.
 //!
-//! Each accepted client comes with the id of its process, as the system says it
-//! ([`Listener::accept_peer`]): `LOCAL_PEEREPID` on macOS, `SO_PEERCRED` on Linux,
-//! `GetNamedPipeClientProcessId` on Windows. `None` when the system does not say.
+//! Each accepted client comes with its process, as the system names it
+//! ([`Listener::accept_peer`]): its id (`LOCAL_PEEREPID` on macOS, `SO_PEERCRED` on Linux,
+//! `GetNamedPipeClientProcessId` on Windows) and on macOS its audit token (`LOCAL_PEERTOKEN`).
+//! `None` when the system does not say.
 
+use crate::verify::Peer;
 use faustian_link::discover::Address;
 use faustian_link::transport::BoxIo;
 use std::io;
@@ -45,8 +47,8 @@ impl Listener {
         Ok(self.imp.accept().await?.0)
     }
 
-    /// The next client, and its process id (see the module docs).
-    pub async fn accept_peer(&mut self) -> io::Result<(BoxIo, Option<u32>)> {
+    /// The next client, and its process (see the module docs).
+    pub async fn accept_peer(&mut self) -> io::Result<(BoxIo, Option<Peer>)> {
         self.imp.accept().await
     }
 }
@@ -72,7 +74,7 @@ mod imp {
             Ok(Listener(l))
         }
 
-        pub async fn accept(&mut self) -> io::Result<(BoxIo, Option<u32>)> {
+        pub async fn accept(&mut self) -> io::Result<(BoxIo, Option<Peer>)> {
             let (s, _) = self.0.accept().await?;
             let pid = s
                 .peer_cred()
@@ -80,8 +82,23 @@ mod imp {
                 .and_then(|c| c.pid())
                 .and_then(|p| u32::try_from(p).ok())
                 .filter(|&p| p != 0);
-            Ok((Box::new(s), pid))
+            let peer = pid.map(|pid| Peer {
+                pid,
+                audit_token: audit_token(&s),
+            });
+            Ok((Box::new(s), peer))
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn audit_token(s: &tokio::net::UnixStream) -> Option<[u8; 32]> {
+        use std::os::fd::AsFd;
+        crate::verify::codesign::audit_token_of(s.as_fd())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn audit_token(_: &tokio::net::UnixStream) -> Option<[u8; 32]> {
+        None
     }
 }
 
@@ -126,12 +143,12 @@ mod imp {
             })
         }
 
-        pub async fn accept(&mut self) -> io::Result<(BoxIo, Option<u32>)> {
+        pub async fn accept(&mut self) -> io::Result<(BoxIo, Option<Peer>)> {
             self.next.connect().await?;
             let fresh = create(&self.name, &self.sd, false)?;
             let conn = std::mem::replace(&mut self.next, fresh);
-            let pid = client_pid(&conn);
-            Ok((Box::new(conn), pid))
+            let peer = client_pid(&conn).map(Peer::pid);
+            Ok((Box::new(conn), peer))
         }
     }
 
