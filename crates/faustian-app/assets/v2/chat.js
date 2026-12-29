@@ -376,7 +376,9 @@
       prev = node;
     }
     let tail = log.querySelector('.tail');
-    if (!tail) { tail = document.createElement('div'); tail.className = 'tail'; log.append(tail); } else { log.append(tail); }
+    // Put at the end only when it is not there: moved, its working mark's animations would start
+    // anew at every update of a turn, and each one cancelled is kept until the page draws again.
+    if (!tail) { tail = document.createElement('div'); tail.className = 'tail'; log.append(tail); } else if (log.lastElementChild !== tail) { log.append(tail); }
     // The tail is built again only when it says something else (it was at every update of a turn).
     let cls, html;
     if (!order.length && !busy()) {
