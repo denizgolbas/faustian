@@ -381,11 +381,13 @@ S['type-200'] = async () => {
   // B6: the chat composer (a webview).
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat') });
   const f = await openChat('--prompt', 'REPLY: hazır');
-  // The opening prompt's turn first ends: typing starts once the log has stood still for 2 s.
-  // Typing while it ended, the composer lost focus once to the page's body, and only 9–39 of 200
-  // keys reached it (29 Dec, runs 52444629543 and after); once it had settled, 200 of 200 did.
-  let was = -1; let still = 0;
-  await poll(async () => { const n = await f.evalJs(`${IN}.getElementById('log').textContent.length`); still = n === was ? still + 1 : 0; was = n; return still >= 8 ? n : null; }, 60000, 250);
+  // The opening prompt's turn first ends. Typing while it ended, the composer lost focus once to
+  // the page's body, and only 9–39 of 200 keys reached it (29 Dec, runs 52444629543 and after).
+  // v2's chat page says when it is over: while the chat is busy (starting, running, asking), the
+  // log's last element is `.tail.working` (media/chat.js); once the turn is over it is a `.tail`
+  // without it, and not the empty chat's `.tail.empty`.
+  const over = await poll(() => f.evalJs(`!!${IN}.querySelector('#log .tail:not(.working):not(.empty)')`), 60000, 100);
+  if (!over) { throw new Error('B6: the chat\'s opening turn did not end in 60 s'); }
   // The chat page is a target of its own: it gets focus emulation as the workbench page does, so
   // in the never-shown window it counts as focused too.
   const fe = await f.send('Emulation.setFocusEmulationEnabled', { enabled: true });
