@@ -1,0 +1,109 @@
+name: v2-baseline
+
+# The v2 baseline of plan/09's budgets that were never measured (S12, T-0.6: B6, B8, B10, B16), on
+# a GitHub-hosted macOS runner, where no one's screen is in front: bench/v2/bench.mjs drives a hidden
+# copy of the public v2 release over CDP (bench/README.md). Started by hand only; never on a pull
+# request or a push, and apart from bench-smoke.
+#
+# - Only the public v2.0.0-beta.22 zip is downloaded, checked against the sha256 written here.
+#   No secret, key or account: every chat runs v2's stand-in agent.
+# - The guard stays on. Here it only reports: if the copy comes to the front, the scenario is
+#   written to guard-front.log and into each result's notes, and the run goes on.
+# - The copy's leftovers under ~/Library are removed only here (bench/v2/leftovers.mjs: a
+#   GitHub-hosted runner, under its own HOME).
+# - Numbers are the runner's, not R-mac's (M5).
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner (macos-15-intel runs the x64 zip)"
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
+      scenarios:
+        description: "bench.mjs scenarios, space-separated"
+        default: "type-200 scroll-chat-5000 open-1gb idle-cpu"
+      runs:
+        description: "times each scenario runs"
+        default: "5"
+
+permissions:
+  contents: read
+
+# Manual runs are alone in their group and never cancelled.
+concurrency:
+  group: v2-baseline-${{ github.run_id }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  baseline:
+    name: v2 baseline, ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    env:
+      V2_VERSION: 2.0.0-beta.22
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: the leftovers rule and the guard's report mode (node --test)
+        run: node --test bench/v2/leftovers.test.mjs
+      - name: the public v2 zip, checked
+        run: |
+          if [ "$(uname -m)" = arm64 ]; then
+            arch=arm64; want=389fc2d264cb374ea2ec776ff2cea2e1291b8289696a06b2b81513367d5091c6
+          else
+            arch=x64; want=72509b4952be4ef93cf751b22d884b5139d7f1ff42a081e84c704d3d45ea3599
+          fi
+          zip="Faustian-$V2_VERSION-darwin-$arch.zip"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://github.com/${{ github.repository }}/releases/download/v$V2_VERSION/$zip"
+          got=$(shasum -a 256 "$RUNNER_TEMP/$zip" | cut -d' ' -f1)
+          echo "$zip $got"
+          test "$got" = "$want"
+          mkdir -p "$RUNNER_TEMP/v2zip"
+          ditto -x -k "$RUNNER_TEMP/$zip" "$RUNNER_TEMP/v2zip"
+          ls "$RUNNER_TEMP/v2zip"
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - name: fbench-probe and the 1 GiB log (faustian-bench)
+        run: |
+          cargo build --locked --release -p faustian-bench
+          ./target/release/faustian --bench open-1gb --data-dir /tmp/s12/data --quick --bench-out "$RUNNER_TEMP/v3-open-1gb.json" || true
+          ls -l /tmp/s12/data
+      - name: the hidden copy (prepare.sh)
+        run: bench/v2/prepare.sh "$RUNNER_TEMP/v2zip/Faustian.app" /tmp/s12/v2
+      - name: the scenarios
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          echo "runner: $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cpus, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion)" | tee "$RUNNER_TEMP/machine.txt"
+          f=0
+          for i in $(seq 1 "$RUNS"); do
+            for s in $SCENARIOS; do
+              echo "::group::$s run $i (load $(sysctl -n vm.loadavg))"
+              echo "$(date -u +%FT%TZ) $s run $i load $(sysctl -n vm.loadavg)" >> "$RUNNER_TEMP/load.txt"
+              node bench/v2/bench.mjs "$s" --out "$RUNNER_TEMP/out/run$i" --runs 1 || { echo "::warning::$s run $i exited $?"; f=1; }
+              echo "::endgroup::"
+            done
+          done
+          cp "$RUNNER_TEMP/machine.txt" "$RUNNER_TEMP/load.txt" "$RUNNER_TEMP/out/"
+          exit $f
+      - name: what came to the front (guard, report only)
+        if: ${{ always() }}
+        run: cat "$RUNNER_TEMP"/out/run*/guard-front.log 2>/dev/null || echo "the copy never came to the front"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: v2-baseline-${{ inputs.runner }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
