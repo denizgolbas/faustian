@@ -11,8 +11,8 @@
 //!   user, with a key of its own, has no proven window until the app comes.
 //!
 //! [`Real`] is what a hub uses. The hub is the app's own executable (`faustian-app --hubd`), so
-//! a genuine process is one that runs the hub's own executable, as installed and signed as the
-//! hub is; no identity is written in the code.
+//! a genuine process is one that runs the hub's own executable, as installed, or one signed as
+//! the hub itself is; no identity is written in the code.
 //!
 //! - **Linux** (there is no signature): the hub is signed when its executable and every folder
 //!   above it can be written by root alone (an install from a package). A process is genuine
@@ -25,8 +25,14 @@
 //!   hub is signed and the process, read from one handle opened once, runs that same file
 //!   (the same volume and file index), whose signature is valid and made with the same
 //!   certificate, and still runs when the check ends.
-//! - **macOS**: not yet (Team ID and hardened runtime). Every process is "cannot verify" and the
-//!   hub counts as unsigned, so no key is given this way and a piped key is kept as before.
+//! - **macOS** (code signing): the hub is signed when its own code has a signature that is not
+//!   ad hoc. A process, found by its audit token (`LOCAL_PEERTOKEN`, which names that process
+//!   alone, even once its pid is another's; by its pid where there is no token, as for the
+//!   hub's parent), is genuine when the hub is signed and the process's code is valid and
+//!   satisfies the hub's own designated requirement, runs with the hardened runtime, and has the
+//!   hub's Team ID (or, as the hub, none).
+//! - **Elsewhere**: every process is "cannot verify" and the hub counts as unsigned, so no key
+//!   is given this way and a piped key is kept as before.
 //!
 //! [`Fixed`] stands in for them in tests.
 
@@ -35,10 +41,34 @@ use std::collections::BTreeSet;
 /// The answer about one process: `Err` says why it is not taken as the app.
 pub type Verdict = Result<(), String>;
 
+/// A connected client's process, as the system named it at accept
+/// ([`crate::Listener::accept_peer`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Peer {
+    pub pid: u32,
+    /// macOS: its audit token (`LOCAL_PEERTOKEN`), which names that process alone.
+    pub audit_token: Option<[u8; 32]>,
+}
+
+impl Peer {
+    /// A process known by its pid alone.
+    pub fn pid(pid: u32) -> Peer {
+        Peer {
+            pid,
+            audit_token: None,
+        }
+    }
+}
+
 /// See the module docs.
 pub trait Verifier: Send + Sync {
     /// Whether process `pid` is the genuine app, as installed.
     fn genuine(&self, pid: u32) -> Verdict;
+    /// Whether a connected client's process is the genuine app: by what the system named it
+    /// with at accept; by default, its pid.
+    fn genuine_peer(&self, peer: &Peer) -> Verdict {
+        self.genuine(peer.pid)
+    }
     /// Whether this hub runs from a signed build: only then is a piped key checked against the
     /// process that started it.
     fn signed(&self) -> bool;
@@ -48,18 +78,24 @@ pub trait Verifier: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Real;
 
-/// What [`Real`] says of every process where it cannot verify yet (macOS).
+/// What [`Real`] says of every process on a system it cannot verify on.
 pub const CANNOT_VERIFY: &str = "this build cannot verify a process";
 
 impl Verifier for Real {
     fn genuine(&self, pid: u32) -> Verdict {
+        self.genuine_peer(&Peer::pid(pid))
+    }
+
+    fn genuine_peer(&self, peer: &Peer) -> Verdict {
         #[cfg(target_os = "linux")]
-        return linux::Installed::of_self()?.genuine(pid);
+        return linux::Installed::of_self()?.genuine(peer.pid);
         #[cfg(windows)]
-        return authenticode::Signed::of_self()?.genuine(pid);
-        #[cfg(not(any(target_os = "linux", windows)))]
+        return authenticode::Signed::of_self()?.genuine(peer.pid);
+        #[cfg(target_os = "macos")]
+        return codesign::Identity::of_self()?.genuine(peer);
+        #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
         {
-            let _ = pid;
+            let _ = peer;
             Err(CANNOT_VERIFY.into())
         }
     }
@@ -69,7 +105,9 @@ impl Verifier for Real {
         return linux::Installed::of_self().is_ok_and(|i| i.signed().is_ok());
         #[cfg(windows)]
         return authenticode::Signed::of_self().is_ok();
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
+        return codesign::Identity::of_self().is_ok();
+        #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
         false
     }
 }
@@ -398,6 +436,185 @@ pub mod authenticode {
     }
 }
 
+/// macOS: the hub's code signature, and the checks on a process (see the module docs).
+#[cfg(target_os = "macos")]
+pub mod codesign {
+    use super::{Peer, Verdict};
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::{CFString, CFStringRef};
+    use core_foundation::url::CFURL;
+    use security_framework::os::macos::code_signing::{
+        Flags, GuestAttributes, SecCode, SecRequirement, SecStaticCode,
+    };
+    use std::ffi::c_void;
+    use std::path::Path;
+
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecCodeCopySigningInformation(
+            code: *const c_void,
+            flags: u32,
+            information: *mut CFDictionaryRef,
+        ) -> i32;
+        fn SecCodeCopyDesignatedRequirement(
+            code: *const c_void,
+            flags: u32,
+            requirement: *mut *const c_void,
+        ) -> i32;
+        static kSecCodeInfoFlags: CFStringRef;
+        static kSecCodeInfoTeamIdentifier: CFStringRef;
+    }
+
+    /// macOS: the audit token of the process at the other end of a connected local socket
+    /// (`LOCAL_PEERTOKEN`, kept by the kernel from the connect).
+    pub fn audit_token_of(socket: std::os::fd::BorrowedFd<'_>) -> Option<[u8; 32]> {
+        use std::os::fd::AsRawFd;
+        let mut token = [0u8; 32];
+        let mut len = token.len() as libc::socklen_t;
+        // SAFETY: the socket is live; `token` holds `len` bytes, the size of audit_token_t.
+        let ok = unsafe {
+            libc::getsockopt(
+                socket.as_raw_fd(),
+                libc::SOL_LOCAL,
+                libc::LOCAL_PEERTOKEN,
+                token.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        (ok == 0 && len as usize == token.len()).then_some(token)
+    }
+
+    /// `errSecCSUnsigned`.
+    const UNSIGNED: i32 = -67062;
+    /// `kSecCSSigningInformation`: the signature's details in the information.
+    const SIGNING_INFORMATION: u32 = 1 << 1;
+    /// `kSecCodeSignatureAdhoc`: signed with no certificate.
+    const ADHOC: u32 = 0x0002;
+    /// `kSecCodeSignatureRuntime`: the hardened runtime.
+    const RUNTIME: u32 = 0x0001_0000;
+
+    /// What a code's signature says of it.
+    struct Signature {
+        flags: Option<u32>,
+        team: Option<String>,
+    }
+
+    /// `code`: a `SecCodeRef` or `SecStaticCodeRef`.
+    fn signature(code: *const c_void, what: &str) -> Result<Signature, String> {
+        let mut info: CFDictionaryRef = std::ptr::null();
+        // SAFETY: `code` is a live code object; the dictionary is ours (create rule).
+        let status = unsafe { SecCodeCopySigningInformation(code, SIGNING_INFORMATION, &mut info) };
+        if status == UNSIGNED {
+            return Err(format!("{what} is not signed"));
+        }
+        if status != 0 || info.is_null() {
+            return Err(format!("{what}: no signing information ({status})"));
+        }
+        // SAFETY: a CFDictionary we own.
+        let info: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_create_rule(info) };
+        // SAFETY: framework constants, valid for the life of the process.
+        let (flags_key, team_key) = unsafe {
+            (
+                CFString::wrap_under_get_rule(kSecCodeInfoFlags),
+                CFString::wrap_under_get_rule(kSecCodeInfoTeamIdentifier),
+            )
+        };
+        let flags = info
+            .find(&flags_key)
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_i64())
+            .map(|n| n as u32);
+        let team = info
+            .find(&team_key)
+            .and_then(|v| v.downcast::<CFString>())
+            .map(|s| s.to_string());
+        Ok(Signature { flags, team })
+    }
+
+    /// The hub's identity: its designated requirement, and its Team ID.
+    pub struct Identity {
+        requirement: SecRequirement,
+        team: Option<String>,
+    }
+
+    impl Identity {
+        /// This process's own code: `Err` when it is not signed with a certificate.
+        pub fn of_self() -> Result<Identity, String> {
+            let code = SecCode::for_self(Flags::NONE).map_err(|e| format!("this hub: {e}"))?;
+            Identity::of_code(code.as_concrete_TypeRef().cast(), "this hub")
+        }
+
+        /// The code at `path` (an executable or a bundle): `Err` when it is not signed with a
+        /// certificate.
+        pub fn of_path(path: &Path) -> Result<Identity, String> {
+            let url = CFURL::from_path(path, false)
+                .ok_or_else(|| format!("{}: not a path", path.display()))?;
+            let code = SecStaticCode::from_path(&url, Flags::NONE)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            Identity::of_code(
+                code.as_concrete_TypeRef().cast(),
+                &path.display().to_string(),
+            )
+        }
+
+        fn of_code(code: *const c_void, what: &str) -> Result<Identity, String> {
+            let sig = signature(code, what)?;
+            match sig.flags {
+                None => return Err(format!("{what} is not signed")),
+                Some(f) if f & ADHOC != 0 => return Err(format!("{what} is signed ad hoc")),
+                Some(_) => {}
+            }
+            let mut req: *const c_void = std::ptr::null();
+            // SAFETY: `code` is live; the requirement is ours (create rule).
+            let status = unsafe { SecCodeCopyDesignatedRequirement(code, 0, &mut req) };
+            if status != 0 || req.is_null() {
+                return Err(format!("{what}: no designated requirement ({status})"));
+            }
+            // SAFETY: a SecRequirement we own.
+            let requirement =
+                unsafe { SecRequirement::wrap_under_create_rule(req.cast_mut().cast()) };
+            Ok(Identity {
+                requirement,
+                team: sig.team,
+            })
+        }
+
+        /// Whether `peer`'s process is the app (see the module docs).
+        pub fn genuine(&self, peer: &Peer) -> Verdict {
+            let pid = peer.pid;
+            let mut attrs = GuestAttributes::new();
+            let token;
+            match &peer.audit_token {
+                Some(t) => {
+                    token = CFData::from_buffer(t);
+                    attrs.set_audit_token(token.as_concrete_TypeRef());
+                }
+                None => attrs.set_pid(pid as libc::pid_t),
+            }
+            let code = SecCode::copy_guest_with_attribues(None, &attrs, Flags::NONE)
+                .map_err(|e| format!("process {pid}: {e}"))?;
+            code.check_validity(Flags::NONE, &self.requirement)
+                .map_err(|e| format!("process {pid} is not signed as this hub: {e}"))?;
+            let what = format!("process {pid}");
+            let sig = signature(code.as_concrete_TypeRef().cast(), &what)?;
+            if sig.flags.unwrap_or(0) & RUNTIME == 0 {
+                return Err(format!("{what} runs without the hardened runtime"));
+            }
+            if sig.team != self.team {
+                return Err(format!(
+                    "{what} has Team ID {:?}, this hub {:?}",
+                    sig.team, self.team
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
 /// A verifier for tests: the processes it is given are genuine, no other is.
 #[derive(Debug, Default, Clone)]
 pub struct Fixed {
@@ -500,8 +717,8 @@ mod tests {
     #[test]
     fn this_builds_verifier_takes_no_process_and_counts_the_hub_unsigned() {
         // A test runs from the build's folder, the user's: on Linux not a root-only install, so
-        // unsigned and verifying no one; on Windows its executable is not signed; elsewhere
-        // nothing verifies yet.
+        // unsigned and verifying no one; on Windows its executable is not signed; on macOS it is
+        // unsigned, or signed ad hoc by the linker; elsewhere nothing verifies.
         let me = std::process::id();
         for pid in [me, 1, 0, u32::MAX] {
             let v = Real.genuine(pid);
@@ -516,7 +733,13 @@ mod tests {
                 v.as_ref().is_err_and(|e| e.contains("no valid signature")),
                 "{v:?}"
             );
-            #[cfg(not(any(target_os = "linux", windows)))]
+            #[cfg(target_os = "macos")]
+            assert!(
+                v.as_ref()
+                    .is_err_and(|e| e.contains("ad hoc") || e.contains("not signed")),
+                "{v:?}"
+            );
+            #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
             assert_eq!(v, Err(CANNOT_VERIFY.to_string()));
         }
         assert!(!Real.signed());
@@ -743,6 +966,153 @@ mod tests {
             this_test.as_ref().is_err_and(|e| e.contains("runs")),
             "{this_test:?}"
         );
+        assert!(ended.is_err(), "a process that has ended: {ended:?}");
+    }
+
+    /// The child of the code-signing test, which runs it as a copy of this test executable: it
+    /// connects to the socket in `FAUSTIAN_TEST_CONNECT` when that is set, then waits for its
+    /// stdin to end. Alone, it ends at once.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "the child of the code-signing test"]
+    fn waits_for_its_stdin_to_end() {
+        if std::env::var_os("FAUSTIAN_TEST_WAIT").is_none() {
+            return;
+        }
+        let _socket = std::env::var_os("FAUSTIAN_TEST_CONNECT")
+            .map(|p| std::os::unix::net::UnixStream::connect(p).expect("connects"));
+        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new());
+    }
+
+    /// macOS: copies of this test executable signed in turn with throwaway certificate A (with
+    /// and without the hardened runtime), with throwaway certificate B, ad hoc, and not at all
+    /// (A and B live in a keychain the CI step makes for that run and deletes). To a hub signed
+    /// with A, a process of A's signature with the hardened runtime is genuine, by its pid and by
+    /// its audit token; no other is, nor a process that has ended, whose token names it alone.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs throwaway signing identities (FAUSTIAN_TEST_SIGN_A, _B, FAUSTIAN_TEST_KEYCHAIN): a step of faustian-hub-wire.yml"]
+    fn on_macos_only_code_signed_as_the_hub_with_the_hardened_runtime_is_genuine() {
+        use super::codesign::{Identity, audit_token_of};
+        use std::os::fd::AsFd;
+        use std::path::{Path, PathBuf};
+        use std::process::{Child, Command, Stdio};
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+        let keychain = var("FAUSTIAN_TEST_KEYCHAIN");
+        let dir = tempfile::tempdir().unwrap();
+        let me = std::env::current_exe().unwrap();
+        // One identifier for every copy: they differ only in how they are signed.
+        let codesign = |p: &Path, args: &[&str]| {
+            let out = Command::new("/usr/bin/codesign")
+                .args(args)
+                .arg(p)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "codesign {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        let copy = |name: &str, sign: Option<&str>, runtime: bool| -> PathBuf {
+            let p = dir.path().join(name);
+            std::fs::copy(&me, &p).unwrap();
+            match sign {
+                None => codesign(&p, &["--remove-signature"]),
+                Some(who) => {
+                    let mut args = vec![
+                        "--force",
+                        "--sign",
+                        who,
+                        "--identifier",
+                        "org.faustian.ui-proof-test",
+                    ];
+                    if who != "-" {
+                        args.extend(["--keychain", &keychain]);
+                    }
+                    if runtime {
+                        args.extend(["--options", "runtime"]);
+                    }
+                    codesign(&p, &args);
+                }
+            }
+            p
+        };
+        let (cert_a, cert_b) = (var("FAUSTIAN_TEST_SIGN_A"), var("FAUSTIAN_TEST_SIGN_B"));
+        let a = copy("a", Some(&cert_a), true);
+        let b = copy("b", Some(&cert_b), true);
+        let no_runtime = copy("n", Some(&cert_a), false);
+        let ad_hoc = copy("h", Some("-"), true);
+        let unsigned = copy("u", None, false);
+
+        let hub = Identity::of_path(&a).expect("the A-signed file has an identity");
+        assert!(Identity::of_path(&b).is_ok(), "B is a certificate too");
+        let e = Identity::of_path(&ad_hoc).err().unwrap_or_default();
+        assert!(e.contains("ad hoc"), "{e}");
+        let e = Identity::of_path(&unsigned).err().unwrap_or_default();
+        assert!(e.contains("not signed"), "{e}");
+
+        let socket = dir.path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let run = |exe: &Path, connect: bool| -> Child {
+            let mut c = Command::new(exe);
+            c.args([
+                "--ignored",
+                "--exact",
+                "verify::tests::waits_for_its_stdin_to_end",
+            ])
+            .env("FAUSTIAN_TEST_WAIT", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+            if connect {
+                c.env("FAUSTIAN_TEST_CONNECT", &socket);
+            }
+            c.spawn().unwrap()
+        };
+        // The signed children that connect; the token is the kernel's, read at the hub's end.
+        let token_of = |child: &Child| {
+            let (s, _) = listener.accept().unwrap();
+            let token = audit_token_of(s.as_fd()).expect("a local socket has the peer's token");
+            (child.id(), token)
+        };
+        let mut pa = run(&a, true);
+        let (a_pid, a_token) = token_of(&pa);
+        let mut pb = run(&b, true);
+        let (_, b_token) = token_of(&pb);
+        let mut pn = run(&no_runtime, false);
+        let mut ph = run(&ad_hoc, false);
+        // On Apple silicon the kernel does not run unsigned code: its process ends at once.
+        let mut pu = run(&unsigned, false);
+        let peer = |pid: u32, audit_token: Option<[u8; 32]>| Peer { pid, audit_token };
+
+        let by_pid = hub.genuine(&Peer::pid(a_pid));
+        let by_token = hub.genuine(&peer(a_pid, Some(a_token)));
+        // The token names the process, whatever pid comes with it.
+        let b_token_a_pid = hub.genuine(&peer(a_pid, Some(b_token)));
+        let as_b = hub.genuine(&Peer::pid(pb.id()));
+        let as_n = hub.genuine(&Peer::pid(pn.id()));
+        let as_h = hub.genuine(&Peer::pid(ph.id()));
+        let as_u = hub.genuine(&Peer::pid(pu.id()));
+        let this_test = hub.genuine(&Peer::pid(std::process::id()));
+        for p in [&mut pa, &mut pb, &mut pn, &mut ph, &mut pu] {
+            drop(p.stdin.take());
+            let _ = p.wait();
+        }
+        let ended = hub.genuine(&peer(a_pid, Some(a_token)));
+
+        assert_eq!(by_pid, Ok(()));
+        assert_eq!(by_token, Ok(()));
+        let not_as_hub = |v: &Verdict| v.as_ref().is_err_and(|e| e.contains("not signed as"));
+        assert!(not_as_hub(&b_token_a_pid), "{b_token_a_pid:?}");
+        assert!(not_as_hub(&as_b), "{as_b:?}");
+        assert!(
+            as_n.as_ref().is_err_and(|e| e.contains("hardened runtime")),
+            "{as_n:?}"
+        );
+        assert!(not_as_hub(&as_h), "{as_h:?}");
+        assert!(as_u.is_err(), "{as_u:?}");
+        assert!(this_test.is_err(), "{this_test:?}");
         assert!(ended.is_err(), "a process that has ended: {ended:?}");
     }
 

@@ -38,13 +38,19 @@ Bu bölüm üç PR'a bölündü:
     - CI'da iki adım var (`faustian-app.yml`):
       - Gönderilen özelliklerle derlenen uygulamanın hub'ı, `FAUSTIAN_TEST_GENUINE` verilse de K vermez. `test-verifier` yanlışlıkla açılırsa adım kırmızı olur.
       - Linux'ta yalnız root'un yazabildiği yere kurulan hub, boruyla gelen K'yı yalnız kendisini başlatan uygulamadan alır. `LD_PRELOAD`'lı bir uygulamadan ya da başka bir programdan almaz.
-  - **2b-2, Windows (bu PR):**
+  - **2b-2, Windows (#1177):**
     - `verify::Real` Windows'ta Authenticode'u sorar (`verify::authenticode`). Dosyasının geçerli bir Authenticode imzası olan hub "imzalı" sayılır (`WinVerifyTrust`; iptal denetimi yok, çevrimdışı çalışır).
     - Karşı süreç bir kez açılan tutamaktan okunur. Gerçek sayılması için şunlar gerekir: hub'la aynı dosyayı çalıştırması (aynı birim ve dosya numarası), dosyanın imzasının geçerli ve aynı sertifikayla atılmış olması, denetim bitince sürecin hâlâ çalışması.
     - CI'da kullanılmaz sertifikalar koşu içinde üretilir (`New-SelfSignedCertificate`, özel anahtar dışa aktarılamaz). Yalnız açık kısımları o koşu için güvenilir sayılır; koşu sonunda `if: always()` adımında silinirler.
       - `faustian-hub-wire.yml` (`authenticode`): A ile imzalı dosyanın süreci gerçektir. B ile imzalı, imzasız, başka dosya ya da bitmiş süreç gerçek sayılmaz.
       - `faustian-app.yml` (Windows): kullanılmaz sertifikayla imzalanan uygulamanın hub'ı, boruyla gelen K'yı yalnız kendisini başlatan uygulamadan alır.
-  - **2b-3:** macOS (Team ID ve hardened runtime).
+  - **2b-3, macOS (bu PR):**
+    - `verify::Real` macOS'ta kod imzasını sorar (`verify::codesign`). Kodu ad hoc olmayan bir imzayla imzalı hub "imzalı" sayılır.
+    - Bağlanan süreç audit token'ıyla bulunur (`LOCAL_PEERTOKEN`, `Conn::peer`). Token o süreci tek başına adlandırır; pid'i başka bir sürece geçse de. Token yoksa (hub'ın üst süreci için) pid kullanılır.
+    - Gerçek sayılması için şunlar gerekir: kodu geçerli ve hub'ın kendi designated requirement'ını sağlıyor, hardened runtime ile çalışıyor, Team ID'si hub'ınkiyle aynı (ya da hub'da olduğu gibi yok).
+    - CI'da kullanılmaz kimlikler koşu içinde üretilir ve yalnız o koşunun anahtar zincirine girer. Anahtar kabuğun belleğinden borularla openssl'e gider; zincire aktarılan p12 parolayla şifrelidir ve hemen silinir. Zincir, anahtar klasörü ve arama listesi `if: always()` adımında temizlenir. Login zincirine ve güven ayarlarına dokunulmaz.
+      - `faustian-hub-wire.yml` (`codesign`, Apple silicon ve Intel): A ile hardened runtime'la imzalı süreç pid'iyle ve token'ıyla gerçektir. B ile imzalı, hardened runtime'sız, ad hoc, imzasız süreç, başka sürecin token'ı ve bitmiş sürecin token'ı gerçek sayılmaz.
+      - `faustian-app.yml` (macOS): kullanılmaz kimlikle imzalanan uygulamanın hub'ı, boruyla gelen K'yı yalnız kendisini başlatan uygulamadan alır.
 - **2c:** uygulamanın Türkçe uyarısı ve "Ajanları durdurup hub'ı yeniden başlat" seçeneği.
 
 K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden açılırsa yeni pencerenin K'sı olmaz. Kilitlenmemek için:
@@ -78,6 +84,7 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 - **Windows'ta DLL enjeksiyonu:** Aynı kullanıcı imzalı uygulamaya kod sokup K'yı bellekten okuyabilir. Linux'ta aynı kullanıcı `ptrace` ile belleği okuyabilir, eğer `ptrace_scope` buna izin veriyorsa.
 - **Linux'ta denetim o anın fotoğrafı:** `TracerPid` ve environ denetimi yalnız denetim anını gösterir. `kernel.yama.ptrace_scope` 0 iken aynı kullanıcı denetimden sonra sürece `ptrace` ile bağlanabilir; bunu engelleyen bir şey yok.
 - **Başkasının yazabildiği klasöre kurulum:** Başkasının yazabildiği bir klasöre kurulmuş Faustian (örneğin GitHub koşucusundaki gibi 777 olan `/opt`) imzasız sayılır. Pencere kanıtı o zaman yalnız boru yoluyla çalışır. Bu kapalı kalma bilerek seçildi.
+- **Windows'ta iptal listesi yok:** Authenticode denetimi iptal listesine bakmaz (çevrimdışı çalışır). İptal edilmiş bir sertifikayla imzalanmış dosya da imzalı sayılır.
 - **Diske doğrudan yazmak:** Aynı kullanıcı ayar dosyalarını (limitler, onaylar) diskte doğrudan değiştirebilir. Bu koruma, ajanın hub'ın işlemleri yoluyla yapabildiklerine karşıdır. Diske yazmayı ajanın kendi izin sistemi ya da ayrı kullanıcı maddesi kapatır.
 - **Ajanın kendi oturum dosyası:** Bir MCP sunucusunun giriş sayfası adresi (`state` ve PKCE değeriyle) Faustian'da yalnız hub'ın belleğinde durur. Ama ajan aracının kendi transkripti, örneğin Claude Code'un oturum dosyası, Faustian'ın değildir; adres orada kalabilir.
 - Bunlar da ayrı bir maddeye girer: AppContainer ya da ayrı kullanıcı.

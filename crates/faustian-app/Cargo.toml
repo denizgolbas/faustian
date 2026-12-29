@@ -118,7 +118,7 @@ tempfile = "3"
 windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 # `tests/hub.rs` asks the hub's own check whether an install counts as signed.
-[target.'cfg(any(target_os = "linux", windows))'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dev-dependencies]
 faustian-hub-wire = { path = "../faustian-hub-wire" }
 
 # `tests/focus_other.rs` types keys through the X server (XTest), and gives the window the
