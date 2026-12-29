@@ -51,10 +51,11 @@ fn hidden_in(base: &Path, folder: &Path) -> Option<(String, PathBuf, bool)> {
             continue;
         }
         let personal = plain::is_file(&base.join(&id).join("project.json"));
+        // Its folder as the hub says it: a `/` after Windows' `\\?\` is no separator there.
         let dir = if personal {
             base.join(&id)
         } else {
-            Path::new(f).join(".faustian").join("project")
+            resolve(Path::new(f)).join(".faustian").join("project")
         };
         if plain::is_file(&dir.join("project.json")) {
             return Some((id, file, personal));

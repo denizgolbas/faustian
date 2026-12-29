@@ -362,16 +362,9 @@ fn inside(base: &str, asked: &str, known: &[String], never: &Never) -> Result<St
 }
 
 /// A real path as a folder is given: on Windows without the `\\?\` that `canonicalize` puts
-/// before a drive's path.
+/// before it ([`crate::places::plain`]).
 fn plain(p: PathBuf) -> String {
-    let s = p.to_string_lossy().into_owned();
-    if cfg!(windows)
-        && let Some(rest) = s.strip_prefix(r"\\?\")
-        && rest.as_bytes().get(1) == Some(&b':')
-    {
-        return rest.to_string();
-    }
-    s
+    crate::places::plain(p).to_string_lossy().into_owned()
 }
 
 /// The account row `asked` names: its id, its name, or "<tool> · <name>", any case.

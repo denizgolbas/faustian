@@ -980,7 +980,7 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
         .unwrap();
     assert_eq!(
         Path::new(page["meta"]["cwd"].as_str().unwrap()),
-        std::fs::canonicalize(&elsewhere).unwrap(),
+        faustiand::places::real(&elsewhere),
         "{page}"
     );
     let items = page["items"].as_array().unwrap();
