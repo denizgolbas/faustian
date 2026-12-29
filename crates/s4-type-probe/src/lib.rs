@@ -91,7 +91,9 @@ pub fn pace_ms(presented: &[f64]) -> Option<f64> {
 type Pick = fn(&Latency) -> Option<f64>;
 
 /// The result file: per kind of key, key → presented and key → present call, at the pace seen.
-pub fn result(lat: &[Latency], pace: Option<f64>, notes: Vec<String>) -> BenchResult {
+/// A row with no samples is left out and named in a note: its percentiles would be NaN, which
+/// JSON writes as null and no reader takes back.
+pub fn result(lat: &[Latency], pace: Option<f64>, mut notes: Vec<String>) -> BenchResult {
     let mut r = BenchResult::new("type-present", "gpui-probe");
     let take = |kind: Kind, f: Pick| -> Vec<f64> {
         lat.iter()
@@ -116,7 +118,12 @@ pub fn result(lat: &[Latency], pace: Option<f64>, notes: Vec<String>) -> BenchRe
         }),
     ];
     for (id, kind, f) in rows {
-        let mut m = Metric::new(id, "", "ms", take(kind, f));
+        let samples = take(kind, f);
+        if samples.is_empty() {
+            notes.push(format!("{id}: no samples, left out"));
+            continue;
+        }
+        let mut m = Metric::new(id, "", "ms", samples);
         // The pace is the runner's, not 120 or 60 Hz: no plan/09 gate applies.
         m.pass = None;
         r.metrics.push(m);
@@ -249,10 +256,23 @@ mod tests {
         let r = result(&l, Some(16.7), vec![]);
         let m = |id: &str| r.metrics.iter().find(|m| m.id == id).unwrap().clone();
         assert_eq!(m("key_to_presented_ms").n, 1);
-        assert_eq!(m("burst_second_to_presented_ms").n, 0);
+        // No burst second was presented: that row is left out and named, not written as null.
+        assert!(
+            r.metrics
+                .iter()
+                .all(|m| m.id != "burst_second_to_presented_ms")
+        );
+        assert!(
+            r.notes
+                .iter()
+                .any(|n| n.starts_with("burst_second_to_presented_ms: no samples"))
+        );
         assert_eq!(m("burst_second_to_present_call_ms").p50, 9.0);
         assert_eq!(m("keys_not_presented").p50, 1.0);
         assert_eq!(m("refresh_interval_ms").p50, 16.7);
         assert!(r.metrics.iter().all(|m| m.pass.is_none()));
+        // The file the bench reads back parses.
+        let text = serde_json::to_string(&r).unwrap();
+        serde_json::from_str::<BenchResult>(&text).unwrap();
     }
 }

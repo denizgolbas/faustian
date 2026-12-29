@@ -51,6 +51,10 @@ static ANIMATE: AtomicBool = AtomicBool::new(false);
 static PHASE: AtomicU64 = AtomicU64::new(0);
 /// Every frame handed over while recording, with the phase it was in.
 static FRAMES: Mutex<Vec<(u64, Frame)>> = Mutex::new(Vec::new());
+/// How many presented handlers ran, and how many of them said the drawable was never shown
+/// (`presentedTime` 0).
+static HANDLED: AtomicU64 = AtomicU64::new(0);
+static NOT_SHOWN: AtomicU64 = AtomicU64::new(0);
 /// The command buffer class's own `presentDrawable:`.
 static ORIGINAL: OnceLock<Imp> = OnceLock::new();
 
@@ -80,6 +84,10 @@ unsafe extern "C-unwind" fn present_drawable(
             // SAFETY: `d` is the drawable this handler was added to; `presentedTime` is a plain
             // CFTimeInterval property (macOS 10.15.4+), 0 when the drawable was never shown.
             let t: f64 = unsafe { msg_send![d, presentedTime] };
+            HANDLED.fetch_add(1, Ordering::SeqCst);
+            if t <= 0.0 {
+                NOT_SHOWN.fetch_add(1, Ordering::SeqCst);
+            }
             if let Ok(mut f) = FRAMES.lock() {
                 f[index].1.presented_t = t;
             }
@@ -155,6 +163,48 @@ fn post_key(window_number: isize, ch: &std::ffi::CStr) -> f64 {
         let _: () = msg_send![app, postEvent: event, atStart: Bool::NO];
     }
     t
+}
+
+/// What AppKit says about the screens and the window: a probe that sees no presented frame
+/// needs this to say why.
+fn screen_note(window: &Window) -> String {
+    let Some(RawWindowHandle::AppKit(h)) = HasWindowHandle::window_handle(window)
+        .ok()
+        .map(|h| h.as_raw())
+    else {
+        return "screens: no AppKit window".into();
+    };
+    let view = h.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: AppKit property reads on the main thread; `view` is GPUI's live content view.
+    unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        let count: usize = if screens.is_null() {
+            0
+        } else {
+            msg_send![screens, count]
+        };
+        let main: *mut AnyObject = msg_send![class!(NSScreen), mainScreen];
+        let fps: isize = if main.is_null() {
+            0
+        } else {
+            msg_send![main, maximumFramesPerSecond]
+        };
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        let (visible, occlusion, key) = if ns_window.is_null() {
+            (false, 0usize, false)
+        } else {
+            let v: Bool = msg_send![ns_window, isVisible];
+            let o: usize = msg_send![ns_window, occlusionState];
+            let k: Bool = msg_send![ns_window, isKeyWindow];
+            (v.as_bool(), o, k.as_bool())
+        };
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let active: Bool = msg_send![app, isActive];
+        format!(
+            "screens {count}, main screen max {fps} fps; window visible {visible}, occlusion state {occlusion:#x} (0x2 = visible), key {key}; app active {}",
+            active.as_bool()
+        )
+    }
 }
 
 /// The window's AppKit window number, for the posted events.
@@ -268,6 +318,9 @@ pub fn run(args: Args) {
                 .update(cx, |_, window, _| window.is_window_active())
                 .unwrap_or(false);
             notes.push(format!("window active (key) before the keys: {key_window}"));
+            if let Ok(n) = handle.update(cx, |_, window, _| screen_note(window)) {
+                notes.push(n);
+            }
 
             // The pace: 1 s of a frame every refresh.
             PHASE.store(1, Ordering::SeqCst);
@@ -315,6 +368,11 @@ pub fn run(args: Args) {
                 frames.iter().filter(|(p, _)| *p == 1).count(),
                 key_frames.len(),
                 key_frames.iter().filter(|f| f.presented_t <= 0.0).count()
+            ));
+            notes.push(format!(
+                "presented handlers run: {}, of them presentedTime 0 (never shown): {}",
+                HANDLED.load(Ordering::SeqCst),
+                NOT_SHOWN.load(Ordering::SeqCst)
             ));
             notes.push(format!(
                 "pattern: {singles} single keys 30–50 ms apart, then {bursts} bursts of two keys posted back to back, 30–50 ms apart"
