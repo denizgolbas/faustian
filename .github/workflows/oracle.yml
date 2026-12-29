@@ -17,6 +17,7 @@ on:
     # are listed. A new crate that faustiand depends on is added here.
     paths:
       - "testing/oracle/**"
+      - "testing/v2-guard/**"
       - "crates/faustian-oracle/**"
       - "crates/faustiand/**"
       - "crates/faustian-hub-client/**"
@@ -138,6 +139,37 @@ jobs:
           else
             echo "### oracle --hub=rust: Rust hub in package $crate" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # xbk5ff: v2's hub and window (at a commit with V2G-2, remote/owner.js; the oracle's pin is
+  # older) meet v3's real hub in a scratch HOME, before a cutover and after one, and never stop it.
+  v2-guard:
+    name: v2 never stops v3's hub (real faustiand)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The commit is the test's (testing/v2-guard/pin.json, with the SHA-256 of each v2 file it runs).
+      - name: Pinned v2 commit
+        id: pin
+        run: echo "commit=$(node -p "require('./testing/v2-guard/pin.json').v2_commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.pin.outputs.commit }}
+          path: v2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          key: oracle
+      - name: Build the Rust hub
+        run: cargo build --locked -p faustiand
+      - name: v2's hub and window beside v3's hub
+        run: node testing/v2-guard/real-hub-test.js target/debug/faustiand v2/extension
 
   rust:
     name: --hub=rust
