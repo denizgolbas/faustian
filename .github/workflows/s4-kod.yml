@@ -45,6 +45,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/s4
       - name: build
         run: cargo build --locked --workspace --all-targets
@@ -63,6 +64,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/s4
       - name: fmt
         run: cargo fmt --all --check
@@ -94,6 +96,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/s4
       - name: bench (1, 10, 100 MB)
         run: cargo bench --locked -p kod_rope --bench conversions | tee -a "$GITHUB_STEP_SUMMARY"
@@ -121,6 +124,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/s4
           key: chunk-${{ matrix.chunk }}
       - name: kod_rope tests at this CHUNK_MAX (default and experiment features)

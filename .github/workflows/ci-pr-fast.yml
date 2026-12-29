@@ -2,8 +2,10 @@ name: ci-pr-fast
 
 # Lane "PR fast" (plan/10 §6; budget 8 min): fmt, clippy, sleep lint, "no test, no merge",
 # quarantine check, unit tests on Linux, Node tests of the hub folders the PR touches.
-# Pull requests only, Linux only. No label triggers: the no-test job reads the current labels from the
-# API when it runs, so after a human sets `no-test-needed`, re-run the "rules" job.
+# Pull requests, Linux only; on v3 at most hourly when v3-heavy starts it, so that the Rust cache
+# the pull requests read is saved there (.github/actions/rust-setup, save). No label triggers: the
+# no-test job reads the current labels from the API when it runs, so after a human sets
+# `no-test-needed`, re-run the "rules" job.
 # With ci-pr-full this lane replaces the `crates` workflow (PR body names the jobs that become redundant).
 on:
   pull_request:
@@ -103,8 +105,6 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-fast-cold-{0}', github.run_id) || 'ci-fast' }}
-          # Not run on v3, so it saves its own (rust-setup, save).
-          save: "true"
       - name: fmt (root workspace and stand-alone crates)
         run: |
           cargo fmt --all --check
@@ -153,7 +153,6 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-fast-win-cold-{0}', github.run_id) || 'ci-fast-win' }}
-          save: "true"
       - name: the Windows target and the MinGW cross compiler
         run: |
           rustup target add x86_64-pc-windows-gnu

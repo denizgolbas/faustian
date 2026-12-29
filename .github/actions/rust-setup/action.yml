@@ -7,9 +7,11 @@ inputs:
   save:
     description: >-
       Save the cache at the end of the job. On v3 only by default: the repository's Actions cache
-      is capped at 10 GB, and a pull request's cache is read by no other pull request, so the caches
-      the pull requests saved pushed v3's out and every run built cold. A pull request reads v3's.
-      A lane that never runs on v3 (ci-pr-fast) says "true" or it would never have one.
+      is capped at 10 GB, a pull request's cache is read by no other pull request, and the caches
+      saved everywhere pushed out the ones every pull request reads. Only these save, on v3: this
+      action in ci-pr-full and ci-pr-fast (v3-heavy starts both there) and faustian-app's Linux
+      job, about 6.6 GB; every other rust-cache says `save-if: false` (workflow_rules.rb,
+      rust-cache-save). A pull request reads v3's.
     default: ${{ github.ref == 'refs/heads/v3' }}
 runs:
   using: composite

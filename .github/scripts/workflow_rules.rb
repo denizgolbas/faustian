@@ -43,6 +43,12 @@
 #                 a pull request starts only the workflows of the parts it touches. A closed-only
 #                 workflow (`pull_request: types: [closed]`) has no paths: it tidies up after
 #                 every pull request, whatever it touched
+# rust-cache-save every Swatinem/rust-cache step says `save-if:`, and it is `false` or an expression
+#                 that is true on v3 only (it names refs/heads/v3); the rust-setup action is given no
+#                 `save:` but such a one. The repository's Actions cache holds 10 GB: caches saved
+#                 on pull requests and branches, read by no one else, and on v3 by every workflow,
+#                 pushed out within 20 minutes the one every pull request reads (#1170's measurement).
+#                 Which ones save on v3 is said in .github/actions/rust-setup (save)
 # pr-coverage     for the directory: every tracked file starts at least one pull_request workflow
 #                 or is on the EXEMPT list below (and every entry of that list is still needed);
 #                 each root configuration file starts both CI lanes
@@ -225,6 +231,15 @@ def triggers(doc)
   end
 end
 
+# A rust-cache `save-if` (or rust-setup `save`) that saves on v3 only: false, or an expression
+# that names refs/heads/v3 and no `||` that could make it true elsewhere.
+def v3_only_save?(value)
+  text = value.to_s.strip
+  return true if %w[false 'false'].include?(text) || value == false
+
+  text.include?("github.ref == 'refs/heads/v3'") && !text.include?("||")
+end
+
 # The MACOS list check_file holds a workflow to; the self-test turns it off (nil) for its fixtures.
 $macos_listed = MACOS
 
@@ -305,6 +320,27 @@ def check_file(path)
 
       add.call("macos-listed", "job '#{id}' has a macOS runner, but #{name} is not on the MACOS list " \
                                "(GitHub is short of macOS machines; Linux tests what is not macOS-only)")
+    end
+  end
+
+  # rust-cache-save
+  jobs.each do |id, job|
+    steps = job.is_a?(Hash) && job["steps"].is_a?(Array) ? job["steps"] : []
+    steps.each do |step|
+      next unless step.is_a?(Hash)
+
+      uses = step["uses"].to_s
+      with = step["with"].is_a?(Hash) ? step["with"] : {}
+      if uses.start_with?("Swatinem/rust-cache@")
+        if !with.key?("save-if")
+          add.call("rust-cache-save", "job '#{id}': rust-cache without `save-if:` saves on every branch and pull request; " \
+                                      "say `save-if: false` (or true on v3 only, see .github/actions/rust-setup)")
+        elsif !v3_only_save?(with["save-if"])
+          add.call("rust-cache-save", "job '#{id}': rust-cache `save-if: #{with['save-if']}` is not false nor true on v3 only")
+        end
+      elsif uses.end_with?("/actions/rust-setup") && with.key?("save") && !v3_only_save?(with["save"])
+        add.call("rust-cache-save", "job '#{id}': rust-setup `save: #{with['save']}` is not false nor true on v3 only")
+      end
     end
   end
 
@@ -414,6 +450,16 @@ GOOD = <<~YAML
         matrix:
           os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["macos-15", "ubuntu-24.04"]') }}
       steps:
+        - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          with:
+            key: good
+            save-if: ${{ github.ref == 'refs/heads/v3' }}
+        - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          with:
+            save-if: false
+        - uses: ./.github/actions/rust-setup
+          with:
+            save: "false"
         - run: "true"
     include-form:
       runs-on: ${{ matrix.runner }}
@@ -511,6 +557,14 @@ FAULTS = [
    %q(paths: ["crates/good/**", ".github/workflows/good.yml"]), %q(paths: ["crates/**/Cargo.toml", ".github/workflows/good.yml"])],
   ["pull_request_target next to pull_request", "pr-target",
    "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request_target:\n    paths: [\"crates/good/**\"]\n"],
+  ["rust-cache without save-if", "rust-cache-save",
+   "          key: good\n          save-if: ${{ github.ref == 'refs/heads/v3' }}\n", "          key: good\n"],
+  ["rust-cache that saves on every branch", "rust-cache-save",
+   "save-if: ${{ github.ref == 'refs/heads/v3' }}", "save-if: true"],
+  ["rust-cache that saves on v3 or anywhere else", "rust-cache-save",
+   "save-if: ${{ github.ref == 'refs/heads/v3' }}", "save-if: ${{ github.ref == 'refs/heads/v3' || github.event_name == 'pull_request' }}"],
+  ["rust-setup told to save everywhere", "rust-cache-save",
+   %q(save: "false"), %q(save: "true")],
   ["pull_request without paths", "pr-paths",
    %Q(  pull_request:\n    paths: ["crates/good/**", ".github/workflows/good.yml"]\n), "  pull_request:\n"]
 ].freeze

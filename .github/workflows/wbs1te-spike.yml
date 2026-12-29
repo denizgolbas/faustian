@@ -44,6 +44,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/wbs1te
       - name: build
         run: cargo build --locked --release -p wbs_crash
@@ -73,6 +74,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/wbs1te
       - name: test (updater against a local server, delta round trips)
         run: cargo test --locked --release -p wbs_upd -p wbs_delta
@@ -87,6 +89,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/wbs1te
       - name: fmt
         run: cargo fmt --all --check

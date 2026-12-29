@@ -70,6 +70,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: schema
       # xtask schema --check also checks the golden cases (golden.rs), with the v2 checked out above.
       - name: generated files match schema/ (cargo xtask schema --check)
