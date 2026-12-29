@@ -429,8 +429,7 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|e| e["name"] == "focus")
-            .last()
+            .rfind(|e| e["name"] == "focus")
             .map_or(Some("title".to_string()), |e| {
                 e["data"]["owner"].as_str().map(String::from)
             });
@@ -454,6 +453,14 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
             }
             bar.push(owner);
         }
+        // The keyboard's owner moves before the page has focused its stop: Return waits for
+        // the button focused in a document with the focus (as in `tests/focus_other.rs`).
+        d.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "timeout_ms": driven::WAIT_MS,
+                "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
+        )
+        .map_err(|e| format!("the list's first stop without the OS focus: {e}"))?;
         xkeys::Keyboard::new()?.press(Key::Return)?;
         d.event("new_agent_dialog", t)?;
         d.call(
