@@ -167,9 +167,43 @@
       node.append(row);
     }
   };
+  // Where an edit stands in its file, told to v2's skin (chat-skin.js) as v2's shell told it: a
+  // `{ faustianSkin: { op: "info", lines } }` message from the page's parent (this window in an
+  // island), "<item>|<diff>" to the edit's first line, which the skin numbers its lines from.
+  // The line is the tool call's `locations` for the edit's file, as the agent said it (the
+  // shell's review panel reads the same, fa-shell-pane `edit_lines`); a new file's is 1. An edit
+  // whose line is not said is drawn with no numbers.
+  const starts = {};
+  let startsSaid = "{}";
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (!d || (d.type !== "update" && d.type !== "earlier") || !Array.isArray(d.items)) return;
+    for (const it of d.items) {
+      if (!it || typeof it.id !== "string" || !Array.isArray(it.diffs)) continue;
+      const at = Array.isArray(it.locations) ? it.locations : [];
+      it.diffs.forEach((df, k) => {
+        const loc = df && at.find((l) => l && l.path === df.path && Number.isInteger(l.line) && l.line > 0);
+        const line = loc ? loc.line : df && !df.oldText ? 1 : 0;
+        if (line) starts[`${it.id}|${k}`] = line;
+        else delete starts[`${it.id}|${k}`];
+      });
+    }
+    const now = JSON.stringify(starts);
+    if (now === startsSaid) return;
+    startsSaid = now;
+    window.postMessage({ faustianSkin: { op: "info", lines: { ...starts }, phones: false } }, "*");
+  });
+  // Nothing opens a file yet (chat-pane.css hides "Kodda aç"): a change too long to draw says
+  // only that, not v2's "Uzun bir değişiklik: Kodda aç.".
+  const LONG = "Uzun bir değişiklik: Kodda aç.";
+  const long = () => {
+    for (const gap of document.querySelectorAll("#log .diff .lines.skin > .gap:only-child")) {
+      if (gap.textContent === LONG) gap.textContent = "Uzun bir değişiklik.";
+    }
+  };
   const watch = () => {
     const log = document.getElementById("log");
-    if (log) new MutationObserver(mark).observe(log, { childList: true, subtree: true });
+    if (log) new MutationObserver(() => { mark(); long(); }).observe(log, { childList: true, subtree: true });
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch, { once: true });
   else watch();

@@ -77,6 +77,8 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "long-edit" makes one edit of two diffs whose lines are not said: one of 700
+//! lines changed (too long for v2 to draw), one short.
 //! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
 //! process works in (`/private/var/…` on macOS where the folder was given as `/var/…`), as
 //! Claude's adapter says it.
@@ -705,6 +707,17 @@ fn main() {
                         "rawInput": {"file_path": "/work/notes.md", "old_string": "old", "new_string": "new"},
                         "locations": [{"path": "/work/notes.md", "line": 2}],
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
+                    );
+                }
+                if cue.contains("long-edit") {
+                    let many = |w: &str| (0..700).map(|i| format!("{w} {i}\n")).collect::<String>();
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_long_edit", "title": "Edit long.md",
+                        "kind": "edit", "status": "completed",
+                        "rawInput": {"file_path": "/work/long.md"},
+                        "locations": [{"path": "/work/long.md"}],
+                        "content": [{"type": "diff", "path": "/work/long.md", "oldText": many("old"), "newText": many("new")},
+                            {"type": "diff", "path": "/work/where.md", "oldText": "here", "newText": "there"}]}),
                     );
                 }
                 if cue.contains("spawn-child")
