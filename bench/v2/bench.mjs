@@ -291,7 +291,9 @@ async function openAndFocus(L, marker) {
 }
 const key = (c, ch, extra = {}) => Promise.all(['keyDown', 'keyUp'].map((type) => c.send('Input.dispatchKeyEvent', { type, key: ch, code: 'Key' + ch.toUpperCase(), windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), ...(type === 'keyDown' ? { text: ch } : {}), ...extra })));
 /** Key → next frame in a document: keydown timestamp → after the next rAF (MessageChannel), as v2's 09 §1 runs did. */
-const RECORD = (doc, win) => `(()=>{const w=${win};w.__lat=[];${doc}.addEventListener('keydown',e=>{const t=e.timeStamp;w.requestAnimationFrame(()=>{const ch=new w.MessageChannel();ch.port1.onmessage=()=>w.__lat.push(w.performance.now()-t);ch.port2.postMessage(0);});},true);return 1})()`;
+const RECORD = (doc, win, only = '') => `(()=>{const w=${win};w.__lat=[];${doc}.addEventListener('keydown',e=>{if(${JSON.stringify(only)}&&!(e.target.matches&&e.target.matches(${JSON.stringify(only)})))return;const t=e.timeStamp;w.requestAnimationFrame(()=>{const ch=new w.MessageChannel();ch.port1.onmessage=()=>w.__lat.push(w.performance.now()-t);ch.port2.postMessage(0);});},true);return 1})()`;
+/** Where the chat page's keys went while B6 types: the focused element per keydown, the composer's input events and blurs. */
+const COMPOSER_WATCH = `(()=>{const d=document,i=d.getElementById('input'),cw=window.__cw={keys:{},inputs:0,blurs:0,emptied:0};let last=i.value.length;i.addEventListener('input',()=>{cw.inputs++;if(i.value.length<last)cw.emptied++;last=i.value.length});i.addEventListener('blur',()=>cw.blurs++);d.addEventListener('keydown',()=>{const a=d.activeElement;const k=a?(a.id||a.tagName.toLowerCase()):'none';cw.keys[k]=(cw.keys[k]||0)+1},true);return 1})()`;
 async function typeKeys(c, n) {
   for (let i = 0; i < n; i++) { await key(c, 'abcdefghij'[i % 10]); await sleep(40); }
   await sleep(500);
@@ -380,13 +382,20 @@ S['type-200'] = async () => {
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat') });
   const f = await openChat('--prompt', 'REPLY: hazır');
   await sleep(1000);
+  // The chat page is a target of its own: without focus emulation there too, its composer loses
+  // focus in the never-shown window, and most keys went elsewhere (5–31 of 200 arrived, 29 Dec).
+  const fe = await f.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await f.evalJs(`${IN}.getElementById('input').focus();1`);
-  await f.evalJs(RECORD(IN, INW));
+  // B6 counts only the keys the composer itself got; where the others went is told apart.
+  await f.evalJs(RECORD(IN, INW, '#input'));
+  await f.evalJs(COMPOSER_WATCH);
   await typeKeys(L.c, QUICK ? 40 : 200);
   const typed = await f.evalJs(`${IN}.getElementById('input').value.length`);
+  const watch = await f.evalJs(`JSON.stringify(${INW}.__cw)`);
   ms.push(metric('key_to_frame_composer_ms', 'B6', 'ms', await f.evalJs(`${INW}.__lat`)));
   f.close(); L.c.close(); await killAll();
-  return result('type-200', ms, ['keydown event timestamp → after the next requestAnimationFrame (frame produced, not presented); 40 ms between keys', `composer received ${typed} characters`]);
+  return result('type-200', ms, ['keydown event timestamp → after the next requestAnimationFrame (frame produced, not presented); 40 ms between keys',
+    `composer: ${typed} characters in it at the end; keys by where focus was, input events, blurs, times it was emptied: ${watch}; focus emulation on the chat page: ${fe.error ? fe.error.message : 'on'}`]);
 };
 
 S['scroll-100k'] = async () => {
