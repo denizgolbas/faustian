@@ -75,6 +75,46 @@ async fn account(c: &HubClient) -> Value {
     c.call_raw("accounts.list", json!({})).await.unwrap()["accounts"][0].clone()
 }
 
+/// What an account row says of the sign-in: whether it is signed in, as what, and how to sign
+/// in. Not how many of its chats are at work (`running`): a row that says only that may go at
+/// any time (a turn's rate news, a chat that started or ended).
+fn sign_in_of(row: &Value) -> (Value, Value, Value) {
+    (
+        row["signedIn"].clone(),
+        row["auth"].clone(),
+        row["signIn"].clone(),
+    )
+}
+
+/// The next `accounts.changed` row that says something else of the sign-in than `before`:
+/// rows that say only how many chats are at work are passed over.
+async fn sign_in_news(events: &mut EventStream, before: &Value) -> Value {
+    loop {
+        let row = changed(events).await;
+        if sign_in_of(&row) != sign_in_of(before) {
+            return row;
+        }
+    }
+}
+
+/// `accounts.list`'s first account once `done` holds for it (within 20 s).
+async fn account_until(c: &HubClient, done: impl Fn(&Value) -> bool) -> Value {
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let mut last = Value::Null;
+    let got = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check.tick().await;
+            let row = account(c).await;
+            if done(&row) {
+                return row;
+            }
+            last = row;
+        }
+    })
+    .await;
+    got.unwrap_or_else(|_| panic!("not in time: {last}"))
+}
+
 /// The chat's page once its agent has answered `n` times and the chat is idle.
 async fn answered(c: &HubClient, chat: &str, n: usize) -> Value {
     let mut check = tokio::time::interval(Duration::from_millis(50));
@@ -136,7 +176,9 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
     let folder = root.path().join("accounts").join("claude");
     std::fs::create_dir_all(&folder).unwrap();
     sign_in(&folder);
-    assert_eq!(changed(&mut events).await["signedIn"], true);
+    // As the folder says it, no agent having said anything yet.
+    let folder_says = changed(&mut events).await;
+    assert_eq!(folder_says["signedIn"], true, "{folder_says}");
     let chat = start(&c, &dir.path().join("work"), "hello").await;
     answered(&c, &chat, 1).await;
     assert!(account(&c).await.get("auth").is_none(), "nothing said yet");
@@ -144,7 +186,7 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
     // The agent says it is signed out though the folder still says signed in: the account is
     // signed out, how to sign in again with it.
     send(&c, &chat, "auth-none").await;
-    let row = changed(&mut events).await;
+    let row = sign_in_news(&mut events, &folder_says).await;
     assert_eq!(row["signedIn"], false, "{row}");
     assert_eq!(
         row["auth"],
@@ -179,7 +221,7 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
 
     // Signed in again, as the agent says: said at once, with what it is signed in as.
     send(&c, &chat, "auth-account").await;
-    let row = changed(&mut events).await;
+    let row = sign_in_news(&mut events, &row).await;
     let signed_in = row.clone();
     assert_eq!(row["signedIn"], true, "{row}");
     assert_eq!(
@@ -187,13 +229,17 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
         json!({"kind": "account", "label": "Claude Max"})
     );
     assert!(row.get("signIn").is_none(), "{row}");
-    // The same again is no news, even with the folder written again meanwhile as it was (what
-    // the agent said is kept anew, but who the account is signed in as reads the same). Each
-    // word may be taken in while its turn runs or after it ended, so a row may still go that
-    // says how many chats are at work, and only that: none says anything new of the sign-in.
+    // The same again is no news, even with the folder written again meanwhile as it was: what
+    // the agent says is kept anew, and who the account is signed in as reads the same. Until
+    // its word of the folder as it is now is taken in, the folder alone says it (signed in, as
+    // nothing said yet): each word may be taken in while its turn runs or after it ended, and a
+    // row may go meanwhile (one that says how many chats are at work). No row says anything
+    // else of the sign-in.
     sign_in(&folder);
     send(&c, &chat, "auth-account").await;
     answered(&c, &chat, 4).await;
+    let listed = account_until(&c, |r| r["auth"] == signed_in["auth"]).await;
+    assert_eq!(sign_in_of(&listed), sign_in_of(&signed_in), "{listed}");
 
     // Signed out in the terminal (the folder changes): the folder says again.
     std::fs::remove_file(folder.join(".claude.json")).unwrap();
@@ -202,16 +248,8 @@ async fn an_ended_sign_in_the_agent_says_is_shown_and_does_not_hold_back_a_start
         if row["signedIn"] == false {
             break row;
         }
-        let sign_in = |r: &Value| {
-            (
-                r["signedIn"].clone(),
-                r["auth"].clone(),
-                r["signIn"].clone(),
-            )
-        };
-        assert_eq!(
-            sign_in(&row),
-            sign_in(&signed_in),
+        assert!(
+            [sign_in_of(&signed_in), sign_in_of(&folder_says)].contains(&sign_in_of(&row)),
             "no news of the sign-in: {row}"
         );
     };
