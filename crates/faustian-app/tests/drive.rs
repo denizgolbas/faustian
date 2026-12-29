@@ -10586,6 +10586,7 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .to_string();
         let b = open_chat(&r)?;
         let hub = s.client(&rt);
+        let before_a = r.seq()?;
         let a = team_agent(&s, &rt, &hub, &account)?;
         let to_b = format!(
             "team-call send_message {}",
@@ -10618,6 +10619,20 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .find(|(_, shown)| *shown)
             .map(|(n, _)| n)
             .unwrap_or_default();
+        // With A open, B's head says whom B may write to ("Konuşabilir: 1 ajan", team.js): a
+        // row under its name that moves the chat down and makes it 34 px shorter. It comes with
+        // the hub's list (its tick makes B's peers again), not with the card, so B is measured
+        // once its head has the chip and its page is of the place said last, as it is when B
+        // comes back (Windows, run 52520094965: 693 px without it, then 659 with it).
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .row.chips .fa-team",
+                "until": "const e = document.querySelector(sel); \
+                    return e && e.offsetHeight > 0 ? 'shown' : null;",
+                "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("B's head never said whom B may write to: {e}"))?;
+        slot_back(&r, before_a)?;
         let card = reach_card(&r)?;
         let place = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
         let room = r.call("island.eval", json!({ "js": LOG_ROOM_JS }))?;
