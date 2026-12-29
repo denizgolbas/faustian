@@ -12,7 +12,13 @@ name: v2-baseline
 # - The copy's leftovers under ~/Library are removed only here (bench/v2/leftovers.mjs: a
 #   GitHub-hosted runner, under its own HOME).
 # - Numbers are the runner's, not R-mac's (M5).
+#
+# The pull_request trigger is there only so GitHub knows the workflow (a workflow that never ran
+# cannot be started by hand from a branch other than the default one): on a pull request that
+# changes this file, the job is skipped and nothing is measured.
 on:
+  pull_request:
+    paths: [".github/workflows/v2-baseline.yml"]
   workflow_dispatch:
     inputs:
       runner:
@@ -30,10 +36,10 @@ on:
 permissions:
   contents: read
 
-# Manual runs are alone in their group and never cancelled.
+# One group per pull request; manual runs are alone in their group and never cancelled.
 concurrency:
-  group: v2-baseline-${{ github.run_id }}
-  cancel-in-progress: false
+  group: v2-baseline-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -42,7 +48,8 @@ defaults:
 jobs:
   baseline:
     name: v2 baseline, ${{ inputs.runner }}
-    runs-on: ${{ inputs.runner }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 150
     env:
       V2_VERSION: 2.0.0-beta.22
