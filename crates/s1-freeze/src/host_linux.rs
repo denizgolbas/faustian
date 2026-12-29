@@ -53,7 +53,8 @@ thread_local! {
 }
 
 /// GPUI on X11 (also on a Wayland session, through XWayland), as the S1.4 host decides.
-pub fn application() -> gpui::Application {
+/// The window is always shown here (`_shown` is macOS's question).
+pub fn application(_shown: bool) -> gpui::Application {
     let session = Session::from_env(|name| std::env::var(name).ok());
     let modes = match decide(BackendSetting::Auto, session) {
         Ok(d) if d.islands && d.backend == Backend::X11 => gpui::WindowingModes::X11,
@@ -265,7 +266,7 @@ impl Host for LinuxHost {
         });
     }
 
-    fn focus_island(&self) {
+    fn focus_island(&self, _: &mut gpui::Window, _: &mut gpui::App) {
         on_gtk_sync(|v| {
             let _ = v.focus();
         });
@@ -274,7 +275,7 @@ impl Host for LinuxHost {
         }
     }
 
-    fn focus_window(&self) {
+    fn focus_window(&self, _: &mut gpui::Window, _: &mut gpui::App) {
         self.set_focus(self.xid);
     }
 

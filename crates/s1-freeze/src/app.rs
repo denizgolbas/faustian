@@ -1,9 +1,11 @@
-//! The window and the unattended freeze test (Linux and Windows).
+//! The window and the unattended freeze test (Linux, Windows, macOS).
 //!
 //! Window: a native top bar (with the marker square), and the island slot below it. In the
 //! slot, bottom to top: the empty slot's own grey, the cached snapshot (always, in this
-//! spike's order), the web view (a native child window, above everything GPUI draws), and,
-//! while frozen, the popup.
+//! spike's order), the web view, and, while frozen, the popup. On Linux and Windows the web
+//! view is a native child window, above everything GPUI draws; on macOS it is a GPUI
+//! `NativeView` (the app's own island host), which GPUI composites beneath what it paints
+//! after it, so the popup covers it in the popup's own frame.
 //!
 //! Each event is one JSON object per line on stdout; the last one is the verdict
 //! (`"event":"freeze_test"`), also written to `<out>/report.json`.
@@ -17,10 +19,10 @@ use std::{
 
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, AppContext as _, AsyncApp, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, RenderImage, Styled as _,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, canvas, div, img, px, rgb,
-    size,
+    AnyElement, App, AppContext as _, AsyncApp, Bounds, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    RenderImage, Styled as _, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions,
+    canvas, div, img, px, rgb, size,
 };
 use s1_bridge::{
     envelope::Envelope,
@@ -46,6 +48,8 @@ use crate::capture::{self, Capturer};
 
 #[cfg(target_os = "linux")]
 use crate::host_linux as host;
+#[cfg(target_os = "macos")]
+use crate::host_mac as host;
 #[cfg(windows)]
 use crate::host_win as host;
 
@@ -60,6 +64,29 @@ pub struct Snap {
     pub engine_ms: f64,
     /// Engine format (cairo surface, PNG stream) to tight BGRA rows, on the CPU.
     pub convert_ms: f64,
+}
+
+/// A PNG from the engine (WebView2's `CapturePreview`, WKWebView's snapshot) as a [`Snap`]:
+/// asked at `requested`, given at `got`.
+#[cfg(any(windows, target_os = "macos"))]
+pub fn snap_from_png(png: &[u8], requested: Instant, got: Instant) -> Result<Snap, String> {
+    let t0 = Instant::now();
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|e| format!("png: {e}"))?
+        .to_rgba8();
+    let (w, h) = img.dimensions();
+    let mut bgra = img.into_raw();
+    for p in bgra.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    Ok(Snap {
+        w,
+        h,
+        bgra,
+        engine_ms: (got - requested).as_secs_f64() * 1e3,
+        convert_ms: t0.elapsed().as_secs_f64() * 1e3,
+    })
 }
 
 pub enum Ev {
@@ -83,9 +110,9 @@ pub trait Host {
     /// Shows or hides the web view and returns once the window system has done it.
     fn set_visible(&self, visible: bool);
     /// Keyboard focus to the web view (window system and engine).
-    fn focus_island(&self);
+    fn focus_island(&self, window: &mut Window, cx: &mut App);
     /// Keyboard focus to the GPUI window itself.
-    fn focus_window(&self);
+    fn focus_window(&self, window: &mut Window, cx: &mut App);
     /// A host → page script (an envelope's `to_page_script()`).
     fn post(&self, script: String);
     /// Asks the engine for a snapshot of the visible page; the answer comes as `Ev::Snap`.
@@ -96,6 +123,11 @@ pub trait Host {
     fn type_key(&self, ch: char) -> Result<(), String>;
     /// Moves the pointer over the island's field, as after a click there (no click).
     fn point_at_island(&self) {}
+    /// The web view as an element of the slot, while it is shown (macOS: a GPUI native view
+    /// is shown where it is laid out). None where it is a child window of its own.
+    fn element(&self) -> Option<AnyElement> {
+        None
+    }
 }
 
 fn emit(event: &str, mut fields: Value) {
@@ -431,7 +463,7 @@ impl FreezeView {
                 }
                 Cmd::FocusOverlay => {
                     if !fault::active(Fault::NoOverlayFocus) {
-                        host.focus_window();
+                        host.focus_window(window, cx);
                     }
                 }
                 Cmd::Snapshot(_) => host.snapshot(now, true),
@@ -446,7 +478,7 @@ impl FreezeView {
     }
 
     /// The popup closes.
-    fn close(&mut self, cx: &mut Context<Self>) {
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(guard) = self.guard.take() else {
             return;
         };
@@ -454,7 +486,7 @@ impl FreezeView {
         let cmds = self.freeze.thaw(guard);
         if fault::active(Fault::EarlyShow) {
             // The web view comes back 120 ms before the popup goes.
-            self.thaw(cmds);
+            self.thaw(cmds, window, cx);
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(120))
@@ -475,12 +507,12 @@ impl FreezeView {
             self.thaw_pending = cmds;
         } else {
             // Plan order: show the web view at once.
-            self.thaw(cmds);
+            self.thaw(cmds, window, cx);
         }
         cx.notify();
     }
 
-    fn thaw(&mut self, cmds: Vec<Cmd>) {
+    fn thaw(&mut self, cmds: Vec<Cmd>, window: &mut Window, cx: &mut Context<Self>) {
         let host = self.host.clone().expect("host");
         for cmd in cmds {
             match cmd {
@@ -490,13 +522,23 @@ impl FreezeView {
                     self.show_call_ms.push(ms(t.elapsed()));
                 }
                 Cmd::FocusIsland(_) if !fault::active(Fault::NoRefocus) => {
-                    host.focus_island();
+                    host.focus_island(window, cx);
                     self.post_request("focus.enter", Some(json!({ "restore": true })));
                 }
                 _ => {}
             }
         }
     }
+}
+
+/// macOS: the web view is shown or hidden by the next frame that lays it out or leaves it
+/// out, so a change of it asks for that frame. The child windows of the other hosts change at
+/// once, and their frames stay as they were.
+fn redraw_native(cx: &mut Context<FreezeView>) {
+    #[cfg(target_os = "macos")]
+    cx.notify();
+    #[cfg(not(target_os = "macos"))]
+    let _ = cx;
 }
 
 fn logical(b: Bounds<Pixels>) -> Rect {
@@ -521,17 +563,24 @@ impl Render for FreezeView {
                 // 120 ms after it.
                 let entity: Entity<Self> = cx.entity();
                 let late = fault::active(Fault::LateHide);
+                // (macOS: a native view is hidden by the next frame that leaves it out.)
                 window.on_next_frame(move |_, cx| {
                     if late {
                         cx.spawn(async move |cx| {
                             cx.background_executor()
                                 .timer(Duration::from_millis(120))
                                 .await;
-                            entity.update(cx, |v, _| v.hide_now());
+                            entity.update(cx, |v, cx| {
+                                v.hide_now();
+                                redraw_native(cx);
+                            });
                         })
                         .detach();
                     } else {
-                        entity.update(cx, |v, _| v.hide_now());
+                        entity.update(cx, |v, cx| {
+                            v.hide_now();
+                            redraw_native(cx);
+                        });
                     }
                 });
             }
@@ -539,7 +588,12 @@ impl Render for FreezeView {
         if !self.popup_open && !self.thaw_pending.is_empty() {
             let cmds = std::mem::take(&mut self.thaw_pending);
             let entity: Entity<Self> = cx.entity();
-            window.on_next_frame(move |_, cx| entity.update(cx, |v, _| v.thaw(cmds)));
+            window.on_next_frame(move |window, cx| {
+                entity.update(cx, |v, cx| {
+                    v.thaw(cmds, window, cx);
+                    redraw_native(cx);
+                })
+            });
         }
         let entity: Entity<Self> = cx.entity();
         let marker = if self.popup_open {
@@ -570,6 +624,9 @@ impl Render for FreezeView {
             && let Some(image) = &self.cache
         {
             slot = slot.child(img(image.clone()).absolute().top_0().left_0().size_full());
+        }
+        if let Some(view) = self.host.as_ref().and_then(|h| h.element()) {
+            slot = slot.child(div().absolute().top_0().left_0().size_full().child(view));
         }
         if self.popup_open {
             slot = slot.child(
@@ -644,7 +701,10 @@ pub fn run(args: Args) -> i32 {
     let started = Instant::now();
     let code = Rc::new(std::cell::Cell::new(3));
     let code_out = code.clone();
-    let app = host::application();
+    // macOS: shown and in front only on a CI runner, and only when asked (`Args::shown`).
+    let shown = !cfg!(target_os = "macos")
+        || args.shown(std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true"));
+    let app = host::application(shown);
     app.run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(WINDOW_W), px(WINDOW_H)), cx);
         let options = WindowOptions {
@@ -653,8 +713,13 @@ pub fn run(args: Args) -> i32 {
                 title: Some("Faustian dondurma denemesi".into()),
                 ..Default::default()
             }),
+            show: shown,
+            focus: shown,
             ..Default::default()
         };
+        if shown && cfg!(target_os = "macos") {
+            cx.activate(true);
+        }
         let (tx, mut rx) = mpsc::unbounded::<Ev>();
         let view_args = args.clone();
         let opened = cx.open_window(options, move |_window: &mut Window, cx: &mut App| {
@@ -841,6 +906,15 @@ async fn drive(
 ) -> Report {
     let mut r = Report::default();
     r.number("platform", Platform::current().as_str());
+    #[cfg(target_os = "macos")]
+    r.number(
+        "window",
+        if args.shown(std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true")) {
+            "shown, in front"
+        } else {
+            "never shown: the screen part cannot pass (a functional try, not a measurement)"
+        },
+    );
     r.number("order", args.order.as_str());
     r.number("fault", args.fault.map(|f| f.name()).unwrap_or("none"));
     let left = |d: Duration| d.min(deadline.saturating_duration_since(Instant::now()));
@@ -855,12 +929,18 @@ async fn drive(
         r.check("window drew its first frame", false, "no frame in 20 s");
         return r.finish();
     }
-    let parent = window.update(cx, |_, w, _| host::parent(w));
     let (rect, scale) = read(cx, window, |v| (v.slot.unwrap().1, v.scale)).unwrap();
     let t = Instant::now();
-    let created = match parent {
+    #[cfg(not(target_os = "macos"))]
+    let created = match window.update(cx, |_, w, _| host::parent(w)) {
         Ok(Ok(p)) => host::create(p, rect, tx.clone()),
         Ok(Err(e)) => Err(e),
+        Err(e) => Err(e.to_string()),
+    };
+    // macOS: the island is a native view of the window, made inside a window update.
+    #[cfg(target_os = "macos")]
+    let created = match window.update(cx, |_, w, cx| host::create(w, cx, tx.clone())) {
+        Ok(made) => made,
         Err(e) => Err(e.to_string()),
     };
     let host: Rc<dyn Host> = match created {
@@ -953,8 +1033,10 @@ async fn drive(
     // who clicked into it would have it: under mutter on X11 the X focus stays on the
     // top-level window and keys reach a child window only while the pointer is over it.
     host.point_at_island();
-    host.focus_island();
-    let _ = window.update(cx, |v, _, _| v.post_request("freeze.focusField", None));
+    let _ = window.update(cx, |v, w, cx| {
+        host.focus_island(w, cx);
+        v.post_request("freeze.focusField", None);
+    });
     let focused = wait_for(cx, window, left(Duration::from_secs(3)), |v| {
         v.focus_events.last().is_some_and(|e| e.1)
     })
@@ -1043,7 +1125,7 @@ async fn drive(
         c.hide_ms = hide_done.map(|h| ms(h - open_at));
 
         let close_at = Instant::now();
-        let _ = window.update(cx, |v, _, cx| v.close(cx));
+        let _ = window.update(cx, |v, w, cx| v.close(w, cx));
         // The page answers focus.enter with where its focus is now; the field must be the
         // active element again. (Hiding the web view does not blur the element, so the page
         // sends no new focus event; whether keys arrive is checked by typing next.)
@@ -1166,8 +1248,10 @@ async fn drive(
         let focused =
             read(cx, window, |v| v.focus_events.last().is_some_and(|e| e.1)).unwrap_or(false);
         if !focused {
-            host.focus_island();
-            let _ = window.update(cx, |v, _, _| v.post_request("freeze.focusField", None));
+            let _ = window.update(cx, |v, w, cx| {
+                host.focus_island(w, cx);
+                v.post_request("freeze.focusField", None);
+            });
             sleep(cx, Duration::from_millis(200)).await;
         }
     }
