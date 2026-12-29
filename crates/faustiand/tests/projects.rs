@@ -4889,7 +4889,11 @@ async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
     let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
     let root = Root::from_flag(base.join("data"));
     let mut o = ui(opts(&root, &base.join("home")));
-    o.starter.program = o.starter.program.map(|p| p.env("FAUSTIAN_TEST_OPS", "1"));
+    // The watch tells each change late, as on a busy machine: the hub closes the same chats.
+    o.starter.program = o.starter.program.map(|p| {
+        p.env("FAUSTIAN_TEST_OPS", "1")
+            .env("FAUSTIAN_TEST_PROJECT_WATCH_LATE_MS", "3000")
+    });
     let c = HubClient::connect(o).await.unwrap();
     let mut kinds = serde_json::Map::new();
     kinds.insert("kinds".into(), json!(["projects.changed"]));
