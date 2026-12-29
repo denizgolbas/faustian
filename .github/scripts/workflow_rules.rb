@@ -74,6 +74,7 @@ MACOS = {
   "t01-driver" => "the driver against WKWebView",
   "s1-focus" => "keyboard focus between the native window and the web view",
   "s1-hello" => "the first window, Metal shaders, hidden mode",
+  "s1-freeze" => "a popup over WKWebView as a GPUI native view, the window's own pixels",
   "s2-a11y" => "NSAccessibility",
   "t02-headless" => "headless drawing with Metal",
   "faustian-hub-client" => "starting and reaching the hub: process life, sockets",

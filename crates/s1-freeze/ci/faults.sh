@@ -5,7 +5,12 @@
 #   faults.sh <binary built with --features test-hooks> <out-dir> [runner]
 #
 # runner: how to run one case. Default: the x11-bare session of sessions.sh (Linux). On
-# Windows pass "direct": the binary runs in the job's own desktop session.
+# Windows pass "direct": the binary runs in the job's own desktop session. On macOS pass
+# "mac": the same, with the window shown in front (`--front`, a CI runner only).
+#
+# macOS composites the web view beneath what GPUI paints after it (a `NativeView`), so a popup
+# covers it whenever the view is hidden: hiding it late or showing it early cannot show the
+# web view over the popup there. Those two faults are run and said, and are not counted.
 set -u
 bin=$1; out=$2; runner=${3:-x11-bare}
 here=$(dirname "$(realpath "$0")")
@@ -22,15 +27,18 @@ cases=(
   "wrong-snapshot|snapshot shows the page (four quadrant colours)"
 )
 # Linux only: the X window background that showed black on every thaw.
-[ "$runner" = direct ] || cases+=("black-background|no flash: no capture of an empty island slot, a blank web view or a torn frame")
+case "$runner" in direct|mac) ;; *) cases+=("black-background|no flash: no capture of an empty island slot, a blank web view or a torn frame") ;; esac
+harmless=""
+[ "$runner" = mac ] && harmless="late-hide early-show"
 
 missed=0
 for c in "${cases[@]}"; do
   fault=${c%%|*}; want=${c#*|}
   dir="$out/$fault"; mkdir -p "$dir"
   echo "== fault: $fault"
-  if [ "$runner" = direct ]; then
-    "$bin" --fault "$fault" --cycles 3 --out "$dir" --exit-after-ms 90000 >"$dir/run.jsonl" 2>"$dir/stderr.txt"
+  if [ "$runner" = direct ] || [ "$runner" = mac ]; then
+    front=(); [ "$runner" = mac ] && front=(--front)
+    "$bin" --fault "$fault" --cycles 3 --out "$dir" --exit-after-ms 90000 ${front[@]+"${front[@]}"} >"$dir/run.jsonl" 2>"$dir/stderr.txt"
     code=$?
   else
     FREEZE_ARGS="--fault $fault --cycles 3" "$here/sessions.sh" "$bin" "$dir/s" "$runner" >"$dir/sessions.log" 2>&1
@@ -41,6 +49,8 @@ for c in "${cases[@]}"; do
   echo "$red" | sed 's/^/  red: /'
   if [ "$code" != 0 ] && grep -qxF "$want" <<<"$red"; then
     echo "-- caught: \"$want\" is red"
+  elif [[ " $harmless " == *" $fault "* ]]; then
+    echo "-- not counted (macOS): exit $code, \"$want\" not red"
   else
     echo "-- MISSED: exit $code, \"$want\" not red"
     missed=$((missed + 1))

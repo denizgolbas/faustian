@@ -2,12 +2,14 @@
 //! a web island below it, then runs the freeze cycles unattended and quits with the verdict
 //! (exit 0 pass, 1 fail, 2 bad arguments, 3 could not start).
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 mod app;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 mod capture;
 #[cfg(target_os = "linux")]
 mod host_linux;
+#[cfg(target_os = "macos")]
+mod host_mac;
 #[cfg(windows)]
 mod host_win;
 
@@ -24,14 +26,12 @@ fn main() {
         s1_freeze::fault::set(f);
         eprintln!("faustian-freeze: fault on purpose: {}", f.name());
     }
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     std::process::exit(app::run(args));
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = args;
-        // macOS: GPUI 0.3.0 composites a web view beneath GPUI content (`NativeView`), so a
-        // native popup covers it without a freeze. See spikes/8vqsp0/RAPOR.md.
-        eprintln!("faustian-freeze: Linux and Windows only (macOS: see the report)");
+        eprintln!("faustian-freeze: Linux, Windows and macOS only");
         std::process::exit(3);
     }
 }

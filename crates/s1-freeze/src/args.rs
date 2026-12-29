@@ -33,6 +33,20 @@ pub struct Args {
     pub out: Option<PathBuf>,
     /// Test only (cargo feature `test-hooks`).
     pub fault: Option<crate::fault::Fault>,
+    /// macOS: show the window and bring it to the front, which the screen part of the test
+    /// needs (it reads the window's pixels as the screen shows them and types into it).
+    /// Only on a CI runner ([`Args::shown`]); otherwise the window is never shown, as a test
+    /// on a desk Mac must be (RULES.md UPDATE 2), and the screen part cannot pass. Linux and
+    /// Windows always show the window.
+    pub front: bool,
+}
+
+impl Args {
+    /// Whether the macOS window is shown and in front: `--front`, on a GitHub Actions runner
+    /// (`ci`: `GITHUB_ACTIONS` is `true`) and nowhere else.
+    pub fn shown(&self, ci: bool) -> bool {
+        self.front && ci
+    }
 }
 
 impl Default for Args {
@@ -43,12 +57,12 @@ impl Default for Args {
             order: Order::default(),
             out: None,
             fault: None,
+            front: false,
         }
     }
 }
 
-pub const USAGE: &str =
-    "usage: faustian-freeze [--cycles N] [--order hide-first|plan] [--out DIR] [--exit-after-ms N]";
+pub const USAGE: &str = "usage: faustian-freeze [--cycles N] [--order hide-first|plan] [--out DIR] [--exit-after-ms N] [--front]";
 
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
@@ -71,6 +85,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--out" => out.out = Some(PathBuf::from(value()?)),
+            "--front" => out.front = true,
             #[cfg(feature = "test-hooks")]
             "--fault" => {
                 let name = value()?;
@@ -115,6 +130,13 @@ mod tests {
         assert_eq!(a.order, Order::Plan);
         assert_eq!(a.out, Some(PathBuf::from("o")));
         assert_eq!(a.exit_after, Duration::from_millis(5));
+        assert!(!a.front);
+        // macOS: shown only when asked for and on a CI runner.
+        let front = parse(s(&["--front"])).unwrap();
+        assert!(front.front);
+        assert!(front.shown(true));
+        assert!(!front.shown(false));
+        assert!(!a.shown(true));
         for bad in [
             &["--cycles", "0"][..],
             &["--cycles"],

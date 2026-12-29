@@ -8,7 +8,7 @@
 //! - [`frames`]: reading a screen capture of the window (live, frozen, covered, hole);
 //! - [`page`]: the island page; [`report`]: the verdict; [`fault`]: faults for the self-check.
 //!
-//! The hosts (Linux WebKitGTK, Windows WebView2) are in the binary.
+//! The hosts (Linux WebKitGTK, Windows WebView2, macOS WKWebView) are in the binary.
 
 pub mod args;
 pub mod cards;
