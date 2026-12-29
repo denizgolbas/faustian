@@ -4,7 +4,7 @@ Kaynak: plan/00-ana-plan-tr.md S12 ("v2 temel ölçümü") ve plan/09 §1'deki b
 
 ## Kısa yanıt
 
-**Bütün sayılar bir GitHub koşucusundan: Intel i7-8700B (x64), 4 çekirdek, 14 GB, macOS 15.8.3. M5 değil, R-mac değil.** Apple silikonlu koşucu (macos-15, arm64) üç denemede de işi almadı. Karşılaştırma yalnız aynı mimaride yapılmalı: v3 bu sayılarla ancak aynı Intel koşucusunda ölçülürse karşılaştırılır.
+**Aşağıdaki tablonun bütün sayıları bir GitHub koşucusundan: Intel i7-8700B (x64), 4 çekirdek, 14 GB, macOS 15.8.3. M5 değil, R-mac değil.** Apple silikonlu koşucunun (macos-15, arm64) seti ayrı bölümde: "arm64 seti". İki set birbirine karıştırılmaz; v3 bu sayılarla ancak aynı mimarideki koşucuda ölçülürse karşılaştırılır.
 
 | bütçe | ölçü | v2, koşucu (Intel x64, M5 değil), 5 koşunun ortancası | kapı (plan/09) | bu sayının sınırı |
 |---|---|---|---|---|
@@ -60,6 +60,41 @@ Bu set B6 düzeltmesinden (#1175) önce koşuldu. **B6'sı ölçüm değil:** he
 |---|---|---|---|---|---|---|---|
 | ilk set, ortanca | 2 | 33,3 | 18,0 | 98 | 470 | 1,70 | 38,0 |
 
+## arm64 seti (52471138216, v3 b6d6d175): ayrı koşucu, Intel'le karıştırılmaz
+
+Koşucu: `Apple M1 (Virtual), 3 cpus, 7 GB, macOS 15.8.3`, arm64 zip. Koşucu, M5 değil, R-mac değil. Sürücü #1179'unki: B6 yazmaya v2'nin işaretiyle (`#log .tail:not(.working):not(.empty)`) başlar ve besteci odak kaybederse odağı geri verir. Intel'in ana seti #1175'in sessizlik beklemesiyle ölçüldü; iki setin B6'sı aynı yoldan değil.
+
+| koşu | type-200 başında yük (1 dk) | B6 p50 | B6 p95 | B8 düşen | B8 kare aralığı | B8 iş p95 | B10 atlama | B10 arama | B16 CPU % | B16 uyanma/s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 47,82 ⚠ | 5,5 | 340,2 | 17 ⚠ | 33,3 | 37,4 ⚠ | 110 ⚠ | 1644 ⚠ | 3,74 ⚠ | 138,1 ⚠ |
+| 2 | 13,70 ⚠ | 5,3 | 18,6 | 85 | 17,1 | 20,7 | 87 ⚠ | 1975 ⚠ | 3,87 ⚠ | 150,2 ⚠ |
+| 3 | 6,14 ⚠ | 5,1 | 18,2 | 2 | 33,2 | 28,6 | 91 | 1405 | 1,65 | 41,7 |
+| 4 | 3,34 | 4,3 | 18,7 | 2 | 32,1 | 24,7 | 71 | 740 | 1,24 | 29,4 |
+| 5 | 3,17 | 4,4 | 17,9 | 0 | 33,2 | 27,4 | 76 ⚠ | 854 ⚠ | 0,56 ⚠ | 36,4 ⚠ |
+| **ortanca** | | **5,1** | **18,6** | **2** | **33,2** | **27,4** | **87** | **1405** | **1,65** | **41,7** |
+
+- Bütün süreler ms. ⚠: o senaryo 1 dakikalık yük ortalaması 6'nın (çekirdek sayısının iki katı) üstündeyken başladı; yükler `arm64-52471138216/load.txt`'de. Koşu 1 yük 47,82'de başladı: koşucu işi aldıktan hemen sonra.
+- B6 her koşuda 200 tuştan 200'ünü bestecide saydı, 200 tuş gönderildi. Her koşuda besteci bir kez odak kaybetti (yazmanın 1907, 924, 2357, 2671 ve 2333. ms'sinde); sürücü odağı geri verdi, tuş kaybolmadı. Intel'deki denemede (52464761479) olduğu gibi odak sayfanın dışından alınıyor, nedeni bulunamadı.
+- B6 p95 koşu 1 dışında 18–19 ms; Intel'de 32–33 ms. Bu, B8'in gördüğü 33 ms'lik kare aralığının altında: yazarken sayfa daha sık çiziyor olabilir. Bu ölçülmedi. Kapıyla yine doğrudan karşılaştırılamaz: kare üretildi, gösterilmedi.
+- B8'in 2. koşusunda sayfa ~60 Hz (17,1 ms) çizdi, ötekilerde ~30 Hz; düşen 85 kare bu hızda sayıldı. Ortanca 33,2 ms'lik koşulardan.
+- B10 arama bu koşucuda daha uzun (ortanca 1405 ms) ve yükle birlikte değişmiyor: en düşük yükte (3,72) başlayan koşu 3 1405 ms, 9,76'da başlayan koşu 5 854 ms.
+- Gözcü açıktı ve yalnız raporladı: 20 senaryo koşusunun hiçbirinde kopya öne gelmedi.
+
+Aynı koşulardan, S12 bütçesi olmayan sayılar (ortanca): B4b p95 24,0 ms, B5b p95 24,9 ms, B9 8,3 s, B11 1107 MB. Koşu 1 ve 2'nin B4b'si (89,2 ve 286,9 ms) yüksek yükte.
+
+### Intel ve arm64 yan yana (yalnız göstermek için)
+
+İki koşucu farklı makineler, farklı mimariler; B6'ları farklı sürücülerle ölçüldü. Sayılar birbiriyle karşılaştırılmaz, birinin ötekini düzelttiği ya da doğruladığı söylenemez.
+
+| bütçe | ölçü | Intel x64, ortanca (52460798839) | arm64 M1 sanal, ortanca (52471138216) |
+|---|---|---|---|
+| B6 | keydown → kare, p95 (p50) | 33,5 (6,1) | 18,6 (5,1) |
+| B8 | düşen kare / kare aralığı / iş p95 | 0 / 33,3 / 5,4 | 2 / 33,2 / 27,4 |
+| B10 | son satıra atlama / arama | 100 / 522 | 87 / 1405 |
+| B16 | CPU % / uyanma/s | 2,96 / 40,5 | 1,65 / 41,7 |
+
+B16 iki koşucuda da kapıyı aşıyor.
+
 ## Yöntem
 
 - **Kopya:** `bench/v2/prepare.sh` zip'teki uygulamayı `dev.faustian.s12bench` kimlikli, LSUIElement (Dock'ta ve öne gelmeyen) bir kopyaya çevirir. `bench.mjs` onu `open -g -j -n` ile, temiz bir ortamla, kendi HOME'u, `--user-data-dir`'i ve `--extensions-dir`'i ile başlatır. CDP üstünden sürer (port 9341). Sohbetler v2'nin sahte ajanıyla koşar; hesap, anahtar ya da sır yok.
@@ -95,7 +130,7 @@ Bu yol ana sette kullanılmadı. Deneme: 52464761479 (Intel, type-200, 3 koşu, 
 ## Sınırlar
 
 - **Koşucu, M5 değil.** Bütün sayılar sanal bir Intel koşucusundan. Yük ortalaması çoğu zaman çekirdek sayısının üstünde. R-mac'te ve Apple silikonunda sayılar farklı çıkar. M5'te v2'nin B4b'si p95 12 ms, burada 42,8 ms.
-- **arm64 yok.** macos-15 üç kez denendi. 52426309023 26 dk kuyrukta kalınca iptal edildi. 52442454774 ve 52456715511'i GitHub almadı ("The job was not acquired by Runner of type hosted even after multiple attempts", "Due to capacity constraints"). Koşucu boşalınca aynı 5 koşu orada da alınacak; o sayılar yalnız arm64 sayılarıyla karşılaştırılır.
+- **arm64 seti tek bir sette.** macos-15 dördüncü denemede işi aldı (52471138216). Öncekiler: 52426309023 26 dk kuyrukta kalınca iptal edildi; 52442454774 ve 52456715511'i GitHub almadı ("The job was not acquired by Runner of type hosted even after multiple attempts", "Due to capacity constraints"). Koşucu sanal bir M1, 3 çekirdek; M5'in sayıları için de bir temel değil.
 - **Ekran yok, pencere hiç gösterilmiyor.** Kare hızı koşucuda ~30 Hz; B6 ve B8 bu hıza bağlı. B4b'nin ve B5b'nin "sunuldu" anı ölçülmedi; hepsi kare üretimine kadar.
 - **Gerçek bir hesap ya da ajan yok.** Sohbetler v2'nin sahte ajanıyla. B16'da gerçek bir ajanın arka plan işi yok.
 - **v2'nin tek sürümü:** 2.0.0-beta.22.
@@ -104,5 +139,6 @@ Bu yol ana sette kullanılmadı. Deneme: 52464761479 (Intel, type-200, 3 koşu, 
 
 - `plan/p0/s12/intel-52460798839/`: ana set. `run1/`…`run5/` altında her senaryonun `v2-<senaryo>.json`'ı, `machine.txt`, `load.txt`.
 - `plan/p0/s12/intel-52444629543/`: ilk set, aynı düzen. B6'sı ölçüm değil (yukarıda).
+- `plan/p0/s12/arm64-52471138216/`: arm64 seti, aynı düzen.
 - `plan/p0/s12/ozet.py`: bir setin koşu başına sayılarını ve ortancalarını çıkarır.
 - Ekran görüntüleri (`v2-open-1gb.png`) iş akışının yapıtlarında; buraya alınmadı.
