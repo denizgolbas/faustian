@@ -1303,8 +1303,9 @@ async fn refused(c: &HubClient, op: &str, args: Value) -> String {
 
 /// CLI-1.13: a connection to the hub's own socket whose hello carries an outside client's token
 /// is that client, and nothing more: its team ops under its grants, whatever role it claims;
-/// every other op refused. A token that is no client's is refused at hello, never let in with
-/// the rights of a connection with no token; a client the user removes is cut at once.
+/// every other op refused. A token that is no client's is refused at every call, as v2's hub
+/// does, never let in with the rights of a connection with no token, and its connection stays
+/// open; a client the user removes is cut at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() {
     use faustian_proto::Role;
@@ -1397,8 +1398,9 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
         "{e}"
     );
 
-    // A token that is no client's (one the hub does not know, a chat's): refused at hello, and
-    // nothing is answered on it.
+    // A token that is no client's (one the hub does not know, a chat's): every call refused with
+    // NOT_CONNECTED, before its op is looked at, and nothing done; the connection stays open, as
+    // v2's hub keeps it, so a client that calls right after its hello reads why.
     let chat_token = {
         let s: Value =
             serde_json::from_str(&std::fs::read_to_string(folder.join("mcp.json")).unwrap())
@@ -1412,20 +1414,77 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
             .unwrap()
             .to_string()
     };
+    let chats_before = app.call_raw("chats.list", json!({})).await.unwrap();
     for (token, what) in [
         (UNKNOWN, "an unknown token"),
         (chat_token.as_str(), "a chat's token"),
     ] {
-        let r = match HubClient::connect(with_token(&root, Role::Ui, token)).await {
-            Err(e) => e.to_string(),
-            Ok(c) => match c.call_raw("chats.list", json!({})).await {
-                Ok(v) => panic!("{what} was answered: {}", v.to_string().len()),
-                Err(e) => e.to_string(),
-            },
-        };
-        assert!(r.contains("not connected"), "{what}: {r}");
-        assert!(!r.contains(token), "{what}: the token in the refusal");
+        let open = |s: Value| s["clients"].as_u64().unwrap();
+        let before = open(app.call_raw("hub.status", json!({})).await.unwrap());
+        let c = HubClient::connect(with_token(&root, Role::Ui, token))
+            .await
+            .unwrap_or_else(|e| panic!("{what}: not let in to be refused: {e}"));
+        for (op, args) in [
+            ("chats.list", json!({})),
+            ("whoami", json!({})),
+            ("team.list", json!({})),
+            (
+                "team.send",
+                json!({"chat": chat, "text": "from a stale token"}),
+            ),
+            (
+                "chat.send",
+                json!({"chat": chat, "text": "from a stale token"}),
+            ),
+            (
+                "agent.start",
+                json!({"account": "claude", "folder": folder.to_string_lossy(),
+                    "prompt": "from a stale token"}),
+            ),
+            ("no.such.op", json!({})),
+            // Asked again: still open, still refused.
+            ("chats.list", json!({})),
+        ] {
+            match c.call_raw(op, args).await {
+                Err(faustian_link::LinkError::Hub {
+                    code: Some(faustian_proto::ErrorCode::NotConnected),
+                    message,
+                    ..
+                }) => {
+                    assert!(message.contains("not connected"), "{what} {op}: {message}");
+                    for secret in [
+                        token,
+                        &*folder.to_string_lossy(),
+                        &*root.path().to_string_lossy(),
+                        "claude",
+                    ] {
+                        assert!(!message.contains(secret), "{what} {op}: {message}");
+                    }
+                }
+                other => panic!("{what} {op}: not refused on its own: {other:?}"),
+            }
+        }
+        // All on the one connection it opened, and the hub still has it open: it never closed it.
+        assert_eq!(c.link().stats().connections, 1, "{what}: redialled");
+        let now = open(app.call_raw("hub.status", json!({})).await.unwrap());
+        assert_eq!(now, before + 1, "{what}: the hub closed the connection");
+        c.close().await;
     }
+    // Nothing was done on them: no chat started, nothing written in the chat.
+    let chats_after = app.call_raw("chats.list", json!({})).await.unwrap();
+    let keys = |l: &Value| -> Vec<Value> {
+        l.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["key"].clone())
+            .collect()
+    };
+    assert_eq!(keys(&chats_before), keys(&chats_after));
+    let page = app
+        .call_raw("chat.page", json!({"chat": chat, "tail": 50}))
+        .await
+        .unwrap();
+    assert!(!page.to_string().contains("from a stale token"), "{page}");
 
     // One the app adds works until the app removes it: then it is cut at once.
     let added = app

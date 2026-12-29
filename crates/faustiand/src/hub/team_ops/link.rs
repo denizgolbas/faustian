@@ -3,9 +3,12 @@
 //! narrows: such a connection reaches what that client's `faustian mcp` reaches, the team ops
 //! under its grants ([`Hub::client_call`]), and `whoami`; every other op is refused, whatever
 //! role its hello claims (a `ui` one too) and whatever cookie it answered. A token that is no
-//! client's (unknown, removed, or a chat's) is refused at hello and the connection closed: it
-//! never falls back to the rights of a connection with no token. A client the user removes is
-//! cut at once. The token is never in the log, an answer or an error.
+//! client's (unknown, removed, or a chat's) is refused at every call, as v2's hub does, and the
+//! connection stays open until the client closes it: it never falls back to the rights of a
+//! connection with no token, and nothing is done on it. (Closing it at hello raced the client's
+//! first call: a client that wrote that call after the hub let the socket go got a reset and
+//! never read why.) A client the user removes is cut at once. The token is never in the log, an
+//! answer or an error.
 
 use super::{Answer, Caller, Hub, ask};
 use crate::chats::Notice;
@@ -16,16 +19,15 @@ use serde_json::{Map, json};
 use std::sync::Arc;
 
 impl Hub {
-    /// A connection with `token` was let in: refused and closed unless it is an outside
-    /// client's; else counted as that client online while it is open, and cut once the user
-    /// removes the client.
+    /// A connection with `token` was let in: an outside client's is counted as that client
+    /// online while it is open, and cut once the user removes the client. Any other token is
+    /// said in the log and left open; each of its calls is refused ([`Hub::client_link_call`]).
     pub(in crate::hub) fn client_link_opened(self: &Arc<Self>, conn: &Conn, token: &str) {
         let Some(Caller::Client(c)) = self.who(token) else {
             (self.say)(
                 "refused",
                 json!({"why": "unknown token", "client": conn.label()}),
             );
-            conn.close(ErrorCode::NotConnected, OUTSIDE_NOT_CONNECTED);
             return;
         };
         let (me, conn, token) = (self.clone(), conn.clone(), token.to_string());
@@ -50,18 +52,17 @@ impl Hub {
     }
 
     /// A call on a connection with `token`: as that outside client (checked again at every
-    /// call), answered now or once it is there.
+    /// call), answered now or once it is there. A token that is no client's gets NOT_CONNECTED
+    /// for this call, before its op is looked at, and the connection stays open.
     pub(in crate::hub) fn client_link_call(self: &Arc<Self>, conn: &Conn, call: Call, token: &str) {
         let Some(Caller::Client(c)) = self.who(token) else {
-            conn.reply(
+            return conn.reply(
                 call.id,
                 Err(HubError::new(
                     ErrorCode::NotConnected,
                     OUTSIDE_NOT_CONNECTED,
                 )),
             );
-            conn.close(ErrorCode::NotConnected, OUTSIDE_NOT_CONNECTED);
-            return;
         };
         let op = call.op.as_str();
         if op == "whoami" {
