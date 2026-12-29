@@ -16,6 +16,9 @@ use x11rb::{
 
 const SHIFT_L: u32 = 0xffe1;
 const LEVEL3: u32 = 0xfe03;
+const CONTROL_L: u32 = 0xffe3;
+const INSERT: u32 = 0xff63;
+const F10: u32 = 0xffc7;
 const TAB: u32 = 0xff09;
 const RETURN: u32 = 0xff0d;
 const ESCAPE: u32 = 0xff1b;
@@ -82,10 +85,19 @@ impl Keyboard {
 
     /// `sym` pressed and let go on its key, with its level's modifiers held.
     fn press_sym(&self, sym: u32) -> Result<(), String> {
+        self.press_with(&[], sym)
+    }
+
+    /// `sym` pressed and let go on its key with `with` (modifier keysyms) held as well as its
+    /// level's modifiers.
+    fn press_with(&self, with: &[u32], sym: u32) -> Result<(), String> {
         let (code, level) = self
             .find(sym)
             .ok_or_else(|| format!("no key for keysym {sym:#x} in the layout"))?;
-        let mut held = Vec::new();
+        let mut held = with
+            .iter()
+            .map(|&m| self.code(m))
+            .collect::<Result<Vec<_>, _>>()?;
         if level & 1 == 1 {
             held.push(self.code(SHIFT_L)?);
         }
@@ -108,6 +120,11 @@ impl Keyboard {
     pub fn press(&self, key: Key) -> Result<(), String> {
         match key {
             Key::Char(c) => self.press_sym(keysym(c)).map_err(|e| format!("{c:?}: {e}")),
+            Key::Ctrl(c) => self
+                .press_with(&[CONTROL_L], keysym(c))
+                .map_err(|e| format!("Ctrl+{c:?}: {e}")),
+            Key::ShiftInsert => self.press_with(&[SHIFT_L], INSERT),
+            Key::ShiftF10 => self.press_with(&[SHIFT_L], F10),
             Key::Tab => self.press_sym(TAB),
             Key::Return => self.press_sym(RETURN),
             Key::Escape => self.press_sym(ESCAPE),
@@ -156,8 +173,9 @@ impl Keyboard {
     }
 
     /// The one shown top-level window of a process this test started (GPUI and GTK set
-    /// `_NET_WM_PID`): the app's, not the input method's panel's.
-    pub fn child_window(&self) -> Result<Window, String> {
+    /// `_NET_WM_PID`), but for `except`: the app's, not the input method's panel's (nor the
+    /// reference view's, when it is still open).
+    pub fn child_window(&self, except: &[Window]) -> Result<Window, String> {
         let root = self.x.setup().roots[0].root;
         let atom = self
             .x
@@ -188,7 +206,10 @@ impl Keyboard {
                 .reply()
                 .ok()
                 .and_then(|p| p.value32().and_then(|mut v| v.next()));
-            if shown && let Some(pid) = pid {
+            if shown
+                && !except.contains(&w)
+                && let Some(pid) = pid
+            {
                 found.push((w, pid, parent(pid) == Some(std::process::id())));
             }
         }
@@ -199,6 +220,45 @@ impl Keyboard {
             )),
         }
     }
+}
+
+/// A menu or popup (an override-redirect top-level window) shown or gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Popup {
+    Shown(Window),
+    Gone(Window),
+}
+
+/// The X server's menus and popups as they are shown and go, from now on: a thread of its own
+/// with its own connection takes the root window's structure events and passes these on.
+pub fn popups_watched() -> Result<std::sync::mpsc::Receiver<Popup>, String> {
+    use x11rb::protocol::{
+        Event,
+        xproto::{ChangeWindowAttributesAux, EventMask},
+    };
+    let (x, screen) = x11rb::connect(None).map_err(err)?;
+    let root = x.setup().roots[screen].root;
+    x.change_window_attributes(
+        root,
+        &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
+    )
+    .map_err(err)?
+    .check()
+    .map_err(err)?;
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok(e) = x.wait_for_event() {
+            let popup = match e {
+                Event::MapNotify(m) if m.override_redirect => Popup::Shown(m.window),
+                Event::UnmapNotify(u) => Popup::Gone(u.window),
+                _ => continue,
+            };
+            if tell.send(popup).is_err() {
+                return;
+            }
+        }
+    });
+    Ok(told)
 }
 
 /// The parent of process `pid` (`/proc/<pid>/status`).
