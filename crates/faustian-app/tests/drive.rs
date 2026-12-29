@@ -3386,6 +3386,71 @@ fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
     r.end(steps, "quit");
 }
 
+/// Whether two places (`{x, y, w, h}`, as the shell says them) are one, to a pixel.
+fn same_place(a: &Value, b: &Value) -> bool {
+    ["x", "y", "w", "h"]
+        .iter()
+        .all(|k| match (a[k].as_f64(), b[k].as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() < 1.0,
+            _ => false,
+        })
+}
+
+/// The chat's place once the shell's page has the size `size` (a resized window's, less its top
+/// bar), and once the app was told it after `after`. The page gets its size a moment after the
+/// window's: on macOS's hidden window late enough that the place of the size before is told
+/// after the resize (run 52512689248: 737 × 542, then the first resize's 713 × 593 after the
+/// second resize, then the second's), so the first place told after a resize may be another's.
+/// The shell's place is read once its page is laid out for that size (its `.fa-viewport`, 100vw
+/// × 100vh, is of it: compat.js `fresh`), as the shell reads it.
+fn place_for(r: &Run, size: [f64; 2], after: u64) -> Result<Value, String> {
+    let js = format!(
+        "if (Math.abs(innerWidth - {}) >= 1 || Math.abs(innerHeight - {}) >= 1) return null; \
+         const v = document.querySelector('body > .fa-viewport'); \
+         const f = v && v.getBoundingClientRect(); \
+         if (f && (Math.abs(f.width - innerWidth) > 1 || Math.abs(f.height - innerHeight) > 1)) \
+           return null; \
+         const s = document.querySelector('#root .ajan.fa-panes .fa-focus > .slot') \
+           || document.querySelector('#root .ajan .slot'); \
+         if (!s) return null; const b = s.getBoundingClientRect(); \
+         return JSON.stringify({{x: Math.round(b.left), y: Math.round(b.top), \
+           w: Math.round(b.width), h: Math.round(b.height)}});",
+        size[0], size[1]
+    );
+    let got = r
+        .call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "body", "until": js, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the shell's page did not get {size:?}: {e}"))?;
+    let place: Value = serde_json::from_str(got["text"].as_str().unwrap_or_default())
+        .map_err(|e| format!("the shell's place {got}: {e}"))?;
+    loop {
+        let told: Vec<(u64, Value)> = r
+            .call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["name"] == "chat_slot" && e["seq"].as_u64() > Some(after))
+            .map(|e| {
+                (
+                    e["seq"].as_u64().unwrap_or(after),
+                    e["data"]["slot"].clone(),
+                )
+            })
+            .collect();
+        if told.iter().any(|(_, p)| same_place(p, &place)) {
+            return Ok(place);
+        }
+        let last = told.last().map_or(after, |(seq, _)| *seq);
+        r.call(
+            "wait_for",
+            json!({"cond": {"event": "chat_slot", "after": last}, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the shell's place {place} was not told: {e}; told: {told:?}"))?;
+    }
+}
+
 /// A chat whose place moves twice in a row (the window made smaller, then larger again) has
 /// its page at the last place, and [`slot_back`] waits for that one, not for the first (the
 /// hand-over's red in run 52364256182: the bar over the chat came and went).
@@ -3396,13 +3461,23 @@ fn a_chat_moved_twice_has_its_page_at_the_last_place() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // What of the window's height the shell's page does not have (the window's top bar).
+        let window = r.call("window.place", json!({}))?;
+        let page = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": "return innerHeight;"}),
+        )?;
+        let top = window["h"].as_f64().unwrap_or(0.0) - page.as_f64().unwrap_or(0.0);
         let after = r.seq()?;
         r.call("window.resize", json!({"w": 1000.0, "h": 700.0}))?;
-        let first = r.event("chat_slot", after)?;
+        let first = place_for(&r, [1000.0, 700.0 - top], after)?;
         let mid = r.seq()?;
         r.call("window.resize", json!({"w": 1200.0, "h": 780.0}))?;
-        let second = r.event("chat_slot", mid)?;
-        assert_ne!(first["slot"], second["slot"], "the place moved twice");
+        let second = place_for(&r, [1200.0, 780.0 - top], mid)?;
+        assert!(
+            !same_place(&first, &second),
+            "the place moved twice: {first} {second}"
+        );
         let slot = slot_back(&r, after)?;
         let now = r.call(
             "island.eval",
@@ -3421,10 +3496,10 @@ fn a_chat_moved_twice_has_its_page_at_the_last_place() {
             .and_then(|e| e.iter().rev().find(|e| e["name"] == "chat_slot").cloned())
             .map(|e| e["data"]["slot"].clone())
             .unwrap_or(Value::Null);
-        assert_eq!(
-            slot, last,
-            "the place said last; the places said after {after} (the second resize after \
-             {mid}): {places:?}"
+        assert!(
+            same_place(&slot, &last) && same_place(&slot, &second),
+            "the place said last, the second resize's: {slot}, last {last}, the second's \
+             {second}; the places said after {after} (the second resize after {mid}): {places:?}"
         );
         assert!(
             (now[0].as_f64().unwrap_or(0.0) - last["w"].as_f64().unwrap_or(-9.0)).abs() < 2.0
