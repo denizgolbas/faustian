@@ -1,4 +1,6 @@
-//! The 20-sentence trial texts: Turkish, Japanese and Chinese. Written for this spike.
+//! The 20-sentence trial texts: Turkish, Japanese, Chinese and Korean. Written for this spike
+//! (Korean for y78ybh's IME matrix, typed on the 2-set keyboard, where each syllable's keys are
+//! known).
 //!
 //! Japanese and Chinese sentences are stored as segments `surface:reading`, so a fake IME can
 //! type the reading (hiragana / pinyin letters) and commit the surface text. A segment without
@@ -56,6 +58,20 @@ pub fn japanese() -> Vec<Sentence> {
 
 pub fn chinese() -> Vec<Sentence> {
     CHINESE.iter().map(|s| parse(s)).collect()
+}
+
+pub fn korean() -> Vec<Sentence> {
+    // Typed syllable by syllable: one segment, the whole sentence (as Turkish).
+    KOREAN
+        .iter()
+        .map(|s| Sentence {
+            text: (*s).to_string(),
+            segments: vec![Segment {
+                surface: (*s).to_string(),
+                reading: (*s).to_string(),
+            }],
+        })
+        .collect()
 }
 
 const TURKISH: [&str; 20] = [
@@ -127,6 +143,29 @@ const CHINESE: [&str; 20] = [
     "今年:jinnian|冬天:dongtian|很:hen|冷:leng|。",
 ];
 
+const KOREAN: [&str; 20] = [
+    "안녕하세요.",
+    "오늘 날씨가 좋네요.",
+    "저는 서울에 살아요.",
+    "한국어를 공부하고 있어요.",
+    "커피 한 잔 주세요.",
+    "내일 회의는 세 시에 있어요.",
+    "고양이가 창밖을 봐요.",
+    "도서관에서 책을 빌렸어요.",
+    "감사합니다, 또 만나요!",
+    "비가 와서 우산을 가져가요.",
+    "이 문제는 어려워요.",
+    "기차가 아홉 시에 도착해요.",
+    "우리는 내일 부산에 가요.",
+    "김치찌개가 정말 맛있어요.",
+    "친구와 함께 영화를 봤어요.",
+    "소프트웨어를 개발하고 있어요.",
+    "학교에 걸어서 가요.",
+    "꽃이 예쁘게 피었어요.",
+    "지금 몇 시예요?",
+    "좋은 아침입니다, 김 선생님.",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,6 +175,17 @@ mod tests {
         assert_eq!(turkish().len(), 20);
         assert_eq!(japanese().len(), 20);
         assert_eq!(chinese().len(), 20);
+        assert_eq!(korean().len(), 20);
+        // Every Korean letter is a precomposed syllable (each one's keys are known).
+        for s in korean() {
+            for c in s.text.chars() {
+                assert!(
+                    ('\u{AC00}'..='\u{D7A3}').contains(&c) || c.is_ascii(),
+                    "{c:?} in {}",
+                    s.text
+                );
+            }
+        }
     }
 
     #[test]
