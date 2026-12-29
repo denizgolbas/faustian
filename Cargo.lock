@@ -1996,6 +1996,7 @@ dependencies = [
  "fa-shell-pane",
  "faustian-hub-client",
  "faustian-hub-life",
+ "faustian-hub-wire",
  "faustian-link",
  "faustian-proto",
  "faustian-tokens",

@@ -1356,11 +1356,14 @@ impl AppWindow {
 
     fn on_hub(&mut self, msg: FromHub, window: &mut Window, cx: &mut Context<Self>) {
         match msg {
-            FromHub::Ready { accounts } => {
+            FromHub::Ready {
+                accounts,
+                proven_ui,
+            } => {
                 let ids: Vec<&str> = accounts.iter().map(|a| a.id.as_str()).collect();
                 report(
                     "hub_ready",
-                    json!({"ms": ms(self.started), "accounts": ids}),
+                    json!({"ms": ms(self.started), "accounts": ids, "provenUi": proven_ui}),
                 );
                 self.accounts = accounts.clone();
                 if self.smoke_chat.as_ref().is_some_and(|sc| sc.text.is_some()) {
@@ -1372,7 +1375,10 @@ impl AppWindow {
                     // The chat open when the app last ran, if the hub still has it.
                     self.hub.ask(ToHub::Reopen);
                 }
-                self.hub_state = Some(FromHub::Ready { accounts });
+                self.hub_state = Some(FromHub::Ready {
+                    accounts,
+                    proven_ui,
+                });
                 self.smoke_done(cx);
             }
             // The hub died or stopped under a running app: the rail says so until the link is
@@ -1391,7 +1397,12 @@ impl AppWindow {
             FromHub::Back { accounts } => {
                 let ids: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
                 self.accounts = accounts.clone();
-                self.hub_state = Some(FromHub::Ready { accounts });
+                // Whether the hub took it as its proven window is not asked again here: only
+                // reported at the first ready, and nothing in the window goes by it yet.
+                self.hub_state = Some(FromHub::Ready {
+                    accounts,
+                    proven_ui: false,
+                });
                 report("hub_back", json!({"ms": ms(self.started), "accounts": ids}));
             }
             // Signed in or out in a terminal: the top bar's buttons are the accounts now, and
@@ -1409,7 +1420,10 @@ impl AppWindow {
                     json!({"ms": ms(self.started), "accounts": ids, "signedIn": signed}),
                 );
                 self.accounts = accounts.clone();
-                if let Some(FromHub::Ready { accounts: shown }) = self.hub_state.as_mut() {
+                if let Some(FromHub::Ready {
+                    accounts: shown, ..
+                }) = self.hub_state.as_mut()
+                {
                     *shown = accounts;
                 }
                 let _ = self.to_shell.send(ShellIn::Accounts);

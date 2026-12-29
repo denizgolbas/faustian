@@ -22,6 +22,10 @@ fn the_app_starts_its_own_hub_and_lists_the_accounts() {
     );
     assert_eq!(ev[0]["event"], "hub_ready", "{ev:?}");
     assert_eq!(
+        ev[0]["provenUi"], true,
+        "the app that started the hub is its proven window: {ev:?}"
+    );
+    assert_eq!(
         ev[0]["accounts"],
         serde_json::json!(["claude"]),
         "a new root has the default account (not signed in yet)"
@@ -50,6 +54,10 @@ fn the_app_starts_its_own_hub_and_lists_the_accounts() {
     let again = s.app(&["--hub-check"]);
     assert!(again.status.success());
     assert_eq!(s.hub_pid(), Some(pid), "a second run uses the running hub");
+    // It did not start that hub, so it has not its key; and a build from here is not an
+    // install the hub's verifier takes (plan/19-pencere-kaniti-tr.md §2): not proven.
+    let ev = events(&again);
+    assert_eq!(ev[0]["provenUi"], false, "{ev:?}");
 }
 
 /// A hub that takes more than 10 s to start (the machine loaded, the system checking a new
@@ -447,5 +455,106 @@ fn the_apps_mcp_is_the_team_server_and_nothing_else() {
         tools[..4],
         ["list_chats", "read_chat", "send_message", "start_agent"],
         "{lines:?}"
+    );
+}
+
+/// A build as shipped (no TEST ONLY feature of faustiand) gives no window's key, whatever
+/// `FAUSTIAN_TEST_GENUINE` says: its hub, told this test's process is the app, does not take a
+/// `ui` of it as the proven window. A step of `faustian-app.yml` runs it on the app `cargo
+/// build` made (FAUSTIAN_SHIPPED_APP); with faustiand's `test-verifier` on, it fails.
+#[test]
+#[ignore = "runs on the app as built for shipping (FAUSTIAN_SHIPPED_APP), a step of faustian-app.yml"]
+fn a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says() {
+    let exe = std::path::PathBuf::from(
+        std::env::var_os("FAUSTIAN_SHIPPED_APP").expect("FAUSTIAN_SHIPPED_APP names the app"),
+    );
+    let s = Scratch::new();
+    let me = std::process::id().to_string();
+    let mut hub = s.program_child(&exe, &["--hubd"], &[("FAUSTIAN_TEST_GENUINE", &me)]);
+    s.hub_ready(std::time::Duration::from_secs(30));
+    let proven = s.proven_ui_with(None);
+    // The hub is this test's child: ended and reaped here, not left to the root's drop.
+    let _ = hub.kill();
+    let _ = hub.wait();
+    assert!(
+        !proven,
+        "the shipped hub took a ui of this test's process as the app"
+    );
+}
+
+/// Linux: a signed hub, that is the app installed where only root can write (as a package puts
+/// it; plan/19-pencere-kaniti-tr.md §2). The app that starts it is still its proven window by
+/// the pipe: the hub keeps the piped key, as the process that started it is that app. Started
+/// by the app with `LD_PRELOAD` in its environment, or by another program with a key of its
+/// own, it keeps no key and has no proven window. A step of `faustian-app.yml` installs the
+/// build that way (`sudo install`) and names it in FAUSTIAN_INSTALLED_APP.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the app installed where only root can write (FAUSTIAN_INSTALLED_APP), a step of faustian-app.yml"]
+fn a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it() {
+    let exe = std::path::PathBuf::from(
+        std::env::var_os("FAUSTIAN_INSTALLED_APP").expect("FAUSTIAN_INSTALLED_APP names the app"),
+    );
+    // First, the hub's own word on that install: signed, or which folder and mode say no.
+    let signed = faustian_hub_wire::verify::linux::Installed { exe: exe.clone() }.signed();
+    assert_eq!(
+        signed,
+        Ok(()),
+        "the hub of {} does not count itself signed",
+        exe.display()
+    );
+    // The app, with a clean loader environment (cargo gives a test LD_LIBRARY_PATH).
+    let run = |s: &Scratch, env: &[(&str, &str)]| {
+        let out = s
+            .program(&exe, &["--hub-check"], &[])
+            .env_remove("LD_LIBRARY_PATH")
+            .env_remove("LD_PRELOAD")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        let ev = events(&out);
+        assert!(
+            out.status.success() && ev.first().is_some_and(|e| e["event"] == "hub_ready"),
+            "{ev:?} stderr {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let hub = s.hub_pid().expect("the hub runs");
+        let cmd = std::fs::read_link(format!("/proc/{hub}/exe")).unwrap();
+        assert_eq!(cmd, exe, "the hub runs from the install");
+        ev[0]["provenUi"].clone()
+    };
+    let s = Scratch::new();
+    assert_eq!(
+        run(&s, &[]),
+        true,
+        "the app that started a signed hub is its proven window"
+    );
+    let s = Scratch::new();
+    assert_eq!(
+        run(&s, &[("LD_PRELOAD", "")]),
+        false,
+        "an app with LD_PRELOAD set is not taken as the app"
+    );
+
+    // Another program (this test) starts the hub with a key of its own: kept by no one.
+    let s = Scratch::new();
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    let mut hub = s
+        .program(&exe, &["--hubd", "--ui-key-stdin"], &[])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = hub.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    s.hub_ready(std::time::Duration::from_secs(30));
+    let proven = s.proven_ui_with(Some(key));
+    let _ = hub.kill();
+    let _ = hub.wait();
+    assert!(
+        !proven,
+        "a signed hub kept a key from a program that is not the app"
     );
 }

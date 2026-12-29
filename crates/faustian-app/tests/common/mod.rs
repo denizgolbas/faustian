@@ -261,8 +261,24 @@ impl Scratch {
 
     /// [`Scratch::app_with`], running: its pid is known while it runs, its output read at the end.
     pub fn app_child(&self, args: &[&str], env: &[(&str, &str)]) -> std::process::Child {
+        self.program_child(env!("CARGO_BIN_EXE_faustian-app").as_ref(), args, env)
+    }
+
+    /// [`Scratch::app_child`] for the app at `exe` (a copy of the build, or an install of it).
+    pub fn program_child(
+        &self,
+        exe: &std::path::Path,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> std::process::Child {
+        self.program(exe, args, env).spawn().unwrap()
+    }
+
+    /// The command [`Scratch::program_child`] runs (stdin empty, stdout and stderr read), for a
+    /// test that changes it before it starts.
+    pub fn program(&self, exe: &std::path::Path, args: &[&str], env: &[(&str, &str)]) -> Command {
         std::fs::create_dir_all(self.work()).unwrap();
-        let mut c = Command::new(env!("CARGO_BIN_EXE_faustian-app"));
+        let mut c = Command::new(exe);
         c.args(args)
             .current_dir(self.work())
             .env("FAUSTIAN_HOME", self.home())
@@ -274,9 +290,8 @@ impl Scratch {
         }
         c.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap()
+            .stderr(std::process::Stdio::piped());
+        c
     }
 
     /// Marks `account` (a folder under `<root>/accounts`) as signed in to Claude Code, as
@@ -292,6 +307,54 @@ impl Scratch {
     }
 
     /// The hub process `hub.json` names, if it runs.
+    /// Waits (at most `limit`) until this root's hub says it is ready; its pid.
+    pub fn hub_ready(&self, limit: Duration) -> u32 {
+        let end = std::time::Instant::now() + limit;
+        loop {
+            if let Some(j) = faustian_hub_life::hub_json::read(&Root::new(self.home()).hub_json())
+                .ok()
+                .flatten()
+                && faustian_hub_life::liveness::same_process(j.pid, j.pid_start)
+                && j.state == faustian_hub_life::hub_json::HubState::Ready
+            {
+                return j.pid;
+            }
+            assert!(std::time::Instant::now() < end, "no hub ready in {limit:?}");
+            // sleep-ok: polling another process's hub.json, there is no event to wait on
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Whether this root's hub takes a `ui` connection made with `key` (or none) as its proven
+    /// window: `provenUi` of the connection's own row in `hub.metrics`.
+    pub fn proven_ui_with(&self, key: Option<faustian_link::auth::UiKey>) -> bool {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let root = Root::new(self.home());
+            let mut c = faustian_link::ConnectOpts::local(root.data_root(), "faustian-app");
+            c.role = faustian_proto::Role::Ui;
+            c.timeout = Duration::from_secs(10);
+            c.ui_key = key;
+            let l = faustian_link::Link::connect(c)
+                .await
+                .expect("the hub lets it in");
+            let me = l.hub().client.clone();
+            let m = l
+                .call_raw("hub.metrics", serde_json::json!({}), None)
+                .await
+                .unwrap();
+            l.close().await;
+            m["clients"]
+                .as_array()
+                .and_then(|c| c.iter().find(|r| r["id"] == me.as_str()))
+                .and_then(|r| r["provenUi"].as_bool())
+                .expect("its own row says provenUi")
+        })
+    }
+
     pub fn hub_pid(&self) -> Option<u32> {
         faustian_hub_life::hub_json::read(&Root::new(self.home()).hub_json())
             .ok()
