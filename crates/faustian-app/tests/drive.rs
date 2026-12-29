@@ -1601,6 +1601,16 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
+        // How a change's lines are first drawn (the first line number the log has).
+        r.call(
+            "island.eval",
+            json!({"js": "window.faFirstLn = null; \
+                new MutationObserver(() => { if (window.faFirstLn !== null) return; \
+                  const n = document.querySelector('#log .diff .lines .l .ln'); \
+                  if (n) window.faFirstLn = n.textContent; }) \
+                  .observe(document.getElementById('log'), { childList: true, subtree: true }); \
+                return true;"}),
+        )?;
         send(&r, "run-tools\n```rust\nfn main() {}\n```")?;
         drawn(&r, "echo: run-tools")?;
         r.call(
@@ -1654,7 +1664,10 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
             "{edit}"
         );
         // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class: from the
-        // line the agent said the edit is at (its `locations`, line 2), as v2's shell told it.
+        // line the agent said the edit is at (its `locations`, line 2), as v2's shell told it,
+        // numbered when first drawn (not drawn without numbers and numbered a moment later).
+        let first = r.call("island.eval", json!({"js": "return window.faFirstLn;"}))?;
+        assert_eq!(first, "2", "the change's first drawing: {first}");
         let lines = d["lines"].to_string();
         assert!(lines.contains("l d|2old"), "{edit}");
         assert!(lines.contains("l a|2new"), "{edit}");

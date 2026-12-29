@@ -173,6 +173,11 @@
   // The line is the tool call's `locations` for the edit's file, as the agent said it (the
   // shell's review panel reads the same, fa-shell-pane `edit_lines`); a new file's is 1. An edit
   // whose line is not said is drawn with no numbers.
+  // Told in the same update, before v2 draws it: this listener comes before chat.js's and the
+  // skin's (this file runs first), and the skin's message is dispatched at once, as from the
+  // parent, not posted (a posted one came a task later, after the change was drawn without
+  // numbers: drive.rs:1659:9 on macOS, run 52426279792). So a change is numbered when first
+  // drawn.
   const starts = {};
   let startsSaid = "{}";
   window.addEventListener("message", (e) => {
@@ -191,7 +196,8 @@
     const now = JSON.stringify(starts);
     if (now === startsSaid) return;
     startsSaid = now;
-    window.postMessage({ faustianSkin: { op: "info", lines: { ...starts }, phones: false } }, "*");
+    const info = { faustianSkin: { op: "info", lines: { ...starts }, phones: false } };
+    window.dispatchEvent(new MessageEvent("message", { data: info, origin: location.origin, source: window }));
   });
   // Nothing opens a file yet (chat-pane.css hides "Kodda aç"): a change too long to draw says
   // only that, not v2's "Uzun bir değişiklik: Kodda aç.".
