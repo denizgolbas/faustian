@@ -803,7 +803,7 @@ mod tests {
     /// user's own install folders (on Windows npm's `%APPDATA%\npm` and Claude's installer's
     /// `~\.local\bin`; elsewhere `~/.local/bin`), none twice. (v2 also looks in WinGet's
     /// `Links` folder and drops a folder that is there twice in another case: the hub does
-    /// neither; listed in units.json.)
+    /// neither, nor reads `PATHEXT`: go33ir, listed in units.json.)
     #[test]
     fn the_search_path_is_path_then_the_users_installs() {
         use std::ffi::OsString;
