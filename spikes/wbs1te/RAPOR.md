@@ -10,7 +10,7 @@ Bu, atılacak deneme kodudur. Üç soruya ölçümle cevap arar; ürün kodu de�
 |---|---|---|
 | **REL-0.4** | 8 MiB'lik Range parçalarıyla indirme GitHub'ın varlık sunucusunda kesintiden, öldürülmeden ve takılmadan sonra sürüyor mu? | **Evet.** Kesintide 0 bayt, `kill -9` sonrası 0,40 MiB kayıp (sınır 8 MiB). 1 Mbit/s'de ilerleme satırı 4 ms'de, olaylar en çok 234 ms arayla. 30 sn takılma yeniden denemeyi tetikliyor. Bozuk imzalı akış reddediliyor, tek bayt indirilmiyor. |
 | **REL-0.5** | Rust'ta bsdiff türü delta, plandaki Python ölçümünü tutturuyor mu? | **Evet.** Zed düzeltme çifti tam indirmenin **%11,1**'i (sınır %15), haftalık çift **%38,3**'ü (sınır %45). Her dosyanın sha256'sı tutuyor. Deltadan kurulan imzalı macOS uygulaması `codesign --verify` ve `spctl`'den geçiyor. |
-| **REL-0.6** | Panik, segfault ve takılma üç işletim sisteminde süreç dışı minidump ile yakalanıyor mu? | **Yakalama: evet, beş hedefte.** macOS arm64, Linux x64 ve arm64, Windows x64 ve **Windows arm64** (yedeğe gerek kalmadan). Sembolleri hepsinde çözüldü. **Eksik iki şey:** Windows arm64'te segfault dökümünde ev klasörü adı kaldı (düzeltildi, o hedefte yeniden doğrulanamadı) ve Sentry'de sembol çözme denenmedi. |
+| **REL-0.6** | Panik, segfault ve takılma üç işletim sisteminde süreç dışı minidump ile yakalanıyor mu? | **Yakalama: evet, beş hedefte.** macOS arm64, Linux x64 ve arm64, Windows x64 ve **Windows arm64** (yedeğe gerek kalmadan). Sembolleri hepsinde çözüldü. **29 Aralık (PR #1212):** raporlar yerel sahte bir Sentry uç noktasına gönderiliyor. Uç noktaya ulaşan baytlarda ev yolu, giriş adı, belirteç ve hesap yok. Temizlenmiş döküm hata ayıklama kimliğiyle yerel sembollerden çözülüyor. Koordinatör kararıyla gerçek Sentry projesi yerine yerel çözme yeterli; gerçek projeye bağlamak sürümle birlikte sahipte. |
 
 **Öneri:** REL-0.4 ve REL-0.5 kapanabilir. REL-0.6 açık kalmalı: Windows arm64'teki temizleme düzeltmesinin CI'da bir kez daha koşması ve Sentry adımı eksik. İlki için PR'daki iş akışını yeniden çalıştırmak yeter; ikincisi için bir Sentry hesabı gerekiyor.
 
@@ -196,6 +196,32 @@ Bu, CI'daki `ubuntu-24.04` (x64) değil, aynı makinede bir Linux arm64 kapsayı
 4. **macOS'ta ileti ve çökme olayı farklı kanallardan gider.** Açılıştan hemen sonraki çökme, sürüm bilgisini taşıyan iletiyi geçebiliyor: ilk denemede segfault raporu sürüm bilgisi olmadan çıktı. İletiden sonra `ping()` beklemek düzeltti. Ürün kodu aynı şeyi yapmalı.
 5. **Takılma dökümü** iki iş parçacıklı bir süreçte denendi. Çok iş parçacıklı gerçek uygulamada döküm boyutu ve süresi ölçülmedi.
 
+### 29 Aralık: gönderme, sahte uç nokta, temizlenmiş dökümde sembol (PR #1212)
+
+Koordinatör kararı (29 Aralık): Sentry hesabı beklenmiyor. Yakalama ve temizleme yerel sahte bir uç noktaya karşı kanıtlanıyor. Sembol çözme yerel sembollerle yapılıyor.
+
+- **Gönderme:** `crashy send <klasör> <dsn>` deneme uygulamasının onay adımı. Her rapor bir Sentry zarfı olarak gönderilir: olay JSON'u ve `attachment_type: event.minidump` eki. Gönderim düz HTTP ile `/api/<proje>/envelope/` adresine, `X-Sentry-Auth` başlığıyla yapılır (`envelope.rs`). Zarf, protokolün herkese açık tanımından yazıldı; SDK ya da yeni bağımlılık yok. Gönderici yeniden temizlemiyor: diske yazılmadan önce temizlenen baytlar olduğu gibi gider.
+- **Sahte uç nokta:** `wbs-fake-sentry <out> -- <komut>` şöyle çalışır:
+  - 127.0.0.1'de boş bir portu bağlar ve `ready <dsn>` basar;
+  - göndereni alt süreç olarak çalıştırır;
+  - her zarfı 200 cevabından önce diske yazar;
+  - yanlış yol ya da anahtarı reddeder.
+- **Temizleme genişledi:**
+  - giriş adı (`USER`/`USERNAME`), ev klasörünün adından ayrı;
+  - uygulamanın bildirdiği hesaplar (`with_secret`);
+  - metinde e-posta biçimleri;
+  - **minidump içinde** belirteç ve e-posta biçimindeki diziler, UTF-8 ve UTF-16LE olarak, aynı uzunlukta ezilerek. Önceden dökümde yalnızca ev yolu ve ev klasörünün adı eziliyordu.
+- **Sembol, temizlenmiş dökümde:** ezilen modül yolu artık bir yere götürmüyor. `wbs-dumpcheck --symbols-from <ikili>` yerel ikilinin hata ayıklama kimliğini okur (`wholesym`, zaten lock'taydı). Aynı kimliği taşıyan modülü o ikiliden çözer; bir sembol sunucusu da dosyayı böyle bulur. Önceki iki koşulu yönteme (temizlenmemiş dökümü ayrıca çözmek) gerek kalmadı; 3. bulgu böylece kapandı.
+- **Kırmızı koşu:** aynı koşu temizleme kapalıyken yapılır (`WBS_TEST_NO_SCRUB=1`; anahtar yalnızca `crashy`'de var, yakalama crate'inde yok). Dört gizli değerin her biri gelen zarfta görülmek zorunda. Görülmeyen bir değer için yeşil sonuç bir şey kanıtlamaz; bu da FAIL sayılır.
+- **Denetleyicinin kendi çıktısı da temiz:** yasak metinleri değeriyle değil sırasıyla adlandırıyor. Betik, özetlerde ve hata iletilerinde de dört değeri arıyor.
+- **Bulgu (Windows, panik):** panik geri izlemesi süreç içinde PDB'den çözülüyor. PDB ikilinin yanında yoksa çerçeveler adsız kalıyor; bu, windows-2025 ve windows-11-arm'da görüldü. Denemede PDB, kopyalanan ikilinin yanına konuyor. **Üründe PDB dağıtılmaz:** Windows'ta panik raporu da adres ve hata ayıklama kimliği ya da bir minidump taşımalı (xq2je7).
+- **Yerel, macOS 26 (arm64):** üç türün yeşil koşusu geçti:
+  - segfault: `EXC_BAD_ACCESS / KERN_INVALID_ADDRESS`, temizlenmiş dökümden kimlikle `crashy::crash_site` → `crashy::main` …;
+  - takılma: 2 iş parçacığı, `crashy::hang_site` → `crashy::main` …;
+  - panik: 48 satır geri izleme, `panic_site`.
+  Kırmızı koşu her türde 4/4 değeri gördü. Temiz çıkışta istek gelmedi.
+- **CI:** Linux x64, macOS (`macos-15`), Windows x64 ve Windows arm64 koşuları ile numaraları PR #1212'de. macOS işi yalnızca elle başlatılan koşuda var (`workflow_rules.rb` MACOS listesi, koordinatör kararı).
+
 ## Lisans denetimi
 
 `cargo deny check licenses bans sources` geçiyor. İzin listesi `spikes/s4/deny.toml` ile aynı; listede olmayan üç lisans, her biri tek bir crate'e bağlı **istisna** olarak `deny.toml`'a yazıldı. Bunlar denemenin bulgusudur, politika değişikliği değildir:
@@ -222,8 +248,8 @@ Ayrıca: rustls 0.23.49 `ring` sağlayıcısını **kullanımdan kalkmış** iş
 
 v3, beta.22 çıkana kadar sahibin kararıyla duraklatıldı. Bu madde şu hâlde bırakıldı:
 
-1. **Windows arm64'te temizleme doğrulanmadı.** Düzeltme `185d18c`'de. O commit'ten sonraki dört koşunun hepsi (`185d18c`, `cd75e89`, `4cc6955`) başladıktan kısa süre sonra iptal edildi. Yapılacak: PR #122'de `wbs1te-spike` iş akışını bir kez çalıştırmak. Geçerse REL-0.6'nın "yakalama ve temizleme" kısmı kapanır.
-2. **Sentry'de sembol çözme denenmedi.** Bir Sentry test projesi ve DSN gerekiyor. Yapılacak: `rel06-check.sh`'ın ürettiği bir dökümü ve hata ayıklama dosyalarını oraya yüklemek, yığında `crashy::crash_site` adını görmek.
+1. **Windows arm64'te temizleme doğrulanmadı.** Düzeltme `185d18c`'de. O commit'ten sonraki dört koşunun hepsi (`185d18c`, `cd75e89`, `4cc6955`) başladıktan kısa süre sonra iptal edildi. Yapılacak: PR #122'de `wbs1te-spike` iş akışını bir kez çalıştırmak. Geçerse REL-0.6'nın "yakalama ve temizleme" kısmı kapanır. *(29 Aralık: v3'teki 52491688359 koşusunda geçti; PR #1212'nin koşuları da kapsıyor.)*
+2. **Sentry'de sembol çözme denenmedi.** Bir Sentry test projesi ve DSN gerekiyor. Yapılacak: `rel06-check.sh`'ın ürettiği bir dökümü ve hata ayıklama dosyalarını oraya yüklemek, yığında `crashy::crash_site` adını görmek. *(29 Aralık: koordinatör kararıyla yerel sembolle çözme yeterli; temizlenmiş döküm kimlikle çözülüyor, PR #1212. Gerçek proje sürümle birlikte sahipte.)*
 3. **Son kod hâli Linux x64 ve Windows'ta koşmadı.** `e19b699`'dan sonraki değişiklikler (ilerleme aralığı 200 ms, `ping()`, parçacık temizleme, lisans ve uyarı istisnaları) yalnızca macOS'ta, çökme denetimi ayrıca Linux arm64'te doğrulandı. Aynı iş akışı bunu da kapatır.
 4. **Sahibin kararları** ("Sahibin karar vermesi gerekenler" bölümü): `CDLA-Permissive-2.0`, TLS sağlayıcısı, delta crate'i.
 5. **Gözden geçirme:** bu işi Fable 5.2 yazdı; atamadaki gözden geçiren de fable. Yazandan farklı model kuralı için başka bir model atanmalı.

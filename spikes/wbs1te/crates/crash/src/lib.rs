@@ -8,8 +8,10 @@
 //! - Hangs → a watchdog thread notices that the main thread has not reported for 2 s and asks
 //!   the same server for a dump of all threads.
 //!
-//! Every report is scrubbed before it reaches the disk (`scrub`).
+//! Every report is scrubbed before it reaches the disk (`scrub`). Sending one is a separate,
+//! explicit step (`envelope`): the app asks first, per report.
 
+pub mod envelope;
 pub mod scrub;
 
 use std::path::{Path, PathBuf};
@@ -171,8 +173,9 @@ impl minidumper::ServerHandler for Handler {
     }
 }
 
-/// The body of `<exe> --crash-handler <socket> <dir>`. Returns when the app is gone.
-pub fn run_handler(socket: &str, dir: &Path) -> Result<()> {
+/// The body of `<exe> --crash-handler <socket> <dir>`. Returns when the app is gone. The app
+/// builds `scrubber` the same way in both processes (`Scrubber::from_env` plus its accounts).
+pub fn run_handler(socket: &str, dir: &Path, scrubber: Scrubber) -> Result<()> {
     let mut server = minidumper::Server::with_name(minidumper::SocketName::path(socket))
         .map_err(|e| anyhow::anyhow!("crash handler socket: {e}"))?;
     let handler = Handler {
@@ -180,7 +183,7 @@ pub fn run_handler(socket: &str, dir: &Path) -> Result<()> {
         id: new_id(),
         meta: Default::default(),
         hang: AtomicBool::new(false),
-        scrubber: Scrubber::from_env(),
+        scrubber,
     };
     let shutdown = AtomicBool::new(false);
     server
@@ -211,8 +214,9 @@ fn socket_name() -> String {
     }
 }
 
-/// Start the handler process, connect to it and hook panics and native crashes.
-pub fn install(dir: &Path, meta: Meta) -> Result<Capture> {
+/// Start the handler process, connect to it and hook panics and native crashes. `scrubber` is
+/// what the panic hook uses; the handler process builds its own (`run_handler`).
+pub fn install(dir: &Path, meta: Meta, scrubber: Scrubber) -> Result<Capture> {
     std::fs::create_dir_all(dir)?;
     let socket = socket_name();
     let exe = std::env::current_exe().context("current exe")?;
@@ -254,7 +258,7 @@ pub fn install(dir: &Path, meta: Meta) -> Result<Capture> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     handler.set_ptracer(Some(server.id()));
 
-    install_panic_hook(dir.to_path_buf(), meta);
+    install_panic_hook(dir.to_path_buf(), meta, scrubber);
     Ok(Capture {
         handler,
         client,
@@ -264,8 +268,7 @@ pub fn install(dir: &Path, meta: Meta) -> Result<Capture> {
     })
 }
 
-fn install_panic_hook(dir: PathBuf, meta: Meta) {
-    let scrubber = Scrubber::from_env();
+fn install_panic_hook(dir: PathBuf, meta: Meta, scrubber: Scrubber) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let payload = info.payload();

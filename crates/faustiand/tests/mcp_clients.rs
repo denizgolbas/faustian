@@ -455,14 +455,22 @@ async fn team_conn(
 
 /// The app connects a client (its token given once), changes what it may do and removes it: its
 /// open connection is cut at once, and its token opens nothing after. None of it is anyone
-/// else's to do.
+/// else's to do, nor a window's that did not start the hub (`proven_window_only`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_app_connects_changes_and_removes_an_outside_client() {
     use tokio::io::AsyncBufReadExt;
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let cli = HubClient::connect(opts(&root)).await.unwrap();
-    let app = HubClient::connect(as_role(&root, faustian_proto::Role::Ui))
+    let mut first = opts(&root);
+    let key = window::key_for(&mut first);
+    let cli = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(
+        as_role(&root, faustian_proto::Role::Ui),
+        &key,
+    ))
+    .await
+    .unwrap();
+    let unproven = HubClient::connect(as_role(&root, faustian_proto::Role::Ui))
         .await
         .unwrap();
     let (_, mut events) = app
@@ -470,18 +478,24 @@ async fn the_app_connects_changes_and_removes_an_outside_client() {
         .await
         .unwrap();
 
-    // Not the CLI's, nor any other client's: the app's own connection only.
+    // Not the CLI's, nor any other client's, nor a window's that did not start the hub: the
+    // proven window's only (plan/19-pencere-kaniti-tr.md §3).
     for (op, args) in [
         ("mcpClients.list", json!({})),
         ("mcpClients.add", json!({"name": "Desk"})),
+        ("mcpClients.update", json!({"client": "x", "grants": {}})),
         ("mcpClients.remove", json!({"client": "x"})),
     ] {
-        let e = cli.call_raw(op, args).await.unwrap_err().to_string();
-        assert!(
-            e.contains("mcp_clients_ui_only") || e.contains("Only the user"),
-            "{op}: {e}"
-        );
+        for (who, c) in [("the CLI", &cli), ("a ui with no window key", &unproven)] {
+            match c.call_raw(op, args.clone()).await {
+                Err(faustian_link::LinkError::Hub {
+                    detail: Some(d), ..
+                }) => assert_eq!(d["code"], "proven_window_only", "{op}, {who}"),
+                other => panic!("{op}, {who}: {other:?}"),
+            }
+        }
     }
+    unproven.close().await;
 
     let added = app
         .call_raw("mcpClients.add", json!({"name": "  Desk  "}))
@@ -1320,7 +1334,9 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
     v2_clients(&root);
-    let app = HubClient::connect(as_role(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(as_role(&root, Role::Ui)))
+        .await
+        .unwrap();
     let folder = dir.path().join("w");
     std::fs::create_dir_all(&folder).unwrap();
     let r = app

@@ -3344,6 +3344,11 @@ pub fn project_commit_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         "project_commit_ui_only" | "project_commit_user_only" => {
             "Proje değişikliklerini yalnız kullanıcı, Faustian uygulamasından işler."
         }
+        // Not the window that started the hub (plan/19 §3).
+        "proven_window_only" => {
+            "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. Faustian penceresinden \
+             onaylayın."
+        }
         _ => return None,
     };
     let said = detail["args"]["said"].as_str().map(str::trim).unwrap_or("");

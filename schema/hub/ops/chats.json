@@ -1783,9 +1783,9 @@
       "since": "v3",
       "destructive": false,
       "cli": {
-        "none": "the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"
+        "none": "the app's settings: only the user changes it, refused to any connection but the proven window (proven_window_only)"
       },
-      "description": "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+      "description": "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
       "args": {
         "type": "object",
         "properties": {
@@ -1856,9 +1856,9 @@
       "since": "v3",
       "destructive": false,
       "cli": {
-        "none": "the app's settings: only the user takes a pair away, refused to any connection but the app's own (reach_ui_only)"
+        "none": "the app's settings: only the user takes a pair away, refused to any connection but the proven window (proven_window_only)"
       },
-      "description": "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
+      "description": "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
       "args": {
         "type": "object",
         "properties": {

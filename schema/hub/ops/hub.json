@@ -160,7 +160,7 @@
       "cli": {
         "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
       },
-      "description": "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
+      "description": "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. A neutral limit, or a tighter value, applies at once; loosening a protective or security one (K, G) is the window that started the hub (its proven window, plan/19)'s only, any other connection refused proven_window_only. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
       "args": {
         "type": "object",
         "properties": {
@@ -566,7 +566,7 @@
       "cli": {
         "none": "faustian limit set and reset come with the limit registry's CLI (0zx3k0)"
       },
-      "description": "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+      "description": "Puts a limit of the registry back to its default, kept in the data root and applied at once. When that loosens a protective or security limit (K, G), the window that started the hub (its proven window, plan/19) only, as limits.set.",
       "args": {
         "type": "object",
         "properties": {
@@ -696,7 +696,7 @@
       "cli": {
         "none": "undoing a line comes with the limit registry's CLI (0zx3k0)"
       },
-      "description": "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is, and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
+      "description": "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is (loosening a K or G limit: the proven window only), and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
       "args": {
         "type": "object",
         "properties": {
@@ -1214,7 +1214,7 @@
       "cli": {
         "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
       },
-      "description": "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. The app's own connection only.",
+      "description": "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {},
@@ -1272,7 +1272,7 @@
       "cli": {
         "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
       },
-      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+      "description": "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -1356,7 +1356,7 @@
       "cli": {
         "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
       },
-      "description": "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. The app's own connection only.",
+      "description": "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {
@@ -1424,7 +1424,7 @@
       "cli": {
         "none": "the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"
       },
-      "description": "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. The app's own connection only.",
+      "description": "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
       "args": {
         "type": "object",
         "properties": {

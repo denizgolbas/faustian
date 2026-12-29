@@ -5987,7 +5987,8 @@ async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
 /// it: their hooks run, and a hook that stops it, or git not knowing who commits, is refused in
 /// plain words (`project_commit_refused` with git's last line as `said`,
 /// `project_commit_identity`), the index left as it was. The user's only, in v2's words
-/// (`project_commit_ui_only` on a hub connection, `project_commit_user_only` on an agent's);
+/// (`proven_window_only` on a hub connection but the proven window's, `project_commit_user_only`
+/// on an agent's);
 /// a personal project is `project_commit_personal`, one in no repository
 /// `project_commit_no_repo`. Faustian makes no commit by itself.
 #[cfg(unix)]
@@ -6043,23 +6044,32 @@ async fn a_projects_files_are_committed_as_v2_commits_them_and_nothing_else() {
     git(&repo, &["add", "unrelated.txt"]);
     std::fs::write(repo.join("README.md"), "changed\n").unwrap();
 
-    // Only the user commits: the CLI and another client on the hub, an agent's MCP connection.
-    for (role, code) in [
-        (Role::Cli, "project_commit_ui_only"),
-        (Role::Client, "project_commit_ui_only"),
-        (Role::Mcp, "project_commit_user_only"),
+    // Only the user commits, from the proven window (plan/19-pencere-kaniti-tr.md §3): the CLI,
+    // another client on the hub and a window that did not start the hub are refused
+    // `proven_window_only`; an agent's MCP connection in v2's words.
+    let not_the_window = "Only the Faustian window that started the hub may do this. Approve it in the Faustian \
+         window.";
+    for (role, code, message) in [
+        (Role::Cli, "proven_window_only", not_the_window),
+        (Role::Client, "proven_window_only", not_the_window),
+        (Role::Ui, "proven_window_only", not_the_window),
+        (
+            Role::Mcp,
+            "project_commit_user_only",
+            "not allowed: only the user commits",
+        ),
     ] {
         let mut o = opts(&root, &home);
         o.link.role = role;
         let other = HubClient::connect(o).await.unwrap();
-        let (message, d) = refused(
+        let (said, d) = refused(
             other
                 .call_raw("project.commit", json!({"project": "fixt01"}))
                 .await,
         );
         assert_eq!(
-            (message.as_str(), d["code"].as_str()),
-            ("not allowed: only the user commits", Some(code)),
+            (said.as_str(), d["code"].as_str()),
+            (message, Some(code)),
             "{role:?}"
         );
         other.close().await;
