@@ -211,7 +211,20 @@
       window.dispatchEvent(new CustomEvent("faustian-page", { detail: { page: env.b.page, msg: env.b.msg } }));
     }
   });
-  B.hello({ kind: "shell", page: "faustian-app-shell-0.1.0", caps: [] }).then(
+  // Hello at once (the host takes nothing of the page before it: the focus script's first
+  // report comes next), but its answer is taken only once every script of the page has run
+  // (DOMContentLoaded): v2's scripts after this one (shell.js, clip.js, the agents area) and
+  // the app's own listen for messages and events from their first run, and the page's scripts
+  // are classic ones (index.html), run in order as the page is read, DOMContentLoaded after
+  // the last. The host sends the page nothing else before its sys.ready, which comes after
+  // the answer is taken. Taken at once, the answer and then the first state could come
+  // between two of them (WebView2 runs the host's script while the page waits for its next
+  // file) and go to no one, as on the chat page (fa-chat-pane's chat-compat.js).
+  const loaded = new Promise((done) => {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => done(), { once: true });
+    else done();
+  });
+  Promise.all([B.hello({ kind: "shell", page: "faustian-app-shell-0.1.0", caps: [] }), loaded]).then(
     () => {
       live = true;
       for (const m of waiting.splice(0)) post(m);
