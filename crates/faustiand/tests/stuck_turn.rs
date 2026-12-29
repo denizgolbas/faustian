@@ -1,7 +1,8 @@
 //! A stopped turn its agent does not end (it ignores ACP's `session/cancel`, the stand-in's
 //! "hang-turn"): after the hub's `STOP_GRACE` the hub gives the turn up, as v2 does. Its open
 //! tool call fails, a notice says so (`stop_forced`), the chat is idle again and the message
-//! that waited goes and is answered; the next one is too.
+//! that waited goes and is answered; the next one is too. The stand-in took the stop once
+//! (its `stub.cancels`).
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -111,6 +112,14 @@ async fn a_stop_the_agent_does_not_answer_frees_the_chat_after_the_grace() {
         .find(|i| i["kind"] == "tool")
         .expect("the turn's command");
     assert_eq!(tool["status"], "failed", "{tool}");
+    // The stand-in took the stop once and did not answer it (its count, kept in its folder).
+    assert_eq!(
+        std::fs::read_to_string(work.join("stub.cancels"))
+            .ok()
+            .as_deref(),
+        Some("1"),
+        "the stand-in's cancels"
+    );
 
     // The message that waited goes, and the one after it.
     page_when(&c, &chat, 20, |p| said(p, "echo: sonra") && idle(p)).await;
