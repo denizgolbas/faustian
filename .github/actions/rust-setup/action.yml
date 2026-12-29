@@ -4,6 +4,13 @@ inputs:
   cache-key:
     description: rust-cache key
     default: ci
+  save:
+    description: >-
+      Save the cache at the end of the job. On v3 only by default: the repository's Actions cache
+      is capped at 10 GB, and a pull request's cache is read by no other pull request, so the caches
+      the pull requests saved pushed v3's out and every run built cold. A pull request reads v3's.
+      A lane that never runs on v3 (ci-pr-fast) says "true" or it would never have one.
+    default: ${{ github.ref == 'refs/heads/v3' }}
 runs:
   using: composite
   steps:
@@ -21,6 +28,14 @@ runs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         key: ${{ inputs.cache-key }}
+        save-if: ${{ inputs.save }}
+        # Saved even when the job failed or ran out of time: on v3 the test jobs were often cut at
+        # their limit, and a cut job saved nothing, so there was no v3 cache for anyone to read.
+        # Only dependencies are cached (not the workspace's own crates), built by then.
+        cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
+        # One cache for all the jobs of a lane with the same key and system: the stress job
+        # (pull requests only, so it never saves) reads the one the tests job saved on v3.
+        add-job-id-key: "false"
     - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
       with:
         tool: cargo-nextest

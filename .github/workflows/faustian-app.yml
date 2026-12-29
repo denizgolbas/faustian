@@ -65,6 +65,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-macos
+          # Saved on v3 only (.github/actions/rust-setup, save says why); v3-heavy runs it there.
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
       - name: build the tests
         run: cargo test --locked -p faustian-app --all-features --no-run
       - name: tests (tests/drive.rs among them; the window stays hidden)
@@ -97,6 +100,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-linux
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
       - name: build
         run: |
           cargo build --locked -p faustian-app --features test-acp-stub
@@ -155,6 +160,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: faustian-app-windows
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
       # The runner's screen is 1024 x 768: the app's 1280 x 800 window does not fit it and
       # opens 1024 x 720 (seen in tests/drive.rs, `the_window_opens_where_it_was_when_it_closed`).
       # A refusal is said and the job goes on: the size that was set is printed either way.

@@ -103,6 +103,8 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-fast-cold-{0}', github.run_id) || 'ci-fast' }}
+          # Not run on v3, so it saves its own (rust-setup, save).
+          save: "true"
       - name: fmt (root workspace and stand-alone crates)
         run: |
           cargo fmt --all --check
@@ -151,6 +153,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ inputs.cold && format('ci-fast-win-cold-{0}', github.run_id) || 'ci-fast-win' }}
+          save: "true"
       - name: the Windows target and the MinGW cross compiler
         run: |
           rustup target add x86_64-pc-windows-gnu
