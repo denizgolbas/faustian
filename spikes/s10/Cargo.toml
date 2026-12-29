@@ -1,0 +1,21 @@
+# Deneme S10 (simülatör kareleri GPU dokusu olarak) için ayrı, geçici çalışma alanı.
+# plan/03-ui-stack.md §5 madde 4: 15 fps JPEG akışı GPUI resmi olarak çizilir, CPU bugünkü önizleme ile karşılaştırılır.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+debug = "line-tables-only"

@@ -1,0 +1,483 @@
+{
+  "about": "v2's test/chat-outcome.test.js, the pure half as data: how a turn's end counts (stopKind), an ordinary answer that was the usage limit (limitAtEnd), a chat's outcome by its state and its last turn's end (outcomeOf, with no sub-tasks), and its words (words, opensAt; in Europe/Istanbul, now 2027-01-01T09:00:00.000Z). v2: chatoutcome.js; the hub: faustiand limit::is_limit_error and is_limit_reply, chats::Chat::outcome, and fa-chat-pane outcome::words_in. Sub-tasks (childrenRunning, ownBackground) and the held finished signal (createSignals) wait for the hub's sub-task count (units.json says which item). The v2 column is filled by testing/oracle/units-golden.js.",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "v2_files": {
+    "balance.js": "c0540119e0c3eda7698922d17ae3360332a8c976bdc68b6280880633bd30d047",
+    "chatoutcome.js": "853e9dc4c8a8cd423e4afe99186edbae1ab930879aab1463a17c6cafa354f7aa"
+  },
+  "cases": [
+    {
+      "name": "end_turn is done",
+      "fn": "stopKind",
+      "in": [
+        "end_turn",
+        ""
+      ],
+      "v2": "done"
+    },
+    {
+      "name": "a refusal is the agent's own answer",
+      "fn": "stopKind",
+      "in": [
+        "refusal",
+        ""
+      ],
+      "v2": "done"
+    },
+    {
+      "name": "cancelled with no words is interrupted",
+      "fn": "stopKind",
+      "in": [
+        "cancelled",
+        ""
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "max_tokens with no words is interrupted",
+      "fn": "stopKind",
+      "in": [
+        "max_tokens",
+        ""
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "max_turn_requests with no words is interrupted",
+      "fn": "stopKind",
+      "in": [
+        "max_turn_requests",
+        ""
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "error with no words is interrupted",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        ""
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "exited with no words is interrupted",
+      "fn": "stopKind",
+      "in": [
+        "exited",
+        ""
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "quit with no words is interrupted",
+      "fn": "stopKind",
+      "in": [
+        "quit",
+        ""
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "an error in a limit's words is the limit",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        "Claude AI usage limit reached|1767250800"
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "the agent died on a 429",
+      "fn": "stopKind",
+      "in": [
+        "exited",
+        "429 Too Many Requests"
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "rate limit exceeded",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        "Rate limit exceeded"
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "the limit resets",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        "Your limit will reset at 5pm"
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "a quota",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        "quota exceeded for this project"
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "a network error is not the limit",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        "ECONNRESET socket hang up"
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "OpenAI's insufficient_quota is a balance, not a limit",
+      "fn": "stopKind",
+      "in": [
+        "error",
+        "{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"You exceeded your current quota\"}}"
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "retry noise before a crash is not the limit: only the last line counts",
+      "fn": "stopKind",
+      "in": [
+        "exited",
+        "429 Too Many Requests, retrying\nrate limit, retrying\nTypeError: cannot read x of undefined"
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "the last line is the limit after other noise",
+      "fn": "stopKind",
+      "in": [
+        "exited",
+        "TypeError: x\n\n  rate limit exceeded  \n\n"
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "the limit's words as an answer",
+      "fn": "limitAtEnd",
+      "in": [
+        "Claude AI usage limit reached|1767250800",
+        false
+      ],
+      "v2": true
+    },
+    {
+      "name": "you've hit your limit",
+      "fn": "limitAtEnd",
+      "in": [
+        "You've hit your limit · resets 7am",
+        false
+      ],
+      "v2": true
+    },
+    {
+      "name": "limit reached with a bar",
+      "fn": "limitAtEnd",
+      "in": [
+        "5-hour limit reached ∙ resets 3pm",
+        false
+      ],
+      "v2": true
+    },
+    {
+      "name": "a normal answer is not",
+      "fn": "limitAtEnd",
+      "in": [
+        "All tests pass; I changed the rate limit handler in api.js.",
+        false
+      ],
+      "v2": false
+    },
+    {
+      "name": "a long answer with the words is not",
+      "fn": "limitAtEnd",
+      "in": [
+        "Usage limit reached. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        false
+      ],
+      "v2": false
+    },
+    {
+      "name": "an empty answer is not",
+      "fn": "limitAtEnd",
+      "in": [
+        "",
+        false
+      ],
+      "v2": false
+    },
+    {
+      "name": "a short answer while the account is at its full limit",
+      "fn": "limitAtEnd",
+      "in": [
+        "Short.",
+        true
+      ],
+      "waits": "the hub's is_limit_reply has no account-full input (v2's usage.js accountFull): it comes with the accounts service's usage readers (j7br22)",
+      "v2": true
+    },
+    {
+      "name": "a turn running: working",
+      "fn": "outcome",
+      "in": [
+        "running",
+        null,
+        false
+      ],
+      "v2": "working"
+    },
+    {
+      "name": "starting: working",
+      "fn": "outcome",
+      "in": [
+        "starting",
+        null,
+        false
+      ],
+      "v2": "working"
+    },
+    {
+      "name": "a card in it: waiting",
+      "fn": "outcome",
+      "in": [
+        "permission",
+        null,
+        false
+      ],
+      "v2": "waiting"
+    },
+    {
+      "name": "a turn that ended normally: done",
+      "fn": "outcome",
+      "in": [
+        "idle",
+        "done",
+        false
+      ],
+      "v2": "done"
+    },
+    {
+      "name": "a cancelled turn: interrupted",
+      "fn": "outcome",
+      "in": [
+        "idle",
+        "interrupted",
+        false
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "the limit",
+      "fn": "outcome",
+      "in": [
+        "idle",
+        "limit",
+        false
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "no turn yet: ready",
+      "fn": "outcome",
+      "in": [
+        "idle",
+        null,
+        false
+      ],
+      "v2": "ready"
+    },
+    {
+      "name": "the agent died mid-turn: interrupted",
+      "fn": "outcome",
+      "in": [
+        "failed",
+        "interrupted",
+        false
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "the agent died on the limit: the limit",
+      "fn": "outcome",
+      "in": [
+        "failed",
+        "limit",
+        false
+      ],
+      "v2": "limit"
+    },
+    {
+      "name": "died with its turn open: interrupted",
+      "fn": "outcome",
+      "in": [
+        "failed",
+        null,
+        true
+      ],
+      "v2": "interrupted"
+    },
+    {
+      "name": "died while idle after a finished turn",
+      "fn": "outcome",
+      "in": [
+        "failed",
+        "done",
+        false
+      ],
+      "diverges": "the hub says interrupted (\"Yarım kaldı\") where v2 says error (\"Hata\") for a chat whose agent died after its turn had finished; which is right is decided in its own item",
+      "hub": "interrupted",
+      "v2": "error"
+    },
+    {
+      "name": "died before any turn",
+      "fn": "outcome",
+      "in": [
+        "failed",
+        null,
+        false
+      ],
+      "diverges": "the hub says interrupted (\"Yarım kaldı\") where v2 says error (\"Hata\") for a chat whose agent died before any turn; which is right is decided in its own item",
+      "hub": "interrupted",
+      "v2": "error"
+    },
+    {
+      "name": "Yarım kaldı",
+      "fn": "words",
+      "in": [
+        "interrupted",
+        null,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Yarım kaldı"
+    },
+    {
+      "name": "Interrupted",
+      "fn": "words",
+      "in": [
+        "interrupted",
+        null,
+        1798794000000,
+        "en"
+      ],
+      "v2": "Interrupted"
+    },
+    {
+      "name": "the limit with no time",
+      "fn": "words",
+      "in": [
+        "limit",
+        null,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Limit doldu"
+    },
+    {
+      "name": "the limit with no time in English",
+      "fn": "words",
+      "in": [
+        "limit",
+        null,
+        1798794000000,
+        "en"
+      ],
+      "v2": "Limit reached"
+    },
+    {
+      "name": "the limit opens today",
+      "fn": "words",
+      "in": [
+        "limit",
+        1798819200000,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Limit doldu · 19:00'de açılır"
+    },
+    {
+      "name": "the limit opens today in English",
+      "fn": "words",
+      "in": [
+        "limit",
+        1798819200000,
+        1798794000000,
+        "en"
+      ],
+      "v2": "Limit reached · opens 19:00"
+    },
+    {
+      "name": "a time already past is said as the hour",
+      "fn": "words",
+      "in": [
+        "limit",
+        1798785000000,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Limit doldu · 09:30'de açılır"
+    },
+    {
+      "name": "the limit opens tomorrow",
+      "fn": "words",
+      "in": [
+        "limit",
+        1798862400000,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Limit doldu · yarın 07:00'de açılır"
+    },
+    {
+      "name": "the limit opens tomorrow in English",
+      "fn": "words",
+      "in": [
+        "limit",
+        1798862400000,
+        1798794000000,
+        "en"
+      ],
+      "v2": "Limit reached · opens tomorrow 07:00"
+    },
+    {
+      "name": "further off: the day and month",
+      "fn": "words",
+      "in": [
+        "limit",
+        1799035500000,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Limit doldu · 4 Oca 07:05'de açılır"
+    },
+    {
+      "name": "further off in English",
+      "fn": "words",
+      "in": [
+        "limit",
+        1818799140000,
+        1798794000000,
+        "en"
+      ],
+      "v2": "Limit reached · opens 21 Aug 00:59"
+    },
+    {
+      "name": "a month with a Turkish letter",
+      "fn": "words",
+      "in": [
+        "limit",
+        1802242800000,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Limit doldu · 10 Şub 10:00'de açılır"
+    }
+  ]
+}
