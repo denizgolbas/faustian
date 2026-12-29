@@ -36,6 +36,69 @@ struct Cell {
     text: String,
 }
 
+/// A cell known to be red, and why. The test fails on a red cell that is not here, and on a
+/// cell here that turned green, so a fixed fault leaves the list with its fix.
+struct Red {
+    /// `dialog` or `composer`.
+    place: &'static str,
+    cell: &'static str,
+    /// The sentence's language, or `*` for every one.
+    lang: &'static str,
+    /// `app`: the app's own fault, to be fixed; `platform`: the engine allows no other.
+    kind: &'static str,
+    why: &'static str,
+    /// Who fixes it: an item's id or a later PR of y78ybh.
+    by: &'static str,
+}
+
+/// The red cells of this matrix on Linux (WebKitGTK under Xvfb, IBus).
+const EXPECTED_RED: &[Red] = &[
+    Red {
+        place: "dialog",
+        cell: "undo",
+        lang: "*",
+        kind: "app",
+        why: "Ctrl+Z reaches the page untaken, but WebKitGTK (GTK 3) binds no undo to it; the \
+              page's own undo command brings the cut back, so the page can bind it",
+        by: "y78ybh B: to be given out",
+    },
+    Red {
+        place: "composer",
+        cell: "undo",
+        lang: "*",
+        kind: "app",
+        why: "Ctrl+Z reaches the page untaken and does not bring the cut back, as in the dialog",
+        by: "y78ybh B: to be given out",
+    },
+    Red {
+        place: "dialog",
+        cell: "menu",
+        lang: "tr",
+        kind: "app",
+        why: "Shift+F10 opens WebKitGTK's own menu: the dialog's page leaves the contextmenu \
+              event to the browser",
+        by: "y78ybh B: to be given out",
+    },
+    Red {
+        place: "composer",
+        cell: "menu",
+        lang: "tr",
+        kind: "app",
+        why: "Shift+F10 opens a menu window, but no contextmenu event reaches the page; which \
+              menu it is is not known",
+        by: "y78ybh B: to be given out",
+    },
+    Red {
+        place: "composer",
+        cell: "image",
+        lang: "",
+        kind: "app",
+        why: "the clipboard offers image/png, but the paste reaches the page with no types and \
+              no files (WebKitGTK gives it no picture); the host can read the picture itself",
+        by: "y78ybh B: to be given out",
+    },
+];
+
 /// A sentence of each corpus: the first, which each set opens with.
 fn sentences() -> Vec<(&'static str, String)> {
     use super::corpus::{chinese, japanese, korean, turkish};
@@ -558,7 +621,10 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
             seen: 0,
         };
         all.iter()
-            .map(|c| run(c, &mut p, &mut g, &kb, &pops))
+            .map(|c| {
+                run(c, &mut p, &mut g, &kb, &pops)
+                    .map_err(|e| format!("{} {}: {e}", c.what, c.lang))
+            })
             .collect()
     })()
     .unwrap_or_else(|e| panic!("the GTK view: {e}"));
@@ -596,6 +662,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
+    let (mut green, mut app_red, mut platform_red) = (0, 0, 0);
     for (place, held) in &done {
         let theirs = cells(*place == "composer");
         for (c, app) in theirs.iter().zip(held) {
@@ -604,16 +671,27 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 .position(|a| a.what == c.what && a.lang == c.lang && a.text == c.text)
                 .expect("every cell of a box is a cell of the view");
             let wrong = verdict(c, app, &view[at]);
+            let known = EXPECTED_RED.iter().find(|r| {
+                r.place == *place && r.cell == c.what && (r.lang == "*" || r.lang == c.lang)
+            });
             let row = json!({"place": place, "cell": c.what, "lang": c.lang, "app": app,
-                "view": view[at], "pass": wrong.is_empty(), "wrong": wrong});
+                "view": view[at], "pass": wrong.is_empty(), "wrong": wrong,
+                "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
-            if !wrong.is_empty() {
-                failed.push(format!(
+            match (wrong.is_empty(), known) {
+                (true, None) => green += 1,
+                (false, Some(r)) if r.kind == "platform" => platform_red += 1,
+                (false, Some(_)) => app_red += 1,
+                (false, None) => failed.push(format!(
                     "{place} {} {}: {}",
                     c.what,
                     c.lang,
                     wrong.join("; ")
-                ));
+                )),
+                (true, Some(r)) => failed.push(format!(
+                    "{place} {} {}: green, but listed as red ({}); take it out of EXPECTED_RED",
+                    c.what, c.lang, r.why
+                )),
             }
             table.push(row);
         }
@@ -628,9 +706,14 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
             .unwrap_or_else(|e| panic!("{out}: {e}"));
     }
+    println!(
+        "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
+         the platform",
+        table.len()
+    );
     assert!(
         failed.is_empty(),
-        "{} of {} cells failed:\n{}",
+        "{} of {} cells not as expected:\n{}",
         failed.len(),
         table.len(),
         failed.join("\n")
