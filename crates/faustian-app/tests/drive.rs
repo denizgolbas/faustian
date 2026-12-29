@@ -301,16 +301,23 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
             break slot;
         }
     };
-    // The places said after `after` (null: none then), and the page's size.
-    let said = || -> Result<Vec<Value>, String> {
+    // The places said after `after` with their seqs (null: none then), and the page's size.
+    let said_at = || -> Result<Vec<(u64, Value)>, String> {
         Ok(r.call("events", json!({}))?
             .as_array()
             .into_iter()
             .flatten()
             .filter(|e| e["name"] == "chat_slot" && e["seq"].as_u64() > Some(after))
-            .map(|e| e["data"]["slot"].clone())
+            .map(|e| {
+                (
+                    e["seq"].as_u64().unwrap_or(after),
+                    e["data"]["slot"].clone(),
+                )
+            })
             .collect())
     };
+    let said =
+        || -> Result<Vec<Value>, String> { Ok(said_at()?.into_iter().map(|(_, s)| s).collect()) };
     let size = || {
         r.call(
             "island.eval",
@@ -319,8 +326,24 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
     };
     let mut slot = slot;
     loop {
-        if let Some(last) = said()?.into_iter().rev().find(|s| !s.is_null()) {
-            slot = last;
+        // The last place said is the one the chat has now. Null (taken away again, as the
+        // shell's page draws itself anew; macOS under load, run 52454321845): no place yet, so
+        // the next one is waited for, not an older one taken for the last (the page may still
+        // be of that older place's size, or hidden and answering nothing).
+        let places = said_at()?;
+        match places.last() {
+            Some((seq, last)) if last.is_null() => {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"event": "chat_slot", "after": seq}, "timeout_ms": 20000}),
+                )
+                .map_err(|e| {
+                    format!("the chat got no place again: {e}; the places said: {places:?}")
+                })?;
+                continue;
+            }
+            Some((_, last)) => slot = last.clone(),
+            None => {}
         }
         let now = size()?;
         let (w, h) = (
@@ -3226,13 +3249,24 @@ fn a_chat_moved_twice_has_its_page_at_the_last_place() {
             "island.eval",
             json!({"js": "return [innerWidth, innerHeight];"}),
         )?;
-        let last = r
-            .call("events", json!({}))?
+        let events = r.call("events", json!({}))?;
+        let places: Vec<Value> = events
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["name"] == "chat_slot" && e["seq"].as_u64() > Some(after))
+            .map(|e| json!([e["seq"], e["data"]["slot"]]))
+            .collect();
+        let last = events
             .as_array()
             .and_then(|e| e.iter().rev().find(|e| e["name"] == "chat_slot").cloned())
             .map(|e| e["data"]["slot"].clone())
             .unwrap_or(Value::Null);
-        assert_eq!(slot, last, "the place said last");
+        assert_eq!(
+            slot, last,
+            "the place said last; the places said after {after} (the second resize after \
+             {mid}): {places:?}"
+        );
         assert!(
             (now[0].as_f64().unwrap_or(0.0) - last["w"].as_f64().unwrap_or(-9.0)).abs() < 2.0
                 && (now[1].as_f64().unwrap_or(0.0) - last["h"].as_f64().unwrap_or(-9.0)).abs()
