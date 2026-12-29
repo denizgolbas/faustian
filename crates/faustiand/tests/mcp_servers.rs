@@ -169,21 +169,8 @@ async fn the_servers_on_this_computer_are_listed_in_v2s_order_with_no_key_shown(
     assert_eq!(again["servers"].as_array().unwrap().len(), keys.len() - 1);
     assert!(!home.join(".faustian").exists());
 
-    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
-        .unwrap()
-        .expect("hub.json")
-        .pid;
     cli.close().await;
-    app.call_raw("hub.stop", json!({})).await.unwrap();
-    app.close().await;
-    let mut check = tokio::time::interval(Duration::from_millis(50));
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while pid_alive(pid) {
-            check.tick().await;
-        }
-    })
-    .await
-    .expect("the hub ends within 10 s");
+    stop(app, &root).await;
 }
 
 /// A chat's first turn is over: its session is open and the stand-in agent wrote what
@@ -315,14 +302,68 @@ async fn a_new_chat_is_given_its_servers_with_their_keys_and_the_log_says_only_n
     }
 
     // The hub's log (its stderr) has the names, and of the one left out its name; no value.
-    let log = std::fs::read_to_string(root.path().join("run").join("start.err")).unwrap();
     let line =
         format!("faustiand: mcp given {chat}: faustian, own, proj, cl, cx; missing command: gone");
+    log_has_only_names(&root, &line);
+
+    // Taken up by the next hub (`session/load`): the same servers, with their keys, and the
+    // same line in that hub's log.
+    stop(app, &root).await;
+    std::fs::remove_file(work.join("mcp.json")).unwrap();
+    let app = HubClient::connect(opts(&root, faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    app.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            let p = app
+                .call_raw("chat.page", json!({"chat": chat, "tail": 1}))
+                .await
+                .unwrap();
+            if p["meta"]["state"] == "idle" && work.join("loaded").exists() {
+                return;
+            }
+        }
+    })
+    .await
+    .expect("the chat's session is taken up and its turn ends");
+    let again: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(work.join("mcp.json")).unwrap()).unwrap();
+    assert_eq!(names(&again), ["faustian", "own", "proj", "cl", "cx"]);
+    let first = given.as_array().unwrap();
+    // All but Faustian's own (a new token for the new session) as they were.
+    assert_eq!(&again.as_array().unwrap()[1..], &first[1..]);
+    log_has_only_names(&root, &line);
+    stop(app, &root).await;
+}
+
+/// The hub's log (`run/start.err`, its stderr) has `line`, and none of [`KEYS`].
+fn log_has_only_names(root: &Root, line: &str) {
+    let log = std::fs::read_to_string(root.path().join("run").join("start.err")).unwrap();
     assert!(log.lines().any(|l| l == line), "{line:?} not in {log}");
     for k in KEYS {
         assert!(!log.contains(k), "{k} in {log}");
     }
+}
 
+/// Stops the hub and waits for its process to end.
+async fn stop(app: HubClient, root: &Root) {
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("hub.json")
+        .pid;
     app.call_raw("hub.stop", json!({})).await.unwrap();
     app.close().await;
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await
+    .expect("the hub ends within 10 s");
 }
