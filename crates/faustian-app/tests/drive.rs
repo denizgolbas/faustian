@@ -1653,10 +1653,11 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
             (Some("notes.md"), Some("+1"), Some("−1")),
             "{edit}"
         );
-        // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class.
+        // v2's skin (chat-skin.js) draws the lines with their numbers, marked by class: from the
+        // line the agent said the edit is at (its `locations`, line 2), as v2's shell told it.
         let lines = d["lines"].to_string();
-        assert!(lines.contains("l d|old"), "{edit}");
-        assert!(lines.contains("l a|new"), "{edit}");
+        assert!(lines.contains("l d|2old"), "{edit}");
+        assert!(lines.contains("l a|2new"), "{edit}");
         let code = &page["code"];
         assert!(
             code["text"].as_str().unwrap_or("").contains("fn main() {}"),
@@ -1670,7 +1671,8 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
 
 /// Nothing opens a file yet and nothing undoes an edit: a change's card keeps its lines but
 /// shows no button ("Kodda aç", "Geri al", "Farkı aç"), and its file path is not drawn as a
-/// link.
+/// link. A change too long to draw says only that, not v2's "Uzun bir değişiklik: Kodda aç.";
+/// one whose line the agent did not say has its lines with no numbers.
 #[test]
 fn a_changes_card_shows_no_button_that_does_nothing() {
     let s = Scratch::new();
@@ -1678,8 +1680,28 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         open_chat(&r)?;
-        send(&r, "run-tools")?;
-        drawn(&r, "echo: run-tools")?;
+        send(&r, "run-tools long-edit")?;
+        drawn(&r, "echo: run-tools long-edit")?;
+        let long = r
+            .call(
+                "island.wait_for",
+                json!({"until": "const g = [...document.querySelectorAll('#log .diff')] \
+                      .find((b) => b.textContent.includes('long.md')); \
+                    const gap = g && g.querySelector('.lines.skin > .gap'); \
+                    const here = [...document.querySelectorAll('#log .diff')] \
+                      .find((b) => b.textContent.includes('where.md')); \
+                    const rows = here ? [...here.querySelectorAll('.lines.skin .l')] : []; \
+                    return gap && rows.length ? JSON.stringify({ gap: gap.textContent, \
+                      numbers: rows.map((l) => l.querySelector('.ln').textContent), \
+                      kodda: document.getElementById('log').innerText.includes('Kodda aç') }) : null;",
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("the long change and the one with no line: {e}"))?;
+        let long: Value = serde_json::from_str(long["text"].as_str().unwrap_or(""))
+            .map_err(|e| format!("{e}: {long}"))?;
+        assert_eq!(long["gap"], "Uzun bir değişiklik.", "{long}");
+        assert_eq!(long["numbers"], json!(["", ""]), "{long}");
+        assert_eq!(long["kodda"], false, "{long}");
         r.call(
             "island.wait_for",
             json!({"selector": "#log .step.ok .diff .lines .l", "timeout_ms": 20000}),
@@ -13961,7 +13983,8 @@ fn listed_until(
 /// marked from the meta (v2's "☾ uyuyor", gone once it wakes); the page keeps its log as it was,
 /// each item once and one to one with the hub's `chat.page`, and its half-written message. The
 /// next message wakes it: its agent takes up the session with the settings the chat had (mode,
-/// model), and what that replays is not drawn again.
+/// model), and what that replays is not drawn again. While that agent starts the page says the
+/// chat wakes ("uyanıyor", the meta's `waking`); a new chat's says it starts ("başlıyor").
 #[test]
 fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
     let s = Scratch::new();
@@ -14016,7 +14039,24 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
         r.event("hub_ready", 0)?;
         // Awake while the log is made (the default 15 minutes are 1.5 s here).
         limit(0)?;
-        let key = chat(&r, "önce")?;
+        // Its agent is held at its start (the stand-in's `hold-start`) until the page's tail is
+        // read: a chat starting for the first time says "başlıyor", not "uyanıyor".
+        let hold = s.user().join("hold-start");
+        std::fs::write(&hold, "").map_err(|e| e.to_string())?;
+        let key = open_chat(&r)?;
+        let tail = r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.working", "timeout_ms": 20000}),
+        );
+        std::fs::remove_file(&hold).map_err(|e| e.to_string())?;
+        let tail = tail.map_err(|e| format!("the new chat's tail: {e}"))?;
+        let said = tail["text"].as_str().unwrap_or_default();
+        assert!(
+            said.contains("başlıyor") && !said.contains("uyanıyor"),
+            "a new chat: {tail}"
+        );
+        send(&r, "önce")?;
+        drawn(&r, "echo: önce")?;
         send(&r, "think run-tools sonra")?;
         drawn(&r, "echo: think run-tools sonra")?;
         turn_over(&r)?;
@@ -14085,7 +14125,21 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
         // Woken by the next message, its agent set as the chat was; awake from here on.
         limit(0)?;
         r.call("island.type", json!({"selector": "#input", "text": ""}))?;
+        // While its agent starts again (held, as above), the page says it wakes: "uyanıyor",
+        // the hub's `waking`, not "başlıyor".
+        std::fs::write(&hold, "").map_err(|e| e.to_string())?;
         send(&r, "options? uyan")?;
+        let tail = r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.working", "timeout_ms": 20000}),
+        );
+        std::fs::remove_file(&hold).map_err(|e| e.to_string())?;
+        let tail = tail.map_err(|e| format!("the waking chat's tail: {e}"))?;
+        let said = tail["text"].as_str().unwrap_or_default();
+        assert!(
+            said.contains("uyanıyor") && !said.contains("başlıyor"),
+            "a chat that slept: {tail}"
+        );
         drawn(&r, "echo: options? uyan [mode=plan model=opus]")
             .map_err(|e| format!("woken without its settings: {e}"))?;
         turn_over(&r)?;

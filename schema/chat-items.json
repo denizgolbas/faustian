@@ -888,6 +888,10 @@
           "type": "boolean",
           "description": "Said only while the chat sleeps (its agent stopped, idle until its next message), as sleeping in its chats.list row; the page marks it."
         },
+        "waking": {
+          "type": "boolean",
+          "description": "Said only while a chat that slept wakes: its next message started its agent again and it is not ready yet (any state after starting ends it); the page says waking, not starting."
+        },
         "usage": {
           "type": "object",
           "description": "How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.",

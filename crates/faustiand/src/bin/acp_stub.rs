@@ -9,6 +9,7 @@
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
 //! folder (on Unix its parent's to `stub.ppid`); in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
+//! While the session's folder holds a file `hold-start`, neither is answered (see `held_at_start`).
 //! What comes beside a prompt's text is said after the echo: " [image <type>, <n> bytes]", " [link
 //! <name> <uri>]" (" [link <name> <uri> <type>]" with a type); it takes images (`promptCapabilities.image`) but in a folder whose name
 //! contains "no-images".
@@ -77,6 +78,8 @@
 //! Tool calls: a prompt containing "run-tools" first runs two, as Claude's adapter reports them:
 //! a command (`tool_call` pending, then `tool_call_update`s in progress and completed with its
 //! output in a console fence) and an edit (one `tool_call`, completed, with a diff and where).
+//! One containing "long-edit" makes one edit of two diffs whose lines are not said: one of 700
+//! lines changed (too long for v2 to draw), one short.
 //! One containing "edit-here" edits `src/topla.py` in its own folder, said as the real path its
 //! process works in (`/private/var/…` on macOS where the folder was given as `/var/…`), as
 //! Claude's adapter says it.
@@ -299,6 +302,7 @@ fn main() {
                     ),
                     None => {}
                 }
+                held_at_start(cwd);
                 if cwd.contains("no-session") {
                     send(
                         &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "no session here"}}),
@@ -322,6 +326,7 @@ fn main() {
                     );
                     continue;
                 }
+                held_at_start(cwd);
                 send(
                     &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
                     "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "replayed"}}}}),
@@ -707,6 +712,17 @@ fn main() {
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
                     );
                 }
+                if cue.contains("long-edit") {
+                    let many = |w: &str| (0..700).map(|i| format!("{w} {i}\n")).collect::<String>();
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_long_edit", "title": "Edit long.md",
+                        "kind": "edit", "status": "completed",
+                        "rawInput": {"file_path": "/work/long.md"},
+                        "locations": [{"path": "/work/long.md"}],
+                        "content": [{"type": "diff", "path": "/work/long.md", "oldText": many("old"), "newText": many("new")},
+                            {"type": "diff", "path": "/work/where.md", "oldText": "here", "newText": "there"}]}),
+                    );
+                }
                 if cue.contains("spawn-child")
                     && let Ok(me) = std::env::current_exe()
                     && let Ok(mut child) = std::process::Command::new(me)
@@ -995,6 +1011,16 @@ fn signed_in_as() -> Option<(&'static str, &'static str)> {
 fn auth_late() -> bool {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .is_some_and(|d| PathBuf::from(d).join("stub-auth-late").exists())
+}
+
+/// While the session's folder holds a file `hold-start` (30 s at most), `session/new` and
+/// `session/load` are not answered: the agent is starting for as long as a test needs to see it so.
+fn held_at_start(dir: &str) {
+    let gate = std::path::Path::new(dir).join("hold-start");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while gate.exists() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20)); // sleep-ok: polls the test's gate file
+    }
 }
 
 fn write_in_scratch(dir: &str, name: &str, body: &str) {
