@@ -36,6 +36,10 @@
 //!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
+//!
+//! `--order` posts [`ORDER`] pings at once, every third one as a script that is no envelope's
+//! (the host's other path to the page): the page must answer each, in the order they were
+//! posted.
 
 use std::time::{Duration, Instant};
 
@@ -54,6 +58,8 @@ use s1_bridge::{
 /// origins, each with its own files, as the shell and a chat are.
 const KINDS: [&str; 2] = ["probe", "stranger"];
 const LIMIT: Duration = Duration::from_secs(30);
+/// How many pings `--order` posts at once.
+const ORDER: u32 = 400;
 const HIDDEN: bool = cfg!(target_os = "macos");
 // Ready as the app's pages say it: after the first animation frame, or on the next task when
 // the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
@@ -128,6 +134,8 @@ struct Smoke {
     shown: usize,
     /// Pages that said they had an animation frame (`--swap`).
     frames: Vec<usize>,
+    /// The pings answered, in the order the answers came (`--order`).
+    pongs: Vec<u32>,
 }
 
 impl Smoke {
@@ -135,7 +143,7 @@ impl Smoke {
     fn drain(&mut self) -> bool {
         let newest = self.pages.len().saturating_sub(1);
         let mut ready = false;
-        let frames = &mut self.frames;
+        let (frames, pongs) = (&mut self.frames, &mut self.pongs);
         for (n, page) in self.pages.iter_mut().enumerate() {
             for incoming in page.inbox.take() {
                 let Incoming::Message { at, from, raw } = incoming else {
@@ -153,6 +161,7 @@ impl Smoke {
                         ready |= n == newest;
                     }
                     Inbound::App(env) if env.t == "probe.frame" => frames.push(n),
+                    Inbound::Pong { n, .. } => pongs.push(n),
                     _ => {}
                 }
             }
@@ -570,6 +579,49 @@ fn main() {
                     }
                     println!("dropped 1 file at 12,34; a drop without files is the page's");
                 }
+            }
+            if std::env::args().any(|a| a == "--order") {
+                let posted = window.update(cx, |smoke, _, _| {
+                    let page = &mut smoke.pages[smoke.shown];
+                    for k in 0..ORDER {
+                        let ping = page.session.ping(Instant::now()).to_page_script();
+                        // Every third one as a script that is no envelope's.
+                        let script = if k % 3 == 2 {
+                            format!("void 0;{ping}")
+                        } else {
+                            ping
+                        };
+                        page.island.post(&script);
+                    }
+                });
+                if posted.is_err() {
+                    fail("the window is gone");
+                }
+                let since = Instant::now();
+                let pongs = loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    #[cfg(target_os = "macos")]
+                    if let Some(pump) = &pump {
+                        pump.draw();
+                    }
+                    match window.update(cx, |smoke, _, _| {
+                        smoke.drain();
+                        smoke.pongs.clone()
+                    }) {
+                        Ok(p) if p.len() >= ORDER as usize => break p,
+                        Ok(p) if since.elapsed() > Duration::from_secs(10) => {
+                            fail(format!("{} of {ORDER} pings answered in time", p.len()))
+                        }
+                        Ok(_) => {}
+                        Err(_) => fail("the window is gone"),
+                    }
+                };
+                if pongs != (1..=ORDER).collect::<Vec<_>>() {
+                    fail(format!("the pings were answered out of order: {pongs:?}"));
+                }
+                println!("{ORDER} pings answered in their order");
             }
             if std::env::args().any(|a| a == "--picture") {
                 let (tx, rx) = std::sync::mpsc::channel();

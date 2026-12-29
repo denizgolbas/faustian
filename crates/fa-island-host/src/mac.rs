@@ -15,7 +15,7 @@
 //! for `requestAnimationFrame` before it says it is ready.
 
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     ptr::NonNull,
     rc::{Rc, Weak},
     sync::{Arc, Mutex, MutexGuard},
@@ -26,8 +26,8 @@ use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_bridge::origin::SCHEME;
 use wry::{
-    NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewExtMacOS,
-    WryWebView,
+    NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder, WebViewBuilderExtDarwin,
+    WebViewExtMacOS, WryWebView,
 };
 
 use crate::{
@@ -66,6 +66,9 @@ pub struct Island {
     /// Whether the page started, and how often it was loaded again ([`Island::restarts`]).
     watch: Arc<Mutex<StartWatch>>,
     _wk: Retained<WryWebView>,
+    /// Whether wry's first navigation was committed: before it wry keeps the scripts it is
+    /// given and runs them then, in their order ([`Island::try_post`]).
+    committed: Rc<Cell<bool>>,
     /// Put this in the window's layout where the island belongs. A view that is not in the
     /// layout is not shown.
     pub view: NativeView,
@@ -126,6 +129,8 @@ impl Island {
         let (asked, ended) = (watch.clone(), watch.clone());
         let view: Rc<OnceCell<Weak<WebView>>> = Rc::default();
         let (ended_view, ended_start) = (view.clone(), start.clone());
+        let committed = Rc::new(Cell::new(false));
+        let seen = committed.clone();
         let mut builder = WebViewBuilder::new()
             .with_focused(false)
             .with_visible(true)
@@ -149,6 +154,12 @@ impl Island {
                 NewWindowResponse::Deny
             })
             .with_download_started_handler(|_, _| false)
+            // Told before wry runs the scripts it kept, on the main thread as a post is.
+            .with_on_page_load_handler(move |event, _| {
+                if matches!(event, PageLoadEvent::Started) {
+                    seen.set(true);
+                }
+            })
             .with_ipc_handler(move |request| {
                 let from = request.uri().to_string();
                 message(&messages, from, request.into_body());
@@ -195,6 +206,7 @@ impl Island {
             webview,
             watch,
             _wk: wk,
+            committed,
             view,
             drops,
         })
@@ -236,8 +248,64 @@ impl Island {
 
     /// Hands the page one script (a bridge envelope's `to_page_script`). False when the
     /// engine refused the call.
+    ///
+    /// An envelope goes as the argument of a script that is always the same
+    /// ([`s1_bridge::envelope::page_json`]): WebKit keeps each script it ran by its text, and a
+    /// script per envelope kept one more each time (a turn's updates, a few MB a turn). Before
+    /// wry's first navigation is committed, and for any other script, it goes to wry as ever:
+    /// wry keeps those until then and runs them first, so the page gets them in their order.
     pub fn try_post(&self, script: &str) -> bool {
+        if self.committed.get()
+            && let Some(json) = s1_bridge::envelope::page_json(script)
+            && self.receive(json)
+        {
+            return true;
+        }
         self.webview.evaluate_script(script).is_ok()
+    }
+
+    /// `json` handed to the page's `window.__faustian.receive` by WKWebView's
+    /// `callAsyncJavaScript` (macOS 11), as the argument `s` of a body that never changes. It
+    /// runs in the page's own world and main frame, as `evaluateJavaScript` does, and the two
+    /// go to the page in the order they were called. False when the text cannot be made an
+    /// NSString (it never holds a NUL: JSON escapes it).
+    fn receive(&self, json: &str) -> bool {
+        use objc2::class;
+        const BODY: &std::ffi::CStr =
+            c"window.__faustian&&window.__faustian.receive(JSON.parse(s));";
+        let Ok(json) = std::ffi::CString::new(json) else {
+            return false;
+        };
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: main thread, on the live web view; every object is a plain Foundation or
+            // WebKit one, nil-checked before it is used. No completion block, as wry's own
+            // `evaluate_script` gives none.
+            unsafe {
+                let text = |c: &std::ffi::CStr| -> *mut AnyObject {
+                    msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()]
+                };
+                let (body, arg, key) = (text(BODY), text(&json), text(c"s"));
+                if body.is_null() || arg.is_null() || key.is_null() {
+                    return false;
+                }
+                let args: *mut AnyObject =
+                    msg_send![class!(NSDictionary), dictionaryWithObject: arg, forKey: key];
+                let world: *mut AnyObject = msg_send![class!(WKContentWorld), pageWorld];
+                if args.is_null() || world.is_null() {
+                    return false;
+                }
+                let done: Option<&block2::Block<dyn Fn(*mut AnyObject, *mut AnyObject)>> = None;
+                let _: () = msg_send![
+                    &*self._wk,
+                    callAsyncJavaScript: body,
+                    arguments: args,
+                    inFrame: std::ptr::null_mut::<AnyObject>(),
+                    inContentWorld: world,
+                    completionHandler: done
+                ];
+                true
+            }
+        })
     }
 
     /// [`Island::try_post`], with a refusal written to stderr.
