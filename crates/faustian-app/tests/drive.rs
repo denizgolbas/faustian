@@ -433,8 +433,41 @@ fn open_chat(r: &Run) -> Result<String, String> {
     let after = r.seq()?;
     r.call("chat.start", json!({"account": account}))?;
     let started = r.event("chat_started", after)?;
-    r.event("chat_ready", after)?;
+    r.event("chat_ready", after)
+        .map_err(|e| format!("{e}; {}", no_chat_ready(r, after)))?;
     Ok(started["chat"].as_str().unwrap_or_default().to_string())
+}
+
+/// What stood beside a `chat_ready` that did not come, for a run that fails where it cannot be
+/// watched: the events the app had after `after` and what each page says of itself (Windows CI,
+/// run 52476223384: the shell's page never said `ready` in 20 s, the window drew 498 frames).
+fn no_chat_ready(r: &Run, after: u64) -> String {
+    let events = r
+        .call("events", json!({}))
+        .map(|e| {
+            e.as_array()
+                .into_iter()
+                .flatten()
+                .filter(|e| e["seq"].as_u64() > Some(after))
+                .map(|e| e["name"].as_str().unwrap_or("?").to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_else(|e| format!("(events: {e})"));
+    let page = |island: &str| {
+        r.call(
+            "island.eval",
+            json!({"island": island, "timeout_ms": 3000,
+                "js": "return [document.readyState, location.href, \
+                    document.body ? document.body.childElementCount : null];"}),
+        )
+        .map_or_else(|e| format!("({e})"), |v| v.to_string())
+    };
+    format!(
+        "events after {after}: [{events}]; shell page: {}; chat page: {}",
+        page("shell"),
+        page("chat")
+    )
 }
 
 /// Waits until everything the chat page sent so far is with the host: the driver's calls go
