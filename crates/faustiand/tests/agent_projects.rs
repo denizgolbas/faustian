@@ -461,6 +461,35 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         "{echo}"
     );
 
+    // A project the user took off the list (`project.forget`): only the user brings it back, so
+    // an agent making one in its folder is refused, in v2's words, and it stays off the list
+    // (v2's shell-leftovers test).
+    let shop = snap["id"].as_str().unwrap().to_string();
+    app.call_raw("project.forget", json!({"project": shop}))
+        .await
+        .unwrap();
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": proj_text, "title": "Shop again"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_removed"), "{echo}");
+    assert!(
+        echo.contains(
+            "this folder has a project the user removed from the list; only the user brings it back"
+        ),
+        "{echo}"
+    );
+    let list = app
+        .call_raw("project.list", json!({"folders": [proj_text]}))
+        .await
+        .unwrap();
+    assert!(
+        !list.to_string().contains(&shop),
+        "still off the list: {list}"
+    );
+
     // Off again: refused again.
     app.call_raw("reach.set", json!({"mayCreateProjects": false}))
         .await
