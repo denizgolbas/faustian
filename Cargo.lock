@@ -6312,6 +6312,7 @@ dependencies = [
 name = "s1-freeze"
 version = "0.0.0"
 dependencies = [
+ "faustiand",
  "futures",
  "gpui",
  "gpui_platform",
