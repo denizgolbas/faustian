@@ -2950,10 +2950,15 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
             later["same"], true,
             "the same animations: {first} then {later}"
         );
-        assert_eq!(
-            later["starts"], first["starts"],
-            "started when they were: {later}"
-        );
+        // Started when they were: one that had started keeps its start time; one still pending
+        // (no frame drawn yet: a window not drawn never draws one) may have got its first since.
+        let starts = |v: &Value| v["starts"].as_array().cloned().unwrap_or_default();
+        assert_eq!(starts(&later).len(), starts(&first).len(), "{later}");
+        for (was, now) in starts(&first).iter().zip(starts(&later).iter()) {
+            if !was.is_null() {
+                assert_eq!(now, was, "started when they were: {first} then {later}");
+            }
+        }
         assert_eq!(
             later["last"], true,
             "the tail is still the log's last row: {later}"
