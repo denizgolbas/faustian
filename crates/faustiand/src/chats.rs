@@ -132,6 +132,9 @@ pub struct Chat {
     /// No agent process behind it (a saved chat back in a new hub): `sleeping` in its summary
     /// while idle, as in v2. Its next message wakes it (a state change ends this).
     pub asleep: bool,
+    /// Its agent is starting again after it slept (its next message woke it): `waking` in its
+    /// meta, so the page says "uyanıyor" and not "başlıyor", until it is ready (any other state).
+    pub waking: bool,
     /// Closed: in the history (`chats.history`), not the open list.
     pub closed: bool,
     /// The settings it had when its agent last stopped (its model first; [`settings_of`]): set
@@ -275,6 +278,7 @@ impl Chat {
             last_activity: now_ms(),
             dirty: true,
             asleep: false,
+            waking: false,
             closed: false,
             kept_settings: Vec::new(),
             starred: false,
@@ -436,6 +440,10 @@ impl Chat {
         // Said only while it sleeps, as in its row: the page marks the chat ("☾ Uyuyor").
         if self.sleeping() {
             m["sleeping"] = json!(true);
+        }
+        // Said only while it wakes: the page says "uyanıyor" for "başlıyor".
+        if self.waking {
+            m["waking"] = json!(true);
         }
         if self.queued_attachments.iter().any(|a| !a.is_empty()) {
             let counts: Vec<usize> = (0..self.queued.len())
@@ -1339,6 +1347,8 @@ impl Chat {
         if self.state != state {
             let was_at_work = self.at_work();
             self.state = state.into();
+            // An agent that starts for a chat that slept wakes it; any next state ends that.
+            self.waking = state == "starting" && self.asleep;
             self.asleep = false;
             self.emit(Vec::new(), true);
             // A turn that starts is written too: a hub that dies during it says it was cut short.
@@ -1989,6 +1999,34 @@ mod tests {
         assert_eq!(c.summary()["sleeping"], true);
         c.fall_asleep();
         assert_eq!(c.ring.back().unwrap().0, seq, "no second delta");
+    }
+
+    #[test]
+    fn a_chat_that_slept_says_it_wakes_until_it_is_ready() {
+        // A chat starting for the first time is not waking.
+        let new = chat();
+        assert_eq!(new.state, "starting");
+        assert!(new.meta().get("waking").is_none(), "{:?}", new.meta());
+        // One that slept, woken by its next message: its meta says so (the page's "uyanıyor").
+        let mut c = Chat::from_saved(chat().to_saved(None), 8);
+        assert!(c.meta().get("waking").is_none(), "asleep, not waking");
+        c.set_state("starting");
+        assert_eq!(c.meta()["waking"], true);
+        let (_, woke) = c.ring.back().unwrap();
+        assert_eq!(woke["meta"]["waking"], true, "{woke:?}");
+        // Ready (any state after starting): no more.
+        c.set_state("running");
+        assert!(c.meta().get("waking").is_none());
+        let (_, ready) = c.ring.back().unwrap();
+        assert!(ready["meta"].get("waking").is_none(), "{ready:?}");
+        // Asleep again and its start failed: it wakes again on the next message.
+        c.fall_asleep();
+        c.set_state("starting");
+        c.fail_start("agent_exited");
+        assert!(c.meta().get("waking").is_none());
+        // Started again after a failure, it was not asleep: starting, not waking.
+        c.set_state("starting");
+        assert!(c.meta().get("waking").is_none(), "{:?}", c.meta());
     }
 
     #[test]

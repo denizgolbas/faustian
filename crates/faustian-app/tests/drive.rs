@@ -13972,7 +13972,8 @@ fn listed_until(
 /// marked from the meta (v2's "☾ uyuyor", gone once it wakes); the page keeps its log as it was,
 /// each item once and one to one with the hub's `chat.page`, and its half-written message. The
 /// next message wakes it: its agent takes up the session with the settings the chat had (mode,
-/// model), and what that replays is not drawn again.
+/// model), and what that replays is not drawn again. While that agent starts the page says the
+/// chat wakes ("uyanıyor", the meta's `waking`); a new chat's says it starts ("başlıyor").
 #[test]
 fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
     let s = Scratch::new();
@@ -14027,7 +14028,24 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
         r.event("hub_ready", 0)?;
         // Awake while the log is made (the default 15 minutes are 1.5 s here).
         limit(0)?;
-        let key = chat(&r, "önce")?;
+        // Its agent is held at its start (the stand-in's `hold-start`) until the page's tail is
+        // read: a chat starting for the first time says "başlıyor", not "uyanıyor".
+        let hold = s.user().join("hold-start");
+        std::fs::write(&hold, "").map_err(|e| e.to_string())?;
+        let key = open_chat(&r)?;
+        let tail = r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.working", "timeout_ms": 20000}),
+        );
+        std::fs::remove_file(&hold).map_err(|e| e.to_string())?;
+        let tail = tail.map_err(|e| format!("the new chat's tail: {e}"))?;
+        let said = tail["text"].as_str().unwrap_or_default();
+        assert!(
+            said.contains("başlıyor") && !said.contains("uyanıyor"),
+            "a new chat: {tail}"
+        );
+        send(&r, "önce")?;
+        drawn(&r, "echo: önce")?;
         send(&r, "think run-tools sonra")?;
         drawn(&r, "echo: think run-tools sonra")?;
         turn_over(&r)?;
@@ -14096,7 +14114,21 @@ fn a_chat_left_idle_sleeps_by_the_rule_and_wakes_as_it_was() {
         // Woken by the next message, its agent set as the chat was; awake from here on.
         limit(0)?;
         r.call("island.type", json!({"selector": "#input", "text": ""}))?;
+        // While its agent starts again (held, as above), the page says it wakes: "uyanıyor",
+        // the hub's `waking`, not "başlıyor".
+        std::fs::write(&hold, "").map_err(|e| e.to_string())?;
         send(&r, "options? uyan")?;
+        let tail = r.call(
+            "island.wait_for",
+            json!({"selector": "#log > .tail.working", "timeout_ms": 20000}),
+        );
+        std::fs::remove_file(&hold).map_err(|e| e.to_string())?;
+        let tail = tail.map_err(|e| format!("the waking chat's tail: {e}"))?;
+        let said = tail["text"].as_str().unwrap_or_default();
+        assert!(
+            said.contains("uyanıyor") && !said.contains("başlıyor"),
+            "a chat that slept: {tail}"
+        );
         drawn(&r, "echo: options? uyan [mode=plan model=opus]")
             .map_err(|e| format!("woken without its settings: {e}"))?;
         turn_over(&r)?;

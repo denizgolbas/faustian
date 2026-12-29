@@ -749,6 +749,11 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "sign_in_needed"});
     same::<ChatMeta>(&meta, "a meta that did not start");
+    // A chat that slept, its agent starting again for its next message, says it wakes.
+    let waking = serde_json::json!({"nickname": "Notes", "state": "starting", "waking": true});
+    same::<ChatMeta>(&waking, "a meta that wakes");
+    let typed: ChatMeta = serde_json::from_value(waking).unwrap();
+    assert_eq!(typed.waking, Some(true));
     // A chat started with the team on says so, in its row and its meta.
     let team =
         serde_json::json!({"key": "hub:4", "nickname": "Helper", "state": "idle", "team": true});
