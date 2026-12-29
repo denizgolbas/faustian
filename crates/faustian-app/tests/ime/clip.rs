@@ -79,7 +79,9 @@ fn cells(composer: bool) -> Vec<Cell> {
 /// The GTK program: its text view, and the clipboard's other end.
 struct Gtk {
     child: std::process::Child,
-    lines: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+    /// Its lines, read by a thread of their own: an answer that does not come is an error
+    /// after the driver's wait, not a run that hangs.
+    lines: Receiver<std::io::Result<String>>,
     xid: u32,
 }
 
@@ -92,7 +94,15 @@ impl Gtk {
             .stdout(std::process::Stdio::piped())
             .spawn()
             .map_err(|e| format!("python3 {script}: {e}"))?;
-        let lines = std::io::BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
+        let out = std::io::BufReader::new(child.stdout.take().ok_or("no stdout")?);
+        let (tell, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for l in out.lines() {
+                if tell.send(l).is_err() {
+                    return;
+                }
+            }
+        });
         let mut g = Gtk {
             child,
             lines,
@@ -107,11 +117,19 @@ impl Gtk {
 
     /// Its next line.
     fn line(&mut self) -> Result<Value, String> {
-        let l = self
+        let l = match self
             .lines
-            .next()
-            .ok_or("the GTK program ended")?
-            .map_err(|e| e.to_string())?;
+            .recv_timeout(Duration::from_millis(driven::WAIT_MS))
+        {
+            Ok(l) => l.map_err(|e| e.to_string())?,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err(format!(
+                    "the GTK program said nothing in {} ms",
+                    driven::WAIT_MS
+                ));
+            }
+            Err(_) => return Err("the GTK program ended".into()),
+        };
         serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
     }
 
