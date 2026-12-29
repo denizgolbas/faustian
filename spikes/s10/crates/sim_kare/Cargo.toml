@@ -1,0 +1,26 @@
+[package]
+name = "sim_kare"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "S10 spike: simulator JPEG frames drawn as GPUI images, CPU at 15 fps"
+
+[features]
+# `--shot out.png`: capture the last drawn frame offscreen (Window::render_to_image, Metal). Pulls
+# in gpui's test-support, so measured runs are built without it.
+shot = ["gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+# Pinned like the v3 workspace (plan/00 §R2). bench-support gives the benchmark platform with
+# the real Metal offscreen renderer, so frames go to the GPU without any window on screen.
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "bench-support"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "bench-support", "runtime_shaders"] }
+criterion = { version = "0.8.2", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libc = "0.2"
+serde_json = "1"
+
+[lints]
+workspace = true

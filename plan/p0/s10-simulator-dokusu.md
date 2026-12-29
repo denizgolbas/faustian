@@ -22,7 +22,7 @@ Sınır: v2 tarafı **headless Chrome, gerçek v2.app değil**. v2'nin sayfa kod
 
 - CPU yüzdesi tek çekirdeğe göre (%100 = bir çekirdek tam dolu).
 - Yalnız çizen tarafa bakılırsa (v2'de yalnız Chrome süreçleri; hub ve extension host hariç), v2'nin medyanı %9,6.
-- 24 Aralık yarım koşusu ikinci GPUI koşusunda kesilmişti; p95'i ve belleği yok.
+- 24 Aralık yarım koşusu ikinci GPUI koşusunda kesilmişti; p95'i ve belleği yok. Ham sayıları: [`s10/24aralik/`](s10/24aralik/sonuc.jsonl).
 
 ## Koşular
 
@@ -82,7 +82,7 @@ Sayfaya giden mesaj, VS Code webview'ının `postMessage`'ı yerine CDP üzerind
 - **Makine:** Apple M5, 10 çekirdek, 32 GB, macOS 26.5.1. Node 24.18.0, Chrome 159.0.8154.113. Deneme kodu release profiliyle derlendi.
 - **Zaman:** 28 Aralık 2026, 18:45–18:56. Makine boş değildi; başka işler dönüyordu, yük 3,5–11 arasıydı.
 - **Geçici kök:** çalışma kopyası ve kareler geçici bir klasördeydi, Chrome profili de geçici bir klasördü. Sahibin Faustian verisine, gerçek hesaba ve çalışan v2'ye dokunulmadı. Başlatılan her süreç koşu sonunda kapandı.
-- **Deneme kodu depoda değil.** O kod atılacak: `crates/sim_kare` (`s10-gpui`, `kareler`) ve `v2/` (`hub.js`, `exthost.js`, `page.html`). Burada yalnız ölçer, sıra betiği ve ham sayılar var.
+- **Deneme kodu:** [`spikes/s10/`](../../spikes/s10/README.md), yani `crates/sim_kare` (`s10-gpui`, `kareler`), `v2/` (`hub.js`, `exthost.js`, `page.html`) ve karelerin üretildiği ekran görüntüsü (`sim-ekran.png`). Ürün kodu değil, CI'da çalışmıyor. Ölçer, sıra betiği ve ham sayılar burada, `s10/` altında.
 
 ## Sınırlar
 

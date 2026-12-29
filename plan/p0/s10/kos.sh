@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # S10: v3 (GPUI texture) and v2 (preview chain), alternating, N runs of SECS each, sampled by olc.py.
 # usage: S10=<spike folder> KARELER=<frames dir> kos.sh <out dir> [runs=5] [secs=60]
-# The spike (crates/sim_kare: s10-gpui and kareler; v2/: hub.js, exthost.js, page.html) is throwaway
-# code outside this repository (s10-simulator-dokusu.md). Build it with `cargo build --release
-# --bins` in its folder; make the frames with `target/release/kareler <screenshot.png> <dir>`.
+# The spike (crates/sim_kare: s10-gpui and kareler; v2/: hub.js, exthost.js, page.html) is in
+# spikes/s10 (README.md there). Build it with `cargo build --release --bins` in that folder; make
+# the frames with `target/release/kareler sim-ekran.png <dir>`.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 spike="${S10:?S10: the spike folder}"; frames="${KARELER:?KARELER: the frames folder}"
