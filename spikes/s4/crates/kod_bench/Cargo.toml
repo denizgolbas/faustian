@@ -23,6 +23,8 @@ tree-sitter = "0.27"
 [dev-dependencies]
 # Wall clock. No plots, no rayon inside criterion: only the cargo-bench harness.
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+# z68jk3 "sum-tree or Ropey": examples/ropey_compare.rs only. MIT; never a product dependency.
+ropey = "1.6"
 
 # Memory probe (macOS phys_footprint). Linux reads /proc, Windows uses kernel32.
 [target.'cfg(target_os = "macos")'.dependencies]
