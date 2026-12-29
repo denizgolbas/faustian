@@ -7995,11 +7995,22 @@ fn a_frozen_chat_island_comes_back_with_its_draft_and_its_chat() {
         // What it saved as it was typed is with the host before it is too busy (Windows froze it
         // first, drive.rs:7674:9 in run 52295460953).
         saved_with_host(&r)?;
+        // Busy before the freeze is sent: the page's 3 s script answers the wait as it starts
+        // (the wait's own answer, sent on the message channel before the script runs on), so
+        // the freeze reaches a page that is busy. One set off by a timer and not waited for
+        // could start after the freeze came, which the page then answered (drive.rs:7972:9,
+        // answered true, in a loaded local run).
         r.call(
-            "island.eval",
-            json!({"js": "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} }, 0); \
-                return true;"}),
-        )?;
+            "island.wait_for",
+            json!({"until": "const d = document.documentElement; \
+                if (d.dataset.faBusy === 'now') return 'busy'; \
+                if (!d.dataset.faBusy) { d.dataset.faBusy = 'soon'; setTimeout(() => { \
+                  d.dataset.faBusy = 'now'; \
+                  for (const again of [...(window.__faAgain || new Map()).values()]) again(); \
+                  const t = Date.now(); while (Date.now() - t < 3000) {} }, 0); } \
+                return null;", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("the page did not say it is busy: {e}"))?;
         let after = r.seq()?;
         r.call("chat.freeze", json!({}))?;
         let frozen = r.event("chat_frozen", after)?;
