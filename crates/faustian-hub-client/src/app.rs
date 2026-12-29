@@ -88,9 +88,17 @@ impl AppHub {
     /// The app's options for `root`: it connects as the app itself (role `ui`: the ops only the
     /// window may call, such as `term.*`, and the app's 32 MB outbound cap), may start the hub
     /// and keeps it.
+    ///
+    /// A fresh window's key ([`crate::start::UiKey`]) goes to both the starter (a hub it starts
+    /// gets it on stdin) and the link (its `auth` proves it): the app is the proven window of the
+    /// hubs it started. None is made when the system gives no random bytes; the app then works
+    /// as an unproven window.
     pub fn opts_for(root: Root) -> HubOpts {
         let mut o = HubOpts::new(root, APP_NAME).may_start(true).keep_hub(true);
         o.link.role = faustian_proto::Role::Ui;
+        let key = crate::start::UiKey::new().ok();
+        o.link.ui_key = key.clone();
+        o.starter.ui_key = key;
         o
     }
 
@@ -300,6 +308,12 @@ mod tests {
         assert_eq!(o.link.role, faustian_proto::Role::Ui);
         assert_eq!(o.link.name, APP_NAME);
         assert!(o.may_start && o.keep_hub);
+        // Its window's key: the same one to the hub it starts and in its own auth, and a fresh
+        // one for each app.
+        let key = o.link.ui_key.clone().expect("a window's key");
+        assert_eq!(o.starter.ui_key.as_ref(), Some(&key));
+        let other = AppHub::opts_for(Root::from_flag(dir.path().join("h")));
+        assert_ne!(other.link.ui_key, Some(key));
     }
 
     #[test]

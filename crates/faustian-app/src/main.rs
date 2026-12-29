@@ -38,7 +38,22 @@ fn run_hub() -> i32 {
         faustian_app::errln!("faustian-app --hubd: {e}");
         return 1;
     }
-    faustiand::daemon::run(&root, &faustiand::daemon::Opts::default())
+    let mut ui_key = None;
+    // The app's own starter gives the window's key on stdin (`--ui-key-stdin`).
+    for a in std::env::args().skip(2) {
+        if a != faustian_hub_client::start::UI_KEY_STDIN_ARG {
+            faustian_app::errln!("faustian-app --hubd: unknown argument {a}");
+            return 2;
+        }
+        match faustiand::daemon::read_ui_key(std::io::stdin()) {
+            Ok(k) => ui_key = Some(k),
+            Err(e) => {
+                faustian_app::errln!("faustian-app --hubd: {e}");
+                return 2;
+            }
+        }
+    }
+    faustiand::daemon::run_keyed(&root, &faustiand::daemon::Opts::default(), ui_key)
 }
 
 /// `faustian-app mcp`: Faustian's MCP server (`faustiand::mcp`), on stdin and stdout. The hub

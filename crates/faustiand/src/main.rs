@@ -1,6 +1,6 @@
 //! `faustiand`: the hub (Ü0 scope; see the crate docs).
 //!
-//!     faustiand [--detach] [--idle-ms N] [--home DIR]     run the hub
+//!     faustiand [--detach] [--idle-ms N] [--ui-key-stdin] [--home DIR]     run the hub
 //!     faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT
 //!     faustiand mcp                                         a team chat's MCP server (stdio)
 //!     faustiand mcp serve [--home DIR]                      every team chat's (local HTTP)
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 fn usage(e: &str) -> ExitCode {
     faustiand::errln!("faustiand: {e}");
-    faustiand::errln!("usage: faustiand [--detach] [--idle-ms N] [--home DIR]");
+    faustiand::errln!("usage: faustiand [--detach] [--idle-ms N] [--ui-key-stdin] [--home DIR]");
     faustiand::errln!(
         "       faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--home DIR] TEXT"
     );
@@ -71,6 +71,7 @@ fn main() -> ExitCode {
         };
     }
     let mut opts = faustiand::daemon::Opts::default();
+    let mut ui_key = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -80,8 +81,13 @@ fn main() -> ExitCode {
                 Some(ms) => opts.idle = Duration::from_millis(ms),
                 None => return usage("--idle-ms needs a number"),
             },
+            // The app's starter: the window's key, one line on stdin (`daemon::read_ui_key`).
+            "--ui-key-stdin" => match faustiand::daemon::read_ui_key(std::io::stdin()) {
+                Ok(k) => ui_key = Some(k),
+                Err(e) => return usage(&e),
+            },
             other => return usage(&format!("unknown argument {other}")),
         }
     }
-    ExitCode::from(faustiand::daemon::run(&root, &opts) as u8)
+    ExitCode::from(faustiand::daemon::run_keyed(&root, &opts, ui_key) as u8)
 }

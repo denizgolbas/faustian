@@ -24,6 +24,8 @@
 #               above could not fail
 #   chat        faustian-app --smoke-chat: a chat with the stand-in agent, its answer drawn on
 #               the chat page
+#   no-driver   this build has no cargo feature `automation` (the steps above need none):
+#               `--automation` is refused before any window, exit 3, as a shipped build does
 # Exit 1 if a step did not end as it must.
 set -uo pipefail
 # Both as full paths: each step runs from a work folder of its own.
@@ -111,6 +113,7 @@ step host-drop 0 120 "$drop_says" "$host" --drop
 step shell 0 150 '"event":"ready"' "$app" --smoke --exit-after-ms 90000
 step not-ready 1 60 "" "$app" --smoke --exit-after-ms 1
 step chat 0 180 '"event":"chat_drawn"' "$app" --smoke-chat merhaba --exit-after-ms 120000
+step no-driver 3 30 "this build has no driver" "$app" --automation 127.0.0.1:9 --automation-home "$(native "$out")"
 
 echo
 echo "| step | exit | wanted | ok |"

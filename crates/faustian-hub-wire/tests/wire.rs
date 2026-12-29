@@ -113,6 +113,160 @@ async fn a_wrong_cookie_or_a_call_before_auth_gets_bye_unauthenticated() {
     hub.stop();
 }
 
+/// hello → welcome → auth with the cookie's MAC and `ui` as given, then one call answered (so the
+/// hub has taken the auth); whether the hub counts it the proven window, by its metrics.
+async fn proves(
+    hub: &TestHub,
+    role: Role,
+    cookie: &[u8],
+    ui: impl FnOnce(&str) -> Option<String>,
+) -> (Raw, bool) {
+    let name = "faustian-app";
+    let mut c = Raw::open(&hub.target(), Framing::Ndjson).await;
+    c.send(&Raw::hello_msg(role, Some(4), name)).await;
+    let Some(Msg::Welcome(w)) = c.next().await else {
+        panic!("no welcome")
+    };
+    let nonce = w.nonce.expect("the hub has a cookie");
+    let mac = faustian_link::auth::mac(cookie, &nonce, name);
+    let ui = ui(&nonce);
+    c.send(&Msg::Auth(faustian_proto::Auth { mac, ui })).await;
+    c.call(1, "echo", json!({})).await;
+    assert!(result_of(&c.next().await.unwrap()).is_some(), "not let in");
+    let me = w.client;
+    let metrics = hub.server.metrics();
+    let row = metrics["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == me)
+        .unwrap_or_else(|| panic!("{me} not in {metrics}"))
+        .clone();
+    let proven = row["provenUi"].as_bool().expect("provenUi");
+    let conn = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|c| c.label() == me)
+        .unwrap();
+    assert_eq!(
+        conn.proven_ui(),
+        proven,
+        "the metrics say what the connection says"
+    );
+    (c, proven)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_one_window_with_the_hubs_key_is_the_proven_one() {
+    use faustian_link::auth::{UiKey, ui_mac};
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let cookie = vec![7u8; 32];
+    let key = UiKey::new().unwrap();
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    o.ui_key = Some(key.clone());
+    let hub = TestHub::start(&root, o).await;
+    let right = |k: &UiKey| {
+        let k = k.clone();
+        move |nonce: &str| Some(ui_mac(&k, nonce, "faustian-app"))
+    };
+
+    // No proof, a wrong key, a proof for another nonce, or the right proof from a role other
+    // than ui: let in as before, none of them proven.
+    let (_none, p) = proves(&hub, Role::Ui, &cookie, |_| None).await;
+    assert!(!p, "a ui with no proof is not the proven window");
+    let (_wrong, p) = proves(&hub, Role::Ui, &cookie, right(&UiKey::new().unwrap())).await;
+    assert!(!p, "a proof made with another key");
+    let (_stale, p) = proves(&hub, Role::Ui, &cookie, |_| {
+        Some(ui_mac(&key, &"ab".repeat(32), "faustian-app"))
+    })
+    .await;
+    assert!(!p, "a proof for another welcome's nonce");
+    let (_cli, p) = proves(&hub, Role::Cli, &cookie, right(&key)).await;
+    assert!(!p, "a cli with the key's proof");
+    // A right proof, but a wrong cookie: closed as any wrong cookie is.
+    let mut bad = Raw::open(&hub.target(), Framing::Ndjson).await;
+    bad.send(&Raw::hello_msg(Role::Ui, Some(4), "faustian-app"))
+        .await;
+    let Some(Msg::Welcome(w)) = bad.next().await else {
+        panic!("no welcome")
+    };
+    let nonce = w.nonce.unwrap();
+    bad.send(&Msg::Auth(faustian_proto::Auth {
+        mac: faustian_link::auth::mac(&[8u8; 32], &nonce, "faustian-app"),
+        ui: Some(ui_mac(&key, &nonce, "faustian-app")),
+    }))
+    .await;
+    let rest = bad.drain().await;
+    assert!(
+        matches!(rest.as_slice(), [Msg::Bye(b)] if b.code == ErrorCode::Unauthenticated),
+        "{rest:?}"
+    );
+
+    // The right proof, sent by faustian-link itself (role ui, the key in its options): the
+    // proven window. A second one while it is open is let in, unproven: it does not take the
+    // first one's place.
+    let path = dir.path().join("cookie");
+    std::fs::write(&path, &cookie).unwrap();
+    let mut c = ConnectOpts::new(hub.target(), "faustian-app");
+    c.cookie = Some(path);
+    c.timeout = Duration::from_secs(10);
+    c.role = Role::Ui;
+    c.ui_key = Some(key.clone());
+    let first = Link::connect(c.clone()).await.unwrap();
+    first.call_raw("echo", json!({}), None).await.unwrap();
+    let me = first.hub().client.clone();
+    let conn = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|x| x.label() == me)
+        .unwrap();
+    assert!(
+        conn.proven_ui(),
+        "the window with the hub's key is the proven one"
+    );
+    let (_second, p) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
+    assert!(!p, "a second window with the key while the first is open");
+    // The first goes: the next one with the key is the proven window again. Waited for by its
+    // id, not its name: the wrong-cookie one above is closed under the same name already.
+    first.close().await;
+    let gone = wait_some(
+        "the first window to be closed",
+        Duration::from_secs(10),
+        || hub.server.closed().into_iter().find(|c| c.id == me),
+    )
+    .await;
+    assert_eq!(gone.role, "ui");
+    let (_next, p) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
+    assert!(p, "the place was not freed when the proven window went");
+    // A cli link with the key sends no proof.
+    c.role = Role::Cli;
+    let l = Link::connect(c).await.unwrap();
+    l.call_raw("echo", json!({}), None).await.unwrap();
+    let me = l.hub().client.clone();
+    let conn = hub
+        .server
+        .conns()
+        .into_iter()
+        .find(|x| x.label() == me)
+        .unwrap();
+    assert!(!conn.proven_ui(), "a cli link is not the proven window");
+    hub.stop();
+
+    // A hub given no key proves no window.
+    let dir = scratch();
+    let root = root_in(dir.path());
+    let mut o = opts();
+    o.cookie = Some(cookie.clone());
+    let hub = TestHub::start(&root, o).await;
+    let (_k, p) = proves(&hub, Role::Ui, &cookie, right(&key)).await;
+    assert!(!p, "a hub with no key took a proof");
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_window_or_an_old_protocol_gets_bye_protocol() {
     let dir = scratch();

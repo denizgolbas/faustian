@@ -208,8 +208,10 @@ async fn output_until(events: &mut EventStream, mut text: String, want: &str) ->
 
 /// Ends the hub of a test's own root should the test end without stopping it, as a failing test
 /// does: a running terminal keeps its hub, so the hub and its terminals would run on. Only the
-/// process that root's `hub.json` names, and only while it is that process (its start time);
-/// the hub ends its terminals as it goes.
+/// process that root's `hub.json` names, and only while it is that process (its start time).
+/// Asked to stop, the hub ends its terminals itself; if it has not ended in 10 s, the guard ends
+/// the hub's whole process tree, not only the hub: a terminal's program sits in its own session
+/// and one that ignores the hang-up outlives a killed hub.
 struct HubGuard(Root);
 
 impl Drop for HubGuard {
@@ -230,13 +232,63 @@ impl Drop for HubGuard {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while ours() {
             if std::time::Instant::now() > deadline {
-                end_process(hub.pid, true);
+                end_tree(hub.pid);
                 return;
             }
             // sleep-ok: polling another process's end in a drop, there is no event to wait on
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// Ends process `pid` and every process under it, in an order that leaves none: on Unix the hub
+/// is stopped first (it starts no more and its children keep it as their parent), then its
+/// descendants and their process groups are killed, then the hub. Windows ends the hub at once,
+/// and its terminals' job objects (kill on close) end them with it.
+fn end_tree(pid: u32) {
+    #[cfg(unix)]
+    {
+        // SAFETY: signals to processes this test started; a stale pid gives ESRCH.
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
+        for p in descendants(pid) {
+            // SAFETY: as above; a program in a terminal leads its own process group.
+            unsafe {
+                libc::killpg(p as libc::pid_t, libc::SIGKILL);
+                libc::kill(p as libc::pid_t, libc::SIGKILL);
+            }
+        }
+    }
+    end_process(pid, true);
+}
+
+/// Every process under `pid`, children before their own children (from `ps`).
+#[cfg(unix)]
+fn descendants(pid: u32) -> Vec<u32> {
+    let out = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .output()
+        .expect("ps");
+    let pairs: Vec<(u32, u32)> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace().map(|n| n.parse::<u32>().ok());
+            Some((f.next()??, f.next()??))
+        })
+        .collect();
+    let mut found = vec![pid];
+    let mut at = 0;
+    while at < found.len() {
+        let parent = found[at];
+        found.extend(
+            pairs
+                .iter()
+                .filter(|(_, pp)| *pp == parent)
+                .map(|(p, _)| *p),
+        );
+        at += 1;
+    }
+    found.remove(0);
+    found
 }
 
 /// Asks process `pid` to end (Unix: `SIGTERM`, or `SIGKILL` when `now`); Windows ends it at once,
@@ -1046,7 +1098,7 @@ impl Raw {
         let nonce = w.nonce.expect("a local hub asks for its cookie");
         let cookie = auth::read_cookie(&auth::cookie_path(root.path())).unwrap();
         let mac = auth::mac(&cookie, &nonce, name);
-        raw.send(&Msg::Auth(Auth { mac })).await;
+        raw.send(&Msg::Auth(Auth { mac, ui: None })).await;
         raw
     }
 

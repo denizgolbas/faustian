@@ -226,6 +226,11 @@
           "type": "string",
           "maxLength": 64,
           "description": "64 lower-case hex characters."
+        },
+        "ui": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The window's proof (role ui only): hex(HMAC-SHA256(K, \"faustian-ui\\u0000\" ‖ nonce ‖ client.name)), K being the key the app gave the hub it started on the hub's stdin. Without it, or wrong, the connection is let in as before and is not the proven window."
         }
       },
       "required": [

@@ -19,6 +19,11 @@
 //!   is written only when the writer is between two pieces (a bye inside a half-written frame would
 //!   be garbage); a client that reads nothing gets no bye, only the close.
 //! - `hub.metrics` is answered here ([`crate::metrics`]); every other op goes to the handler.
+//! - The proven window ([`Conn::proven_ui`]): a `ui` connection whose `auth.ui` is right for the
+//!   hub's window key ([`ServeOpts::ui_key`], [`auth::ui_verify`]), while no other proven one is
+//!   open. One at a time: a second right proof is let in as an unproven `ui`, it does not take the
+//!   first one's place. The place is free again the moment the proven connection stops reading
+//!   (its writer's last 2 s do not hold it). A missing or wrong proof is let in as before, unproven.
 
 use crate::encode::Encoder;
 use crate::lanes::{self, Lane, Outbox, Refused};
@@ -33,7 +38,7 @@ use faustian_proto::{
     Welcome, negotiate,
 };
 use serde_json::{Map, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncWrite, AsyncWriteExt, WriteHalf};
@@ -55,6 +60,9 @@ pub struct ServeOpts {
     pub built: Option<f64>,
     /// The local cookie: when set, every welcome carries a nonce and the client must answer.
     pub cookie: Option<Vec<u8>>,
+    /// The window's key, as the app that started this hub gave it on stdin: a `ui` connection
+    /// that proves it is the proven window. Needs `cookie` (the proof answers its nonce).
+    pub ui_key: Option<auth::UiKey>,
     /// The outbound byte cap of a role (plan/05-deep §3.8.1 rule 1).
     pub cap: fn(Role) -> usize,
     /// How long a client may stay over its cap (30 s).
@@ -78,6 +86,7 @@ impl ServeOpts {
             window: None,
             built: None,
             cookie: None,
+            ui_key: None,
             cap: lanes::cap_for,
             grace: lanes::GRACE,
             tick: Duration::from_millis(250),
@@ -173,6 +182,8 @@ pub(crate) struct ConnShared {
     pub(crate) chunked_out: AtomicU64,
     /// Why it closed, when the hub closed it.
     pub(crate) reason: Mutex<Option<ErrorCode>>,
+    /// The proven window ([`Conn::proven_ui`]); set before [`Handler::opened`], never after.
+    pub(crate) proven_ui: AtomicBool,
     clock: Arc<dyn Clock>,
 }
 
@@ -192,6 +203,12 @@ impl Conn {
 
     pub fn role(&self) -> Role {
         self.0.role
+    }
+
+    /// Whether this is the proven window: role `ui`, its `auth.ui` right for the hub's key, and
+    /// no other proven one open when it came (see the module docs).
+    pub fn proven_ui(&self) -> bool {
+        self.0.proven_ui.load(Ordering::Relaxed)
     }
 
     /// `hello.client.name`.
@@ -391,6 +408,8 @@ struct Inner {
     opts: ServeOpts,
     handler: Arc<dyn Handler>,
     registry: Registry,
+    /// The id of the proven window's connection, while it reads.
+    ui_seat: Mutex<Option<u64>>,
 }
 
 /// The wire side of a hub. Clone to share.
@@ -403,6 +422,7 @@ impl Server {
             opts,
             handler,
             registry: Registry::default(),
+            ui_seat: Mutex::new(None),
         }))
     }
 
@@ -496,6 +516,7 @@ impl Server {
             msgs_out: AtomicU64::new(0),
             chunked_out: AtomicU64::new(0),
             reason: Mutex::new(None),
+            proven_ui: AtomicBool::new(false),
             clock: opts.clock.clone(),
         });
         let conn = Conn(shared.clone());
@@ -529,10 +550,11 @@ impl Server {
         let mut authed = nonce.is_none();
         if !authed {
             let got = tokio::time::timeout(opts.handshake_timeout, reader.next()).await;
+            let nonce = nonce.as_deref().expect("checked");
             let ok = match &got {
                 Ok(Ok(Incoming::Msg(Msg::Auth(a)))) => auth::verify(
                     opts.cookie.as_deref().expect("a nonce means a cookie"),
-                    nonce.as_deref().expect("checked"),
+                    nonce,
                     conn.name(),
                     &a.mac,
                 ),
@@ -540,6 +562,17 @@ impl Server {
             };
             if ok {
                 authed = true;
+                if let (Ok(Ok(Incoming::Msg(Msg::Auth(a)))), Some(key), Role::Ui) =
+                    (&got, &opts.ui_key, conn.role())
+                    && let Some(proof) = &a.ui
+                    && auth::ui_verify(key, nonce, conn.name(), proof)
+                {
+                    let mut seat = self.0.ui_seat.lock().unwrap();
+                    if seat.is_none() {
+                        *seat = Some(conn.id());
+                        conn.0.proven_ui.store(true, Ordering::Relaxed);
+                    }
+                }
                 conn.0.msgs_in.fetch_add(1, Ordering::Relaxed);
             } else {
                 conn.close(
@@ -594,6 +627,13 @@ impl Server {
             }
         }
 
+        // It reads no more: the proven window's place is free, before its writer's last wait.
+        {
+            let mut seat = self.0.ui_seat.lock().unwrap();
+            if *seat == Some(conn.id()) {
+                *seat = None;
+            }
+        }
         // Let a bye that is queued go out, but never wait long for a client that does not read.
         let mut writer = writer;
         if tokio::time::timeout(Duration::from_secs(2), &mut writer)

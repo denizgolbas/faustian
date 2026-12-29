@@ -279,7 +279,7 @@ impl Raw {
         };
         if let (Some(nonce), Some(cookie)) = (&w.nonce, cookie) {
             let mac = faustian_link::auth::mac(cookie, nonce, name);
-            self.send(&Msg::Auth(Auth { mac })).await;
+            self.send(&Msg::Auth(Auth { mac, ui: None })).await;
         }
         w
     }

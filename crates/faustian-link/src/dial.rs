@@ -83,7 +83,7 @@ where
                 Some(Ok(cookie)) => {
                     let mac = auth::mac(&cookie, &nonce, &name);
                     hub_w
-                        .write_all(&encode(&Msg::Auth(Auth { mac }), framing)?)
+                        .write_all(&encode(&Msg::Auth(Auth { mac, ui: None }), framing)?)
                         .await?;
                     hub_w.flush().await?;
                 }

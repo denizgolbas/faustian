@@ -39,7 +39,13 @@ fn the_app_starts_its_own_hub_and_lists_the_accounts() {
             cmd.contains("faustian-app") && cmd.contains("--hubd"),
             "the hub is {cmd:?}"
         );
+        // Given the window's key on its stdin, not on its command line.
+        assert!(cmd.contains("--ui-key-stdin"), "the hub is {cmd:?}");
     }
+    // `--hubd` takes no other argument.
+    let odd = s.app(&["--hubd", "--nope"]);
+    assert_eq!(odd.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&odd.stderr).contains("unknown argument --nope"));
 
     let again = s.app(&["--hub-check"]);
     assert!(again.status.success());

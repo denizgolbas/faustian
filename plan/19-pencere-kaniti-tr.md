@@ -1,0 +1,55 @@
+# 19 · Pencere kanıtı: hub'ı başlatan uygulama kanıtlı penceredir
+
+Koordinatör kararı (29 Aralık 2026). Bunu kuran madde `0zx3k0`'ın "sahip yazdı" kutusundan önce gelen "ui rolünün kanıtı" işidir.
+
+**Sorun.** Bağlantının rolü (`ui`, `cli`, `client`, …) hello'da bağlananın kendi beyanıdır. `remote/local.cookie` dosyasını aynı kullanıcının her programı okuyabilir. Bu yüzden kabuğu olan bir ajan da kendini `ui` ya da `cli` diye tanıtabilir. Yalnız sahibin yapabileceği işler (limit gevşetmek, onay kartı cevaplamak, "sahip yazdı") rolün beyanına bağlı kalamaz. Bu işler yalnız **kanıtlı pencereye** açılır. `cli` hiçbir zaman sahip sayılmaz.
+
+## 1. El sıkışma (ilk PR)
+
+- **Anahtar K:** Uygulama 32 rastgele bayt üretir (`AppHub::opts_for`, `UiKey`).
+  - K'yı başlattığı hub'a `--ui-key-stdin` argümanıyla, stdin borusundan tek satır olarak verir (Unix ve Windows).
+  - K hiçbir dosyaya, log'a, komut satırına ya da ortama yazılmaz. İki taraf da onu yalnız bellekte tutar.
+  - `--ui-key-stdin` verilmiş bir hub stdin'den bir anahtar okuyamazsa başlamaz (çıkış 2).
+  - Hub K'yı okuduktan sonra stdin'ini boş aygıta (`/dev/null`, Windows'ta `NUL`) çevirir ve boruyu kapatır. Başlattığı terminal ve ajanlar o boruyu miras alamaz.
+- **Kanıt:** Uygulamanın `auth` mesajı, cookie'nin MAC'inin yanında `ui` alanını da taşır: `ui = hex(HMAC-SHA256(K, "faustian-ui\0" ‖ nonce ‖ client.name))`.
+  - Nonce her welcome'da yenidir, yani bir kanıt başka bir bağlantıda tekrar kullanılamaz.
+  - Baştaki önek, cookie MAC'i ile anahtar MAC'ini birbirinden ayırır.
+- **Tek kanıtlı pencere:** Kanıtlı bir bağlantı açıkken gelen ikinci doğru kanıt da içeri alınır, ama kanıtsız `ui` olarak alınır. Eskisinin yerini almaz.
+  - Yer, kanıtlı bağlantı okumayı bıraktığı anda boşalır. Yazıcısının son 2 saniyesini beklemez.
+- **Kanıtsız ui:** Kanıt yoksa ya da yanlışsa bağlantı eskisi gibi içeri alınır, yalnız kanıtlı sayılmaz. Yanlış cookie ise eskisi gibi kapatılır.
+- **Görünen:** `hub.metrics` her bağlantı için `provenUi` alanını yazar; hub kodunda karşılığı `Conn::proven_ui()`.
+- **Bu PR'da işler henüz kanıta bağlı değil.** Bağlama bir sonraki PR'dadır.
+
+## 2. Hub ayaktayken açılan uygulama (sonraki PR'lar)
+
+K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden açılırsa yeni pencerenin K'sı olmaz. Kilitlenmemek için:
+
+- **Doğrulayıcı:** Kanıtlı ui bağlı değilken hub, bağlanan sürecin gerçek uygulama olup olmadığını doğrulayıcıya sorar. Gerçekse ona yeni bir K verir. Doğrulayıcı bir trait'tir; testler bir sahtesiyle hem geçme hem reddetme yolunu sınar.
+  - macOS: Team ID ve hardened runtime.
+  - Windows: görüntü yolu ve Authenticode.
+  - Linux: aşağıdaki koşullar.
+- **Linux'ta imza yok.** Doğrulama şu dört koşulun hepsini ister:
+  - `/proc/<pid>/exe` kurulu paketin yolunu gösterir;
+  - o yolu ve üst klasörlerini root'tan başkası yazamaz;
+  - `TracerPid` 0'dır;
+  - ortamda `LD_PRELOAD` ve `LD_LIBRARY_PATH` yoktur.
+
+  Kurulum kullanıcının klasöründeyse (`~/.local`, AppImage) doğrulama hep başarısız olur. O zaman kanıt yalnız stdin borusuyla gelir.
+- **İmzasız derlemeler** (geliştirme, CI) için doğrulama hep başarısızdır. Kanıtı yalnız stdin borusu verir.
+- **Kart iki seçenek sunar:**
+  - "hub boşken yeniden başlat";
+  - "Ajanları durdurup hub'ı yeniden başlat". Bu seçenek onay ister ve kanıtsız pencereden de basılabilir. Yalnız durdurur, yetki genişletmez. Basılınca hub yeniden başlar ve K yine boruyla gelir.
+
+  Bir ajan kartta bekliyorsa hub hiç boşa düşmez, ama ikinci seçenek kilidi yine açar.
+- **Otomasyon kipi:** `--automation` ve sürücü yalnız `automation` cargo özelliğiyle derlenir. Dağıtılan derlemede bu özellik yoktur, `--automation` reddedilir.
+  - Bunu faustian-app iş akışındaki `window-smoke.sh` gösterir: `no-driver` adımı, çıkış 3.
+  - Otomasyon kipindeki bir uygulama doğrulama yoluyla K almaz. `FAUSTIAN_TEST_OPS=1` ile açılmış bir hub da doğrulama yoluyla K vermez.
+- **Hub'ı öldürüp yenisini başlatmak:** Aynı kullanıcı hub'ı öldürüp kendi K'sıyla yeni bir hub başlatabilir. Bu hub'ı ilk bulan sahte ui kanıtlı olur. Doğrulayıcı PR'ı şunu da ekler: imzalı bir hub, borudan gelen K'yı yalnız doğrulanmış bir üst süreçten alır. Böyle başlatılmış bir hub'da kanıtlı pencere yoktur; gerçek uygulama bağlanınca K'yı doğrulama yoluyla alır.
+- **Hub'ı başlatan başkası:** Aynı doğrulayıcı PR'ında uygulama, bağlandığı hub'ı kendisinin başlatmadığını fark eder. Bunu Türkçe söyler ve "Ajanları durdurup hub'ı yeniden başlat" seçeneğini sunar.
+
+## 3. Bilinen sınırlar (şimdilik çözülmüyor)
+
+- **Girdi enjeksiyonu:** Ajan pencereye sahte tık ve tuş gönderebilir: Windows'ta `SendInput`, Linux X11'de XTest ile. Kanıtlı pencerenin kartı böyle cevaplanabilir. macOS'ta bunun için Erişilebilirlik izni gerekir. Bu açık bugünkü kartta da vardır.
+- **Windows'ta DLL enjeksiyonu:** Aynı kullanıcı imzalı uygulamaya kod sokup K'yı bellekten okuyabilir. Linux'ta aynı kullanıcı `ptrace` ile belleği okuyabilir, eğer `ptrace_scope` buna izin veriyorsa.
+- **Diske doğrudan yazmak:** Aynı kullanıcı ayar dosyalarını (limitler, onaylar) diskte doğrudan değiştirebilir. Bu koruma, ajanın hub'ın işlemleri yoluyla yapabildiklerine karşıdır. Diske yazmayı ajanın kendi izin sistemi ya da ayrı kullanıcı maddesi kapatır.
+- Bunlar da ayrı bir maddeye girer: AppContainer ya da ayrı kullanıcı.

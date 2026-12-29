@@ -17,6 +17,19 @@ pub struct Opts {
     pub idle: Duration,
 }
 
+/// `--ui-key-stdin`: the one line the starter wrote on this hub's stdin, then the pipe's end.
+/// More than a line's bytes, or not a key, is refused.
+pub fn read_ui_key(stdin: impl io::Read) -> Result<faustian_link::auth::UiKey, String> {
+    use io::Read;
+    let mut line = String::new();
+    stdin
+        .take(faustian_link::auth::HEX_LEN as u64 + 3)
+        .read_to_string(&mut line)
+        .map_err(|e| format!("--ui-key-stdin: cannot read stdin: {e}"))?;
+    faustian_link::auth::UiKey::from_line(&line)
+        .ok_or_else(|| "--ui-key-stdin: stdin did not carry a key".to_string())
+}
+
 /// The default idle time: short, so the hub and its agents end soon after the window closes,
 /// yet long enough to outlast a reconnect or the app being started again.
 pub const IDLE: Duration = Duration::from_secs(30);
@@ -27,8 +40,52 @@ impl Default for Opts {
     }
 }
 
+/// The hub's stdin from now on is the null device, and the pipe the window's key came on is
+/// closed: what the hub starts (agents, terminals, tools) cannot get it, even one that would
+/// inherit stdin. Nothing is left in that pipe once the key is read, but the pipe goes too.
+pub fn stdin_to_null() {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        if let Ok(null) = std::fs::File::open("/dev/null") {
+            // SAFETY: both descriptors are open; dup2 closes the old stdin (the pipe) and makes
+            // 0 a copy of the null device, whose own descriptor is closed with `null`.
+            unsafe { libc::dup2(null.as_raw_fd(), libc::STDIN_FILENO) };
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE, SetStdHandle};
+        if let Ok(null) = std::fs::OpenOptions::new().read(true).open("NUL") {
+            // SAFETY: the old handle is this process's stdin, closed once after it is replaced;
+            // the null device's handle is kept as stdin for the life of the process.
+            unsafe {
+                let old = GetStdHandle(STD_INPUT_HANDLE);
+                if SetStdHandle(STD_INPUT_HANDLE, null.into_raw_handle() as _) != 0
+                    && !old.is_null()
+                {
+                    CloseHandle(old);
+                }
+            }
+        }
+    }
+}
+
 /// Runs the hub of `root` until it stops; the process exit code.
 pub fn run(root: &Root, opts: &Opts) -> i32 {
+    run_keyed(root, opts, None)
+}
+
+/// [`run`], with the window's key the app that started this hub gave it on stdin
+/// (`--ui-key-stdin`, [`read_ui_key`]): the `ui` connection that proves it is the proven window
+/// (`faustian_hub_wire::Conn::proven_ui`). In memory only.
+pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::UiKey>) -> i32 {
+    // The key came on stdin: no process the hub starts gets the pipe it came in.
+    if ui_key.is_some() {
+        stdin_to_null();
+    }
     let info = HubInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         build: "dev".into(),
@@ -89,6 +146,7 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
             root: None,
         });
         serve.cookie = Some(cookie);
+        serve.ui_key = ui_key;
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());

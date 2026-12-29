@@ -804,7 +804,7 @@ async fn a_client_that_reads_late_still_gets_the_answer_to_hub_stop() {
     };
     let nonce = welcome.nonce.expect("a local hub asks for the cookie");
     let mac = faustian_link::auth::mac(&cookie, &nonce, name);
-    let mut out = line(&Msg::Auth(Auth { mac }));
+    let mut out = line(&Msg::Auth(Auth { mac, ui: None }));
     // Answers the client does not read yet: far more than a socket holds (about 450 KB; a Unix
     // socket holds some 200 KB at most), and no more, so reading them all takes little of the
     // hub's bounded wait (2 s for its answer to be written) on a loaded machine too.

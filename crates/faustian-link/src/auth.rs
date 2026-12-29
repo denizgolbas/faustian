@@ -7,6 +7,13 @@
 //! (`spikes/nf7db4/auth/link-auth.js`) computes it. Both sides are here: [`mac`] for clients,
 //! [`verify`] (form check plus a constant-time comparison) and [`new_nonce`] / [`write_cookie`]
 //! for a hub, so the Rust hub and the test hubs check it the one way.
+//!
+//! The window's key ([`UiKey`]) proves more than the cookie: that a `ui` connection is the app
+//! that started this hub. The cookie is a file any program of the user can read; the key is not
+//! written anywhere. The app makes it, hands it to the hub it spawns on the hub's stdin
+//! (`--ui-key-stdin`), and both keep it in memory only. The app adds
+//! `ui = hex(HMAC-SHA256(key, "faustian-ui\0" ‖ nonce ‖ client.name))` to its `auth` ([`ui_mac`]);
+//! the prefix keeps a cookie MAC and a key MAC apart even if the two secrets were the same.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -71,6 +78,70 @@ pub fn verify(cookie: &[u8], nonce: &str, client_name: &str, mac: &str) -> bool 
         return false;
     };
     hmac(cookie, nonce, client_name).verify_slice(&raw).is_ok()
+}
+
+/// What a key MAC starts with ([`ui_mac`]).
+const UI_DOMAIN: &[u8] = b"faustian-ui\0";
+
+fn ui_hmac(key: &UiKey, nonce: &str, client_name: &str) -> Hmac<Sha256> {
+    let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(&key.0[..])
+        .expect("HMAC takes a key of any length");
+    m.update(UI_DOMAIN);
+    m.update(nonce.as_bytes());
+    m.update(client_name.as_bytes());
+    m
+}
+
+/// The window's proof for one welcome: 64 lower-case hex characters.
+pub fn ui_mac(key: &UiKey, nonce: &str, client_name: &str) -> String {
+    hex(&ui_hmac(key, nonce, client_name).finalize().into_bytes())
+}
+
+/// The hub's check of [`ui_mac`]: the same form check and constant-time comparison as [`verify`].
+pub fn ui_verify(key: &UiKey, nonce: &str, client_name: &str, mac: &str) -> bool {
+    let Some(raw) = unhex_lower(mac) else {
+        return false;
+    };
+    ui_hmac(key, nonce, client_name).verify_slice(&raw).is_ok()
+}
+
+/// The window's key: 32 random bytes, in memory only. Clones share the bytes; `Debug` never
+/// shows them.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UiKey(std::sync::Arc<[u8; COOKIE_LEN]>);
+
+impl UiKey {
+    /// A fresh key.
+    pub fn new() -> io::Result<UiKey> {
+        let mut b = [0u8; COOKIE_LEN];
+        getrandom::fill(&mut b).map_err(|e| io::Error::other(e.to_string()))?;
+        Ok(UiKey(std::sync::Arc::new(b)))
+    }
+
+    /// As the starter writes it to the hub's stdin: 64 lower-case hex characters and a newline.
+    pub fn to_line(&self) -> String {
+        let mut s = hex(&self.0[..]);
+        s.push('\n');
+        s
+    }
+
+    /// What the hub read from its stdin: the line [`UiKey::to_line`] wrote, nothing else (a
+    /// trailing `\r\n` or `\n` is let through).
+    pub fn from_line(line: &str) -> Option<UiKey> {
+        let raw = unhex_lower(line.trim_end_matches(['\r', '\n']))?;
+        Some(UiKey(std::sync::Arc::new(raw.try_into().ok()?)))
+    }
+
+    /// The key's bytes, for a test that looks for them where they must not be.
+    pub fn bytes(&self) -> [u8; COOKIE_LEN] {
+        *self.0
+    }
+}
+
+impl std::fmt::Debug for UiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UiKey(<secret>)")
+    }
 }
 
 /// A fresh nonce: 32 random bytes as 64 lower-case hex characters.
@@ -207,6 +278,61 @@ mod tests {
         let b = new_nonce().unwrap();
         assert_ne!(a, b);
         assert!(unhex_lower(&a).is_some());
+    }
+
+    #[test]
+    fn a_window_proof_is_bound_to_its_key_nonce_and_name_and_is_no_cookie_mac() {
+        let key = UiKey::from_line(&format!("{}\n", "07".repeat(32))).unwrap();
+        let nonce = "ab".repeat(32);
+        let proof = ui_mac(&key, &nonce, "faustian-app");
+        assert!(ui_verify(&key, &nonce, "faustian-app", &proof));
+        assert!(
+            !ui_verify(&key, &nonce, "faustian-cli", &proof),
+            "bound to the name"
+        );
+        assert!(
+            !ui_verify(&key, &"cd".repeat(32), "faustian-app", &proof),
+            "bound to the nonce"
+        );
+        let other = UiKey::new().unwrap();
+        assert!(
+            !ui_verify(&other, &nonce, "faustian-app", &proof),
+            "bound to the key"
+        );
+        assert!(!ui_verify(
+            &key,
+            &nonce,
+            "faustian-app",
+            &proof.to_uppercase()
+        ));
+        assert!(!ui_verify(&key, &nonce, "faustian-app", ""));
+        // The same 32 bytes as a cookie give another MAC, and neither passes as the other.
+        let as_cookie = mac(&[7u8; 32], &nonce, "faustian-app");
+        assert_ne!(proof, as_cookie);
+        assert!(!ui_verify(&key, &nonce, "faustian-app", &as_cookie));
+        assert!(!verify(&[7u8; 32], &nonce, "faustian-app", &proof));
+    }
+
+    #[test]
+    fn a_window_key_goes_as_one_hex_line_and_never_shows_in_debug() {
+        let key = UiKey::new().unwrap();
+        assert_ne!(key, UiKey::new().unwrap(), "fresh each time");
+        let line = key.to_line();
+        assert_eq!(line.len(), HEX_LEN + 1);
+        assert!(line.ends_with('\n'));
+        assert_eq!(UiKey::from_line(&line), Some(key.clone()));
+        assert_eq!(UiKey::from_line(line.trim_end()), Some(key.clone()));
+        assert_eq!(
+            UiKey::from_line(&line.replace('\n', "\r\n")),
+            Some(key.clone())
+        );
+        assert_eq!(UiKey::from_line(""), None);
+        assert_eq!(UiKey::from_line(&line[..HEX_LEN - 2]), None);
+        assert_eq!(UiKey::from_line(&format!("{}00\n", &line[..HEX_LEN])), None);
+        assert_eq!(UiKey::from_line(&line.to_uppercase()), None);
+        let shown = format!("{key:?}");
+        assert_eq!(shown, "UiKey(<secret>)");
+        assert!(!shown.contains(&line[..8]));
     }
 
     #[test]
