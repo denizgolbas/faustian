@@ -103,7 +103,7 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
 - **Only the prepared copy.** `V2_APP` must be the copy from `prepare.sh`: bundle id
   `dev.faustian.s12bench` with `LSUIElement` set, and nothing under /Applications. The driver
   refuses anything else, because its kill pattern is that path.
-- Also passed: `--disable-crash-reporter`, `-ApplePersistenceIgnoreState YES`,
+- Also passed: `--disable-crash-reporter`,
   `window.restoreWindows: none`, `window.dialogStyle: custom`, workspace trust off.
 - **Leftovers in the real ~/Library.** macOS writes by bundle id whatever HOME the app has. After
   the 24 Dec runs, `~/Library/Preferences/dev.faustian.s12bench.plist` exists. `prepare.sh` and

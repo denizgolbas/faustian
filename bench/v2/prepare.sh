@@ -8,12 +8,10 @@ DIR=${2:-/tmp/s12/v2}
 APP="$DIR/Faustian.app"
 BUNDLE=dev.faustian.s12bench
 case "$DIR" in /Applications*|/System/*|"$HOME"/Applications*) echo "prepare.sh: refused: $DIR is not a scratch folder" >&2; exit 2;; esac
-# What an earlier copy left under the real ~/Library for its bundle id (macOS writes these by bundle
-# id, whatever HOME the app was given). Only these exact names are removed.
-for p in "Preferences/$BUNDLE.plist" "Saved Application State/$BUNDLE.savedState" "Caches/$BUNDLE" \
-  "HTTPStorages/$BUNDLE" "HTTPStorages/$BUNDLE.binarycookies" "WebKit/$BUNDLE"; do
-  rm -rf "$HOME/Library/$p"
-done
+# What an earlier copy left under ~/Library for its bundle id (macOS writes these by bundle id,
+# whatever HOME the app was given). leftovers.mjs removes them only on a GitHub-hosted runner, and
+# only right under $HOME/Library; anywhere else, the owner's Mac included, it only lists them.
+node "$(dirname "$0")/leftovers.mjs"
 mkdir -p "$DIR/run"
 rm -rf "$APP"
 cp -c -R "$SRC" "$APP" 2>/dev/null || cp -R "$SRC" "$APP"

@@ -11,20 +11,23 @@
 //   so it never sees the real ~/.faustian or a parent Faustian's VSCODE_* / ELECTRON_RUN_AS_NODE;
 // - every chat runs v2's stand-in agent (FAUSTIAN_TEST_AGENT): no account, no network, no model.
 //
-// NOT A TOOL YET. On 24 Dec 2026 the copy became the frontmost app for about 6 s, and the cause is
-// NOT confirmed: v2 reveals its shell and chat panels with preserveFocus=false (shell/window.js
-// 254, 357), and `faustian start`, a click on a chat row and `faustian reveal` all reach that code.
-// The driver refuses to run unless FAUSTIAN_BENCH_FOCUS_TESTED=1, which may be set only after an
-// isolated focus test done with the owner at the machine (bench/README.md).
+// On 24 Dec 2026 the copy became the frontmost app for about 6 s, and the cause is NOT confirmed:
+// v2 reveals its shell and chat panels with preserveFocus=false (shell/window.js 254, 357), and
+// `faustian start`, a click on a chat row and `faustian reveal` all reach that code. So the driver
+// runs on its own only on a GitHub-hosted runner (v2-baseline.yml), where no one's screen is in
+// front. Anywhere else it refuses unless FAUSTIAN_BENCH_FOCUS_TESTED=1, which may be set only after
+// an isolated focus test done with the owner at the machine (bench/README.md).
 import { targets, connect } from './cdp.mjs';
+import { cleanLeftovers, onRunner } from './leftovers.mjs';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-if (process.env.FAUSTIAN_BENCH_FOCUS_TESTED !== '1') {
+const RUNNER = onRunner();
+if (!RUNNER && process.env.FAUSTIAN_BENCH_FOCUS_TESTED !== '1') {
   console.error('bench.mjs: refused. The v2 copy came to the front once and the cause is not confirmed.\n' +
-    'Set FAUSTIAN_BENCH_FOCUS_TESTED=1 only after the isolated focus test with the owner at the machine (bench/README.md).');
+    'It runs on a GitHub-hosted runner (v2-baseline.yml). Elsewhere, set FAUSTIAN_BENCH_FOCUS_TESTED=1 only after the isolated focus test with the owner at the machine (bench/README.md).');
   process.exit(4);
 }
 
@@ -84,6 +87,7 @@ function result(scenario, metrics, notes = []) {
     machine: { os: 'macos', arch: process.arch === 'arm64' ? 'aarch64' : process.arch, cpu: os.cpus()[0].model, mem_gb: os.totalmem() / 2 ** 30, reference: process.env.FAUSTIAN_REF_MACHINE || '' },
     started: Math.floor(Date.now() / 1000), metrics, notes,
   };
+  if (RUNNER) { r.notes.push(frontNote(scenario)); }
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, `v2-${scenario}.json`), JSON.stringify(r, null, 2) + '\n');
   for (const m of metrics) { log(scenario.padEnd(16), m.id.padEnd(26), (m.budget || '').padEnd(4), 'p50', m.p50?.toFixed(2), 'p95', m.p95?.toFixed(2), 'max', m.max?.toFixed(2), m.unit, m.gate !== undefined ? `gate ${m.gate} ${m.pass ? 'ok' : 'MISSED'}` : ''); }
@@ -94,13 +98,24 @@ function result(scenario, metrics, notes = []) {
 // It runs outside this event loop, so it keeps watching while the driver blocks in execFileSync
 // (cli start, the idle probe, wc on the big log). It kills the copy when it is frontmost, when this
 // driver dies, or when told to stop; an abort leaves ABORT_FILE behind and the driver stops.
+// On a GitHub-hosted runner it only reports: each time the copy comes to the front it writes the
+// scenario then running (SCENARIO_FILE) to FRONT_LOG, and the run goes on; every result says how
+// often it happened in its scenario.
 const ABORT_FILE = path.join(ROOT, 'guard-abort');
+const FRONT_LOG = path.join(OUT, 'guard-front.log');
+const SCENARIO_FILE = path.join(ROOT, 'guard-scenario');
 let guard = null;
 function startGuard() {
   if (guard) { return; }
   fs.mkdirSync(ROOT, { recursive: true });
   fs.rmSync(ABORT_FILE, { force: true });
-  guard = spawn(process.execPath, [path.join(here, 'guard.mjs'), BUNDLE, KILL_PATTERN, String(process.pid), ABORT_FILE], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const report = RUNNER ? ['--report', FRONT_LOG, SCENARIO_FILE] : [];
+  guard = spawn(process.execPath, [path.join(here, 'guard.mjs'), BUNDLE, KILL_PATTERN, String(process.pid), ABORT_FILE, ...report], { stdio: ['ignore', 'inherit', 'inherit'] });
+}
+function frontNote(scenario) {
+  let n = 0;
+  try { n = fs.readFileSync(FRONT_LOG, 'utf8').split('\n').filter((l) => l.split(' ')[1] === scenario).length; } catch { /* none */ }
+  return `guard (GitHub runner, report only): the copy came to the front ${n} time(s) in this scenario`;
 }
 function stopGuard() {
   if (guard) { try { guard.kill('SIGTERM'); } catch { /* gone */ } guard = null; }
@@ -109,14 +124,15 @@ function checkAbort() {
   if (fs.existsSync(ABORT_FILE)) { console.error('[v2] ABORT: the guard saw the copy in front and killed it.'); teardown(); process.exit(3); }
 }
 function killCopy() { try { execFileSync('/usr/bin/pkill', ['-9', '-f', KILL_PATTERN]); } catch { /* none */ } }
-/** Kills the copy and the guard, and removes what the copy wrote under the real ~/Library for its bundle id. */
+/**
+ * Kills the copy and the guard. What the copy wrote under ~/Library for its bundle id is removed only
+ * on a GitHub-hosted runner (leftovers.mjs); on any other machine it is only listed.
+ */
 function teardown() {
   killCopy();
   stopGuard();
-  const lib = path.join(os.homedir(), 'Library');
-  for (const p of [`Preferences/${BUNDLE}.plist`, `Saved Application State/${BUNDLE}.savedState`, `Caches/${BUNDLE}`, `HTTPStorages/${BUNDLE}`, `HTTPStorages/${BUNDLE}.binarycookies`, `WebKit/${BUNDLE}`]) {
-    fs.rmSync(path.join(lib, p), { recursive: true, force: true });
-  }
+  const r = cleanLeftovers();
+  for (const p of r.kept) { log(`left in place (not a GitHub runner): ${p}`); }
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) { process.on(sig, () => { console.error(`[v2] ${sig}: killing the copy and the guard`); teardown(); process.exit(130); }); }
 process.on('exit', () => { killCopy(); stopGuard(); });
@@ -141,7 +157,9 @@ function settings(ud, extra = {}) {
 }
 
 /** Launches the hidden copy; returns its CDP connection, main pid and process start time (epoch ms). */
-async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true, files = [path.join(ROOT, 'ws')], env = {}, fresh = false, chats = false } = {}) {
+/** Chromium flags that keep a hidden window's renderer and timers at full speed (all scenarios but idle-cpu). */
+const UNTHROTTLED = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
+async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true, files = [path.join(ROOT, 'ws')], env = {}, fresh = false, chats = false, throttled = false } = {}) {
   startGuard();
   await killAll();
   HOME = path.join(ROOT, home);
@@ -154,14 +172,30 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
   fs.mkdirSync(path.join(ROOT, 'ext'), { recursive: true });
   const envs = Object.entries({ HOME, FAUSTIAN_TEST_AGENT: STUB, ...env }).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
   const t0 = Date.now();
-  execFileSync('/usr/bin/open', ['-g', '-j', '-n', '-a', APP, ...envs, '--args', `--user-data-dir=${ud}`, `--extensions-dir=${path.join(ROOT, 'ext')}`, `--remote-debugging-port=${PORT}`,
-    '--use-mock-keychain', '--disable-crash-reporter', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', '-ApplePersistenceIgnoreState', 'YES', ...files], { env: clean() });
+  // No `-ApplePersistenceIgnoreState YES`: v2's argument parser reads it as short flags, `-s` among
+  // them (--status), and the copy exits at once ("The --status argument can only be used if
+  // Faustian is already running"). window.restoreWindows: none keeps the windows from coming back.
+  const appLog = path.join(ROOT, `app-${path.basename(ud)}.log`);
+  fs.rmSync(appLog, { force: true });
+  execFileSync('/usr/bin/open', ['-g', '-j', '-n', '--stdout', appLog, '--stderr', appLog, '-a', APP, ...envs, '--args', `--user-data-dir=${ud}`, `--extensions-dir=${path.join(ROOT, 'ext')}`, `--remote-debugging-port=${PORT}`,
+    '--use-mock-keychain', '--disable-crash-reporter', ...(throttled ? [] : UNTHROTTLED), '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', ...files], { env: clean() });
   let pid;
   for (let i = 0; i < 200 && !pid; i++) { pid = mainPid(ud); if (!pid) { await sleep(20); } }
   if (!pid) { throw new Error('v2 did not start'); }
-  const startMs = probe('start', pid).start_us / 1000;
-  let t;
-  for (let i = 0; i < 3000 && !t; i++) { try { t = (await targets(PORT)).find((x) => x.type === 'page' && x.url.includes('workbench.html')); } catch { /* not up */ } if (!t) { await sleep(10); } }
+  // The start time matters only to start-cold; a copy that already exited is caught below.
+  let startMs = NaN;
+  try { startMs = probe('start', pid).start_us / 1000; } catch (e) { log(`no start time for pid ${pid}: ${String(e.message).split('\n')[0]}`); }
+  let t, last = '';
+  for (let i = 0; i < 3000 && !t; i++) {
+    try { const all = await targets(PORT); t = all.find((x) => x.type === 'page' && x.url.includes('workbench.html')); last = JSON.stringify(all.map((x) => [x.type, x.url.slice(0, 80)])); } catch (e) { last = String(e.message || e); }
+    if (!t) { await sleep(10); }
+  }
+  if (!t) {
+    const alive = psRows().filter((r) => r.cmd.includes(KILL_PATTERN)).map((r) => `${r.pid} ${r.cmd.slice(0, 120)}`);
+    let out = '';
+    try { out = fs.readFileSync(appLog, 'utf8').split('\n').filter((l) => !/XPC error|is not in the list of known options/.test(l)).slice(-25).join('\n'); } catch { /* none */ }
+    throw new Error(`no workbench page on CDP port ${PORT}; last answer: ${last}; copy processes: ${alive.length ? alive.join(' | ') : 'none'}; the copy's output:\n${out}`);
+  }
   const c = connect(t.webSocketDebuggerUrl); await c.ready;
   await c.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   return { c, pid, startMs, openMs: t0, ud };
@@ -170,7 +204,14 @@ async function poll(fn, timeout = 120000, every = 5) {
   const s = Date.now();
   for (;;) { checkAbort(); let v = null; try { v = await Promise.race([fn(), sleep(3000).then(() => null)]); } catch { /* not yet */ } if (v) { return v; } if (Date.now() - s > timeout) { return null; } await sleep(every); }
 }
-const cli = (...a) => { const out = execFileSync(BIN, [path.join(EXT, 'cli/faustian.js'), ...a, '--json'], { env: { ...clean(), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60000 }); try { return JSON.parse(out.trim().split('\n').pop()); } catch { return out; } };
+const cli = (...a) => {
+  let out;
+  try { out = execFileSync(BIN, [path.join(EXT, 'cli/faustian.js'), ...a, '--json'], { env: { ...clean(), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60000 }); } catch (e) {
+    // The command line alone says nothing; the CLI's own words say why it refused.
+    const tail = (x) => String(x || '').trim().split('\n').slice(-15).join('\n');
+    throw new Error(`faustian ${a[0]} failed (exit ${e.status ?? e.signal}):\nstdout: ${tail(e.stdout)}\nstderr: ${tail(e.stderr)}`);
+  }
+  try { return JSON.parse(out.trim().split('\n').pop()); } catch { return out; } };
 
 function setupAccounts() {
   const dir = path.join(HOME, 'accounts', 'claude-bench');
@@ -215,8 +256,19 @@ async function clickChatRow(nickname) {
   }, 30000, 300);
   if (!ok) { throw new Error(`no row for chat ${nickname} in the shell`); }
 }
+/**
+ * Waits until the copy's hub answers with a window (`faustian status`), so `start` does not find
+ * "not running": on a loaded runner the hub comes up well after the workbench page.
+ */
+async function waitHub(timeout = 120000) {
+  let last = '';
+  const up = await poll(async () => { try { const s = cli('status'); last = JSON.stringify(s).slice(0, 200); return s && s.running ? s : null; } catch (e) { last = String(e.message).slice(0, 300); return null; } }, timeout, 500);
+  if (!up) { throw new Error(`the copy's hub did not answer in ${timeout / 1000} s (${path.join(HOME, '.faustian/remote/hub.sock')} ${fs.existsSync(path.join(HOME, '.faustian/remote/hub.sock')) ? 'is there' : 'is missing'}); last: ${last}`); }
+  return up;
+}
 /** Starts a stand-in chat and brings its tab forward; returns the chat page's CDP connection. */
 async function openChat(...startArgs) {
+  await waitHub();
   const r = cli('start', '--account', 'claude-bench', '--folder', path.join(ROOT, 'ws'), ...startArgs);
   if (!r || !r.key) { throw new Error(`faustian start: ${JSON.stringify(r).slice(0, 300)}`); }
   // Not `faustian reveal`: it reveals the webview with focus, and the app activated itself.
@@ -326,7 +378,6 @@ S['type-200'] = async () => {
   }
   // B6: the chat composer (a webview).
   const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat') });
-  await sleep(3000);
   const f = await openChat('--prompt', 'REPLY: hazır');
   await sleep(1000);
   await f.evalJs(`${IN}.getElementById('input').focus();1`);
@@ -413,6 +464,7 @@ async function openOnce(shot) {
   const found = await poll(() => L.c.evalJs(`(()=>{const m=document.querySelector('.find-widget.visible .matchesCount');return m&&/^\\s*1 of 1\\s*$/.test(m.textContent)&&m.textContent})()`), 120000, 5);
   const search = Date.now() - t2;
   const peak = probe('tree', L.pid).mem_mb;
+  if (shot) { fs.mkdirSync(OUT, { recursive: true }); }
   if (shot) fs.writeFileSync(path.join(OUT, 'v2-open-1gb.png'), Buffer.from((await L.c.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
   L.c.close(); await killAll();
   return { first: ok ? first : NaN, jump: jumped ? jump : NaN, search: found ? search : NaN, added: after - before, addedSearch: peak - before, found };
@@ -430,10 +482,14 @@ S['open-1gb'] = async () => {
   ], [`${fs.statSync(BIG_LOG).size} bytes (the same file the v3 harness generates); warm page cache`, `find widget said: ${runs.map((r) => r.found).join(' / ')}`, 'workbench.editorLargeFileConfirmation raised so VS Code does not ask first']);
 };
 
-/** Five stand-in chats, steady after 30 s: memory (chats-5) and idle CPU with the window hidden (idle-cpu). */
-async function fiveChats() {
-  const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat'), env: { STUB_AGENT_MCP: '1' } });
-  await sleep(3000);
+/**
+ * Five stand-in chats, steady after 30 s: memory (chats-5) and idle CPU with the window hidden
+ * (idle-cpu). For idle-cpu the copy runs as a background window normally does: without
+ * UNTHROTTLED, so macOS and Chromium may slow its hidden renderer and timers.
+ */
+async function fiveChats(throttled = false) {
+  const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat'), env: { STUB_AGENT_MCP: '1' }, throttled });
+  await waitHub();
   for (let i = 0; i < 5; i++) {
     cli('start', '--account', 'claude-bench', '--folder', path.join(ROOT, 'ws'), '--prompt', `chat ${i}\nREPLY: Merhaba, buradayım.\nREPLY: ${'Uzun bir cevap satırı. '.repeat(40)}`);
   }
@@ -456,7 +512,9 @@ S['chats-5'] = async () => {
   ], ['5 chats on the stand-in agent with STUB_AGENT_MCP=1 (each starts its MCP servers, as Claude Code does); 30 s after the last start', 'editor-owned = the whole tree minus the stub agent processes; B15 here counts stub agents (Node), not real claude CLI + adapter (~5 × 0.36 GB more)']);
 };
 S['idle-cpu'] = async () => {
-  if (!five) { five = await fiveChats(); }
+  // Its own launch, not chats-5's: chats-5 runs unthrottled.
+  if (five) { five.c.close(); await killAll(); five = null; }
+  five = await fiveChats(true);
   const stubs = stubPids();
   const secs = QUICK ? 3 : 20;
   const editor = probe('idle', five.pid, secs, '--exclude', stubs.join(',') || '0');
@@ -466,7 +524,8 @@ S['idle-cpu'] = async () => {
     metric('wakeups_per_s', 'B16', '1/s', [editor.wakeups_per_s]),
     metric('tree_cpu_pct', '', '% of one core', [editor.all_cpu_pct]),
     metric('tree_wakeups_per_s', '', '1/s', [editor.all_wakeups_per_s]),
-  ], ['5 idle stand-in chats; window hidden (LSUIElement copy, never shown); editor-owned processes; macOS package-idle + interrupt wakeups']);
+  ], ['5 idle stand-in chats; window hidden (LSUIElement copy, never shown); editor-owned processes; macOS package-idle + interrupt wakeups',
+    `launched without ${UNTHROTTLED.join(' ')} (a background window as it normally runs)`]);
 };
 
 const ORDER = ['start-cold', 'first-launch', 'type-200', 'scroll-100k', 'scroll-chat-5000', 'open-1gb', 'chats-5', 'idle-cpu'];
@@ -474,6 +533,8 @@ const want = args[0] === 'all' ? ORDER : [args[0]];
 if (!want[0] || !want.every((w) => S[w])) { console.error(`usage: node bench.mjs <${ORDER.join('|')}|all> [--out DIR] [--runs N] [--quick]`); process.exit(2); }
 let failed = false;
 for (const w of want) {
+  fs.mkdirSync(ROOT, { recursive: true });
+  fs.writeFileSync(SCENARIO_FILE, w);
   try { await S[w](); } catch (e) { failed = true; log(w, 'FAILED', e.stack || e); await killAll(); }
   checkAbort();
 }
