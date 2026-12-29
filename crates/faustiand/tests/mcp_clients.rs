@@ -1415,12 +1415,13 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
             .to_string()
     };
     let chats_before = app.call_raw("chats.list", json!({})).await.unwrap();
+    let open = |s: Value| s["clients"].as_u64().unwrap();
+    let open_before = open(app.call_raw("hub.status", json!({})).await.unwrap());
+    let mut kept = Vec::new();
     for (token, what) in [
         (UNKNOWN, "an unknown token"),
         (chat_token.as_str(), "a chat's token"),
     ] {
-        let open = |s: Value| s["clients"].as_u64().unwrap();
-        let before = open(app.call_raw("hub.status", json!({})).await.unwrap());
         let c = HubClient::connect(with_token(&root, Role::Ui, token))
             .await
             .unwrap_or_else(|e| panic!("{what}: not let in to be refused: {e}"));
@@ -1464,10 +1465,14 @@ async fn a_hub_connection_with_a_client_token_is_that_client_and_nothing_more() 
                 other => panic!("{what} {op}: not refused on its own: {other:?}"),
             }
         }
-        // All on the one connection it opened, and the hub still has it open: it never closed it.
+        // All on the one connection it opened.
         assert_eq!(c.link().stats().connections, 1, "{what}: redialled");
-        let now = open(app.call_raw("hub.status", json!({})).await.unwrap());
-        assert_eq!(now, before + 1, "{what}: the hub closed the connection");
+        kept.push(c);
+    }
+    // The hub still has both open: it closed neither.
+    let open_now = open(app.call_raw("hub.status", json!({})).await.unwrap());
+    assert_eq!(open_now, open_before + 2, "the hub closed a connection");
+    for c in kept {
         c.close().await;
     }
     // Nothing was done on them: no chat started, nothing written in the chat.
