@@ -39,9 +39,13 @@ pub enum FromHub {
     /// The connection dropped after it was made (the hub died or stopped); the link is
     /// connecting again, starting a hub that crashed ([`watch`]). `why`: the link's reason.
     Lost { why: String },
-    /// Connected again after [`FromHub::Lost`]; the accounts read anew. The panes' streams
-    /// come back on their own (faustian-link re-opens them; a new hub answers `reset`).
-    Back { accounts: Vec<Account> },
+    /// Connected again after [`FromHub::Lost`]; the accounts read anew, and whether the hub
+    /// counts this connection its proven window (a hub this app started again does). The panes'
+    /// streams come back on their own (faustian-link re-opens them; a new hub answers `reset`).
+    Back {
+        accounts: Vec<Account>,
+        proven_ui: bool,
+    },
     /// An account was signed in or out (in a terminal, say), as the hub saw it happen
     /// (`accounts.changed`): the accounts as they are now.
     Accounts { accounts: Vec<Account> },
@@ -72,6 +76,10 @@ pub enum FromHub {
     /// What `hub.stop` answered (`{stopping}`, and when it stays up `clients`, `working`,
     /// `terminals`: counts only), none when it was not answered.
     Closed(Option<serde_json::Value>),
+    /// [`ToHub::Restart`] was asked: what `hub.stop` answered (`{stopping: true}`), none when it
+    /// was not answered. The connection drops next and comes back to the new hub
+    /// ([`FromHub::Lost`], [`FromHub::Back`]).
+    Restarting(Option<serde_json::Value>),
     /// [`ToHub::Shown`]: the chat's project and branch (none when the hub does not list it).
     Shown {
         chat: String,
@@ -132,6 +140,15 @@ pub enum ToHub {
     /// As [`ToHub::Close`], but `hub.stop` without `ifIdle`: the hub stops now and its agents
     /// with it, turns at work too (the close question's "Durdur ve çık").
     CloseStopping,
+    /// "Ajanları durdurup hub'ı yeniden başlat", asked in a window the hub does not take as its
+    /// proven one (plan/19-pencere-kaniti-tr.md §2c): `hub.stop` without `ifIdle` on the app's
+    /// connection, which stays open. The hub stops now with its agents, turns at work too; the
+    /// connection then starts a new hub, as for one lost ([`HubOpts::keep_hub`]), and that hub
+    /// gets this app's window key on its stdin. Nothing else is asked: it only stops. Answered
+    /// with [`FromHub::Restarting`].
+    ///
+    /// [`HubOpts::keep_hub`]: faustian_hub_client::HubOpts::keep_hub
+    Restart,
     /// How many agents are at work (`hub.status`'s `working`), on `reply`; none is sent when
     /// the hub does not answer.
     Working(mpsc::Sender<usize>),
@@ -450,7 +467,10 @@ async fn watch(app: AppHub, mut events: EventStream, tx: WindowTx) {
             StreamItem::Resumed { .. } | StreamItem::Reset(_) if lost => {
                 lost = false;
                 match app.accounts().await {
-                    Ok(accounts) => FromHub::Back { accounts },
+                    Ok(accounts) => FromHub::Back {
+                        accounts,
+                        proven_ui: proven_ui(&app).await,
+                    },
                     Err(e) => failed(&e),
                 }
             }
@@ -572,6 +592,14 @@ async fn carry_out(
                 let n = status["working"].as_u64().unwrap_or(0);
                 let _ = reply.send(usize::try_from(n).unwrap_or(usize::MAX));
             }
+        }
+        ToHub::Restart => {
+            let answer = app
+                .hub()
+                .call_raw("hub.stop", json!({"ifIdle": false}))
+                .await
+                .ok();
+            let _ = tx.send(FromHub::Restarting(answer));
         }
         ToHub::Shown(chat) => {
             let shown = match app.hub().call_raw("chats.list", json!({})).await {
@@ -875,7 +903,10 @@ mod tests {
             json!({"type": "hubStatus", "state": "ready"})
         );
         assert_eq!(
-            hub_status(Some(&FromHub::Back { accounts: vec![] })),
+            hub_status(Some(&FromHub::Back {
+                accounts: vec![],
+                proven_ui: false,
+            })),
             json!({"type": "hubStatus", "state": "ready"})
         );
         let lost = FromHub::Lost { why: "gone".into() };
@@ -912,7 +943,8 @@ mod tests {
         );
         assert_eq!(
             lost_note(Some(&FromHub::Back {
-                accounts: vec![account("w", Some("İş"))]
+                accounts: vec![account("w", Some("İş"))],
+                proven_ui: true,
             })),
             None
         );

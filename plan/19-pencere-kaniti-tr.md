@@ -51,7 +51,12 @@ Bu bölüm üç PR'a bölündü:
     - CI'da kullanılmaz kimlikler koşu içinde üretilir ve yalnız o koşunun anahtar zincirine girer. Anahtar kabuğun belleğinden borularla openssl'e gider; zincire aktarılan p12 parolayla şifrelidir ve hemen silinir. Zincir, anahtar klasörü ve arama listesi `if: always()` adımında temizlenir. Login zincirine ve güven ayarlarına dokunulmaz.
       - `faustian-hub-wire.yml` (`codesign`, Apple silicon ve Intel): A ile hardened runtime'la imzalı süreç pid'iyle ve token'ıyla gerçektir. B ile imzalı, hardened runtime'sız, ad hoc, imzasız süreç, başka sürecin token'ı ve bitmiş sürecin token'ı gerçek sayılmaz.
       - `faustian-app.yml` (macOS): kullanılmaz kimlikle imzalanan uygulamanın hub'ı, boruyla gelen K'yı yalnız kendisini başlatan uygulamadan alır.
-- **2c:** uygulamanın Türkçe uyarısı ve "Ajanları durdurup hub'ı yeniden başlat" seçeneği.
+- **2c, kanıtsız pencerenin bandı (bu PR):**
+  - Hub'ın kanıtlı saymadığı pencere bunu üst çubuğun altındaki bir bantta söyler: "Hub'ı bu pencere başlatmadı." Bantta "Ajanları durdurup hub'ı yeniden başlat" düğmesi vardır ve klavye halkasında bir duraktır (`focus::RESTART`).
+  - Düğme önce sorar ve çalışan ajan sayısını söyler ("1 ajan çalışıyor."). Seçenekler "Durdur ve yeniden başlat" ve "Vazgeç"tir; Escape "Vazgeç" demektir.
+  - "Durdur ve yeniden başlat" yalnız durdurur: pencerenin kendi bağlantısından `ifIdle` olmadan `hub.stop` gider (`ToHub::Restart`). Başka hiçbir işlem sorulmaz. Bağlantı açık kalır ve hub'ı yeniden başlatır (`keep_hub`); yeni hub K'yı yine boruyla alır.
+  - Bağlantı geri gelince pencere kanıtlı olup olmadığını yeniden sorar. `hub_back` olayı `provenUi`'yi söyler; kanıtlıysa bant kalkar.
+  - Bu PR'da kanıtsız pencerenin başka işleri henüz kapalı değil. Kapı 3b, 3c ve 3d'de gelir; 3b bu sürücü testine kanıtsız pencerenin bir sahip işinin reddini ekler.
 
 K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden açılırsa yeni pencerenin K'sı olmaz. Kilitlenmemek için:
 
@@ -76,7 +81,7 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
   - Bunu faustian-app iş akışındaki `window-smoke.sh` gösterir: `no-driver` adımı, çıkış 3.
   - Otomasyon kipindeki bir uygulama doğrulama yoluyla K almaz. `FAUSTIAN_TEST_OPS=1` ile açılmış bir hub da doğrulama yoluyla K vermez.
 - **Hub'ı öldürüp yenisini başlatmak:** Aynı kullanıcı hub'ı öldürüp kendi K'sıyla yeni bir hub başlatabilir. Bu hub'ı ilk bulan sahte ui kanıtlı olur. 2a bunu da ekler: imzalı bir hub, borudan gelen K'yı yalnız doğrulanmış bir üst süreçten alır (`verify::piped_key`, `verify::parent_pid`). 2b'nin bir testi daha olur: imzalı hub ve gerçek doğrulayıcıyla, uygulamanın kendi başlattığı hub'da boru yolu çalışmaya devam eder. Böyle başlatılmış bir hub'da kanıtlı pencere yoktur; gerçek uygulama bağlanınca K'yı doğrulama yoluyla alır.
-- **Hub'ı başlatan başkası:** Aynı doğrulayıcı PR'ında uygulama, bağlandığı hub'ı kendisinin başlatmadığını fark eder. Bunu Türkçe söyler ve "Ajanları durdurup hub'ı yeniden başlat" seçeneğini sunar.
+- **Hub'ı başlatan başkası:** Uygulama, bağlandığı hub'ı kendisinin başlatmadığını fark eder (2c). Bunu Türkçe söyler ve "Ajanları durdurup hub'ı yeniden başlat" seçeneğini sunar.
 
 ## 3. Bilinen sınırlar (şimdilik çözülmüyor)
 
@@ -85,6 +90,7 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 - **Linux'ta denetim o anın fotoğrafı:** `TracerPid` ve environ denetimi yalnız denetim anını gösterir. `kernel.yama.ptrace_scope` 0 iken aynı kullanıcı denetimden sonra sürece `ptrace` ile bağlanabilir; bunu engelleyen bir şey yok.
 - **Başkasının yazabildiği klasöre kurulum:** Başkasının yazabildiği bir klasöre kurulmuş Faustian (örneğin GitHub koşucusundaki gibi 777 olan `/opt`) imzasız sayılır. Pencere kanıtı o zaman yalnız boru yoluyla çalışır. Bu kapalı kalma bilerek seçildi.
 - **Windows'ta iptal listesi yok:** Authenticode denetimi iptal listesine bakmaz (çevrimdışı çalışır). İptal edilmiş bir sertifikayla imzalanmış dosya da imzalı sayılır.
+- **Yeniden başlatmada yarış:** "Ajanları durdurup hub'ı yeniden başlat" hub'ı durdurduktan sonra hub'ı ilk başlatan kazanır. Hub'a bağlı başka bir istemci de hub'ını tutuyorsa (`keep_hub`, örneğin açık ikinci bir Faustian penceresi), yeni hub'ı o kendi K'sıyla başlatabilir. Bu pencere o zaman yine kanıtsız kalır ve bant yeniden görünür. Kanıtı ele geçiren yeni bir yol açılmaz: K yine yalnız hub'ı başlatan programda kalır.
 - **Diske doğrudan yazmak:** Aynı kullanıcı ayar dosyalarını (limitler, onaylar) diskte doğrudan değiştirebilir. Bu koruma, ajanın hub'ın işlemleri yoluyla yapabildiklerine karşıdır. Diske yazmayı ajanın kendi izin sistemi ya da ayrı kullanıcı maddesi kapatır.
 - **Ajanın kendi oturum dosyası:** Bir MCP sunucusunun giriş sayfası adresi (`state` ve PKCE değeriyle) Faustian'da yalnız hub'ın belleğinde durur. Ama ajan aracının kendi transkripti, örneğin Claude Code'un oturum dosyası, Faustian'ın değildir; adres orada kalabilir.
 - Bunlar da ayrı bir maddeye girer: AppContainer ya da ayrı kullanıcı.
