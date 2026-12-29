@@ -165,9 +165,10 @@ fn switch(input: Input) -> Result<(), String> {
     run("setxkbmap", layout)
 }
 
-/// What the GTK entry holds after each cell's keys, in order.
+/// What the GTK entry holds after each cell's keys, in order; a cell whose input method could
+/// not be switched to, why.
 #[cfg(target_os = "linux")]
-fn reference(cells: &[Cell]) -> Result<Vec<String>, String> {
+fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     use std::io::BufRead as _;
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ci/ime/reference.py");
     let mut child = std::process::Command::new("python3")
@@ -189,20 +190,23 @@ fn reference(cells: &[Cell]) -> Result<Vec<String>, String> {
         .ok_or("the reference entry gave no window")? as u32;
     let mut held = Vec::new();
     let mut last = None;
+    let mut switched = Ok(());
     for c in cells {
         if last != Some(c.input) {
-            switch(c.input)?;
+            switched = switch(c.input);
             last = Some(c.input);
+        }
+        if let Err(e) = &switched {
+            held.push(Err(e.clone()));
+            continue;
         }
         let kb = xkeys::Keyboard::new()?;
         kb.focus(xid)?;
         kb.type_keys(&c.keys)?;
-        held.push(
-            line()?["text"]
-                .as_str()
-                .ok_or("the reference entry said no text")?
-                .to_string(),
-        );
+        held.push(Ok(line()?["text"]
+            .as_str()
+            .ok_or("the reference entry said no text")?
+            .to_string()));
     }
     drop(child.stdin.take());
     let _ = child.wait();
@@ -236,10 +240,15 @@ fn typed_into(
     let mut seen = eval(MARK)?.as_u64().unwrap_or(0);
     let mut marks = Vec::new();
     let mut last = None;
+    let mut switched = Ok(());
     for c in cells {
         if last != Some(c.input) {
-            switch(c.input)?;
+            switched = switch(c.input);
             last = Some(c.input);
+        }
+        if let Err(e) = &switched {
+            marks.push(json!({"text": null, "error": e}));
+            continue;
         }
         xkeys::Keyboard::new()?.type_keys(&c.keys)?;
         seen += 1;
@@ -259,9 +268,16 @@ fn typed_into(
 fn verdict(
     c: &Cell,
     held: &serde_json::Value,
-    entry: &str,
+    entry: &Result<String, String>,
     log_before: &serde_json::Value,
 ) -> Vec<String> {
+    let entry = match entry {
+        Ok(e) => e.as_str(),
+        Err(e) => return vec![format!("not typed: {e}")],
+    };
+    if let Some(e) = held["error"].as_str() {
+        return vec![format!("not typed: {e}")];
+    }
     let mut wrong = Vec::new();
     let text = held["text"].as_str();
     if text != Some(entry) {
@@ -409,8 +425,8 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_entry() {
             let wrong = verdict(c, h, e, &log_before);
             log_before = h["log"].clone();
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
-                "held": h["text"], "entry": e, "corpus": c.corpus,
-                "candidate_differs": c.corpus.as_deref().is_some_and(|t| t != e),
+                "held": h["text"], "entry": e.as_ref().ok(), "corpus": c.corpus,
+                "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pass": wrong.is_empty(), "wrong": wrong});
             println!("{row}");
             if !wrong.is_empty() {
