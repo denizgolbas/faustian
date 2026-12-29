@@ -143,18 +143,27 @@ jobs:
           tool: cargo-deny
       - name: cargo deny (fuzz workspace's own deny.toml; plan/13 NCSA decision)
         run: cargo deny --locked check licenses bans sources advisories
+      - name: the corpus in the repository, each input once
+        # fuzz/corpus/multi_cursor is checked in (c82jnn T-0.3): every input a run kept, replayed
+        # here before fuzzing; one that now panics or differs from the model fails the job.
+        run: |
+          set -o pipefail
+          n=$(find corpus/multi_cursor -type f | wc -l)
+          echo "corpus in the repository: $n inputs" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$n" -gt 0
+          cargo fuzz run multi_cursor corpus/multi_cursor -- -runs=0 2>&1 | tail -3
       - name: fuzz
         # Starts from the corpus above and adds what it finds to it (in this checkout only).
         # pipefail: without it the pipe's last command (tee) decided the step, and a crash the
         # fuzzer found left the job green.
         run: |
           set -o pipefail
-          mkdir -p corpus/multi_cursor
           cargo fuzz run multi_cursor corpus/multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: the corpus, minimised
         # The smallest set with the same coverage. To update the repository's corpus, put this
         # artifact's files in fuzz/corpus/multi_cursor in a pull request.
         run: |
+          set -o pipefail
           cargo fuzz cmin multi_cursor corpus/multi_cursor 2>&1 | tail -2
           echo "corpus after this run, minimised: $(find corpus/multi_cursor -type f | wc -l) inputs" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
