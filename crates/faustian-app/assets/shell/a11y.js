@@ -95,6 +95,29 @@
   const rowName = (row) =>
     [textOf(row, ".nm"), textOf(row, ".l2"), textOf(row, ".l3").replace(/^✓\s*/, ""), textOf(row, ".l4").replace(/^↳\s*/, ""), textOf(row, ".tm")].filter(Boolean).join(", ");
 
+  // The list's rows read anew after a change: only those it touched. v2 keeps a row that did not
+  // change as it is (ajanlar.js `railRows`), and reading all fifty of them again took most of a
+  // frame on Linux' CI. A row's name and state are read from its own elements, and from
+  // whether each is shown (`shownText`), which a change outside it can also change (a class on
+  // a column, the window's width): then every row is read again.
+  const ROW = "#root .inbox .list > .it";
+  let seen = new WeakSet(); // rows read since they were last changed
+  addEventListener("resize", () => {
+    seen = new WeakSet();
+  });
+  // The rows to read for `records` (none: every row).
+  function rowsFor(records) {
+    const all = Array.from(root.querySelectorAll(".inbox .list > .it"));
+    if (!records) return all;
+    for (const r of records) {
+      const at = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+      const row = at && at.closest(".it");
+      if (row && row.matches(ROW)) seen.delete(row);
+      else if (r.type === "attributes") seen = new WeakSet();
+    }
+    return all.filter((row) => !seen.has(row));
+  }
+
   // A heading and the rows that follow it, up to the next heading, as one group.
   let rowIds = 0;
   let askIds = 0;
@@ -143,7 +166,8 @@
     }
   }
 
-  function dress() {
+  // `rows`: the list's rows to name (`rowsFor`).
+  function dress(rows = rowsFor(null)) {
     set(root, "aria-live", "off");
     // The first screen (what to install, in order, then how to sign in): each thing to
     // install is a step with its place among them, and a command line says what it is.
@@ -179,7 +203,7 @@
       set(hint, "aria-hidden", "true");
       set(hint.parentElement, "aria-keyshortcuts", shortcut(hint.textContent));
     }
-    for (const row of root.querySelectorAll(".inbox .list > .it")) set(row, "aria-label", rowName(row));
+    for (const row of rows) set(row, "aria-label", rowName(row));
     // A fold of the list (the chats an agent started, under it): its arrow is a drawing; that
     // it is open is the button's own `aria-expanded` (v2's).
     for (const chev of root.querySelectorAll(".inbox .list > button.fold .chev")) set(chev, "aria-hidden", "true");
@@ -264,9 +288,10 @@
     last = at;
     lastLines = text;
   }
-  function watch() {
+  // `rows`: the rows that may have changed (`rowsFor`); the others say what they said.
+  function watch(rows) {
     const stopped = [];
-    for (const row of root.querySelectorAll(".inbox .list > .it")) {
+    for (const row of rows) {
       const name = textOf(row, ".nm");
       const l3 = row.querySelector(".l3");
       const text = l3 ? shownText(l3).replace(/^✓\s*/, "") : "";
@@ -324,13 +349,16 @@
 
   // Right after v2 drew (before anything is read or painted): a name must be there when focus
   // or a reader's cursor arrives. What this writes itself brings it here once more, to no change.
-  function changed() {
-    dress();
-    watch();
+  function changed(records) {
+    const rows = rowsFor(records);
+    dress(rows);
+    watch(rows);
+    for (const row of rows) seen.add(row);
     watchDialog();
     watchFirstScreen();
     watchTeam();
   }
-  new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  // (Text put into a row as it is, `characterData`, changes its name too.)
+  new MutationObserver(changed).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden"] });
   dress();
 })();
