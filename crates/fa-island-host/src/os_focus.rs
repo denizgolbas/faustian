@@ -61,9 +61,67 @@ impl OsFocus {
     }
 }
 
+/// Whether the window `focus` is `window` or a window inside it: `parent_of` names each
+/// window's parent (none at the root, or when it cannot be read). Linux reads the X input
+/// focus so (`linux::focus_in`): an island's window is a few deep in the GPUI window. A walk
+/// longer than [`DEPTH`] is taken for outside.
+pub fn inside(focus: u32, window: u32, mut parent_of: impl FnMut(u32) -> Option<u32>) -> bool {
+    let mut at = focus;
+    for _ in 0..DEPTH {
+        if at == window {
+            return true;
+        }
+        match parent_of(at) {
+            Some(parent) => at = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// How many windows up [`inside`] looks: the GPUI window, wry's window for the island, GTK's
+/// and WebKit's within it, with room to spare.
+pub const DEPTH: usize = 8;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tree as the X server has it: the root 1 holds the GPUI window 10 and another
+    /// program's 20; 10 holds wry's window 11 for an island, 11 holds the web view's 12.
+    fn parent_of(w: u32) -> Option<u32> {
+        match w {
+            10 | 20 => Some(1),
+            11 => Some(10),
+            12 => Some(11),
+            _ => None,
+        }
+    }
+
+    /// The focus on the window, or on a window inside it at any depth, is inside; on
+    /// another program's window, on the root or on no window (X's None and PointerRoot,
+    /// 0 and 1) it is not.
+    #[test]
+    fn the_focus_is_inside_the_window_on_it_or_on_a_window_within_it() {
+        assert!(inside(10, 10, parent_of));
+        assert!(inside(11, 10, parent_of));
+        assert!(inside(12, 10, parent_of), "the web view's own window");
+        assert!(!inside(20, 10, parent_of), "another program's window");
+        assert!(!inside(1, 10, parent_of), "the root");
+        assert!(!inside(0, 10, parent_of), "no focus");
+        assert!(!inside(12, 20, parent_of), "an island of another window");
+    }
+
+    /// A tree that does not end (a parent read wrong) is not walked for ever.
+    #[test]
+    fn a_walk_that_does_not_reach_the_window_ends() {
+        let mut asked = 0;
+        assert!(!inside(5, 10, |w| {
+            asked += 1;
+            Some(w + 100)
+        }));
+        assert_eq!(asked, DEPTH);
+    }
 
     /// In an active window the OS focus follows the keyboard at once: into the page, and back
     /// to the window from it; back to the window when no web view has it is no call.

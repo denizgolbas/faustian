@@ -200,6 +200,18 @@ mod os_keys {
         send(&[input(vk, 0, none), input(vk, 0, KEYEVENTF_KEYUP)])
     }
 
+    /// A key pressed and let go with Shift held.
+    pub fn shift(vk: VIRTUAL_KEY) -> Result<(), String> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
+        let none = KEYBD_EVENT_FLAGS(0);
+        send(&[
+            input(VK_SHIFT, 0, none),
+            input(vk, 0, none),
+            input(vk, 0, KEYEVENTF_KEYUP),
+            input(VK_SHIFT, 0, KEYEVENTF_KEYUP),
+        ])
+    }
+
     /// Each letter of `text` typed as a key of its own.
     pub fn text(text: &str) -> Result<(), String> {
         for unit in text.encode_utf16() {
@@ -229,6 +241,7 @@ mod os_keys {
 
     pub const TAB: u32 = 0xff09;
     pub const RETURN: u32 = 0xff0d;
+    const SHIFT_L: u32 = 0xffe1;
 
     fn x() -> Result<RustConnection, String> {
         RustConnection::connect(None)
@@ -343,6 +356,19 @@ mod os_keys {
         press(&x, keycode(&x, sym)?)
     }
 
+    /// A key pressed and let go with Shift held, by its keysym.
+    pub fn shift(sym: u32) -> Result<(), String> {
+        let x = x()?;
+        let (shift, code) = (keycode(&x, SHIFT_L)?, keycode(&x, sym)?);
+        let root = x.setup().roots[0].root;
+        // 2 = KeyPress, 3 = KeyRelease.
+        for (kind, key) in [(2u8, shift), (2, code), (3, code), (3, shift)] {
+            x.xtest_fake_input(kind, key, x11rb::CURRENT_TIME, root, 0, 0, 0)
+                .map_err(err)?;
+        }
+        x.sync().map_err(err)
+    }
+
     /// Each letter of `text` typed as a key of its own: lower-case Latin letters and the
     /// space, the keys Xvfb's keyboard map has unshifted (a Latin-1 keysym is its letter).
     pub fn text(text: &str) -> Result<(), String> {
@@ -420,18 +446,42 @@ fn keys_typed_through_the_os_reach_the_page_tab_went_to_in_the_active_window() {
             }
             bar.push(owner);
         };
-        assert_eq!(page, "shell:inbox", "after {bar:?}");
+        let said = |what: &str| {
+            format!(
+                "{what}; os_focus {:?}; the pages said {:?}",
+                events(d, "os_focus", 0).unwrap_or_default(),
+                events(d, "page_focus", 0).unwrap_or_default()
+            )
+        };
+        assert_eq!(page, "shell:inbox", "{}", said(&format!("after {bar:?}")));
         // The page has the keyboard and the OS focus: its first stop is focused in a document
         // that has the focus.
+        let in_page = || {
+            d.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "body", "timeout_ms": WAIT_MS,
+                       "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
+            )
+            .map_err(|e| said(&format!("the list's first stop without the OS focus: {e}")))
+        };
+        in_page()?;
+        // Back out with a real Shift+Tab on the list's first stop: the gear has the keyboard,
+        // and the page has lost the OS focus with it (keys typed now are the window's).
+        os_keys::shift(TAB)?;
+        let (back, seq) = driven::next_owner(d, t)?;
+        assert_eq!(back, "settings", "{}", said("Shift+Tab out of the list"));
         d.call(
             "island.wait_for",
             json!({"island": "shell", "selector": "body", "timeout_ms": WAIT_MS,
-                   "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
+                   "until": "return document.hasFocus() ? null : true;"}),
         )
-        .map_err(|e| {
-            let os = events(d, "os_focus", 0).unwrap_or_default();
-            format!("the list's first stop without the OS focus (os_focus {os:?}): {e}")
-        })?;
+        .map_err(|e| said(&format!("the page kept the OS focus out of it: {e}")))?;
+        // And in again with a real Tab.
+        os_keys::key(TAB)?;
+        let (again, seq) = driven::next_owner(d, seq)?;
+        assert_eq!(again, "shell:inbox", "{}", said("Tab back into the list"));
+        t = seq;
+        in_page()?;
         os_keys::key(RETURN)?;
         d.event("new_agent_dialog", t)?;
         d.call(
