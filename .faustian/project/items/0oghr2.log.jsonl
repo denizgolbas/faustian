@@ -1,0 +1,5 @@
+{"at": "2026-12-27T14:17:39Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T14:52:34Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "27 Ara: hub tarafı v3'te (#723, 38a9bfa7): accounts.add. Kalan: düğme (Uşak 93), çıkarma, giriş."}
+{"at": "2026-12-27T15:18:29Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "27 Ara: accounts.remove da v3'te (#732). Kalan: silinen klasörün geri alınabilir yere taşınması, düğmeler (Uşak 93), giriş."}
+{"at": "2026-12-27T16:28:18Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "note": "27 Ara: \"Hesap ekle\" v3'te (#750, 15e404f7): raydaki Hesaplar satırı kartları açıyor, ad sorup hesap ekliyor. Çöp kutusu hub'da (#743). Kalan: \"Kaldır\" düğmesi (Uşak 93)."}
+{"at": "2026-12-27T16:48:52Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "27 Ara: \"Kaldır\" v3'te (#762, c70fbfed): önce soruyor, klasörü çöpe taşıyor, nereye gittiğini söylüyor; açık sohbetli hesapta nedenini Türkçe söylüyor. Ekleme #750."}

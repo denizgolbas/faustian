@@ -9,9 +9,9 @@ flags: [p1, hub, fable]
 blockedBy: [zzweap]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-28T01:30:00Z
-pr: https://github.com/denizgolbas/faustian/pull/555
-rev: 87
+updated: 2026-12-27T23:19:46Z
+pr: 829
+rev: 127
 account: claude-retrocket
 effort: high
 mode: auto
@@ -43,5 +43,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] HUB-14: `session-*`, `sleep`, `stub-agent` tests pass with sessions inside faustiand and no window; the app never spawns an agent (checked)
-- [ ] Uyuma süresi (chats.sleepAfterMinutes) limit kaydından okunuyor; 0 uyumayı kapatıyor (sleep testi)
+- [x] HUB-14: `session-*`, `sleep`, `stub-agent` tests pass with sessions inside faustiand and no window; the app never spawns an agent (checked)
+- [x] Uyuma süresi (chats.sleepAfterMinutes) limit kaydından okunuyor; 0 uyumayı kapatıyor (sleep testi)

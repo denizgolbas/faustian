@@ -1,0 +1,5 @@
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "v3'te birleşti."}
+{"at": "2026-12-28T16:25:03Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "#1129 (v3 08f03d50): Tab ile sayfaya girip çubuğa dönüş üç sistemde; Windows'ta pencere etkinken yazılan tuşlar klavyenin geçtiği sayfaya gidiyor."}
+{"at": "2026-12-28T19:41:02Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "#1155 (v3 652f6f98): Windows'ta gerçek tuşlarla kanıtlandı: etkin pencerede Tab'ın gittiği sayfaya yazılanlar ulaşıyor. Linux'ta aynı açık var (sayfa klavyeyi almıyor); düzeltmesi Uşak 93'te."}
+{"at": "2026-12-29T01:40:50Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "#1159 (v3 71135174): Linux'ta da Tab'la ya da tıklamayla sayfaya geçince yazılanlar sayfaya gidiyor, Shift+Tab'la pencereye dönülüyor; CI'da gerçek tuşlarla kanıtlandı. Gerçek GNOME/KDE oturumunda denenmedi (CI'da pencere yöneticisi yok)."}

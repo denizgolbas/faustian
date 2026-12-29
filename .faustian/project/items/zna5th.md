@@ -8,8 +8,8 @@ flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-25T03:04:22Z
-rev: 12
+updated: 2026-12-29T08:32:51Z
+rev: 13
 owner: agent Maraba Faik
 pr: https://github.com/denizgolbas/faustian/pull/151
 account: claude-altay-ea-claude
@@ -58,4 +58,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] UI-S2.3: aynı denetimler Orca'da geçiyor
 - [ ] UI-S2.4: okuyucu bölme adından sonra adaya giriyor; Tab sırası planla aynı
 - [ ] UI-S2.5: üç işletim sisteminde geçerli satır ve imleç hareketi okunuyor
-- [ ] UI-S2.6: sahip çıtayı kabul etti (Q17); yoklama CI'da koşuyor
+- [x] UI-S2.6: sahip çıtayı kabul etti (Q17); yoklama CI'da koşuyor
+
+UI-S2.6: Q17 çıtası kabul (koordinatör, sahip onayları 29 Aralık'ta devredildi): yerel parçalarda ekran okuyucu ilk sürümde temel düzeyde (odak ve metin) geçişe kadar, tam destek 3.0'dan sonra. Linux yoklaması #1183 (v3 140180d8, Uşak 93) ile odağı bekliyor; CI'da yeşil (koşu 52471973225). Gerçek ekran okuyucularla dinleme (S2.1–S2.5) insan oturumunda.

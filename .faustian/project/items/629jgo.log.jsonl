@@ -1,0 +1,4 @@
+{"at": "2026-12-27T13:45:25Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T13:46:46Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "PR #687 açık (c98tv5); pencere CI'sı bekleniyor."}
+{"at": "2026-12-27T14:18:57Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "v3'te birleşti (#687). Yeni pakette olacak."}
+{"at": "2026-12-27T14:26:45Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "Sayfaların zemini de pencereninkiyle aynı oldu, dikiş kalktı (#706)."}

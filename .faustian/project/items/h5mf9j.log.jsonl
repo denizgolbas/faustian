@@ -4,3 +4,5 @@
 {"at":"2026-12-25T11:13:19Z","by":"agent Uşak 93","kind":"status","from":"todo","to":"running","note":"Fable 5.2 (claude-fable-5-2); dal item/h5mf9j, temel 68ed3946"}
 {"at":"2026-12-25T13:19:59Z","by":"agent Uşak 93","kind":"edit","fields":["pr"],"note":"PR #171 açıldı (9fb0605); CI bekleniyor"}
 {"at": "2026-12-25T20:13:51Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "done", "note": "merged on local green, CI not awaited (owner decision 25 Dec) PR #171 birleşti (6b0509d)."}
+{"at": "2026-12-27T23:56:16Z", "by": "agent Uşak 93", "kind": "note", "note": "Kutu 46 (UI-S1.7) eşlemi (Uşak 93): tam hâli s1-focus penceresinde testli (crates/s1-focus/src/test_run.rs, s1-focus.yml: Linux X11/XWayland, Windows, macOS). Uygulamada yalnız macOS: focus.rs yerel → ada ve Shift+Tab ile geri; adalar arası. Eksik: adanın son durağından ileri Tab ile yerele çıkış; Windows/Linux'ta Tab turu (aynı PR'da yapılacak, Windows kanıtı v3 koşularından). ⌘K adada: palet uygulamada yok, BEKLİYOR gymy0f."}
+{"at": "2026-12-29T07:17:35Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık P0 kapanış denetimi (g19yb1): UI-S1.7 karşılandı, koşu 52244613829."}

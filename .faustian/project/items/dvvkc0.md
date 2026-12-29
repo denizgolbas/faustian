@@ -3,14 +3,14 @@ id: dvvkc0
 parent: sks0er
 order: zzzzzzzzx
 title: "Projeler ve iş maddeleri hizmeti faustiand'da: worktree, kabul / yeniden aç, plan, ajan kuralları"
-status: todo
+status: running
 flags: [p1, hub, opus, dgw]
 blockedBy: [srgfc4, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:58:00Z
-rev: 5
+updated: 2026-12-27T14:17:38Z
+rev: 6
 account: claude-altay-ea-claude
 effort: medium
 mode: auto

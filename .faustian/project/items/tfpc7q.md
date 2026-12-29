@@ -3,13 +3,14 @@ id: tfpc7q
 parent: 37fmyg
 order: ui
 title: "Deneme S10: simülatör kareleri GPU dokusu olarak"
-status: running
+status: done
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T16:11:47Z
-rev: 6
-owner: agent Patlak Hakkı
+updated: 2026-12-28T17:00:36Z
+rev: 8
+pr: https://github.com/denizgolbas/faustian/pull/1148
+owner: agent fpbz85
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -37,4 +38,8 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] CPU kullanımı v2 ile yan yana yazıldı
+- [x] CPU kullanımı v2 ile yan yana yazıldı
+
+28 Aralık, fpbz85 (Patlak Hakkı'nın 24 Aralık işinden devam): 5 × 60 s medyan, Apple M5. v2 önizleme (headless Chrome zinciri, gerçek v2.app değil): ortalama %10,4 CPU, p95 %16,1, tepe RSS 1158 MiB. GPUI doku: %4,6, p95 %7,0, 55 MiB. İki tarafta 15 fps. GPUI, v2'nin CPU'sunun ~%45'i. Rapor plan/p0/s10-simulator-dokusu.md olarak PR ile giriyor.
+
+Rapor v3'te: plan/p0/s10-simulator-dokusu.md (#1148, d6390c84).

@@ -3,13 +3,13 @@ id: vbcdsh
 parent: sks0er
 order: "y"
 title: "Protokol crate'leri ve faustiand yaşam döngüsü: faustian-proto, faustian-link, tek kopya"
-status: todo
+status: done
 flags: [p1, hub, cli]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:01:40Z
-rev: 5
+updated: 2026-12-27T14:14:07Z
+rev: 6
 account: claude-altay-ea-claude
 effort: medium
 mode: plan

@@ -1,0 +1,5 @@
+{"at": "2026-12-27T13:45:35Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T13:47:31Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "Çubuklar artık hub'ın pencerelerinden okunuyor (#690 birleşti). Gerçek hesapta pencereden dolu göründüğü henüz doğrulanmadı; yeni paket denemesinde bakılacak."}
+{"at": "2026-12-27T14:29:03Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "Gerçek ajanla pencereden denendi (pkg-owner-3): hub'da haftalık veri var ama çubuk turlardan sonra da \"—\" gösteriyor; kullanım değişince hesaplar yeniden okunmuyor gibi. Uşak 93'te."}
+{"at": "2026-12-27T15:29:46Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "27 Ara: düzeltme v3'te (#738): tur bitince hesaplar yeniden okunuyor. Kalan: pkg-owner-4'te gerçek hesapla görmek."}
+{"at": "2026-12-27T16:20:53Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "27 Ara: pkg-owner-4 (v3 4cf21af5) gerçek ajan turunda claude-retrocket ile çubuk turdan önce \"—\", sonra \"%35 · Bu hafta\"."}

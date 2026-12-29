@@ -1,0 +1,5 @@
+{"at": "2026-12-27T18:51:28Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-27T18:51:28Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "v3'te birleşti (#807; menü/⌘, #803, hub verisi #799). Drive testi gerçek hub'la."}
+{"at": "2026-12-27T18:56:30Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "note": "#808 (v3 3f7de5f0): üst çubuktaki dişli de Ayarlar'ı açıyor."}
+{"at": "2026-12-27T19:12:35Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "note": "#810 (v3 db8c7ec1): Ayarlar'da hesap başına varsayılan model; model istenmeden açılan yeni sohbet o modelle başlıyor."}
+{"at": "2026-12-27T19:42:13Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "note": "#819 (v3 95e27630): \"Ajanlar ajan başlatabilsin\" anahtarı; kapalıyken hub start_agent'ı reddediyor, ayarı yalnız uygulama değiştirebiliyor."}

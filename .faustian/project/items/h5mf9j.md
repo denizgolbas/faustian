@@ -10,8 +10,8 @@ createdBy: agent Planlayıcı
 owner: agent Uşak 93
 pr: https://github.com/denizgolbas/faustian/pull/171
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-25T20:13:51Z
-rev: 6
+updated: 2026-12-29T07:17:35Z
+rev: 8
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,4 +43,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-S1.7: Tab yerel → ada → yerel dönüyor; ada içindeyken ⌘K çalışıyor (3 işletim sistemi)
+- [x] UI-S1.7: Tab yerel → ada → yerel dönüyor; ada içindeyken ⌘K çalışıyor (3 işletim sistemi)
+
+29 Aralık P0 kapanış denetimi (g19yb1): UI-S1.7 karşılandı, koşu 52244613829.

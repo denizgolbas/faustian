@@ -3,14 +3,14 @@ id: gqmexy
 parent: nyy0ch
 order: "n"
 title: "Deneme deposunda kod_* çalışma alanını kur, gpui_sum_tree'yi içe al, cargo-deny lisans denetimini ekle"
-status: accepted
+status: done
 flags: [p0, editor, opus]
 owner: agent Lahanacı Kazım
 pr: https://github.com/denizgolbas/faustian-v3/pull/2
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:56:19Z
-rev: 9
+updated: 2026-12-29T07:17:35Z
+rev: 10
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -42,3 +42,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [x] ED-S4-01: `cargo build` passes on macOS, Windows and Linux. `cargo deny check licenses` is green with the §1 allow-list. A NOTICE file exists for the vendored crate. `cargo tree -i gpui` is empty for every core crate
+
+29 Aralık P0 kapanış denetimi (g19yb1): açık kabul kutusu kalmadı; durum done.

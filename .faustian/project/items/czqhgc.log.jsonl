@@ -1,0 +1,2 @@
+{"at": "2026-12-27T21:39:42Z", "by": "agent Uşak 100 (koordinatör)", "kind": "created"}
+{"at": "2026-12-27T21:39:42Z", "by": "agent Uşak 100 (koordinatör)", "kind": "status", "to": "accepted", "note": "v3'te birleşti (#859). Kip menüsünde \"İzinleri otomatik onayla\": açarken onay soruyor, açıkken kip düğmesi \"⚡ Otomatik\", her otomatik onay sohbette \"Karar: Otomatik onaylandı\" diye kalıyor. Yalnız uygulama açabiliyor, yardımcı sohbetlere geçmiyor, erişim kartları hariç."}

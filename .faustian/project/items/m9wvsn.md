@@ -42,4 +42,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] HUB-15: `role:'window'` gets `bye V3_OWNS`; every former window `answer` kind is a hub op; v2 Link CLI still works
+- [x] HUB-15: `role:'window'` gets `bye V3_OWNS`; every former window `answer` kind is a hub op; v2 Link CLI still works
+  - v3 never served the window; `role:window` → `bye V3_OWNS` (crates/faustian-hub-wire/src/server.rs:443; #962, #975). v2 Link CLI: crates/faustian-hub-wire/tests/wire.rs `a_window_or_an_old_protocol_gets_bye_protocol` (role client → protocol 3), crates/faustiand/tests/link_hub.rs.
+  - Every kind: crates/faustiand/tests/window_kinds.rs (#979, #983, #1001, #1003). Still Later: `file.list` (previews, fileList; maddesi yok), `file.read` (maddesi yok), `device.erase`/`device.delete` (va2qqd), `docker.` (va2qqd, zzkypd), `chat.reveal` (maddesi yok), `browser.` (n7aczp), `machine.` (machineAccounts, machineMark; 2fv6gv). Still Missing: moreItems (dvvkc0).

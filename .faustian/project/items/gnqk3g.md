@@ -3,12 +3,12 @@ id: gnqk3g
 parent: 63sd4d
 order: "n"
 title: GPUI sürümünü sabitle; 6 hedefte merhaba penceresi
-status: accepted
+status: done
 flags: [p0, ui, sonnet]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T15:57:36Z
-rev: 10
+updated: 2026-12-29T07:17:35Z
+rev: 11
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -42,3 +42,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [x] UI-S1.1: macOS arm64/x64, Windows x64/arm64, Linux x64/arm64 ikilileri CI'da açılıp ekran görüntüsü veriyor
+
+29 Aralık P0 kapanış denetimi (g19yb1): açık kabul kutusu kalmadı; durum done.

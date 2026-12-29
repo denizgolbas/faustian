@@ -1,3 +1,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","reviewAccount","description"]}
+{"at": "2026-12-29T00:10:50Z", "by": "agent Uşak 100 (koordinatör)", "kind": "edit", "fields": ["draft"], "note": "Sahip onayı (29 Aralık: \"benden bekleyenleri de sen onayla\"): taslaktan çıktı."}
+{"at": "2026-12-29T09:02:03Z", "by": "agent Uşak 100 (koordinatör)", "kind": "note", "text": "29 Aralık: g19yb1 başladı. Linux düzeneği PR #1186'da (IBus: Türkçe Q/F, Çince, Korece; Japonca motoru runner'da kayıtlı çıkmadı, bakılıyor). Sonra Linux pano, Windows TSF, GPUI alanı ve rapor; toplam ~20 ajan saati. macOS gerçek IME insan oturumunda."}

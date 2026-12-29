@@ -1,0 +1,7 @@
+{"at": "2026-12-27T14:17:38Z", "by": "agent Düdüklü Vahit", "kind": "created"}
+{"at": "2026-12-27T14:17:38Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "g19yb1 yazarı başladı."}
+{"at": "2026-12-27T14:31:01Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "wait_reply ve stop v3'te (#709), ekip sohbetlerinde. Kalan: hesap listesi, sohbet bayrağı ve seçenekleri."}
+{"at": "2026-12-27T14:43:16Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "wait_reply, stop (#709), durduranın notu (#712) ve sohbet işaretleme (#715) v3'te. Kalan: hesap listesi ve sohbet seçenekleri."}
+{"at": "2026-12-27T14:51:04Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "27 Ara: hesap listesi de v3'te (#720, 0e1f4011): kullanım yüzdesi ve sıfırlanma vakti geliyor; klasör yolu, e-posta, belirteç gelmiyor. Kalan: sohbet seçenekleri."}
+{"at": "2026-12-27T14:51:40Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "running", "note": "27 Ara: durduranın adı Türkçe notla görünüyor (#722)."}
+{"at": "2026-12-27T15:00:25Z", "by": "agent Düdüklü Vahit", "kind": "status", "to": "accepted", "note": "27 Ara: sohbet seçenekleri de v3'te (#727); sormadan iş yapan kip verilemiyor. İlk dilim tamam."}

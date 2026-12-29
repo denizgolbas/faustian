@@ -3,15 +3,15 @@ id: y78ybh
 parent: p62aa8
 order: w
 title: IME ve pano matrisi (iç içe çerçeveye karşı derinlik 0)
-status: todo
+status: running
 flags: [p0, ui, opus]
 blockedBy: [h5mf9j]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 3
+updated: 2026-12-29T09:02:03Z
+rev: 5
 account: claude-ravenboard
+owner: agent g19yb1
 effort: high
 mode: auto
 model: opus
@@ -43,3 +43,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] UI-S1.8: derinlik 0'da TR/JA/ZH/KO ve kopyala/yapıştır hücrelerinin hepsi geçiyor; sonuç tablosu yazıldı
+
+29 Aralık: g19yb1 başladı. Linux düzeneği PR #1186'da (IBus: Türkçe Q/F, Çince, Korece; Japonca motoru runner'da kayıtlı çıkmadı, bakılıyor). Sonra Linux pano, Windows TSF, GPUI alanı ve rapor; toplam ~20 ajan saati. macOS gerçek IME insan oturumunda.

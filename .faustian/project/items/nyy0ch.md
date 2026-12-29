@@ -3,12 +3,12 @@ id: nyy0ch
 parent: 37fmyg
 order: jg
 title: "Deneme S4: editör çekirdeği (rope, çapalar, çoklu imleç)"
-status: todo
+status: running
 flags: [p0, editor]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T17:08:00Z
-rev: 7
+updated: 2026-12-29T09:02:03Z
+rev: 8
 account: claude-ravenbord
 effort: medium
 mode: plan
@@ -41,3 +41,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] Bütün alt maddeler kabul edildi; üst maddenin kendi işi yok
+
+29 Aralık: S4 raporu (z68jk3) j42x8a'nın sayılarını bekliyor.
