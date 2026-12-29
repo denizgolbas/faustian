@@ -30,6 +30,19 @@ pub fn read_ui_key(stdin: impl io::Read) -> Result<faustian_link::auth::UiKey, S
         .ok_or_else(|| "--ui-key-stdin: stdin did not carry a key".to_string())
 }
 
+/// Who the hub may give a fresh window's key: this build's verifier, which verifies nothing
+/// (`faustian_hub_wire::verify::Real`), so none is given. With the test-only cargo feature
+/// `test-verifier`, `FAUSTIAN_TEST_GENUINE` names the processes taken as the app instead.
+fn verifier() -> Arc<dyn faustian_hub_wire::verify::Verifier> {
+    #[cfg(feature = "test-verifier")]
+    if let Ok(pids) = std::env::var("FAUSTIAN_TEST_GENUINE") {
+        return Arc::new(faustian_hub_wire::verify::Fixed::of(
+            pids.split(',').filter_map(|p| p.trim().parse().ok()),
+        ));
+    }
+    Arc::new(faustian_hub_wire::verify::Real)
+}
+
 /// The default idle time: short, so the hub and its agents end soon after the window closes,
 /// yet long enough to outlast a reconnect or the app being started again.
 pub const IDLE: Duration = Duration::from_secs(30);
@@ -80,12 +93,19 @@ pub fn run(root: &Root, opts: &Opts) -> i32 {
 
 /// [`run`], with the window's key the app that started this hub gave it on stdin
 /// (`--ui-key-stdin`, [`read_ui_key`]): the `ui` connection that proves it is the proven window
-/// (`faustian_hub_wire::Conn::proven_ui`). In memory only.
+/// (`faustian_hub_wire::Conn::proven_ui`). In memory only, and kept only as
+/// `faustian_hub_wire::verify::piped_key` says: a signed hub keeps it from the app alone.
 pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::UiKey>) -> i32 {
     // The key came on stdin: no process the hub starts gets the pipe it came in.
     if ui_key.is_some() {
         stdin_to_null();
     }
+    // Asked at once: the starter waits for the hub, so it is still the parent.
+    let ui_key = faustian_hub_wire::verify::piped_key(
+        ui_key,
+        &faustian_hub_wire::verify::Real,
+        faustian_hub_wire::verify::parent_pid(),
+    );
     let info = HubInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         build: "dev".into(),
@@ -147,6 +167,8 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         });
         serve.cookie = Some(cookie);
         serve.ui_key = ui_key;
+        // Who may be given a fresh window's key ([`verifier`]); a hub with test ops gives none.
+        serve.verifier = (!test_ops).then(verifier);
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());

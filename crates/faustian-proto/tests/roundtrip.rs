@@ -1931,6 +1931,15 @@ fn term_ops_are_the_apps_alone_and_typed() {
     same::<faustian_proto::generated::types::TermGap>(&gap, "term.gap");
     let exit = serde_json::json!({"term": "t1", "code": 1, "signal": "Hangup", "closed": true});
     same::<faustian_proto::generated::types::TermExit>(&exit, "term.exit");
+    // The window's key a verified app is given (event ui.key): 64 hex characters at most.
+    let given = serde_json::json!({"key": "ab".repeat(32)});
+    same::<faustian_proto::generated::types::UiKey>(&given, "ui.key");
+    assert_eq!(validate("UiKey", Some(&given)), "");
+    assert_ne!(
+        validate("UiKey", Some(&serde_json::json!({"key": "ab".repeat(33)}))),
+        ""
+    );
+    assert_ne!(validate("UiKey", Some(&serde_json::json!({}))), "");
     let output = serde_json::json!({"term": "t1", "at": 0, "data": "aGk="});
     same::<faustian_proto::generated::types::TermOutput>(&output, "term.output");
     // Started again: the terminal, at a size or its last; the sign-in that runs is given again.

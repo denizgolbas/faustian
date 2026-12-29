@@ -148,6 +148,15 @@
         "closed": { "type": "boolean" }
       },
       "required": ["term", "code", "closed"]
+    },
+    "UiKey": {
+      "description": "event ui.key: the hub's new window's key, sent once and on one connection only: a ui connection without a right auth.ui, while no proven window is open, whose process the hub's verifier took as the app (plan/19-pencere-kaniti-tr.md). That connection is the proven window, and the app proves itself with this key from then on. Never in a log, a file or another connection's message.",
+      "type": "object",
+      "x-event": "ui.key",
+      "properties": {
+        "key": { "type": "string", "maxLength": 64, "description": "64 lower-case hex characters." }
+      },
+      "required": ["key"]
     }
   }
 }

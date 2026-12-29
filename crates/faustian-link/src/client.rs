@@ -1406,6 +1406,16 @@ impl Actor {
             }
             return;
         }
+        // The hub's new window's key, to this ui connection only: proven with it from now on.
+        if e.event == "ui.key" {
+            if self.opts.role == Role::Ui
+                && let (Some(key), Some(line)) = (&self.opts.ui_key, e.data.get("key"))
+                && let Some(line) = line.as_str()
+            {
+                key.take_line(line);
+            }
+            return;
+        }
         // v2 follow events: chat.update and chat.gone, by chat key.
         let Some(chat) = e.data.get("chat").and_then(Value::as_str) else {
             return;

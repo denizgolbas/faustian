@@ -84,7 +84,7 @@ pub fn verify(cookie: &[u8], nonce: &str, client_name: &str, mac: &str) -> bool 
 const UI_DOMAIN: &[u8] = b"faustian-ui\0";
 
 fn ui_hmac(key: &UiKey, nonce: &str, client_name: &str) -> Hmac<Sha256> {
-    let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(&key.0[..])
+    let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(&key.bytes()[..])
         .expect("HMAC takes a key of any length");
     m.update(UI_DOMAIN);
     m.update(nonce.as_bytes());
@@ -105,22 +105,35 @@ pub fn ui_verify(key: &UiKey, nonce: &str, client_name: &str, mac: &str) -> bool
     ui_hmac(key, nonce, client_name).verify_slice(&raw).is_ok()
 }
 
-/// The window's key: 32 random bytes, in memory only. Clones share the bytes; `Debug` never
+/// The window's key: 32 random bytes, in memory only. Clones share the bytes, and a key taken
+/// in ([`UiKey::take_line`]: a hub gave a new one) is the new key of every clone; `Debug` never
 /// shows them.
-#[derive(Clone, PartialEq, Eq)]
-pub struct UiKey(std::sync::Arc<[u8; COOKIE_LEN]>);
+#[derive(Clone)]
+pub struct UiKey(std::sync::Arc<std::sync::Mutex<[u8; COOKIE_LEN]>>);
+
+impl PartialEq for UiKey {
+    fn eq(&self, other: &UiKey) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for UiKey {}
 
 impl UiKey {
     /// A fresh key.
     pub fn new() -> io::Result<UiKey> {
         let mut b = [0u8; COOKIE_LEN];
         getrandom::fill(&mut b).map_err(|e| io::Error::other(e.to_string()))?;
-        Ok(UiKey(std::sync::Arc::new(b)))
+        Ok(UiKey::of(b))
+    }
+
+    fn of(b: [u8; COOKIE_LEN]) -> UiKey {
+        UiKey(std::sync::Arc::new(std::sync::Mutex::new(b)))
     }
 
     /// As the starter writes it to the hub's stdin: 64 lower-case hex characters and a newline.
     pub fn to_line(&self) -> String {
-        let mut s = hex(&self.0[..]);
+        let mut s = hex(&self.bytes()[..]);
         s.push('\n');
         s
     }
@@ -129,12 +142,24 @@ impl UiKey {
     /// trailing `\r\n` or `\n` is let through).
     pub fn from_line(line: &str) -> Option<UiKey> {
         let raw = unhex_lower(line.trim_end_matches(['\r', '\n']))?;
-        Some(UiKey(std::sync::Arc::new(raw.try_into().ok()?)))
+        Some(UiKey::of(raw.try_into().ok()?))
     }
 
-    /// The key's bytes, for a test that looks for them where they must not be.
+    /// Takes in the key a line ([`UiKey::to_line`]'s form) carries, for this key and its clones;
+    /// a line that is not a key changes nothing. Whether it was taken.
+    pub fn take_line(&self, line: &str) -> bool {
+        match UiKey::from_line(line) {
+            Some(k) => {
+                *self.0.lock().unwrap() = k.bytes();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The key's bytes.
     pub fn bytes(&self) -> [u8; COOKIE_LEN] {
-        *self.0
+        *self.0.lock().unwrap()
     }
 }
 
@@ -330,9 +355,17 @@ mod tests {
         assert_eq!(UiKey::from_line(&line[..HEX_LEN - 2]), None);
         assert_eq!(UiKey::from_line(&format!("{}00\n", &line[..HEX_LEN])), None);
         assert_eq!(UiKey::from_line(&line.to_uppercase()), None);
+        // A key taken in is every clone's; a line that is no key changes nothing.
+        let clone = key.clone();
+        let other = UiKey::new().unwrap();
+        assert!(!key.take_line("not a key"));
+        assert_eq!(clone, UiKey::from_line(&line).unwrap());
+        assert!(key.take_line(&other.to_line()));
+        assert_eq!(clone.bytes(), other.bytes());
+        assert_eq!(clone.to_line(), other.to_line());
         let shown = format!("{key:?}");
         assert_eq!(shown, "UiKey(<secret>)");
-        assert!(!shown.contains(&line[..8]));
+        assert!(!shown.contains(&other.to_line()[..8]));
     }
 
     #[test]

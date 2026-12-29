@@ -232,3 +232,75 @@ fn a_hub_told_to_read_a_key_that_gets_none_does_not_start() {
         );
     }
 }
+
+/// A hub the app did not start (no key piped), with the test-only verifier taking this test as
+/// the app: the test's ui connection is given a fresh key on its own connection and is the proven
+/// window. The key is in no file of the data root (the log included) before and after the stop,
+/// and not in what a cli connection gets from `hub.metrics`.
+#[cfg(feature = "test-verifier")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_verified_window_is_given_a_key_that_is_written_nowhere() {
+    use faustian_hub_client::{HubClient, HubOpts};
+    let dir = scratch();
+    let home = dir.path().join("h");
+    let root = Root::new(&home);
+    let _guard = KillOnDrop(Root::new(&home));
+    // Started as the CLI would: no window's key on its stdin.
+    let mut opts = HubOpts::new(Root::new(&home), "faustian-cli").may_start(true);
+    opts.starter.program = Some(
+        HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
+            .own_home()
+            .env("FAUSTIAN_TEST_GENUINE", std::process::id().to_string()),
+    );
+    let cli = HubClient::connect(opts).await.expect("faustiand starts");
+
+    let mut ui = ConnectOpts::local(root.data_root(), faustian_hub_client::app::APP_NAME);
+    ui.role = Role::Ui;
+    ui.timeout = Duration::from_secs(10);
+    let mine = faustian_link::auth::UiKey::new().unwrap();
+    let before = mine.bytes();
+    ui.ui_key = Some(mine.clone());
+    let l = Link::connect(ui).await.unwrap();
+    let metrics = l.call_raw("hub.metrics", json!({}), None).await.unwrap();
+    assert!(proven(&metrics, &l.hub().client), "not proven: {metrics}");
+    assert_ne!(mine.bytes(), before, "no key was given");
+    let line = mine.to_line();
+    let hex = line.trim_end().to_string();
+    let needles = vec![
+        mine.bytes().to_vec(),
+        hex.as_bytes().to_vec(),
+        hex.to_ascii_uppercase().into_bytes(),
+    ];
+    assert!(
+        !metrics.to_string().contains(&hex),
+        "the key in hub.metrics"
+    );
+    let seen = cli.call_raw("hub.metrics", json!({})).await.unwrap();
+    assert!(
+        !seen.to_string().contains(&hex),
+        "the key in another connection's answer"
+    );
+    let files = holding(&home, &needles);
+    assert!(files.is_empty(), "the given key is in {files:?}");
+
+    let pid = faustian_hub_life::hub_json::read(&root.hub_json())
+        .unwrap()
+        .expect("a running hub has hub.json")
+        .pid;
+    let bye = cli.call_raw("hub.stop", json!({})).await.unwrap();
+    assert_eq!(bye["stopping"], true);
+    l.close().await;
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    let gone = tokio::time::timeout(Duration::from_secs(10), async {
+        while faustian_hub_life::liveness::pid_alive(pid) {
+            check.tick().await;
+        }
+    })
+    .await;
+    assert!(
+        gone.is_ok(),
+        "faustiand {pid} still runs 10 s after hub.stop"
+    );
+    let files = holding(&home, &needles);
+    assert!(files.is_empty(), "the given key is in {files:?}");
+}
