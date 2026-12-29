@@ -146,13 +146,15 @@ jobs:
     name: v2 never stops v3's hub (real faustiand)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      V2_GUARD_COMMIT: 2d752b89998200262ebbdc32848869fba9bc1518
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The commit is the test's (testing/v2-guard/pin.json, with the SHA-256 of each v2 file it runs).
+      - name: Pinned v2 commit
+        id: pin
+        run: echo "commit=$(node -p "require('./testing/v2-guard/pin.json').v2_commit")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ env.V2_GUARD_COMMIT }}
+          ref: ${{ steps.pin.outputs.commit }}
           path: v2
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

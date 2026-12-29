@@ -1,0 +1,10 @@
+{
+  "v2_commit": "2d752b89998200262ebbdc32848869fba9bc1518",
+  "files": {
+    "remote/owner.js": "4429599783425b4a76512b48c59b3f639a7fd05fcaf6b841fbf371fc463fbd1e",
+    "remote/client.js": "2cdda2cd8c416ccb488daa5fe502c9dadc739553d54dc66f7623aba8aeef3ae5",
+    "remote/hub.js": "74aa7f58fcc80e8e2f5688c7da562faaa6df18e99c9c94564059d5265ca172cb",
+    "test/fakes.js": "a605f027050488580db397a81c3fc78a48196873455289f24e714df86dc64fe7",
+    "platform.js": "eab444415c0a93ce8c97deaf4fdc6c576fde65e33c4b7a9f32dc829a0a48c620"
+  }
+}
