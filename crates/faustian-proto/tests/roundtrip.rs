@@ -1030,6 +1030,37 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         "",
         "the hub picks the command"
     );
+    // An MCP sign-in card answered: Giriş yap gives the page's address, Geç none; a card whose
+    // page is gone is expired. The page sends the card and the choice only.
+    for done in [
+        serde_json::json!({"chat": "hub:1", "state": "waiting", "url": "https://a.example/authorize?state=s"}),
+        serde_json::json!({"chat": "hub:1", "state": "skipped"}),
+        serde_json::json!({"chat": "hub:1", "state": "expired"}),
+    ] {
+        same::<faustian_proto::generated::ops::ChatSigninData>(&done, "chat.signin");
+        assert_eq!(check_data("chat.signin", Some(&done)), "", "{done}");
+    }
+    assert_ne!(
+        check_data(
+            "chat.signin",
+            Some(&serde_json::json!({"chat": "hub:1", "state": "done"}))
+        ),
+        "",
+        "an answer waits, skips or finds the page gone"
+    );
+    assert_eq!(
+        check_args(
+            "chat.signin",
+            Some(&serde_json::json!({"chat": "hub:1", "item": "c1", "accept": true}))
+        ),
+        ""
+    );
+    for wrong in [
+        serde_json::json!({"chat": "hub:1", "item": "c1"}),
+        serde_json::json!({"chat": "hub:1", "item": "c1", "accept": true, "url": "https://x"}),
+    ] {
+        assert_ne!(check_args("chat.signin", Some(&wrong)), "", "{wrong}");
+    }
     // A waiting message taken back.
     let unqueued = serde_json::json!({"chat": "hub:1", "text": "second", "queued": ["third"]});
     same::<faustian_proto::generated::ops::ChatUnqueueData>(&unqueued, "chat.unqueue");
