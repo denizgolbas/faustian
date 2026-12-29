@@ -134,6 +134,21 @@ function hubEnv(test, given) {
   return env;
 }
 
+/**
+ * The arguments a redirected hub gets: hub.js's own, and for a non-Node hub the test's idle time.
+ * v2's hub reads FAUSTIAN_HUB_IDLE_MS (remote/hub.js; v2's tests set it to end the hub soon after
+ * their last connection); v3's faustiand has the same setting as `--idle-ms N` and reads no such
+ * variable, so it is given the flag. A value that is not a whole number above 0 is left out, as
+ * v2 then keeps its default. A Node hub reads the variable itself: nothing is added.
+ */
+function hubArgs(list, env) {
+  const args = list.slice(1);
+  if (KIND === 'node') { return args; }
+  const ms = String(env.FAUSTIAN_HUB_IDLE_MS || '');
+  if (/^[1-9][0-9]*$/.test(ms)) { args.push('--idle-ms', ms); }
+  return args;
+}
+
 /** Watches the HOME a redirected hub was given for hub.json state ready, and logs who it names. */
 function watchAnswer(test, pid, env) {
   const file = path.join(homeOf(env), '.faustian', 'run', 'hub.json');
@@ -192,7 +207,7 @@ for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
     if (opts && opts.shell) { log(`unredirected ${test} ${name}-shell`); return passThrough(orig, this, rebuild(command, args, opts, more, childEnv)); }
     // Keep the preload out of the hub (a SEA would load it); keep what the test asked for.
     const env = hubEnv(test, opts && opts.env);
-    const child = passThrough(orig, this, [HUB, list.slice(1), { ...(opts || {}), env }, ...more]);
+    const child = passThrough(orig, this, [HUB, hubArgs(list, env), { ...(opts || {}), env }, ...more]);
     const pid = child && child.pid;
     log(`hub ${test} ${pid || '-'} ${HUB}`);
     if (name === 'spawn' || name === 'execFile') { watchAnswer(test, pid, env); }
