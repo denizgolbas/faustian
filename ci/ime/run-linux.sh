@@ -29,6 +29,13 @@ timeout 30 bash -c 'until ibus address >/dev/null 2>&1 && ibus engine >/dev/null
 IBUS_ADDRESS=$(ibus address)
 export IBUS_ADDRESS
 ibus list-engine | tee "$out/engines.txt" | grep -E 'xkb:tr|mozc|libpinyin|hangul' || true
+# Mozc's engines come from its component file, some releases by running the engine with --xml.
+if ! grep -q 'mozc' "$out/engines.txt"; then
+  echo "no Mozc engine; its component file and its --xml:"
+  ls /usr/share/ibus/component/ | tr '\n' ' '; echo
+  cat /usr/share/ibus/component/mozc.xml || true
+  timeout 20 /usr/lib/ibus-mozc/ibus-engine-mozc --xml 2>&1 | head -40 || true
+fi
 
 # Every client of the session uses IBus, in key order (the Pause mark after the keys).
 export GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus QT_IM_MODULE=ibus IBUS_ENABLE_SYNC_MODE=1
