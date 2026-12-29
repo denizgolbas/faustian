@@ -91,7 +91,7 @@
     { "t": "chat.unqueue", "dir": "p2h", "body": "ChatIndex" },
     { "t": "chat.steerQueued", "dir": "p2h", "body": "ChatIndex" },
     { "t": "chat.autoApprove", "dir": "p2h", "body": "ChatOn" },
-    { "t": "chat.signin", "dir": "p2h", "body": "Empty" },
+    { "t": "chat.signin", "dir": "p2h", "body": "ChatSignIn", "description": "An MCP sign-in card's \"Giriş yap\" (accept) or \"Geç\": the hub's chat.signin for the card; with accept, the window opens the page's address the hub gives it (the page never has it)." },
     { "t": "chat.mcpRefresh", "dir": "p2h", "body": "Empty" },
     { "t": "chat.restart", "dir": "p2h", "body": "Empty" },
     { "t": "chat.handover", "dir": "p2h", "body": "ChatHandover" },
@@ -483,6 +483,11 @@
       "type": "object",
       "required": ["item", "account"],
       "properties": { "item": { "type": "string", "maxLength": 128 }, "account": { "type": "string", "maxLength": 128 } }
+    },
+    "ChatSignIn": {
+      "type": "object",
+      "required": ["item", "accept"],
+      "properties": { "item": { "type": "string", "maxLength": 128 }, "accept": { "type": "boolean" } }
     },
     "ChatItemRef": {
       "type": "object",

@@ -222,6 +222,7 @@ fn back(op: &str, tag: Option<u32>, got: Result<Value, LinkError>) -> Option<Hub
         (Ok(list), _) if op == "limits.list" => HubIn::Limits(list),
         (Ok(done), _) if op == "chat.handover" => HubIn::HandedOver(done),
         (Ok(done), _) if op == "chat.unqueue" => HubIn::Unqueued(done),
+        (Ok(done), _) if op == "chat.signin" => HubIn::SignedIn(done),
         (Ok(_), _) => return None,
         (Err(e), tag) => {
             let msg = e.to_string();
@@ -262,6 +263,17 @@ mod tests {
             message: "\"a.png\" could not be kept".into(),
             detail: detail.and_then(|d| d.as_object().cloned()),
             retry_after_ms: None,
+        }
+    }
+
+    /// `chat.signin`'s answer reaches the pane whole: with "Giriş yap", the page's address for
+    /// the window to open.
+    #[test]
+    fn a_sign_in_answer_reaches_the_pane() {
+        let done = json!({"chat": "hub:1", "state": "waiting", "url": "https://a.example/x"});
+        match back("chat.signin", None, Ok(done.clone())) {
+            Some(HubIn::SignedIn(d)) => assert_eq!(d, done),
+            other => panic!("{other:?}"),
         }
     }
 

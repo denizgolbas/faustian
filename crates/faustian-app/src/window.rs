@@ -1026,6 +1026,21 @@ impl AppWindow {
                 }
                 continue;
             }
+            // An MCP sign-in card's page (its "Giriş yap"), in the default browser. Said by its
+            // host only: the address carries the sign-in's one-time values.
+            if env.t == fa_chat_pane::pane::OPEN_SIGN_IN {
+                match fa_chat_pane::pane::sign_in_to_open(&env) {
+                    Some((url, host)) => {
+                        let opened = !drive::active();
+                        if opened {
+                            cx.open_url(&url);
+                        }
+                        report("sign_in_opened", json!({"host": host, "opened": opened}));
+                    }
+                    None => report("open_link_refused", json!({"from": "signin"})),
+                }
+                continue;
+            }
             // A chat the page asked to see (a handed-over chat's "Sohbeti aç"): shown, opened
             // again first when it is closed.
             if env.t == fa_chat_pane::pane::OPEN_CHAT {

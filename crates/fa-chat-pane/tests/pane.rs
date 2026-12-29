@@ -1664,6 +1664,74 @@ fn the_chat_is_handed_only_to_another_signed_in_account_the_user_picked() {
     );
 }
 
+/// An MCP sign-in card's buttons (v2's `signin`): "Giriş yap" and "Geç" are the hub's
+/// `chat.signin` for the card. The address the hub answers "Giriş yap" with goes to the window
+/// ([`OPEN_SIGN_IN`], never posted to the page), which opens only a web address and is told
+/// its host; an answer with none (Geç, a card whose page is gone) opens nothing.
+#[test]
+fn a_sign_in_cards_page_goes_to_the_window_never_to_the_page() {
+    use fa_chat_pane::pane::{OPEN_SIGN_IN, sign_in_to_open};
+    let mut pane = ChatPane::new(CHAT);
+    pane.start();
+    pane.on_page_ready();
+    for (accept, said) in [(true, json!(true)), (false, json!(false))] {
+        let out = pane.on_page(&Envelope::event(
+            "chat.signin",
+            Some(json!({ "item": "card-1", "accept": said })),
+        ));
+        assert_eq!(calls(&out)[0].op, "chat.signin");
+        assert_eq!(
+            calls(&out)[0].args,
+            json!({"chat": CHAT, "item": "card-1", "accept": accept})
+        );
+    }
+    for wrong in [
+        json!({"item": "card-1"}),
+        json!({"accept": true}),
+        json!({"item": "card-1", "accept": "1"}),
+    ] {
+        assert!(
+            pane.on_page(&Envelope::event("chat.signin", Some(wrong.clone())))
+                .is_empty(),
+            "{wrong}"
+        );
+    }
+    let url = "https://Auth.Example.org:8443/authorize?client_id=c&state=s";
+    let out = pane.on_hub(HubIn::SignedIn(
+        json!({"chat": CHAT, "state": "waiting", "url": url}),
+    ));
+    let [Out::Page(env)] = &out[..] else {
+        panic!("{out:?}");
+    };
+    assert_eq!(
+        (env.t.as_str(), &env.b),
+        (OPEN_SIGN_IN, &Some(json!({"url": url})))
+    );
+    assert_eq!(
+        sign_in_to_open(env),
+        Some((url.to_string(), "auth.example.org".to_string()))
+    );
+    assert!(
+        pane.on_hub(HubIn::SignedIn(json!({"chat": CHAT, "state": "skipped"})))
+            .is_empty()
+    );
+    for not_web in [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "https://",
+        "https://a b/",
+    ] {
+        let env = Envelope::event(OPEN_SIGN_IN, Some(json!({ "url": not_web })));
+        assert_eq!(sign_in_to_open(&env), None, "{not_web}");
+    }
+    let link = Envelope::event("link.open", Some(json!({ "url": url })));
+    assert_eq!(
+        sign_in_to_open(&link),
+        None,
+        "only the window's own envelope"
+    );
+}
+
 /// A balance card's buttons (v2's `balanceFree`, `balanceOther`): the free model is the hub's
 /// `chat.balanceFree` for the card; the account picked from "Başka hesap seç" is
 /// `chat.handover`, only with one the page offers. A free model the hub did not put on is said

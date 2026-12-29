@@ -1785,6 +1785,129 @@ fn the_mcp_line_names_the_servers_that_did_not_start() {
     r.end(steps, "quit");
 }
 
+/// An MCP server's sign-in card, as v2 draws it, says where its page is by host only, so the
+/// user sees where "Giriş yap" goes: no part of the address's path or query (its one-time
+/// `state`, the PKCE challenge, the client's id) is on the page, nor in the tool's output or the
+/// agent's words. "Giriş yap" has the window open the page (the address never reaches the page)
+/// and the card waits for the sign-in; one of the server's tools used, it is done. "Geç" on
+/// another skips it, and nothing opens.
+#[test]
+fn an_mcp_sign_in_card_shows_its_pages_host_only_and_the_window_opens_it() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "mcp-sign-in")?;
+        drawn(&r, "echo: mcp-sign-in")?;
+        let card = "#log .perm button[data-act=\"signin\"][data-accept=\"1\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": card, "timeout_ms": 20000}),
+        )?;
+        let look = |what: &str| -> Result<Value, String> {
+            let page = r.call(
+                "island.eval",
+                json!({"js": "const b = document.querySelector('#log .perm button[data-act=\"signin\"]'); \
+                    const c = b ? b.closest('.perm') : [...document.querySelectorAll('#log .perm')].pop(); \
+                    return JSON.stringify({ card: c ? c.textContent : '', \
+                      host: [...document.querySelectorAll('#log .fa-signin-host')].map((n) => n.textContent), \
+                      buttons: c ? [...c.querySelectorAll('button')].map((n) => n.textContent) : [], \
+                      log: document.getElementById('log').textContent, \
+                      html: document.getElementById('log').innerHTML });"}),
+            )?;
+            serde_json::from_str(page.as_str().unwrap_or("{}"))
+                .map_err(|e| format!("{what}: {e}: {page}"))
+        };
+        let page = look("the card")?;
+        assert_eq!(
+            page["host"],
+            json!(["Giriş sayfası: mcp.linear.example"]),
+            "{page}"
+        );
+        let card_text = page["card"].as_str().unwrap_or("");
+        assert!(
+            card_text.contains("MCP girişi") && card_text.contains("linear"),
+            "{page}"
+        );
+        assert!(
+            card_text.contains("varsayılan tarayıcında açar"),
+            "v3's words, not v2's own window: {page}"
+        );
+        assert_eq!(page["buttons"], json!(["Giriş yap", "Geç"]), "{page}");
+        let all = format!("{}{}", page["log"], page["html"]);
+        for part in [
+            "/authorize",
+            "st4te",
+            "ch4llenge",
+            "fa-test-client",
+            "client_id",
+            "code_challenge",
+            "redirect_uri",
+            "localhost",
+            "response_type",
+            "?state",
+        ] {
+            assert!(!all.contains(part), "{part} on the page: {page}");
+        }
+        assert!(
+            page["log"]
+                .as_str()
+                .unwrap_or("")
+                .contains("https://mcp.linear.example/…"),
+            "the agent's words say the host: {page}"
+        );
+
+        // "Giriş yap": the window opens it (under the driver it only says so), by host.
+        let after = r.seq()?;
+        r.call("island.click", json!({"selector": card}))?;
+        let opened = r.event("sign_in_opened", after)?;
+        assert_eq!(
+            opened,
+            json!({"host": "mcp.linear.example", "opened": false})
+        );
+        drawn(&r, "Tarayıcıdaki giriş bekleniyor")?;
+        let events = r.call("events", json!({}))?;
+        let said = events.to_string();
+        assert!(
+            !said.contains("st4te") && !said.contains("authorize"),
+            "{said}"
+        );
+
+        // One of the server's tools used: signed in.
+        send(&r, "use-linear")?;
+        drawn(&r, "Giriş yapıldı; araçları hazır.")?;
+
+        // "Geç" on another: skipped, nothing opens.
+        send(&r, "mcp-sign-in-again")?;
+        drawn(&r, "echo: mcp-sign-in-again")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": card, "timeout_ms": 20000}),
+        )?;
+        let after = r.seq()?;
+        r.call(
+            "island.click",
+            json!({"selector": "#log .perm button[data-act=\"signin\"]:not([data-accept])"}),
+        )?;
+        drawn(&r, "Geçildi; araçları bu sohbette kullanılamaz.")?;
+        let events = r.call("events", json!({}))?;
+        let opened_since = events
+            .as_array()
+            .map(|l| {
+                l.iter()
+                    .filter(|e| {
+                        e["seq"].as_u64().unwrap_or(0) > after && e["name"] == "sign_in_opened"
+                    })
+                    .count()
+            })
+            .unwrap_or(0);
+        assert_eq!(opened_since, 0, "nothing opens on Geç");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Nothing opens a file yet and nothing undoes an edit: a change's card keeps its lines but
 /// shows no button ("Kodda aç", "Geri al", "Farkı aç"), and its file path is not drawn as a
 /// link. A change too long to draw says only that, not v2's "Uzun bir değişiklik: Kodda aç.";

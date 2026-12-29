@@ -32,6 +32,8 @@ pub enum HubIn {
     Delta(Value),
     /// `chat.page`'s reply (`ChatPage`) to the call [`Out::Hub`] marked with `tag`.
     Paged { tag: u32, page: Value },
+    /// `chat.signin`'s answer: `{chat, state, url?}`.
+    SignedIn(Value),
     /// A call failed. `tag` is the call's, when it had one; `code` the hub's error code
     /// (`CONFLICT`, `NOT_FOUND`…) when it gave one.
     Failed {
@@ -134,6 +136,26 @@ pub const HANDED_OVER: &str = "chat.handedOver";
 /// `{chat}`, opened again first when it is closed (a handed-over chat's note, "Sohbeti aç": the
 /// one it took the work over from).
 pub const OPEN_CHAT: &str = "chat.openChat";
+
+/// The page's envelope (never posted to it; the window takes it) with an MCP sign-in page to
+/// open in the default browser: `{url}`, the hub's answer to the card's "Giriş yap". The page
+/// never has the address.
+pub const OPEN_SIGN_IN: &str = "chat.openSignIn";
+
+/// The sign-in page an [`OPEN_SIGN_IN`] envelope asks to open, as [`link_to_open`] takes one
+/// (`http` or `https`, one line, at most [`LINK_MAX`] characters), with its host; none for
+/// anything else.
+pub fn sign_in_to_open(env: &Envelope) -> Option<(String, String)> {
+    if env.t != OPEN_SIGN_IN {
+        return None;
+    }
+    let link = Envelope::event("link.open", env.b.clone());
+    let url = link_to_open(&link)?;
+    let rest = url.split_once("://")?.1;
+    let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?;
+    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    (!host.is_empty()).then_some((url, host))
+}
 
 /// The accounts v2's page offers to hand the chat to (its account pill's menu, "Başka hesapla" on
 /// a limit): `accounts.list`'s but the chat's own, one signed out and one at its usage limit
@@ -965,6 +987,16 @@ impl ChatPane {
                 })],
                 _ => vec![],
             },
+            // An MCP sign-in card's "Giriş yap" (accept) or "Geç": the hub answers the first
+            // with the page's address, which the window opens ([`OPEN_SIGN_IN`]).
+            "chat.signin" => match (b["item"].as_str(), b["accept"].as_bool()) {
+                (Some(item), Some(accept)) => vec![Out::Hub(Call {
+                    op: "chat.signin",
+                    args: json!({ "chat": self.chat, "item": item, "accept": accept }),
+                    tag: None,
+                })],
+                _ => vec![],
+            },
             // The composer's ↻: the agent reconnects its MCP servers (a message of Faustian's
             // own that waits for a running turn).
             "chat.mcpRefresh" => vec![Out::Hub(Call {
@@ -1160,6 +1192,14 @@ impl ChatPane {
                 let most = row.and_then(|r| r["parts"][0]["value"].as_u64());
                 self.draft_max_is(most).into_iter().collect()
             }
+            // "Giriş yap" answered: the page's address goes to the window, not to the page.
+            HubIn::SignedIn(done) => match done["url"].as_str() {
+                Some(url) => vec![Out::Page(Envelope::event(
+                    OPEN_SIGN_IN,
+                    Some(json!({ "url": url })),
+                ))],
+                None => vec![],
+            },
             HubIn::HandedOver(done) => vec![handed_over(json!({
                 "chat": done["chat"],
                 "from": self.chat,

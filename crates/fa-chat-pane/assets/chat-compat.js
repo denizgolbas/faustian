@@ -17,6 +17,9 @@
 //         | "handover" | "restart" | "mcpRefresh" | "openHandedFrom" | "openFrom"}  the row of
 //                                    the same name
 //   {type:"balanceFree", item}       chat.balanceFree {item}: a balance card's free model
+//   {type:"signin", item, accept}    chat.signin {item, accept}: an MCP sign-in card's "Giriş
+//                                    yap" (accept) or "Geç"; the window opens the page, whose
+//                                    address the page never has (the card says its host)
 //   {type:"balanceOther", item, account}  chat.balanceOther {item, account}: the account picked
 //                                    from a balance card's "Başka hesap seç"
 //   {type:"option", id, value}       chat.option {key: id, value}
@@ -379,6 +382,7 @@
     openFrom: (m) => ({ item: String(m.item) }),
     balanceFree: (m) => ({ item: String(m.item) }),
     balanceOther: (m) => ({ item: String(m.item), account: String(m.account) }),
+    signin: (m) => ({ item: String(m.item), accept: m.accept === true }),
   };
   // The web view's own copy (a hidden text box selected, "copy" run within the click or key
   // that asked), the async clipboard as the fallback; the focus goes back where it was.
@@ -447,7 +451,12 @@
         return;
       case "earlier":
         B.request("chat.fetchEarlier", { before: String(m.before), count: clamp(m.n, 1, 200) }, 30000).then(
-          (r) => deliverAfter({ type: "earlier", ok: r.ok === true, items: (r.ok && r.b && r.b.items) || [] }),
+          (r) => {
+            const items = (r.ok && r.b && r.b.items) || [];
+            noteHosts(items);
+            deliverAfter({ type: "earlier", ok: r.ok === true, items });
+            signinHosts();
+          },
           () => deliverAfter({ type: "earlier", ok: false, items: [] }),
         );
         return;
@@ -624,7 +633,30 @@
     const meta = b.meta || a.meta;
     return { ...a, ...b, meta, items, earlier: (a.earlier || 0) + (b.earlier || 0) };
   };
+  // An MCP sign-in card says where its page is, by host only (the hub keeps the address), so
+  // the user sees where "Giriş yap" goes before choosing; v2's card names the server only. Put
+  // in after v2 draws, in the same update.
+  const hosts = new Map();
+  const noteHosts = (items) => {
+    for (const it of Array.isArray(items) ? items : []) {
+      if (it && it.kind === "signin" && typeof it.host === "string" && it.host) hosts.set(it.id, it.host);
+    }
+  };
+  const signinHosts = () => {
+    if (!hosts.size) return;
+    const en = (window.STR && window.STR.lang) === "en";
+    for (const node of document.querySelectorAll("#log > [data-id]")) {
+      const host = hosts.get(node.dataset.id);
+      const head = host && node.querySelector(".perm > .head");
+      if (!head || node.querySelector(".fa-signin-host")) continue;
+      const line = document.createElement("div");
+      line.className = "dec fa-signin-host";
+      line.textContent = (en ? "Sign-in page: " : "Giriş sayfası: ") + host;
+      head.after(line);
+    }
+  };
   const show = (b) => {
+    noteHosts(b.items);
     if (b.meta) {
       autoApprove = !!b.meta.autoApprove;
       const options = Array.isArray(b.meta.options) ? b.meta.options : [];
@@ -641,6 +673,7 @@
     if (update.full && update.view) document.dispatchEvent(new Event("fa-log-placed"));
     markFailed();
     headFolds();
+    signinHosts();
     // The shell's "Devret" (and "Başka hesapla"): the account pill's menu, drawn just now, opens
     // for the user to pick from; a pill with no account to offer stays shut.
     if (asks && asks.pickAccount) {
@@ -719,7 +752,9 @@
     step();
   }
   B.on("chat.insert", (env) => {
+    noteHosts(env.b && env.b.items);
     deliverAfter({ type: "insert", ...env.b });
+    signinHosts();
     keepDraft();
     sayLength();
   });

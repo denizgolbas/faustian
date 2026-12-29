@@ -82,11 +82,25 @@ fn language_of(
     }
 }
 
+/// v3's words where v2's say what v3 does not do (key, Turkish, English): v2's MCP sign-in card
+/// opened the page in the account's own browser window, kept for its next chats; v3 opens it in
+/// the default browser.
+const V3_STRINGS: [(&str, &str, &str); 1] = [(
+    "mcpSignInText",
+    "{0} MCP sunucusu giriş istiyor. Giriş yap, giriş sayfasını varsayılan tarayıcında açar.",
+    "The MCP server {0} needs a sign-in. Sign In opens its sign-in page in your default browser.",
+)];
+
 /// `window.STR` (v2's strings in `lang`, with `lang` in it) and `window.AGENT`, which v2 wrote
 /// into an inline script; `<` is escaped so no string can end a script.
 pub fn boot_js(lang: &str) -> String {
     let tables: Value = serde_json::from_str(STRINGS).expect("strings.json is JSON");
-    let table = tables.get(lang).unwrap_or(&tables["en"]);
+    let mut table = tables.get(lang).unwrap_or(&tables["en"]).clone();
+    let en = table["lang"] == "en";
+    for (key, tr, english) in V3_STRINGS {
+        table[key] = json!(if en { english } else { tr });
+    }
+    let table = &table;
     let text = |v: &Value| v.to_string().replace('<', "\\u003c");
     format!(
         "\"use strict\";\nwindow.STR = {};\nwindow.AGENT = {};\n",
@@ -227,6 +241,11 @@ mod tests {
             boot_js("xx").contains("\"lang\":\"en\""),
             "an unknown language falls back to English"
         );
+        // v3's words where v2's say what v3 does not do: the sign-in page opens in the default
+        // browser, not in the account's own window.
+        assert!(boot.contains("Giriş yap, giriş sayfasını varsayılan tarayıcında açar."));
+        assert!(!boot.contains("kendi tarayıcı penceresinde açılır"));
+        assert!(boot_js("en").contains("Sign In opens its sign-in page in your default browser."));
         assert!(fa_island_proto::IslandBridge::new(KIND, Platform::Mac, false).is_some());
     }
 

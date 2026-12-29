@@ -1765,6 +1765,50 @@ impl ChatMcpRefreshDataStatus {
     }
 }
 
+/// `chat.signin` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSigninArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The sign-in card's id.
+    pub item: String,
+    /// Giriş yap (true) or Geç (false).
+    pub accept: bool,
+}
+
+/// `chat.signin` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatSigninData {
+    pub chat: String,
+    pub state: ChatSigninDataState,
+    /// The sign-in page's address, with accept true only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatSigninDataState {
+    #[serde(rename = "waiting")]
+    Waiting,
+    #[serde(rename = "skipped")]
+    Skipped,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatSigninDataState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatSigninDataState::Waiting => "waiting",
+            ChatSigninDataState::Skipped => "skipped",
+            ChatSigninDataState::Unknown => "",
+        }
+    }
+}
+
 /// `chat.restart` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatRestartArgs {
@@ -5441,6 +5485,29 @@ pub const OPS: &[OpInfo] = &[
         description: "Makes the chat's agent reconnect its MCP servers, as v2's ↻ does: a message of Faustian's own (its label MCP Refresh, or MCP Yenileme in Turkish) with the agent's command, /mcp reconnect all for Claude Code and /mcp reconnect for Codex. A server that gained tools shows them from the next message on. It waits for a running turn and never joins it (queued true); with no turn running it goes at once. An agent of another tool has no such command: REFUSED.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.signin",
+        area: "chats",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's MCP sign-in card only"),
+        description: "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page went with an earlier hub is skipped too, with no url. No such card: NOT_FOUND; one answered already: CONFLICT.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The sign-in card's id." },
+            ArgInfo { name: "accept", kind: "boolean", required: true, cli: false, description: "Giriş yap (true) or Geç (false)." },
         ],
         has_data: true,
     },

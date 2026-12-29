@@ -256,6 +256,10 @@ pub struct Chat {
     /// The title its agent gave it (Claude's adapter's `session_info_update`): said beside its
     /// name (`agentTitle`), never in place of it; saved.
     pub agent_title: Option<String>,
+    /// The sign-in pages its MCP servers gave ([`crate::mcp_signin`]): each card's id and its
+    /// address. In memory only, never in an item, saved or sent but to the window that opens
+    /// it (`chat.signin`); a card back from disk has none and asks no more.
+    pub sign_ins: Vec<(String, String)>,
 }
 
 /// A setting kept for a chat's next agent ([`settings_of`]).
@@ -345,6 +349,7 @@ impl Chat {
             saver: None,
             project,
             agent_title: None,
+            sign_ins: Vec::new(),
         }
     }
 
@@ -389,6 +394,12 @@ impl Chat {
         };
         c.resets_at = s.resets_at.filter(|_| c.stop == Some("limit"));
         c.agent_title = s.agent_title;
+        // A sign-in card that still asked: its page went with the hub that had it.
+        for item in &mut c.items {
+            if item["kind"] == "signin" && item["state"] == "ask" {
+                item["state"] = json!("skipped");
+            }
+        }
         c
     }
 
@@ -1144,6 +1155,102 @@ impl Chat {
             if let Some(Value::Array(l)) = i.get_mut(list) {
                 l.extend(new);
             }
+        });
+    }
+
+    /// The addresses of its sign-in pages ([`Chat::sign_ins`]), to mask where they show.
+    pub fn sign_in_urls(&self) -> Vec<String> {
+        self.sign_ins.iter().map(|(_, u)| u.clone()).collect()
+    }
+
+    /// A sign-in card for `server`'s page at `url` (Claude Code's stand-in tool `tool_id` gave
+    /// it), once per tool call: the card says the page's host only, the address stays in
+    /// [`Chat::sign_ins`].
+    pub fn sign_in_card(&mut self, server: &str, url: &str, tool_id: &str) {
+        let given = self
+            .items
+            .iter()
+            .any(|i| i["kind"] == "signin" && i["toolId"] == tool_id);
+        let Some(host) = crate::mcp_signin::host_of(url).filter(|_| !given) else {
+            return;
+        };
+        let (_, id) = self.add_item(crate::mcp_signin::card(server, &host, tool_id));
+        self.sign_ins.push((id, url.to_string()));
+    }
+
+    /// The user's answer on sign-in card `item` (`chat.signin`): "Giriş yap" (`accept`) makes it
+    /// wait for the sign-in and gives its page's address, once; "Geç" skips it. A card back from
+    /// disk has no address: it is skipped. `None` when there is no such card; `Err` with its
+    /// state when it was answered already.
+    pub fn sign_in_answer(
+        &mut self,
+        item: &str,
+        accept: bool,
+    ) -> Option<Result<(String, Option<String>), String>> {
+        let n = self
+            .items
+            .iter()
+            .position(|i| i["kind"] == "signin" && i["id"] == item)?;
+        let state = self.items[n]["state"].as_str().unwrap_or("").to_string();
+        if state != "ask" {
+            return Some(Err(state));
+        }
+        let url = self
+            .sign_ins
+            .iter()
+            .position(|(id, _)| id == item)
+            .map(|at| self.sign_ins[at].1.clone())
+            .filter(|_| accept);
+        let state = if url.is_some() { "waiting" } else { "skipped" };
+        self.update_item(n, |i| {
+            i.insert("state".into(), json!(state));
+        });
+        Some(Ok((state.to_string(), url)))
+    }
+
+    /// A tool of an MCP server was used (`name`, `mcp__<server>__<tool>`): its sign-in card that
+    /// waited for the page says it went through (v2's `signInFromTool`).
+    pub fn sign_in_used(&mut self, name: &str) {
+        let waiting: Vec<usize> = (0..self.items.len())
+            .filter(|&n| {
+                let i = &self.items[n];
+                i["kind"] == "signin"
+                    && i["state"] == "waiting"
+                    && i["prefix"].as_str().is_some_and(|p| name.starts_with(p))
+            })
+            .collect();
+        for n in waiting {
+            self.update_item(n, |i| {
+                i.insert("state".into(), json!("done"));
+            });
+        }
+    }
+
+    /// `text` with the chat's sign-in addresses masked ([`crate::mcp_signin::hide`]).
+    pub fn hidden(&self, text: String) -> String {
+        if self.sign_ins.is_empty() {
+            return text;
+        }
+        crate::mcp_signin::hide(&text, &self.sign_in_urls()).unwrap_or(text)
+    }
+
+    /// Item `n`'s `text` with the chat's sign-in addresses masked, sent again whole, when one is
+    /// in it ([`crate::mcp_signin::hide`]): the agent may say the address in its own words.
+    pub fn hide_sign_ins(&mut self, n: usize) {
+        if self.sign_ins.is_empty() {
+            return;
+        }
+        let urls = self.sign_in_urls();
+        let Some(hidden) = self
+            .items
+            .get(n)
+            .and_then(|i| i["text"].as_str())
+            .and_then(|t| crate::mcp_signin::hide(t, &urls))
+        else {
+            return;
+        };
+        self.update_item(n, |i| {
+            i.insert("text".into(), json!(hidden));
         });
     }
 

@@ -79,7 +79,7 @@ Automation builds only: `test` (plan §4.1: the test probe is injected only in a
 | `chat.unqueue` | p2h |  | `ChatIndex` |  | 1048576 |  |  |
 | `chat.steerQueued` | p2h |  | `ChatIndex` |  | 1048576 |  |  |
 | `chat.autoApprove` | p2h |  | `ChatOn` |  | 1048576 |  |  |
-| `chat.signin` | p2h |  | `Empty` |  | 1048576 |  |  |
+| `chat.signin` | p2h |  | `ChatSignIn` |  | 1048576 |  | An MCP sign-in card's "Giriş yap" (accept) or "Geç": the hub's chat.signin for the card; with accept, the window opens the page's address the hub gives it (the page never has it). |
 | `chat.mcpRefresh` | p2h |  | `Empty` |  | 1048576 |  |  |
 | `chat.restart` | p2h |  | `Empty` |  | 1048576 |  |  |
 | `chat.handover` | p2h |  | `ChatHandover` |  | 1048576 |  |  |
