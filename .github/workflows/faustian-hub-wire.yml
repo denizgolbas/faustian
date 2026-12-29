@@ -90,3 +90,59 @@ jobs:
       - name: the mutants left no change behind
         if: always() && runner.os != 'macOS'
         run: git diff --exit-code -- crates/
+
+  # plan/19-pencere-kaniti-tr.md §2 (2b-2): the hub's Windows verifier (verify::authenticode) on
+  # files signed in this run. Two throwaway code-signing certificates are made here, in the
+  # runner's own store; their private keys stay there (never written to a file, a log, an
+  # artifact or a cache; no secret is used), only their public part is trusted, for this run,
+  # and both are deleted at the end whatever happened. GitHub-hosted runner only. Like every
+  # Windows job, not on a pull request: on v3 when v3-heavy starts it, or by hand on a branch.
+  authenticode:
+    name: authenticode windows-2025
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-hub-wire-authenticode
+      - name: build the tests
+        run: cargo test --locked -p faustian-hub-wire --lib --no-run
+      - name: two throwaway signing certificates, trusted for this run only
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { throw "no signtool" }
+          foreach ($n in @("A", "B")) {
+            $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=faustian ui-proof throwaway $n" `
+              -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(1)
+            # The public part only, trusted on this machine for this run.
+            $cer = Join-Path $env:RUNNER_TEMP "throwaway-$n.cer"
+            Export-Certificate -Cert $c -FilePath $cer | Out-Null
+            Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+            Remove-Item $cer
+            "FAUSTIAN_TEST_CERT_$n=$($c.Thumbprint)" >> $env:GITHUB_ENV
+          }
+          "FAUSTIAN_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+      - name: a process is genuine only as the same file signed with the same certificate
+        run: |
+          cargo test --locked -p faustian-hub-wire --lib -- --ignored --exact --nocapture \
+            verify::tests::on_windows_only_the_same_file_signed_with_the_same_certificate_is_genuine
+      - name: the throwaway certificates are deleted
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($store in @("Cert:\CurrentUser\My", "Cert:\LocalMachine\Root")) {
+            Get-ChildItem $store | Where-Object { $_.Subject -like "CN=faustian ui-proof throwaway *" } |
+              ForEach-Object { Remove-Item -Path $_.PSPath -DeleteKey -ErrorAction SilentlyContinue; Remove-Item -Path $_.PSPath -ErrorAction SilentlyContinue }
+          }
+          $left = @(Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\Root |
+            Where-Object { $_.Subject -like "CN=faustian ui-proof throwaway *" })
+          if ($left.Count -ne 0) { throw "throwaway certificates left: $($left.Count)" }
+
