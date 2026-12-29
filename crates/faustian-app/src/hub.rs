@@ -28,8 +28,12 @@ pub const HUBD_ARG: &str = "--hubd";
 /// What the hub thread tells the window.
 #[derive(Debug, Clone)]
 pub enum FromHub {
-    /// Connected (the hub was started if none ran); its accounts.
-    Ready { accounts: Vec<Account> },
+    /// Connected (the hub was started if none ran); its accounts, and whether the hub counts
+    /// this connection its proven window ([`proven_ui`]).
+    Ready {
+        accounts: Vec<Account>,
+        proven_ui: bool,
+    },
     /// No connection: the CLI word (`not-running`, `failed`, …) and the reason.
     Failed { word: String, why: String },
     /// The connection dropped after it was made (the hub died or stopped); the link is
@@ -251,7 +255,10 @@ pub fn spawn(opts: Result<HubOpts, ConnectError>) -> HubThread {
                 // between the two was never said: the stream then opened on a redial.)
                 let events = follow(&app).await;
                 let msg = match app.accounts().await {
-                    Ok(accounts) => FromHub::Ready { accounts },
+                    Ok(accounts) => FromHub::Ready {
+                        accounts,
+                        proven_ui: proven_ui(&app).await,
+                    },
                     Err(e) => failed(&e),
                 };
                 if tx.send(msg).is_err() {
@@ -697,6 +704,20 @@ impl ErrorWord for faustian_link::LinkError {
     }
 }
 
+/// Whether the hub counts `app`'s connection its proven window: `provenUi` of its own row in
+/// `hub.metrics` (plan/19-pencere-kaniti-tr.md). No answer counts as not.
+async fn proven_ui(app: &AppHub) -> bool {
+    let me = app.hub().welcome().client.clone();
+    let Ok(m) = app.hub().call_raw("hub.metrics", json!({})).await else {
+        return false;
+    };
+    m["clients"]
+        .as_array()
+        .and_then(|c| c.iter().find(|r| r["id"] == me.as_str()))
+        .and_then(|r| r["provenUi"].as_bool())
+        .unwrap_or(false)
+}
+
 /// Where the hub is, as the shell page's rail draws it: `{type: "hubStatus", state, note?}`,
 /// `state` being `starting` (connecting at first), `ready` (also once it is back) or `lost`
 /// (the connection dropped and it is connecting again, or the hub could not be reached), with
@@ -845,7 +866,10 @@ mod tests {
             hub_status(None),
             json!({"type": "hubStatus", "state": "starting"})
         );
-        let ready = FromHub::Ready { accounts: vec![] };
+        let ready = FromHub::Ready {
+            accounts: vec![],
+            proven_ui: false,
+        };
         assert_eq!(
             hub_status(Some(&ready)),
             json!({"type": "hubStatus", "state": "ready"})
@@ -879,7 +903,13 @@ mod tests {
     fn the_top_bar_says_where_the_hub_is() {
         // Nothing while it starts or is ready: the rail says those.
         assert_eq!(lost_note(None), None);
-        assert_eq!(lost_note(Some(&FromHub::Ready { accounts: vec![] })), None);
+        assert_eq!(
+            lost_note(Some(&FromHub::Ready {
+                accounts: vec![],
+                proven_ui: true,
+            })),
+            None
+        );
         assert_eq!(
             lost_note(Some(&FromHub::Back {
                 accounts: vec![account("w", Some("İş"))]

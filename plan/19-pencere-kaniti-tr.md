@@ -30,7 +30,16 @@ Bu bölüm üç PR'a bölündü:
   - Kapalı kalır: sistem bağlantının sürecini söyleyemezse (`peer_pid` yok), doğrulayıcı herkesi geçirse bile K verilmez. Doğrulayıcı yoksa (`FAUSTIAN_TEST_OPS`), reddederse ya da K gönderilemezse de verilmez.
   - Gerçek doğrulayıcı `verify::Real` bu PR'da hep "doğrulanamadı" der, hub da hep imzasız sayılır. Böylece K verme yolu hiç açılmaz, boru yolu bugünkü gibi çalışır.
   - Testlerde gerçek hub'da sahte doğrulayıcıyı yalnız `test-verifier` cargo özelliği açar (`FAUSTIAN_TEST_GENUINE`). Dağıtılan derlemede bu özellik yoktur.
-- **2b:** gerçek doğrulayıcılar.
+- **2b:** gerçek doğrulayıcılar, üç PR'da. Hub uygulamanın kendi dosyasıdır (`faustian-app --hubd`), bu yüzden doğrulayıcı koda hiçbir kimlik gömmez: karşı süreci hub'ın kendi kurulumu ya da imzasıyla karşılaştırır.
+  - **2b-1, Linux (bu PR):**
+    - `verify::Real` Linux'ta aşağıdaki dört koşulu sorar (`verify::linux`). Kendi dosyası ve üst klasörlerini root'tan başkası yazamayan hub "imzalı" sayılır.
+    - `/proc/<pid>/environ` boş okunursa (süreç başlarken) doğrulama da başarısız olur.
+    - Uygulamanın `hub_ready` olayı `provenUi`'yi söyler.
+    - CI'da iki adım var (`faustian-app.yml`):
+      - Gönderilen özelliklerle derlenen uygulamanın hub'ı, `FAUSTIAN_TEST_GENUINE` verilse de K vermez. `test-verifier` yanlışlıkla açılırsa adım kırmızı olur.
+      - Linux'ta yalnız root'un yazabildiği yere kurulan hub, boruyla gelen K'yı yalnız kendisini başlatan uygulamadan alır. `LD_PRELOAD`'lı bir uygulamadan ya da başka bir programdan almaz.
+  - **2b-2:** Windows (Authenticode).
+  - **2b-3:** macOS (Team ID ve hardened runtime).
 - **2c:** uygulamanın Türkçe uyarısı ve "Ajanları durdurup hub'ı yeniden başlat" seçeneği.
 
 K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden açılırsa yeni pencerenin K'sı olmaz. Kilitlenmemek için:

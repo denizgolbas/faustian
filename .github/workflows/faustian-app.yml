@@ -103,6 +103,20 @@ jobs:
           cargo build --locked -p fa-island-host --features smoke
       - name: the window, for real (island host, shell, a chat; one run must fail)
         run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      # plan/19-pencere-kaniti-tr.md §2, on the app `cargo build` made above (no TEST ONLY feature
+      # of faustiand; a test build would rebuild it with its dev-dependencies' features):
+      # - as shipped, its hub gives no window's key whatever FAUSTIAN_TEST_GENUINE says (red if
+      #   faustiand's `test-verifier` is ever on in it);
+      # - installed where only root can write, its hub is signed and takes the piped key only
+      #   from the app that started it.
+      - name: the shipped hub gives no key by FAUSTIAN_TEST_GENUINE; a root-only install takes the pipe from its app alone
+        run: |
+          cp target/debug/faustian-app "$RUNNER_TEMP/shipped-faustian-app"
+          sudo install -D -o root -g root -m 0755 target/debug/faustian-app /opt/faustian-ui-proof/faustian-app
+          FAUSTIAN_SHIPPED_APP="$RUNNER_TEMP/shipped-faustian-app" FAUSTIAN_INSTALLED_APP=/opt/faustian-ui-proof/faustian-app \
+            cargo test --locked -p faustian-app --test hub -- --ignored --exact --nocapture \
+              a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says \
+              a_signed_hub_takes_the_piped_key_only_from_the_app_that_started_it
       # fifty_agents… measures a row's change against a 16.7 ms limit: run beside the other
       # scenarios it measured the runner's load (19-59 ms the same day), while alone it passes
       # (ci-pr-full's nextest gives it the machine, `.config/nextest.toml`). Here too it runs
@@ -172,6 +186,16 @@ jobs:
           cargo build --locked -p fa-island-host --features smoke
       - name: the window, for real (island host, shell, a chat; one run must fail)
         run: crates/faustian-app/ci/window-smoke.sh target/debug out
+      # plan/19-pencere-kaniti-tr.md §2: the app as `cargo build` made it above, as shipped, gives
+      # no window's key whatever FAUSTIAN_TEST_GENUINE says (red if faustiand's `test-verifier`
+      # is ever on in it).
+      - name: the shipped hub gives no key by FAUSTIAN_TEST_GENUINE
+        run: |
+          dst="$(cygpath -u "$RUNNER_TEMP")/shipped-faustian-app.exe"
+          cp target/debug/faustian-app.exe "$dst"
+          FAUSTIAN_SHIPPED_APP="$(cygpath -w "$dst")" \
+            cargo test --locked -p faustian-app --test hub -- --ignored --exact --nocapture \
+              a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says
       # The Windows host has a thread of its own for the web views; its test runs only here.
       - name: the island host's own tests
         if: ${{ !cancelled() }}
