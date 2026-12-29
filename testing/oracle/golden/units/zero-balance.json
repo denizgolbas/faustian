@@ -1,0 +1,398 @@
+{
+  "about": "v2's test/zero-balance.test.js, the balance.js half as data: which errors are about money (a used-up balance, too little credit, a payment needed; a usage or rate limit is not), and the free model an agent offers. v2: balance.js isBalanceError and freeModel; the hub: faustiand limit::is_balance_error and options::free_model. The rest of that test (the card, the lines, the screens) reads windows and pages. The v2 column is filled by testing/oracle/units-golden.js.",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "v2_files": {
+    "balance.js": "c0540119e0c3eda7698922d17ae3360332a8c976bdc68b6280880633bd30d047"
+  },
+  "cases": [
+    {
+      "name": "money: Insufficient Balance",
+      "fn": "isBalanceError",
+      "in": [
+        "Insufficient Balance"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: 402 Payment Required",
+      "fn": "isBalanceError",
+      "in": [
+        "402 Payment Required"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: Your credit balance is too low to access the Anthropic API.",
+      "fn": "isBalanceError",
+      "in": [
+        "Your credit balance is too low to access the Anthropic API."
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: You exceeded your current quota, please check your plan and billing details.",
+      "fn": "isBalanceError",
+      "in": [
+        "You exceeded your current quota, please check your plan and billing details."
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: {\"error\":{\"code\":\"insufficient_quota\"}}",
+      "fn": "isBalanceError",
+      "in": [
+        "{\"error\":{\"code\":\"insufficient_quota\"}}"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: Insufficient credits. Add more using https://example.com/credits",
+      "fn": "isBalanceError",
+      "in": [
+        "Insufficient credits. Add more using https://example.com/credits"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: insufficient_funds",
+      "fn": "isBalanceError",
+      "in": [
+        "insufficient_funds"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: out of credit",
+      "fn": "isBalanceError",
+      "in": [
+        "out of credit"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: No remaining credits left",
+      "fn": "isBalanceError",
+      "in": [
+        "No remaining credits left"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: Balance is exhausted",
+      "fn": "isBalanceError",
+      "in": [
+        "Balance is exhausted"
+      ],
+      "v2": true
+    },
+    {
+      "name": "money: please top up your balance",
+      "fn": "isBalanceError",
+      "in": [
+        "please top up your balance"
+      ],
+      "v2": true
+    },
+    {
+      "name": "not money: Claude usage limit reached. Your limit will reset at 5pm.",
+      "fn": "isBalanceError",
+      "in": [
+        "Claude usage limit reached. Your limit will reset at 5pm."
+      ],
+      "v2": false
+    },
+    {
+      "name": "not money: 429 Too Many Requests",
+      "fn": "isBalanceError",
+      "in": [
+        "429 Too Many Requests"
+      ],
+      "v2": false
+    },
+    {
+      "name": "not money: Rate limit exceeded",
+      "fn": "isBalanceError",
+      "in": [
+        "Rate limit exceeded"
+      ],
+      "v2": false
+    },
+    {
+      "name": "not money: The agent process exited",
+      "fn": "isBalanceError",
+      "in": [
+        "The agent process exited"
+      ],
+      "v2": false
+    },
+    {
+      "name": "not money: (empty)",
+      "fn": "isBalanceError",
+      "in": [
+        ""
+      ],
+      "v2": false
+    },
+    {
+      "name": "not money: creditworthy",
+      "fn": "isBalanceError",
+      "in": [
+        "creditworthy"
+      ],
+      "v2": false
+    },
+    {
+      "name": "not money: HTTP 4020 bytes",
+      "fn": "isBalanceError",
+      "in": [
+        "HTTP 4020 bytes"
+      ],
+      "v2": false
+    },
+    {
+      "name": "the free model an agent offers, with the option to set it",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "deepseek/deepseek-flash",
+            "choices": [
+              {
+                "value": "deepseek/deepseek-flash",
+                "name": "DeepSeek Flash"
+              },
+              {
+                "value": "anthropic/claude-sonnet",
+                "name": "Claude Sonnet"
+              },
+              {
+                "value": "opencode/flint-40b-free",
+                "name": "Flint 40B Free"
+              },
+              {
+                "value": "opencode/big-pickle",
+                "name": "Big Pickle"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": {
+        "id": "model",
+        "value": "opencode/flint-40b-free",
+        "name": "Flint 40B Free",
+        "current": false
+      }
+    },
+    {
+      "name": "the free one in use is kept",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "opencode/big-pickle",
+            "choices": [
+              {
+                "value": "deepseek/deepseek-flash",
+                "name": "DeepSeek Flash"
+              },
+              {
+                "value": "anthropic/claude-sonnet",
+                "name": "Claude Sonnet"
+              },
+              {
+                "value": "opencode/flint-40b-free",
+                "name": "Flint 40B Free"
+              },
+              {
+                "value": "opencode/big-pickle",
+                "name": "Big Pickle"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": {
+        "id": "model",
+        "value": "opencode/big-pickle",
+        "name": "Big Pickle",
+        "current": true
+      }
+    },
+    {
+      "name": "none when the agent offers no free model",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "opus",
+            "choices": [
+              {
+                "value": "opus",
+                "name": "Opus"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": null
+    },
+    {
+      "name": "none when there are no options",
+      "fn": "freeModel",
+      "in": [
+        []
+      ],
+      "v2": null
+    },
+    {
+      "name": "the model option found by its id when it has no category",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "other",
+            "category": "mode",
+            "current": "x",
+            "choices": [
+              {
+                "value": "free-x",
+                "name": "Free X"
+              }
+            ]
+          },
+          {
+            "id": "model",
+            "current": "a",
+            "choices": [
+              {
+                "value": "a",
+                "name": "A"
+              },
+              {
+                "value": "b-free",
+                "name": "B"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": {
+        "id": "model",
+        "value": "b-free",
+        "name": "B",
+        "current": false
+      }
+    },
+    {
+      "name": "OpenCode's own free model before another free one",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "x",
+            "choices": [
+              {
+                "value": "acme/zeta-free",
+                "name": "Zeta"
+              },
+              {
+                "value": "opencode/glm-5.3-flash-free",
+                "name": "GLM"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": {
+        "id": "model",
+        "value": "opencode/glm-5.3-flash-free",
+        "name": "GLM",
+        "current": false
+      }
+    },
+    {
+      "name": "a free word inside another word is not free",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "x",
+            "choices": [
+              {
+                "value": "freedom-7b",
+                "name": "Freedom"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": null
+    },
+    {
+      "name": "a name with no value is said by its value",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "x",
+            "choices": [
+              {
+                "value": "opencode/big-pickle"
+              }
+            ]
+          }
+        ]
+      ],
+      "v2": {
+        "id": "model",
+        "value": "opencode/big-pickle",
+        "name": "opencode/big-pickle",
+        "current": false
+      }
+    },
+    {
+      "name": "a DeepSeek card keeps to OpenCode Zen's free DeepSeek model",
+      "fn": "freeModel",
+      "in": [
+        [
+          {
+            "id": "model",
+            "category": "model",
+            "current": "opencode/big-pickle",
+            "choices": [
+              {
+                "value": "opencode/big-pickle",
+                "name": "Big Pickle"
+              },
+              {
+                "value": "opencode/deepseek-v4-free",
+                "name": "DeepSeek V4 Free"
+              }
+            ]
+          }
+        ],
+        "deepseek"
+      ],
+      "waits": "the hub's free_model takes no tool: DeepSeek cards and their own free model come with tyoqxi",
+      "v2": {
+        "id": "model",
+        "value": "opencode/deepseek-v4-free",
+        "name": "DeepSeek V4 Free",
+        "current": false
+      }
+    }
+  ]
+}
