@@ -151,7 +151,8 @@ jobs:
           n=$(find corpus/multi_cursor -type f | wc -l)
           echo "corpus in the repository: $n inputs" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$n" -gt 0
-          cargo fuzz run multi_cursor corpus/multi_cursor -- -runs=0 2>&1 | tail -3
+          # The end of libFuzzer's output: on a failing input, its panic and the input's file.
+          cargo fuzz run multi_cursor corpus/multi_cursor -- -runs=0 2>&1 | tail -25
       - name: fuzz
         # Starts from the corpus above and adds what it finds to it (in this checkout only).
         # pipefail: without it the pipe's last command (tee) decided the step, and a crash the
