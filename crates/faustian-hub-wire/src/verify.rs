@@ -11,8 +11,8 @@
 //!   user, with a key of its own, has no proven window until the app comes.
 //!
 //! [`Real`] is what a hub uses. The hub is the app's own executable (`faustian-app --hubd`), so
-//! a genuine process is one that runs the hub's own executable, as installed; no identity is
-//! written in the code.
+//! a genuine process is one that runs the hub's own executable, as installed and signed as the
+//! hub is; no identity is written in the code.
 //!
 //! - **Linux** (there is no signature): the hub is signed when its executable and every folder
 //!   above it can be written by root alone (an install from a package). A process is genuine
@@ -20,9 +20,13 @@
 //!   traced by no one (`TracerPid` 0), and has neither `LD_PRELOAD` nor `LD_LIBRARY_PATH` in its
 //!   environment. An install in the user's folder (`~/.local`, an AppImage) never verifies: the
 //!   key comes on the pipe alone.
-//! - **macOS and Windows**: not yet (Team ID and hardened runtime; Authenticode). Every process
-//!   is "cannot verify" and the hub counts as unsigned, so no key is given this way and a piped
-//!   key is kept as before.
+//! - **Windows** (Authenticode): the hub is signed when its executable has a valid Authenticode
+//!   signature (`WinVerifyTrust`, no revocation check: offline). A process is genuine when the
+//!   hub is signed and the process, read from one handle opened once, runs that same file
+//!   (the same volume and file index), whose signature is valid and made with the same
+//!   certificate, and still runs when the check ends.
+//! - **macOS**: not yet (Team ID and hardened runtime). Every process is "cannot verify" and the
+//!   hub counts as unsigned, so no key is given this way and a piped key is kept as before.
 //!
 //! [`Fixed`] stands in for them in tests.
 
@@ -44,14 +48,16 @@ pub trait Verifier: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Real;
 
-/// What [`Real`] says of every process where it cannot verify yet (macOS, Windows).
+/// What [`Real`] says of every process where it cannot verify yet (macOS).
 pub const CANNOT_VERIFY: &str = "this build cannot verify a process";
 
 impl Verifier for Real {
     fn genuine(&self, pid: u32) -> Verdict {
         #[cfg(target_os = "linux")]
         return linux::Installed::of_self()?.genuine(pid);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        return authenticode::Signed::of_self()?.genuine(pid);
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = pid;
             Err(CANNOT_VERIFY.into())
@@ -61,7 +67,9 @@ impl Verifier for Real {
     fn signed(&self) -> bool {
         #[cfg(target_os = "linux")]
         return linux::Installed::of_self().is_ok_and(|i| i.signed().is_ok());
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        return authenticode::Signed::of_self().is_ok();
+        #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
 }
@@ -161,6 +169,232 @@ pub mod linux {
                     .is_some_and(|r| r.first() == Some(&b'='))
             })
         })
+    }
+}
+
+/// Windows: the hub's signed executable, and the checks on a process (see the module docs).
+#[cfg(windows)]
+pub mod authenticode {
+    use super::Verdict;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::{Path, PathBuf};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE};
+    use windows_sys::Win32::Security::WinTrust::{
+        WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
+        WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE,
+        WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain,
+        WTHelperProvDataFromStateData, WinVerifyTrust,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+
+    /// Which file a handle is: its volume and its index on that volume.
+    pub type FileId = (u32, u64);
+
+    /// The hub's executable, as the system names the file, and the certificate it is signed
+    /// with (the signer's leaf, DER).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Signed {
+        pub exe: PathBuf,
+        pub file: FileId,
+        pub signer: Vec<u8>,
+    }
+
+    impl Signed {
+        /// This process's own executable: `Err` when it has no valid signature.
+        pub fn of_self() -> Result<Signed, String> {
+            let exe = std::env::current_exe().map_err(|e| format!("this hub's executable: {e}"))?;
+            Signed::of(&exe)
+        }
+
+        /// The executable at `exe`: `Err` when it has no valid signature.
+        pub fn of(exe: &Path) -> Result<Signed, String> {
+            let f = std::fs::File::open(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
+            Ok(Signed {
+                exe: exe.to_path_buf(),
+                file: file_id(&f, exe)?,
+                signer: signer(&f, exe)?,
+            })
+        }
+
+        /// Whether process `pid` is the app (see the module docs).
+        pub fn genuine(&self, pid: u32) -> Verdict {
+            let process = Process::open(pid)?;
+            let exe = process.image()?;
+            let f = std::fs::File::open(&exe)
+                .map_err(|e| format!("process {pid}'s executable {}: {e}", exe.display()))?;
+            if file_id(&f, &exe)? != self.file {
+                return Err(format!(
+                    "process {pid} runs {}, not {}",
+                    exe.display(),
+                    self.exe.display()
+                ));
+            }
+            if signer(&f, &exe)? != self.signer {
+                return Err(format!(
+                    "process {pid}'s {} is signed with another certificate",
+                    exe.display()
+                ));
+            }
+            if !process.running() {
+                return Err(format!("process {pid} ended while it was checked"));
+            }
+            Ok(())
+        }
+    }
+
+    /// Which file `path` is (see [`FileId`]), signed or not.
+    pub fn file_of(path: &Path) -> Result<FileId, String> {
+        let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        file_id(&f, path)
+    }
+
+    /// A process, by the one handle opened on it: what is read of it is that process's, even
+    /// when its pid is given to another later.
+    struct Process(HANDLE, u32);
+
+    impl Process {
+        fn open(pid: u32) -> Result<Process, String> {
+            // SAFETY: opens a handle (or none), closed on drop.
+            let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+            if h.is_null() {
+                return Err(format!(
+                    "process {pid}: {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
+            Ok(Process(h, pid))
+        }
+
+        /// The executable the process runs, from its handle.
+        fn image(&self) -> Result<PathBuf, String> {
+            let mut buf = vec![0u16; 32 * 1024];
+            let mut len = buf.len() as u32;
+            // SAFETY: the handle is live; `buf` holds `len` wide characters.
+            let ok = unsafe {
+                QueryFullProcessImageNameW(self.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len)
+            };
+            if ok == 0 {
+                return Err(format!(
+                    "process {}'s executable: {}",
+                    self.1,
+                    std::io::Error::last_os_error()
+                ));
+            }
+            buf.truncate(len as usize);
+            let wide: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&buf);
+            Ok(PathBuf::from(wide))
+        }
+
+        fn running(&self) -> bool {
+            let mut code = 0u32;
+            // SAFETY: the handle is live; `code` is written.
+            let ok = unsafe { GetExitCodeProcess(self.0, &mut code) };
+            ok != 0 && code == STILL_ACTIVE as u32
+        }
+    }
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            // SAFETY: the handle is ours, closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    fn file_id(f: &std::fs::File, path: &Path) -> Result<FileId, String> {
+        // SAFETY: zero is a valid BY_HANDLE_FILE_INFORMATION before the call fills it.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: the file's handle is live for the call; `info` is written.
+        let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle() as HANDLE, &mut info) };
+        if ok == 0 {
+            return Err(format!(
+                "{}: {}",
+                path.display(),
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok((
+            info.dwVolumeSerialNumber,
+            (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        ))
+    }
+
+    /// The certificate the open file `f` (at `path`) is signed with, once its Authenticode
+    /// signature is checked valid (no revocation check, nothing fetched); `Err` otherwise.
+    fn signer(f: &std::fs::File, path: &Path) -> Result<Vec<u8>, String> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut file = WINTRUST_FILE_INFO {
+            cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
+            pcwszFilePath: wide.as_ptr(),
+            hFile: f.as_raw_handle() as HANDLE,
+            pgKnownSubject: std::ptr::null_mut(),
+        };
+        let mut data = WINTRUST_DATA {
+            cbStruct: size_of::<WINTRUST_DATA>() as u32,
+            dwUIChoice: WTD_UI_NONE,
+            fdwRevocationChecks: WTD_REVOKE_NONE,
+            dwUnionChoice: WTD_CHOICE_FILE,
+            Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
+            dwStateAction: WTD_STATEACTION_VERIFY,
+            dwProvFlags: WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL,
+            ..Default::default()
+        };
+        let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+        // SAFETY: `data` and `file` (and `wide`) live across both calls; no window is given.
+        let status = unsafe {
+            WinVerifyTrust(
+                std::ptr::null_mut(),
+                &mut action,
+                (&mut data as *mut WINTRUST_DATA).cast(),
+            )
+        };
+        let found = if status != 0 {
+            Err(format!(
+                "{} has no valid signature (0x{:08x})",
+                path.display(),
+                status as u32
+            ))
+        } else {
+            // SAFETY: the state data is live until the close below; each pointer is checked.
+            unsafe {
+                let prov = WTHelperProvDataFromStateData(data.hWVTStateData);
+                let sgnr = if prov.is_null() {
+                    std::ptr::null_mut()
+                } else {
+                    WTHelperGetProvSignerFromChain(prov, 0, 0, 0)
+                };
+                if sgnr.is_null() || (*sgnr).csCertChain == 0 || (*sgnr).pasCertChain.is_null() {
+                    Err(format!("{}: no signer in its signature", path.display()))
+                } else {
+                    let cert = (*(*sgnr).pasCertChain).pCert;
+                    if cert.is_null() || (*cert).pbCertEncoded.is_null() {
+                        Err(format!("{}: no signer's certificate", path.display()))
+                    } else {
+                        Ok(std::slice::from_raw_parts(
+                            (*cert).pbCertEncoded,
+                            (*cert).cbCertEncoded as usize,
+                        )
+                        .to_vec())
+                    }
+                }
+            }
+        };
+        data.dwStateAction = WTD_STATEACTION_CLOSE;
+        // SAFETY: closes the state the verify opened.
+        unsafe {
+            WinVerifyTrust(
+                std::ptr::null_mut(),
+                &mut action,
+                (&mut data as *mut WINTRUST_DATA).cast(),
+            )
+        };
+        found
     }
 }
 
@@ -266,7 +500,8 @@ mod tests {
     #[test]
     fn this_builds_verifier_takes_no_process_and_counts_the_hub_unsigned() {
         // A test runs from the build's folder, the user's: on Linux not a root-only install, so
-        // unsigned and verifying no one; elsewhere nothing verifies yet.
+        // unsigned and verifying no one; on Windows its executable is not signed; elsewhere
+        // nothing verifies yet.
         let me = std::process::id();
         for pid in [me, 1, 0, u32::MAX] {
             let v = Real.genuine(pid);
@@ -276,7 +511,12 @@ mod tests {
                     .is_err_and(|e| e.contains("root's") || e.contains("others")),
                 "{v:?}"
             );
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
+            assert!(
+                v.as_ref().is_err_and(|e| e.contains("no valid signature")),
+                "{v:?}"
+            );
+            #[cfg(not(any(target_os = "linux", windows)))]
             assert_eq!(v, Err(CANNOT_VERIFY.to_string()));
         }
         assert!(!Real.signed());
@@ -383,6 +623,127 @@ mod tests {
             None
         );
         assert_eq!(loader_override(b""), None);
+    }
+
+    /// The child [`on_windows_only_the_same_file_signed_with_the_same_certificate_is_genuine`]
+    /// runs (a copy of this test executable): it waits for its stdin to end. Alone, it ends at
+    /// once.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "the child of the Authenticode test"]
+    fn waits_for_its_stdin_to_end() {
+        if std::env::var_os("FAUSTIAN_TEST_WAIT").is_some() {
+            let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut Vec::new());
+        }
+    }
+
+    /// Windows: copies of this test executable, one signed with throwaway certificate A, one
+    /// with throwaway certificate B, one unsigned (A and B are trusted on the runner for that
+    /// run only; the CI step makes them and deletes them). A process running the file signed
+    /// with A is genuine to a hub of that file. Not genuine: the B-signed file to a hub signed
+    /// with A, the unsigned one, another file, a process that has ended.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs throwaway signing certificates (FAUSTIAN_TEST_CERT_A, _B, FAUSTIAN_SIGNTOOL): a step of faustian-hub-wire.yml"]
+    fn on_windows_only_the_same_file_signed_with_the_same_certificate_is_genuine() {
+        use super::authenticode::{Signed, file_of};
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+        let signtool = var("FAUSTIAN_SIGNTOOL");
+        let dir = tempfile::tempdir().unwrap();
+        let me = std::env::current_exe().unwrap();
+        let copy = |name: &str, cert: Option<&str>| {
+            let p = dir.path().join(name);
+            std::fs::copy(&me, &p).unwrap();
+            if let Some(thumb) = cert {
+                let out = std::process::Command::new(&signtool)
+                    .args(["sign", "/fd", "SHA256", "/s", "My", "/sha1", thumb])
+                    .arg(&p)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "signtool: {}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            p
+        };
+        let a = copy("a.exe", Some(&var("FAUSTIAN_TEST_CERT_A")));
+        let b = copy("b.exe", Some(&var("FAUSTIAN_TEST_CERT_B")));
+        let c = copy("c.exe", None);
+        let run = |exe: &std::path::Path| {
+            std::process::Command::new(exe)
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "verify::tests::waits_for_its_stdin_to_end",
+                ])
+                .env("FAUSTIAN_TEST_WAIT", "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+
+        let hub = Signed::of(&a).expect("the A-signed file verifies");
+        let signed_b = Signed::of(&b).expect("the B-signed file verifies");
+        assert_ne!(hub.signer, signed_b.signer, "A and B are two certificates");
+        let unsigned = Signed::of(&c);
+        assert!(
+            unsigned
+                .as_ref()
+                .is_err_and(|e| e.contains("no valid signature")),
+            "{unsigned:?}"
+        );
+
+        let mut pa = run(&a);
+        let mut pb = run(&b);
+        let mut pc = run(&c);
+        let same = hub.genuine(pa.id());
+        // A hub that is file b (or c) but signed with A's certificate: b's process is the same
+        // file, its signature is B's; c's has none.
+        let as_b = Signed {
+            signer: hub.signer.clone(),
+            ..signed_b.clone()
+        }
+        .genuine(pb.id());
+        let as_c = Signed {
+            exe: c.clone(),
+            file: file_of(&c).unwrap(),
+            signer: hub.signer.clone(),
+        }
+        .genuine(pc.id());
+        let other_file = hub.genuine(pb.id());
+        let this_test = hub.genuine(std::process::id());
+        let a_pid = pa.id();
+        for p in [&mut pa, &mut pb, &mut pc] {
+            drop(p.stdin.take());
+            let _ = p.wait();
+        }
+        let ended = hub.genuine(a_pid);
+
+        assert_eq!(same, Ok(()));
+        assert!(
+            as_b.as_ref()
+                .is_err_and(|e| e.contains("another certificate")),
+            "{as_b:?}"
+        );
+        assert!(
+            as_c.as_ref()
+                .is_err_and(|e| e.contains("no valid signature")),
+            "{as_c:?}"
+        );
+        assert!(
+            other_file.as_ref().is_err_and(|e| e.contains("runs")),
+            "{other_file:?}"
+        );
+        assert!(
+            this_test.as_ref().is_err_and(|e| e.contains("runs")),
+            "{this_test:?}"
+        );
+        assert!(ended.is_err(), "a process that has ended: {ended:?}");
     }
 
     #[test]
