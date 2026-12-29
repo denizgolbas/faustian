@@ -26,6 +26,10 @@ ACCOUNT=zz9acct@example.invalid
 SECRETS=("$MARK" "$USERV" "$TOKEN" "$ACCOUNT")
 FAKE=$OUT/$MARK; mkdir -p "$FAKE/bin"
 cp "$BIN/crashy$EXE" "$FAKE/bin/"
+# Windows: a panic's backtrace is symbolicated in process, from the PDB. Without the PDB beside
+# the copied exe its frames have no names (seen on windows-2025 and windows-11-arm). Minidumps
+# do not need this: they are symbolicated by debug id from $BIN.
+[ -f "$BIN/crashy.pdb" ] && cp "$BIN/crashy.pdb" "$FAKE/bin/"
 FAKE_NATIVE=$FAKE; command -v cygpath >/dev/null && FAKE_NATIVE=$(cygpath -w "$FAKE")
 CRASHY=$FAKE/bin/crashy$EXE
 fail=0
@@ -46,6 +50,19 @@ capture_and_send() {
   [ "$(cat "$dir-recv/received")" = 1 ] || { echo "  expected 1 envelope:"; cat "$dir-send.log"; return 1; }
 }
 
+# The checker's own output (summaries, failure messages, the start of a backtrace) is printed in
+# the CI log, so it must not carry a secret either.
+output_clean() {
+  local f i ok=0
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    for i in "${!SECRETS[@]}"; do
+      grep -qF -- "${SECRETS[$i]}" "$f" && { echo "  FAIL output: $(basename "$f") holds secret #$((i + 1))"; ok=1; }
+    done
+  done
+  return $ok
+}
+
 run() { # mode, expected kind, marker symbol
   local mode=$1 kind=$2 sym=$3 args=()
   for s in "${SECRETS[@]}"; do args+=(--forbid "$s"); done
@@ -57,17 +74,21 @@ run() { # mode, expected kind, marker symbol
          --symbol "$sym" --symbols-from "$BIN/crashy$EXE" >"$OUT/$mode.json" 2>"$OUT/$mode.err"; then
     echo "  PASS green $(cat "$OUT/$mode.json")"
   else echo "  FAIL green $(cat "$OUT/$mode.err" 2>/dev/null)"; fail=1; fi
+  output_clean "$OUT/$mode.json" "$OUT/$mode.err" || fail=1
   # red: scrubbing off, so every secret must be seen.
   dir=$OUT/$mode-red
   if capture_and_send "$dir" "$mode" WBS_TEST_NO_SCRUB=1; then
-    local seen=()
-    for s in "${SECRETS[@]}"; do
-      if "$BIN/wbs-dumpcheck$EXE" "$dir-recv/envelope-1.bin" --forbid "$s" >"$dir-check.log" 2>&1; then
-        echo "  FAIL red: $s never reached the unscrubbed $mode report"; fail=1
-      elif grep -q "forbidden text" "$dir-check.log"; then seen+=("$s")
-      else echo "  FAIL red: the check broke: $(cat "$dir-check.log")"; fail=1; fi
+    local i seen=0
+    : >"$dir-check.log"
+    for i in "${!SECRETS[@]}"; do
+      if "$BIN/wbs-dumpcheck$EXE" "$dir-recv/envelope-1.bin" --forbid "${SECRETS[$i]}" >"$dir-check.one" 2>&1; then
+        echo "  FAIL red: secret #$((i + 1)) never reached the unscrubbed $mode report"; fail=1
+      elif grep -q "forbidden text" "$dir-check.one"; then seen=$((seen + 1))
+      else echo "  FAIL red: the check broke: $(cat "$dir-check.one")"; fail=1; fi
+      cat "$dir-check.one" >>"$dir-check.log"; rm -f "$dir-check.one"
     done
-    echo "  red: unscrubbed, the check sees ${#seen[@]}/${#SECRETS[@]}: ${seen[*]}"
+    output_clean "$dir-check.log" || fail=1
+    echo "  red: unscrubbed, the check sees $seen/${#SECRETS[@]} secrets (1 home name, 2 login name, 3 token, 4 account)"
   else echo "  FAIL red: no unscrubbed report"; fail=1; fi
 }
 

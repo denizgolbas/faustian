@@ -30,17 +30,17 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && hay.windows(needle.len()).any(|w| w == needle)
 }
 
+/// The message names a forbidden text by its place among the `--forbid` options, never by its
+/// value: the checker's own output must not carry what it looks for.
 fn forbid_check(what: &str, data: &[u8], forbidden: &[String]) -> Result<()> {
-    for f in forbidden {
+    for (n, f) in forbidden.iter().enumerate() {
+        let n = n + 1;
         let utf16: Vec<u8> = f.encode_utf16().flat_map(u16::to_le_bytes).collect();
         ensure!(
             !contains(data, f.as_bytes()),
-            "{what} contains the forbidden text {f:?} (UTF-8)"
+            "{what} contains forbidden text #{n} (UTF-8)"
         );
-        ensure!(
-            !contains(data, &utf16),
-            "{what} contains the forbidden text {f:?} (UTF-16)"
-        );
+        ensure!(!contains(data, &utf16), "{what} contains forbidden text #{n} (UTF-16)");
     }
     Ok(())
 }
@@ -212,7 +212,8 @@ fn check(
             if let Some(sym) = symbol {
                 ensure!(
                     report.backtrace.iter().any(|l| l.contains(sym)),
-                    "symbol {sym:?} is not in the backtrace"
+                    "symbol {sym:?} is not in the backtrace; it begins {:?}",
+                    report.backtrace.iter().take(12).collect::<Vec<_>>()
                 );
             }
         }
