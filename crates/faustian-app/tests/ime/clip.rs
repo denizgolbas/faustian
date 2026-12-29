@@ -301,9 +301,23 @@ fn run(
         "copy" => copied(p, g, 'c')?,
         "cut" => copied(p, g, 'x')?,
         "undo" => {
+            // Whether the page's editor had the cut to undo, and whether its own undo command
+            // brings it back where the key did not: the engine's binding or its stack.
+            let can_undo = match p.island {
+                Some(_) => p.eval("return document.queryCommandEnabled('undo');")?,
+                None => Value::Null,
+            };
             kb.press(Key::Ctrl('z'))?;
             let held = p.held(g, kb)?;
-            json!({"text": held["text"], "key": held["key"]})
+            let by_command = match p.island {
+                Some(_) if held["text"] != json!(c.text) => p.eval(
+                    "const box = document.activeElement; \
+                     return [document.execCommand('undo'), box && 'value' in box ? box.value : null];",
+                )?,
+                _ => Value::Null,
+            };
+            json!({"text": held["text"], "key": held["key"], "can_undo": can_undo,
+                "undo_by_command": by_command})
         }
         "shift-insert" => {
             p.clear(g)?;
@@ -365,6 +379,8 @@ fn run(
         "image" => {
             p.clear(g)?;
             g.own(json!({"image": true}))?;
+            // What the clipboard offers for the picture, as GTK reads it back.
+            let offered = g.ask(json!({"read": true}))?["targets"].clone();
             kb.press(Key::Ctrl('v'))?;
             // The chat names a pasted picture in the box once the hub has kept it.
             if let Some((d, island)) = p.island {
@@ -375,7 +391,7 @@ fn run(
                 );
             }
             let held = p.held(g, kb)?;
-            json!({"text": held["text"], "paste": held["paste"]})
+            json!({"text": held["text"], "paste": held["paste"], "offered": offered})
         }
         "uris" => {
             p.clear(g)?;
@@ -432,6 +448,10 @@ fn run(
 /// cell's own rules where the view has no part.
 fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
+    if let Some(e) = app["error"].as_str() {
+        wrong.push(format!("the cell did not finish: {e}"));
+        return wrong;
+    }
     let mut same = |key: &str| {
         if app[key] != view[key] {
             wrong.push(format!("{key} {}, the GTK view's {}", app[key], view[key]));
@@ -444,13 +464,11 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
             same("clip");
         }
         // GTK 3's text view has no undo: the cut sentence back is the measure.
-        "undo" => {
-            if app["text"] != json!(c.text) {
-                wrong.push(format!(
-                    "undo left {}, not the cut {:?}",
-                    app["text"], c.text
-                ));
-            }
+        "undo" if app["text"] != json!(c.text) => {
+            wrong.push(format!(
+                "undo left {}, not the cut {:?}",
+                app["text"], c.text
+            ));
         }
         "menu" => {
             if view["menu_shown"] != true {
@@ -472,23 +490,17 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
             }
         }
         // No picture in GTK 3's text view: the chat naming it in the box is the measure.
-        "image" => {
-            if app["text"].as_str().is_none_or(str::is_empty) {
-                wrong.push("the pasted picture was not taken".into());
-            }
+        "image" if app["text"].as_str().is_none_or(str::is_empty) => {
+            wrong.push("the pasted picture was not taken".into());
         }
-        "uris" => {
-            if app["path_in_events"] == true {
-                wrong.push("the pasted file's path is in the app's events".into());
-            }
+        "uris" if app["path_in_events"] == true => {
+            wrong.push("the pasted file's path is in the app's events".into());
         }
-        "log-copy" => {
-            if app["clip"] != json!(c.text) {
-                wrong.push(format!(
-                    "copied {} from the log, not {:?}",
-                    app["clip"], c.text
-                ));
-            }
+        "log-copy" if app["clip"] != json!(c.text) => {
+            wrong.push(format!(
+                "copied {} from the log, not {:?}",
+                app["clip"], c.text
+            ));
         }
         _ => {}
     }
@@ -565,12 +577,17 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 seen: 0,
             };
             p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
+            // A cell that cannot finish is a red cell; the box's later cells are not run, as
+            // its page may be anywhere, and the cells done so far are kept.
             let mut held = Vec::new();
             for c in cells(composer) {
-                held.push(
-                    run(&c, &mut p, &mut g, &kb, &pops)
-                        .map_err(|e| format!("{} {} {}: {e}", p.name(), c.what, c.lang))?,
-                );
+                match run(&c, &mut p, &mut g, &kb, &pops) {
+                    Ok(v) => held.push(v),
+                    Err(e) => {
+                        held.push(json!({ "error": e }));
+                        break;
+                    }
+                }
             }
             done.push((p.name(), held));
         }
@@ -599,6 +616,12 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 ));
             }
             table.push(row);
+        }
+        if held.len() < theirs.len() {
+            failed.push(format!(
+                "{place}: {} cells not run after the one that did not finish",
+                theirs.len() - held.len()
+            ));
         }
     }
     if let Ok(out) = std::env::var("FAUSTIAN_CLIP_OUT") {
