@@ -10621,6 +10621,114 @@ fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
     );
 }
 
+/// A window whose hub another program started (with a key of its own) is not the hub's proven
+/// window (plan/19-pencere-kaniti-tr.md §2c). It says so under the top bar, "Hub'ı bu pencere
+/// başlatmadı.", with "Ajanları durdurup hub'ı yeniden başlat". Pressed, that asks first and
+/// says how many agents work; "Vazgeç" (Escape) leaves everything as it was. "Durdur ve yeniden
+/// başlat" only stops: the hub ends with its agent, the window's connection starts a new hub
+/// with the window's key, and the window is its proven one, the band gone.
+#[test]
+fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
+    let s = Scratch::new();
+    s.sign_in("claude");
+    // Another program (this test) starts the hub with a key of its own.
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    let mut other = s
+        .program(
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &["--hubd", "--ui-key-stdin"],
+            &[("FAUSTIAN_TEST_ACP", ACP)],
+        )
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = other.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    let old = s.hub_ready(Duration::from_secs(30));
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let mut agent = None;
+    let steps = (|| {
+        let ready = r.event("hub_ready", 0)?;
+        assert_eq!(ready["provenUi"], false, "{ready}");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.unproven", "text": "Hub'ı bu pencere başlatmadı."},
+                "timeout_ms": 10000}),
+        )?;
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.button.unproven-restart",
+                    "text": "Ajanları durdurup hub'ı yeniden başlat"}, "timeout_ms": 10000}),
+        )?;
+        a_working_chat(&r)?;
+        agent = Some(s.stub_pid().ok_or("no agent")?);
+        let ask = |r: &Run| -> Result<Value, String> {
+            let after = r.seq()?;
+            r.call("click", json!({"test_id": "app.button.unproven-restart"}))?;
+            let asked = r.event("restart_asked", after)?;
+            r.call(
+                "wait_for",
+                json!({"cond": {"test_id": "app.label.restart", "text": "1 ajan çalışıyor."},
+                    "timeout_ms": 10000}),
+            )?;
+            for b in ["stop", "cancel"] {
+                r.call(
+                    "wait_for",
+                    json!({"cond": {"test_id": format!("app.button.restart-{b}"), "exists": true},
+                        "timeout_ms": 10000}),
+                )?;
+            }
+            Ok(asked)
+        };
+        assert_eq!(ask(&r)?["working"], 1);
+        // Escape: "Vazgeç". The hub and the turn go on; the band offers the restart again.
+        let after = r.seq()?;
+        r.call("key", json!({"keys": "escape"}))?;
+        assert_eq!(r.event("restart_chosen", after)?["choice"], "cancel");
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.restart", "exists": false}, "timeout_ms": 10000}),
+        )?;
+        let lines = drawn(&r, "slow line")?.matches("slow line").count();
+        drawn(&r, &format!("slow line {}", lines + 2))
+            .map_err(|e| format!("the turn did not go on: {e}"))?;
+        assert_eq!(s.hub_pid(), Some(old), "the hub was stopped on \"Vazgeç\"");
+        // "Durdur ve yeniden başlat".
+        ask(&r)?;
+        let after = r.seq()?;
+        r.call("click", json!({"test_id": "app.button.restart-stop"}))?;
+        assert_eq!(r.event("restart_chosen", after)?["choice"], "stop");
+        let back = r.event("hub_back", after)?;
+        assert_eq!(
+            back["provenUi"], true,
+            "the hub the window started again takes it as its proven window: {back}"
+        );
+        r.call(
+            "wait_for",
+            json!({"cond": {"test_id": "app.label.unproven", "exists": false},
+                "timeout_ms": 10000}),
+        )?;
+        let new = s.hub_pid().ok_or("no hub after the restart")?;
+        assert_ne!(new, old, "the hub was not started again");
+        Ok(())
+    })();
+    r.end(steps, "quit");
+    let agent = agent.expect("the chat was at work");
+    assert!(
+        ends_within(agent, Duration::from_secs(10)),
+        "agent {agent} still runs after \"Durdur ve yeniden başlat\""
+    );
+    let status = other.wait().unwrap();
+    assert!(
+        status.success(),
+        "the other program's hub ended with {status}"
+    );
+}
+
 /// The quit chord (⌘Q) typed while an agent is still starting (its `session/new` not answered
 /// yet) asks too: a starting agent is at work. "Durdur ve çık" then ends it and the hub within
 /// 10 s: no agent is left behind half started.

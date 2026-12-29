@@ -220,17 +220,104 @@ fn a_stuck_hub_process_is_named_with_how_to_end_it() {
 /// A hub thread for `s`'s root that starts the app's own hub (`--hubd`) with the test's
 /// environment.
 fn hub_thread(s: &Scratch) -> faustian_app::hub::HubThread {
-    use faustian_hub_client::{HubOpts, HubProgram};
-    let mut program = HubProgram::new(env!("CARGO_BIN_EXE_faustian-app"))
+    let root = faustian_hub_life::Root::new(s.home());
+    let o = faustian_hub_client::HubOpts::new(root, "faustian-app").may_start(true);
+    hub_thread_with(s, o)
+}
+
+/// [`hub_thread`] with these options (their program is the app's own hub).
+fn hub_thread_with(
+    s: &Scratch,
+    mut o: faustian_hub_client::HubOpts,
+) -> faustian_app::hub::HubThread {
+    let mut program = faustian_hub_client::HubProgram::new(env!("CARGO_BIN_EXE_faustian-app"))
         .arg(faustian_app::hub::HUBD_ARG)
         .own_home();
     for (k, v) in s.own_env() {
         program = program.env(k, v);
     }
-    let root = faustian_hub_life::Root::new(s.home());
-    let mut o = HubOpts::new(root, "faustian-app").may_start(true);
     o.starter.program = Some(program);
     faustian_app::hub::spawn(Ok(o))
+}
+
+/// "Ajanları durdurup hub'ı yeniden başlat" (plan/19-pencere-kaniti-tr.md §2c), asked by a
+/// window the hub does not take as its proven one: another program (this test) started the hub
+/// with a key of its own. `hub.stop` (no `ifIdle`) on the app's connection, which stays open,
+/// ends that hub; the connection starts a new one, which gets the app's key on its stdin, and
+/// the app is its proven window when it is back.
+#[test]
+fn an_unproven_window_restarts_the_hub_and_is_its_proven_window_then() {
+    use faustian_app::hub::{FromHub, ToHub};
+    use std::time::Duration;
+
+    let s = Scratch::new();
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_faustian-app"));
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    let mut other = s
+        .program(exe, &["--hubd", "--ui-key-stdin"], &[])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = other.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    let old = s.hub_ready(Duration::from_secs(30));
+
+    let root = faustian_hub_life::Root::new(s.home());
+    let t = hub_thread_with(&s, faustian_hub_client::app::AppHub::opts_for(root));
+    let next = |what: &str| {
+        t.recv_timeout(Duration::from_secs(30))
+            .unwrap_or_else(|| panic!("the hub thread said nothing; waited for {what}"))
+    };
+    let ready = next("ready");
+    assert!(
+        matches!(
+            ready,
+            FromHub::Ready {
+                proven_ui: false,
+                ..
+            }
+        ),
+        "the app did not start this hub, so it is not its proven window: {ready:?}"
+    );
+
+    t.ask(ToHub::Restart);
+    let mut stopping = None;
+    let mut lost = false;
+    let back = loop {
+        match next("back") {
+            FromHub::Restarting(answer) => stopping = Some(answer),
+            FromHub::Lost { .. } => lost = true,
+            FromHub::Back { proven_ui, .. } => break proven_ui,
+            other => panic!("{other:?} while restarting"),
+        }
+    };
+    assert_eq!(
+        stopping,
+        Some(Some(serde_json::json!({"stopping": true}))),
+        "the hub was asked to stop and said so"
+    );
+    assert!(lost, "the connection dropped before it was back");
+    assert!(
+        back,
+        "the hub the app started again takes it as its proven window"
+    );
+    let status = other.wait().unwrap();
+    assert!(
+        status.success(),
+        "the other program's hub ended with {status}"
+    );
+    let new = s.hub_pid().expect("a hub runs again");
+    assert_ne!(new, old, "the hub was started again");
+
+    t.ask(ToHub::Close);
+    loop {
+        if let FromHub::Closed(_) = next("closed") {
+            break;
+        }
+    }
 }
 
 /// `start.lock` held, as another starter holds it while it spawns: a start waits for it.
