@@ -40,6 +40,7 @@ pub mod hub;
 pub mod limit;
 pub mod limits;
 pub mod mcp;
+pub mod mcp_signin;
 pub mod options;
 pub mod places;
 mod private_file;

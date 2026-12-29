@@ -359,6 +359,20 @@ fn the_catalogue_checks_what_the_session_lets_through() {
         now,
     );
     assert_eq!(r.inbound, Inbound::Dropped(Refusal::BadBody));
+    // An MCP sign-in card's buttons: the card and the choice, nothing else (without the choice:
+    // refused); the page has no address to send.
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.signin","b":{"item":"s1","accept":true}}"#,
+        now,
+    );
+    assert!(matches!(r.inbound, Inbound::App(ref e) if e.t == t::CHAT_SIGNIN));
+    let r = b.receive(
+        FROM_CHAT,
+        r#"{"v":1,"t":"chat.signin","b":{"item":"s1"}}"#,
+        now,
+    );
+    assert_eq!(r.inbound, Inbound::Dropped(Refusal::BadBody));
     // Where the page is (chat.view): with what it opened; an id longer than an item's is refused.
     let view = |opened: &str| {
         format!(

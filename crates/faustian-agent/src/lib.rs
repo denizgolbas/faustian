@@ -25,8 +25,8 @@ mod spec;
 mod tools;
 
 pub use agent::{
-    Agent, AgentError, AgentEvent, ExitInfo, PROTOCOL_VERSION, PermAnswer, PermOption,
-    PermissionId, PermissionPolicy, SHUTDOWN_GRACE, SessionId, SessionOpts, StopReason,
+    Agent, AgentError, AgentEvent, ElicitationId, ExitInfo, PROTOCOL_VERSION, PermAnswer,
+    PermOption, PermissionId, PermissionPolicy, SHUTDOWN_GRACE, SessionId, SessionOpts, StopReason,
 };
 pub use spec::{
     ADAPTER_PACKAGE, ADAPTER_VERSION, ADAPTERS_ENV, AdapterFallback, AgentSpec, ClaudeOpts,

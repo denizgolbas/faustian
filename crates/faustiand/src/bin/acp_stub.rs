@@ -53,6 +53,12 @@
 //! servers that did not start, as the adapter words them: "pg" (its error has a path),
 //! "linear" (needs a sign-in), "db" and "web" in one notice, then "pg" again.
 //!
+//! A prompt containing "mcp-sign-in" first has Claude Code's stand-in tool of an MCP server
+//! that needs a sign-in (`mcp__linear__authenticate`) give its page's address
+//! ([`SIGN_IN_URL`]), which the agent then says too ("mcp-sign-in-again", "mcp-sign-in-later": the
+//! same by another tool call); one containing "use-linear" uses a tool of
+//! that server (`mcp__linear__list_issues`).
+//!
 //! The sign-in ended: a prompt containing "auth-required" fails its turn as Claude's adapter
 //! does then, with ACP's `authRequired` (-32000, "Authentication required"); the next prompt is
 //! answered as ever (the adapter starts Claude Code anew once signed in).
@@ -144,6 +150,10 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+/// The sign-in page the "mcp-sign-in" cue's stand-in tool gives: an OAuth authorization
+/// address, with the one-time values (`state`, the PKCE challenge) that must never be kept.
+pub const SIGN_IN_URL: &str = "https://mcp.linear.example/authorize?response_type=code&client_id=fa-test-client&code_challenge=ch4llenge-4b1d&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A7777%2Fcallback&state=st4te-9f3e7c21";
 
 fn send(v: &Value) {
     let mut out = std::io::stdout().lock();
@@ -742,6 +752,52 @@ fn main() {
                         "rawInput": {"file_path": "/work/notes.md", "old_string": "old", "new_string": "new"},
                         "locations": [{"path": "/work/notes.md", "line": 2}],
                         "content": [{"type": "diff", "path": "/work/notes.md", "oldText": "old", "newText": "new"}]}),
+                    );
+                }
+                if cue.contains("mcp-sign-in") {
+                    // As Claude Code does for an MCP server that needs a sign-in: its stand-in
+                    // tool gives the page's address, and the agent says it too.
+                    let id = if cue.contains("mcp-sign-in-again") {
+                        "toolu_auth_again"
+                    } else if cue.contains("mcp-sign-in-later") {
+                        "toolu_auth_later"
+                    } else {
+                        "toolu_auth"
+                    };
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": "authenticate",
+                        "kind": "other", "status": "pending", "rawInput": {},
+                        "_meta": {"claudeCode": {"toolName": "mcp__linear__authenticate"}}}),
+                    );
+                    up(
+                        json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
+                        "content": [{"type": "content", "content": {"type": "text", "text":
+                            format!("Ask the user to open this URL in their browser to authorize the linear MCP server:\n\n{SIGN_IN_URL}\n\nOnce they finish, the server's tools become available.")}}]}),
+                    );
+                    // In pieces, as an answer streams: the address split in its scheme, its
+                    // query and its `state`.
+                    let said = format!("Please open {SIGN_IN_URL} to sign in to linear. ");
+                    let at = |part: &str| said.find(part).unwrap();
+                    let cuts = [
+                        0,
+                        at("tps://"),
+                        at("&client_id") + 4,
+                        at("st4te") + 3,
+                        said.len(),
+                    ];
+                    for w in cuts.windows(2) {
+                        up(
+                            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text",
+                                "text": &said[w[0]..w[1]]}}),
+                        );
+                    }
+                }
+                if cue.contains("use-linear") {
+                    up(
+                        json!({"sessionUpdate": "tool_call", "toolCallId": "toolu_linear", "title": "list_issues",
+                        "kind": "other", "status": "completed", "rawInput": {},
+                        "_meta": {"claudeCode": {"toolName": "mcp__linear__list_issues"}},
+                        "content": [{"type": "content", "content": {"type": "text", "text": "[]"}}]}),
                     );
                 }
                 if cue.contains("long-edit") {

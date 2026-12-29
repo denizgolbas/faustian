@@ -237,6 +237,10 @@ export interface ChatBalanceOther {
   item: string;
   account: string;
 }
+export interface ChatSignIn {
+  item: string;
+  accept: boolean;
+}
 export interface ChatItemRef {
   item: string;
 }
@@ -440,7 +444,7 @@ export interface PageToHost {
   "chat.unqueue": ChatIndex;
   "chat.steerQueued": ChatIndex;
   "chat.autoApprove": ChatOn;
-  "chat.signin": Empty;
+  "chat.signin": ChatSignIn;
   "chat.mcpRefresh": Empty;
   "chat.restart": Empty;
   "chat.handover": ChatHandover;

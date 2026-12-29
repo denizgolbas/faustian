@@ -107,6 +107,7 @@ use crate::chats::{Chat, Notice, Sub, TAIL, delta};
 use crate::compaction;
 use crate::handover;
 use crate::limit;
+use crate::mcp_signin;
 use crate::options;
 use crate::places;
 use crate::subagents;
@@ -4396,12 +4397,20 @@ impl Hub {
                     {
                         false
                     }
+                    // A sign-in page's address the agent says in its own words goes masked,
+                    // held back until it is whole.
                     AgentEvent::Text { text, .. } => {
-                        e.chat.stream("agent", &text);
+                        e.chat.stream_masked("agent", &text);
+                        if let Some(n) = e.chat.open_agent {
+                            e.chat.hide_sign_ins(n);
+                        }
                         false
                     }
                     AgentEvent::Thought { text, .. } => {
-                        e.chat.stream("thought", &text);
+                        e.chat.stream_masked("thought", &text);
+                        if let Some(n) = e.chat.open_thought {
+                            e.chat.hide_sign_ins(n);
+                        }
                         false
                     }
                     // A tool call is one item, changed in place by its updates.
@@ -4417,12 +4426,48 @@ impl Hub {
                         update,
                         ..
                     } => {
+                        // Claude Code's stand-in sign-in tool of an MCP server: its page's
+                        // address is kept in memory only and masked wherever it shows; the
+                        // card that offers it comes after the tool's item.
+                        let name =
+                            mcp_signin::tool_name(&update)
+                                .map(str::to_string)
+                                .or_else(|| {
+                                    let n = *e.session.tools.get(&id)?;
+                                    e.chat.items.get(n)?["name"].as_str().map(str::to_string)
+                                });
+                        let mut urls = e.chat.sign_in_urls();
+                        let given =
+                            name.as_deref()
+                                .and_then(mcp_signin::auth_server)
+                                .and_then(|server| {
+                                    let url =
+                                        mcp_signin::first_url(&mcp_signin::output_text(&update))?;
+                                    Some((server.to_string(), url))
+                                });
+                        let mut update = update;
+                        if let Some((_, url)) = &given {
+                            urls.push(url.clone());
+                        }
+                        if !urls.is_empty() {
+                            mcp_signin::hide_in_update(&mut update, &urls);
+                        }
+                        let given = given.filter(|_| update["status"] != "failed");
+                        if let Some(n) = name
+                            .as_deref()
+                            .filter(|n| mcp_signin::auth_server(n).is_none())
+                        {
+                            e.chat.sign_in_used(n);
+                        }
                         let sub = from_sub(&session).then_some(session.0.as_str());
                         if let Some(owner) = tool_owner(&e.session, &id, &update, sub) {
                             let n = subagent_item(e, &owner);
                             e.session.nested.insert(id.clone(), owner);
                             e.chat
                                 .update_item(n, |item| subagents::merge_tool(item, &id, &update));
+                            if let Some((server, url)) = given {
+                                e.chat.sign_in_card(&server, &url, ("toolId", &id), None);
+                            }
                             return false;
                         }
                         sleeper::scheduled_call(&mut e.session, &id, &update);
@@ -4433,9 +4478,35 @@ impl Hub {
                                 let mut item = tools::fresh(&id);
                                 tools::merge(&mut item, &update);
                                 let (n, _) = e.chat.add_item(item);
-                                e.session.tools.insert(id, n);
+                                e.session.tools.insert(id.clone(), n);
                             }
                         }
+                        if let Some((server, url)) = given {
+                            e.chat.sign_in_card(&server, &url, ("toolId", &id), None);
+                        }
+                        false
+                    }
+                    // A page the agent hands over (ACP's URL elicitation: an MCP server's
+                    // sign-in): the same card as the stand-in tool's, which answers it.
+                    AgentEvent::Elicitation {
+                        id,
+                        url,
+                        message,
+                        elicitation_id,
+                        ..
+                    } => {
+                        e.chat.close_open();
+                        let server = mcp_signin::asked_server(&message).to_string();
+                        let by = ("elicitationId", elicitation_id.as_str());
+                        if !e.chat.sign_in_card(&server, &url, by, Some(id.0))
+                            && let Some(agent) = &e.session.agent
+                        {
+                            agent.answer_elicitation(id, "decline");
+                        }
+                        false
+                    }
+                    AgentEvent::ElicitationDone { elicitation_id } => {
+                        e.chat.sign_in_finished(&elicitation_id);
                         false
                     }
                     AgentEvent::Permission {
@@ -4565,6 +4636,7 @@ impl Hub {
                             team_ops::answer_out(e, "(its agent stopped during the turn)".into());
                         }
                         cancel_perms(e);
+                        e.chat.sign_ins_expired();
                         e.session.agent = None;
                         e.session.busy = false;
                         e.chat.close_open();
@@ -4732,6 +4804,64 @@ impl Hub {
             self.fits_draft(text)?;
         }
         self.chat_send_as(args, None)
+    }
+
+    /// `chat.signin`: the user's answer on an MCP sign-in card ([`crate::mcp_signin`]). "Giriş
+    /// yap" gives the window the page's address to open (the only place it goes) and the card
+    /// waits for the sign-in; "Geç" skips it.
+    fn answer_sign_in(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
+        // The app's only: the address goes to the window that opens it, nowhere else.
+        if conn.role() != Role::Ui {
+            return Err(refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "signin_ui_only",
+                    json!({}),
+                    "Only the Faustian app answers an MCP sign-in card.",
+                ),
+            ));
+        }
+        let name = args
+            .get("chat")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.signin needs chat"))?;
+        let item = args
+            .get("item")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad("chat.signin needs item"))?;
+        let accept = args.get("accept").and_then(Value::as_bool).unwrap_or(false);
+        let mut chats = self.chats.lock().unwrap();
+        let e = Self::chat_of(&mut chats, name)?;
+        let crate::chats::Answered { state, url, asked } = match e.chat.sign_in_answer(item, accept)
+        {
+            None => {
+                return Err(HubError::new(
+                    ErrorCode::NotFound,
+                    format!("no sign-in card {item:?}"),
+                ));
+            }
+            Some(Err(state)) => {
+                return Err(HubError::new(
+                    ErrorCode::Conflict,
+                    format!("the sign-in card is answered already ({state})"),
+                ));
+            }
+            Some(Ok(answer)) => answer,
+        };
+        // The agent that asked for it hears the choice.
+        if let (Some(asked), Some(agent)) = (asked, &e.session.agent) {
+            let action = if state == "waiting" {
+                "accept"
+            } else {
+                "decline"
+            };
+            agent.answer_elicitation(faustian_agent::ElicitationId(asked), action);
+        }
+        let mut done = json!({"chat": e.chat.key, "state": state});
+        if let Some(url) = url {
+            done["url"] = json!(url);
+        }
+        Ok(done)
     }
 
     /// `chat.mcpRefresh`: the composer's ↻, as v2's `mcpRefresh` sends it. The agent reconnects
@@ -5275,6 +5405,7 @@ impl Handler for Hub {
             "chat.setOption" => return me.chat_set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.mcpRefresh" => me.mcp_refresh(&args),
+            "chat.signin" => self.answer_sign_in(conn, &args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
             "team.stop" => self.team_stop(&args),

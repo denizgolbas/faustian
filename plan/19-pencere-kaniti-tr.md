@@ -63,4 +63,5 @@ K'yı yalnız hub'ı başlatan uygulama bilir. Hub kapanmadan uygulama yeniden a
 - **Girdi enjeksiyonu:** Ajan pencereye sahte tık ve tuş gönderebilir: Windows'ta `SendInput`, Linux X11'de XTest ile. Kanıtlı pencerenin kartı böyle cevaplanabilir. macOS'ta bunun için Erişilebilirlik izni gerekir. Bu açık bugünkü kartta da vardır.
 - **Windows'ta DLL enjeksiyonu:** Aynı kullanıcı imzalı uygulamaya kod sokup K'yı bellekten okuyabilir. Linux'ta aynı kullanıcı `ptrace` ile belleği okuyabilir, eğer `ptrace_scope` buna izin veriyorsa.
 - **Diske doğrudan yazmak:** Aynı kullanıcı ayar dosyalarını (limitler, onaylar) diskte doğrudan değiştirebilir. Bu koruma, ajanın hub'ın işlemleri yoluyla yapabildiklerine karşıdır. Diske yazmayı ajanın kendi izin sistemi ya da ayrı kullanıcı maddesi kapatır.
+- **Ajanın kendi oturum dosyası:** Bir MCP sunucusunun giriş sayfası adresi (`state` ve PKCE değeriyle) Faustian'da yalnız hub'ın belleğinde durur. Ama ajan aracının kendi transkripti, örneğin Claude Code'un oturum dosyası, Faustian'ın değildir; adres orada kalabilir.
 - Bunlar da ayrı bir maddeye girer: AppContainer ya da ayrı kullanıcı.

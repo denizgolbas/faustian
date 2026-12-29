@@ -3383,6 +3383,66 @@
     },
     {
       "area": "chats",
+      "name": "chat.signin",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's MCP sign-in card only"
+      },
+      "description": "The user's answer on an MCP sign-in card (an item of kind signin: Claude Code's stand-in tool mcp__<server>__authenticate gave the server's sign-in page; the card says the page's host only). accept true is the card's Giriş yap: the card waits for the sign-in (state waiting, done once one of the server's tools is used) and the answer gives the page's address (url), which only the window that opens it gets: the hub keeps it in memory, never in an item, on disk or in an event. accept false is Geç: the card is skipped. A card whose page is gone (its agent ended, or the hub started again) is expired: state expired, no url; the card says to try again with /mcp. No such card: NOT_FOUND; one answered already: CONFLICT.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The sign-in card's id.",
+            "maxLength": 200
+          },
+          "accept": {
+            "type": "boolean",
+            "description": "Giriş yap (true) or Geç (false)."
+          }
+        },
+        "required": [
+          "chat",
+          "item",
+          "accept"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "skipped",
+              "expired"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "The sign-in page's address, with accept true only."
+          }
+        },
+        "required": [
+          "chat",
+          "state"
+        ]
+      }
+    },
+    {
+      "area": "chats",
       "name": "chat.restart",
       "grant": "control",
       "agents": false,
