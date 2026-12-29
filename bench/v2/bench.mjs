@@ -292,8 +292,8 @@ async function openAndFocus(L, marker) {
 const key = (c, ch, extra = {}) => Promise.all(['keyDown', 'keyUp'].map((type) => c.send('Input.dispatchKeyEvent', { type, key: ch, code: 'Key' + ch.toUpperCase(), windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), ...(type === 'keyDown' ? { text: ch } : {}), ...extra })));
 /** Key → next frame in a document: keydown timestamp → after the next rAF (MessageChannel), as v2's 09 §1 runs did. */
 const RECORD = (doc, win, only = '') => `(()=>{const w=${win};w.__lat=[];${doc}.addEventListener('keydown',e=>{if(${JSON.stringify(only)}&&!(e.target.matches&&e.target.matches(${JSON.stringify(only)})))return;const t=e.timeStamp;w.requestAnimationFrame(()=>{const ch=new w.MessageChannel();ch.port1.onmessage=()=>w.__lat.push(w.performance.now()-t);ch.port2.postMessage(0);});},true);return 1})()`;
-/** Where the chat page's keys went while B6 types: the focused element per keydown, the composer's input events and blurs. */
-const COMPOSER_WATCH = `(()=>{const d=document,t0=performance.now(),log0=(d.getElementById('log')||{textContent:''}).textContent.length,i=d.getElementById('input'),cw=window.__cw={keys:{},inputs:0,blurs:0,emptied:0};let last=i.value.length;i.addEventListener('input',()=>{cw.inputs++;if(i.value.length<last)cw.emptied++;last=i.value.length});i.addEventListener('blur',(e)=>{cw.blurs++;const at={ms:Math.round(performance.now()-t0),pageFocus:d.hasFocus(),shown:!!i.offsetParent,vis:d.visibilityState,stack:String(new Error().stack).split('\\n').slice(1,6).join(' | '),to:e.relatedTarget?(e.relatedTarget.id||e.relatedTarget.tagName.toLowerCase()):null,log:(d.getElementById('log')||{textContent:''}).textContent.length,log0};setTimeout(()=>{at.after=d.activeElement?(d.activeElement.id||d.activeElement.tagName.toLowerCase()):'none';(cw.at=cw.at||[]).push(at)},0)});d.addEventListener('keydown',()=>{const a=d.activeElement;const k=a?(a.id||a.tagName.toLowerCase()):'none';cw.keys[k]=(cw.keys[k]||0)+1},true);return 1})()`;
+/** Where the chat page's keys went while B6 types: the focused element per keydown, the composer's input events and blurs; after a blur it gives the composer its focus back. */
+const COMPOSER_WATCH = `(()=>{const d=document,t0=performance.now(),log0=(d.getElementById('log')||{textContent:''}).textContent.length,i=d.getElementById('input'),cw=window.__cw={keys:{},inputs:0,blurs:0,emptied:0};let last=i.value.length;i.addEventListener('input',()=>{cw.inputs++;if(i.value.length<last)cw.emptied++;last=i.value.length});i.addEventListener('blur',(e)=>{cw.blurs++;setTimeout(()=>i.focus(),0);const at={ms:Math.round(performance.now()-t0),pageFocus:d.hasFocus(),shown:!!i.offsetParent,vis:d.visibilityState,stack:String(new Error().stack).split('\\n').slice(1,6).join(' | '),to:e.relatedTarget?(e.relatedTarget.id||e.relatedTarget.tagName.toLowerCase()):null,log:(d.getElementById('log')||{textContent:''}).textContent.length,log0};setTimeout(()=>{at.after=d.activeElement?(d.activeElement.id||d.activeElement.tagName.toLowerCase()):'none';(cw.at=cw.at||[]).push(at)},0)});d.addEventListener('keydown',()=>{const a=d.activeElement;const k=a?(a.id||a.tagName.toLowerCase()):'none';cw.keys[k]=(cw.keys[k]||0)+1},true);return 1})()`;
 async function typeKeys(c, n) {
   for (let i = 0; i < n; i++) { await key(c, 'abcdefghij'[i % 10]); await sleep(40); }
   await sleep(500);
@@ -395,14 +395,24 @@ S['type-200'] = async () => {
   // B6 counts only the keys the composer itself got; where the others went is told apart.
   await f.evalJs(RECORD(IN, INW, '#input'));
   await f.evalJs(COMPOSER_WATCH);
-  await typeKeys(L.c, QUICK ? 40 : 200);
+  // Now and then (2 of 3 Intel runs, 29 Dec) the composer still lost focus once, about a second
+  // after the turn was over, with nothing in chat.js blurring it. A user clicks back into it; so
+  // does the page here (COMPOSER_WATCH), and keys go on in tens until the composer holds all of
+  // them, at most twice as many keys as wanted. A key that went elsewhere is no B6 sample.
+  const keys = QUICK ? 40 : 200;
+  let sent = 0;
+  for (;;) {
+    const n = await f.evalJs(`${IN}.getElementById('input').value.length`);
+    if (n >= keys || sent >= 2 * keys) { break; }
+    for (let k = Math.min(10, keys - n); k > 0; k--) { await key(L.c, 'abcdefghij'[sent % 10]); sent++; await sleep(40); }
+  }
+  await sleep(500);
   const typed = await f.evalJs(`${IN}.getElementById('input').value.length`);
   const watch = await f.evalJs(`JSON.stringify(${INW}.__cw)`);
-  const keys = QUICK ? 40 : 200;
   ms.push(metric('key_to_frame_composer_ms', 'B6', 'ms', await f.evalJs(`${INW}.__lat`)));
   f.close(); L.c.close(); await killAll();
   const r = result('type-200', ms, ['keydown event timestamp → after the next requestAnimationFrame (frame produced, not presented); 40 ms between keys',
-    `composer: ${typed} of ${keys} characters in it at the end; keys by where focus was, input events, blurs, times it was emptied: ${watch}; focus emulation on the chat page: ${fe.error ? fe.error.message : 'on'}`]);
+    `composer: ${typed} of ${keys} characters in it at the end, ${sent} keys sent (focus given back after each blur); keys by where focus was, input events, blurs, times it was emptied: ${watch}; focus emulation on the chat page: ${fe.error ? fe.error.message : 'on'}`]);
   // A key the composer did not get is no B6 sample: the run fails rather than measure fewer keys.
   if (typed !== keys) { throw new Error(`B6: the composer got ${typed} of ${keys} characters (${watch}); this run's B6 is not a measurement`); }
   return r;
