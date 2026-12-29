@@ -171,6 +171,40 @@ jobs:
       - name: v2's hub and window beside v3's hub
         run: node testing/v2-guard/real-hub-test.js target/debug/faustiand v2/extension
 
+  # 2mwct1 (w0mzyq box 3): v2's unit tests of hub modules as golden files. The v2 column is what
+  # v2's own functions give at the pinned commit (each v2 file checked by its SHA-256); the Rust
+  # tests read the files and never run v2. Run here as well so that a change to the files alone
+  # (which starts no Rust workflow) is checked.
+  units:
+    name: v2 unit tests as golden files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Pinned v2 commit
+        id: pin
+        run: echo "commit=$(node -p "require('./testing/oracle/units.json').v2_commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.pin.outputs.commit }}
+          path: v2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: The golden files are what v2 gives
+        run: node testing/oracle/units-golden.js --check v2/extension
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+          key: oracle
+      - name: The hub gives the same
+        run: >-
+          cargo test --locked -p faustiand --test v2_units -p faustian-proto --test v2_units
+          -p fa-chat-pane --test v2_units
+
   rust:
     name: --hub=rust
     needs: rust-hub
