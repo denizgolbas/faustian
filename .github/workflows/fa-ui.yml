@@ -74,6 +74,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: fa-ui-tokens
       - name: cargo xtask tokens --check
         run: cargo run --locked -q -p xtask -- tokens --check
@@ -107,6 +108,7 @@ jobs:
             libxcb1-dev libx11-xcb-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: fa-ui-mutations
       - name: fa-ui tests (headless GPUI test platform; nothing opens a window)
         run: cargo test --locked -p fa-ui

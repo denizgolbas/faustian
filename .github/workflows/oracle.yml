@@ -73,6 +73,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: oracle
       - name: Build the oracle
         run: cargo build --locked -p faustian-oracle
@@ -122,6 +123,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: oracle
       - id: find
         # cargo metadata, not text matching: an implicit src/main.rs in a package named faustiand
@@ -161,6 +163,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: oracle
       - name: Build the oracle and the Rust hub
         run: cargo build --locked -p faustian-oracle -p "${{ needs.rust-hub.outputs.crate }}"
@@ -192,6 +195,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: oracle
       - name: oracle report --json
         run: |

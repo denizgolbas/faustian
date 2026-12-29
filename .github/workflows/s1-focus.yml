@@ -60,6 +60,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: ${{ matrix.target }}
 
       - name: fmt
@@ -160,6 +161,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: ${{ matrix.target }}
 
       - name: clippy
@@ -241,6 +243,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           key: aarch64-apple-darwin
 
       # runtime-shaders keeps the job independent of the Metal Toolchain download.

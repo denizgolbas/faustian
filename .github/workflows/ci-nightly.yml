@@ -39,6 +39,7 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ci-nightly
+          save: "false"
       - name: tests (nextest, 2 retries)
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci \

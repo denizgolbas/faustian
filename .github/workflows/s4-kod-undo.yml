@@ -73,6 +73,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/s4
       - name: machine
         run: |
@@ -138,6 +139,7 @@ jobs:
         run: cargo "+$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          save-if: false
           workspaces: spikes/s4/fuzz
           key: ${{ env.FUZZ_TOOLCHAIN }}
       - name: fuzz
