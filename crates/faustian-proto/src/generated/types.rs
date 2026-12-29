@@ -133,6 +133,9 @@ pub struct Welcome {
 pub struct Auth {
     /// 64 lower-case hex characters.
     pub mac: String,
+    /// The window's proof (role ui only): hex(HMAC-SHA256(K, "faustian-ui\u0000" ‖ nonce ‖ client.name)), K being the key the app gave the hub it started on the hub's stdin. Without it, or wrong, the connection is let in as before and is not the proven window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -28,6 +28,7 @@ use faustian_hub_life::hub_json::{self, HubState};
 use faustian_hub_life::liveness::same_process;
 use faustian_hub_life::paths::ensure_private_dir;
 use faustian_link::LinkError;
+pub use faustian_link::auth::UiKey;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::File;
@@ -49,6 +50,9 @@ pub const POLL: Duration = Duration::from_millis(50);
 
 /// How much of the logs a start error carries.
 const TAIL_BYTES: u64 = 4096;
+
+/// The argument a hub gets when its stdin carries the window's key ([`Starter::ui_key`]).
+pub const UI_KEY_STDIN_ARG: &str = "--ui-key-stdin";
 
 /// Processes one start may spawn: the first, and again each time the one before found the lock
 /// held by a hub that then left (a start that met a stop).
@@ -180,6 +184,9 @@ pub struct Starter {
     pub late: Duration,
     /// The most a start waits, whatever is alive. 60 s.
     pub timeout: Duration,
+    /// The window's key (the app's only): each hub this starter spawns gets
+    /// [`UI_KEY_STDIN_ARG`] and the key on its stdin, as one line, and nowhere else.
+    pub ui_key: Option<UiKey>,
     /// Every process this starter (and its clones) spawned, and whether it was closed.
     spawned: Arc<Mutex<Spawns>>,
 }
@@ -200,6 +207,7 @@ impl Starter {
             program: None,
             late: Duration::from_secs(10),
             timeout: Duration::from_secs(60),
+            ui_key: None,
             spawned: Arc::default(),
         }
     }
@@ -293,7 +301,7 @@ impl Starter {
                     if listed.closed {
                         return Err(StartError::Closed);
                     }
-                    let c = spawn_detached(&program, &self.root)?;
+                    let c = spawn_detached(&program, &self.root, self.ui_key.as_ref())?;
                     listed.all.push(c.clone());
                     drop(listed);
                     child = Some(c);
@@ -411,7 +419,11 @@ impl Spawned {
     }
 }
 
-fn spawn_detached(program: &HubProgram, root: &Root) -> Result<Spawned, StartError> {
+fn spawn_detached(
+    program: &HubProgram,
+    root: &Root,
+    key: Option<&UiKey>,
+) -> Result<Spawned, StartError> {
     let run = root.run_dir();
     ensure_private_dir(&run).map_err(|e| folder_error(&run, e))?;
     let err_path = start_err(root);
@@ -420,7 +432,7 @@ fn spawn_detached(program: &HubProgram, root: &Root) -> Result<Spawned, StartErr
         program: program.path.clone(),
         error: e.to_string(),
     };
-    let (pid, wait) = spawn_process(program, root, err).map_err(spawn_error)?;
+    let (pid, wait) = spawn_process(program, root, err, key).map_err(spawn_error)?;
     let status = Arc::new((Mutex::new(None), Condvar::new()));
     let slot = status.clone();
     std::thread::Builder::new()
@@ -459,11 +471,23 @@ fn own_home(program: &HubProgram, root: &Root) -> io::Result<Vec<(OsString, OsSt
 type Wait = Box<dyn FnOnce() -> Option<ExitStatus> + Send>;
 
 #[cfg(not(windows))]
-fn spawn_process(program: &HubProgram, root: &Root, err: File) -> io::Result<(u32, Wait)> {
+fn spawn_process(
+    program: &HubProgram,
+    root: &Root,
+    err: File,
+    key: Option<&UiKey>,
+) -> io::Result<(u32, Wait)> {
     let mut cmd = Command::new(&program.path);
-    cmd.args(&program.args)
-        .env(faustian_link::discover::HOME_ENV, root.path())
-        .stdin(Stdio::null())
+    cmd.args(&program.args);
+    if key.is_some() {
+        cmd.arg(UI_KEY_STDIN_ARG);
+    }
+    cmd.env(faustian_link::discover::HOME_ENV, root.path())
+        .stdin(if key.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::null())
         .stderr(Stdio::from(err));
     for (k, v) in own_home(program, root)? {
@@ -474,19 +498,35 @@ fn spawn_process(program: &HubProgram, root: &Root, err: File) -> io::Result<(u3
     }
     detach(&mut cmd);
     let mut child = cmd.spawn()?;
+    if let (Some(key), Some(mut stdin)) = (key, child.stdin.take()) {
+        // 65 bytes: within any pipe's buffer, so this does not wait for the hub to read. A hub
+        // gone before it reads makes this fail; its exit says why, as any failed start does.
+        use std::io::Write;
+        let _ = stdin.write_all(key.to_line().as_bytes());
+    }
     let pid = child.id();
     Ok((pid, Box::new(move || child.wait().ok())))
 }
 
 #[cfg(windows)]
-fn spawn_process(program: &HubProgram, root: &Root, err: File) -> io::Result<(u32, Wait)> {
+fn spawn_process(
+    program: &HubProgram,
+    root: &Root,
+    err: File,
+    key: Option<&UiKey>,
+) -> io::Result<(u32, Wait)> {
     let mut env: Vec<(OsString, OsString)> = vec![(
         faustian_link::discover::HOME_ENV.into(),
         root.path().as_os_str().to_owned(),
     )];
     env.extend(own_home(program, root)?);
     env.extend(program.env.iter().cloned());
-    let (pid, process) = win::spawn(&program.path, &program.args, &env, err)?;
+    let mut args = program.args.clone();
+    if key.is_some() {
+        args.push(UI_KEY_STDIN_ARG.into());
+    }
+    let line = key.map(UiKey::to_line);
+    let (pid, process) = win::spawn(&program.path, &args, &env, err, line.as_deref())?;
     Ok((pid, Box::new(move || win::wait(&process))))
 }
 
@@ -627,7 +667,7 @@ mod win {
         block
     }
 
-    fn inheritable(f: &File) -> io::Result<HANDLE> {
+    fn inheritable(f: &impl AsRawHandle) -> io::Result<HANDLE> {
         let h = f.as_raw_handle() as HANDLE;
         // SAFETY: `h` is a live handle owned by `f`.
         if unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
@@ -641,6 +681,7 @@ mod win {
         args: &[OsString],
         env: &[(OsString, OsString)],
         err: File,
+        stdin_line: Option<&str>,
     ) -> io::Result<(u32, OwnedHandle)> {
         let null = || {
             std::fs::OpenOptions::new()
@@ -648,7 +689,15 @@ mod win {
                 .write(true)
                 .open("NUL")
         };
-        let (stdin, stdout) = (null()?, null()?);
+        // The window's key goes in a pipe whose read end is the hub's stdin; NUL otherwise.
+        let (stdin, mut feed): (OwnedHandle, Option<std::io::PipeWriter>) = match stdin_line {
+            Some(_) => {
+                let (r, w) = std::io::pipe()?;
+                (r.into(), Some(w))
+            }
+            None => (null()?.into(), None),
+        };
+        let stdout = null()?;
         let handles: [HANDLE; 3] = [
             inheritable(&stdin)?,
             inheritable(&stdout)?,
@@ -726,6 +775,14 @@ mod win {
         // SAFETY: CreateProcessW gave us both handles; the thread's is not needed.
         unsafe { CloseHandle(pi.hThread) };
         let process = unsafe { OwnedHandle::from_raw_handle(pi.hProcess as _) };
+        // Our copy of the read end goes first, so the hub alone holds it; then the line, then
+        // the write end is closed: the hub reads the line and the end of the pipe.
+        drop(stdin);
+        if let (Some(w), Some(line)) = (feed.as_mut(), stdin_line) {
+            use std::io::Write;
+            let _ = w.write_all(line.as_bytes());
+        }
+        drop(feed);
         Ok((pi.dwProcessId, process))
     }
 
@@ -818,7 +875,8 @@ mod tests {
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY: pipe writes two descriptors into `fds`; plain pipe, so not close-on-exec.
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        let spawned = spawn_detached(&HubProgram::new("/bin/sleep").arg("30"), &root).unwrap();
+        let spawned =
+            spawn_detached(&HubProgram::new("/bin/sleep").arg("30"), &root, None).unwrap();
         // SAFETY: closes our own write end, and polls and reads our own read end.
         let (ready, n) = unsafe {
             libc::close(fds[1]);
@@ -880,7 +938,7 @@ mod tests {
             .arg("-n")
             .arg("30")
             .arg("127.0.0.1");
-        let spawned = spawn_detached(&ping, &root).unwrap();
+        let spawned = spawn_detached(&ping, &root, None).unwrap();
         drop(writer);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {

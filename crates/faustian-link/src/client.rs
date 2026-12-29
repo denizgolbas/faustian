@@ -87,6 +87,9 @@ pub struct ConnectOpts {
     pub chat: Option<String>,
     /// The cookie file, read when the welcome carries a nonce. Local targets only.
     pub cookie: Option<PathBuf>,
+    /// The window's key ([`auth::UiKey`]): with role `ui` and a nonce, the `auth` also carries
+    /// its proof ([`auth::ui_mac`]). The app's, shared with the starter that gives it to the hub.
+    pub ui_key: Option<auth::UiKey>,
     /// The handshake's deadline, and every call's unless it gives its own (v2: 60 s).
     pub timeout: Duration,
     /// Reconnect when the connection drops (`None`: a drop ends the link, as for one CLI command).
@@ -125,6 +128,7 @@ impl std::fmt::Debug for ConnectOpts {
             .field("token", &self.token.as_ref().map(|_| "<set>"))
             .field("chat", &self.chat)
             .field("cookie", &self.cookie)
+            .field("ui_key", &self.ui_key)
             .field("timeout", &self.timeout)
             .field("reconnect", &self.reconnect)
             .field("features", &self.features)
@@ -153,6 +157,7 @@ impl ConnectOpts {
             token: None,
             chat: None,
             cookie,
+            ui_key: None,
             timeout: Duration::from_secs(60),
             reconnect: None,
             features: vec!["page".into()],
@@ -611,8 +616,12 @@ async fn handshake_inner(opts: &ConnectOpts) -> Result<Conn, LinkError> {
             LinkError::Unauthenticated(format!("cannot read the cookie {}: {e}", path.display()))
         })?;
         let mac = auth::mac(&cookie, nonce, &opts.name);
+        let ui = (opts.role == Role::Ui)
+            .then_some(opts.ui_key.as_ref())
+            .flatten()
+            .map(|k| auth::ui_mac(k, nonce, &opts.name));
         writer
-            .send(&Msg::Auth(Auth { mac }))
+            .send(&Msg::Auth(Auth { mac, ui }))
             .await
             .map_err(write_error)?;
     }

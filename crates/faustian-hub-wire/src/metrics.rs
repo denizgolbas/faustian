@@ -4,7 +4,7 @@
 //!
 //! ```json
 //! { "v": 1,
-//!   "clients": [ { "id": "c3", "role": "cli", "name": "faustian-cli", "version": "…",
+//!   "clients": [ { "id": "c3", "role": "cli", "provenUi": false, "name": "faustian-cli", "version": "…",
 //!                  "protocol": 4, "framing": "framed", "connectedMs": 1200,
 //!                  "queueBytes": 1048576, "inFlightBytes": 262144,
 //!                  "lanes": { "control": 0, "chat": 0, "bodies": 786432, "bulk": 0 },
@@ -108,6 +108,7 @@ impl Registry {
             clients.push(json!({
                 "id": format!("c{}", c.id),
                 "role": c.role.as_str(),
+                "provenUi": c.proven_ui.load(Ordering::Relaxed),
                 "name": c.name,
                 "version": c.version,
                 "protocol": c.protocol,

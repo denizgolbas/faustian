@@ -52,6 +52,10 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# The hub's stdin after the window's key was read on it (daemon::stdin_to_null).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
 [dev-dependencies]
 tempfile = "3"
 # A paused clock in its unit tests (a reset waited for without waiting).

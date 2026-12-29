@@ -497,6 +497,26 @@ fn the_codes_nf7db4_named_are_in_the_schema() {
     let long = json!({"t": "auth", "mac": "ab".repeat(33)});
     assert_ne!(validate("Msg", Some(&long)), "");
     assert_ne!(validate("Msg", Some(&json!({"t": "auth"}))), "");
+    // auth.ui, the window's proof: read when it comes, and not written when there is none
+    // (an auth without it is what every hub before it reads).
+    let with = json!({"t": "auth", "mac": "ab".repeat(32), "ui": "cd".repeat(32)});
+    assert_eq!(validate("Msg", Some(&with)), "");
+    assert_ne!(
+        validate(
+            "Msg",
+            Some(&json!({"t": "auth", "mac": "ab".repeat(32), "ui": "cd".repeat(33)}))
+        ),
+        ""
+    );
+    let Msg::Auth(read) = serde_json::from_value(with).unwrap() else {
+        panic!()
+    };
+    assert_eq!(read.ui.as_deref(), Some("cd".repeat(32).as_str()));
+    let none = faustian_proto::Auth {
+        mac: "ab".repeat(32),
+        ui: None,
+    };
+    assert_eq!(serde_json::to_value(Msg::Auth(none)).unwrap(), a);
 }
 
 #[test]
