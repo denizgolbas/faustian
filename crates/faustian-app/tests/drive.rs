@@ -3329,9 +3329,15 @@ fn same_place(a: &Value, b: &Value) -> bool {
 /// window's: on macOS's hidden window late enough that the place of the size before is told
 /// after the resize (run 52512689248: 737 × 542, then the first resize's 713 × 593 after the
 /// second resize, then the second's), so the first place told after a resize may be another's.
+/// The shell's place is read once its page is laid out for that size (its `.fa-viewport`, 100vw
+/// × 100vh, is of it: compat.js `fresh`), as the shell reads it.
 fn place_for(r: &Run, size: [f64; 2], after: u64) -> Result<Value, String> {
     let js = format!(
         "if (Math.abs(innerWidth - {}) >= 1 || Math.abs(innerHeight - {}) >= 1) return null; \
+         const v = document.querySelector('body > .fa-viewport'); \
+         const f = v && v.getBoundingClientRect(); \
+         if (f && (Math.abs(f.width - innerWidth) > 1 || Math.abs(f.height - innerHeight) > 1)) \
+           return null; \
          const s = document.querySelector('#root .ajan.fa-panes .fa-focus > .slot') \
            || document.querySelector('#root .ajan .slot'); \
          if (!s) return null; const b = s.getBoundingClientRect(); \
