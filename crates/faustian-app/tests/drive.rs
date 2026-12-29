@@ -3053,18 +3053,24 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
                  return JSON.stringify({{ reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, styled, \
                    names: an.map((a) => a.animationName), starts: an.map((a) => a.startTime), \
                    same: !!window.faMarks && an.length === window.faMarks.length && an.every((a, i) => a === window.faMarks[i]), \
+                   timing: an.map((a) => [a.animationName ?? a.transitionProperty ?? null, a.effect.getComputedTiming().activeDuration, a.playState]), \
+                   long: an.filter((a) => !(a.effect.getComputedTiming().activeDuration <= 0.011)).length, \
+                   fresh: window.faMarks ? an.filter((a) => !window.faMarks.includes(a)).length : null, \
                    last: !!t && log.lastElementChild === t, tail: t ? t.className : null }});"
             );
             let v = r.call("island.eval", json!({ "js": js }))?;
             serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
         };
         let first = marks(true)?;
-        // The system asks for less motion (Windows' CI runner has its animations off): the page
-        // makes every animation a hundredth of a millisecond, once (chat/a11y.js), so the mark's
-        // two are over at their first frame and none plays. Then that is what is checked: the
-        // two cut short, none playing through the updates, the tail the log's last row. The
-        // runner's step that turns the system's animations on asks for the other path
-        // (`FAUSTIAN_TEST_WANT_MOTION`), so neither is left out unsaid.
+        // The system asks for less motion (the CI runners of Windows and macOS have their
+        // animations off): the page makes every animation and transition a hundredth of a
+        // millisecond, once (chat/a11y.js), so the mark's two are over at their first frame and
+        // none plays. Then that is what is checked: the two cut short, none in the tail that
+        // lasts longer, none started anew through the updates, the tail the log's last row. A
+        // window that draws no frame (hidden, on macOS) keeps them pending, not over, so they
+        // are counted by how long they last, not by being gone. Windows' step that turns the
+        // system's animations on asks for the other path (`FAUSTIAN_TEST_WANT_MOTION`), so
+        // neither is left out unsaid.
         let reduce = first["reduce"] == true;
         if std::env::var("FAUSTIAN_TEST_WANT_MOTION").is_ok_and(|v| v == "1") {
             assert!(!reduce, "the system's animations were turned on: {first}");
@@ -3083,16 +3089,16 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
                 })
             };
             assert!(cut(&first), "the mark's animations cut short: {first}");
-            assert_eq!(first["names"], json!([]), "none plays: {first}");
+            assert_eq!(first["long"], 0, "none plays: {first}");
             assert_eq!(first["last"], true, "{first}");
             drawn(&r, "slow line 60")?;
             let later = marks(false)?;
             assert_eq!(later["tail"], "tail working", "{later}");
             assert!(cut(&later), "the mark's animations cut short: {later}");
+            assert_eq!(later["long"], 0, "none plays through the updates: {later}");
             assert_eq!(
-                later["names"],
-                json!([]),
-                "none plays through the updates: {later}"
+                later["fresh"], 0,
+                "none started anew through the updates: {first} then {later}"
             );
             assert_eq!(
                 later["last"], true,
