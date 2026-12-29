@@ -34,7 +34,11 @@ fn main() {
         let opts = faustiand::daemon::Opts {
             idle: Duration::from_secs(30),
         };
-        std::process::exit(faustiand::daemon::run(&root, &opts));
+        // The window's key, on stdin as the app's starter gives it (`--ui-key-stdin`).
+        let ui_key = std::env::args()
+            .any(|a| a == faustian_hub_client::start::UI_KEY_STDIN_ARG)
+            .then(|| faustiand::daemon::read_ui_key(std::io::stdin()).expect("the window's key"));
+        std::process::exit(faustiand::daemon::run_keyed(&root, &opts, ui_key));
     }
     if std::env::var("CLAUDE_CONFIG_DIR").is_ok_and(|d| d.contains(MARK)) {
         agent();
@@ -232,9 +236,13 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
     std::fs::create_dir_all(&folder).unwrap();
     let folder = folder.display().to_string();
     let me = std::env::current_exe().unwrap();
-    // As the app connects (role `ui`): only it may change the reach setting.
+    // As the app connects (role `ui`, with the window's key the hub it starts gets): the hub's
+    // proven window, the only one that may change the reach setting (plan/19).
     let mut opts = HubOpts::new(Root::from_flag(&home), "fa-shell-live-test").may_start(true);
-    opts.link.role = AppHub::opts_for(Root::from_flag(&home)).link.role;
+    let as_app = AppHub::opts_for(Root::from_flag(&home));
+    opts.link.role = as_app.link.role;
+    opts.link.ui_key = as_app.link.ui_key;
+    opts.starter.ui_key = as_app.starter.ui_key;
     opts.starter.program = Some(
         HubProgram::new(&me)
             .own_home()
@@ -538,15 +546,11 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
         let was = v["areaData"]["settings"]["reach"]["reach"].clone();
         assert_eq!(v["areaData"]["settings"]["reach"]["always"], json!([]), "{v}");
         let to = if was == "all" { "ask" } else { "all" };
-        // Another of the app's clients changes it; the pane hears `reach.changed`.
-        let other = HubClient::connect({
-            let mut o = HubOpts::new(Root::from_flag(&home), "fa-shell-live-other");
-            o.link.role = AppHub::opts_for(Root::from_flag(&home)).link.role;
-            o
-        })
-        .await
-        .unwrap();
-        other.call_raw("reach.set", json!({"reach": to})).await.unwrap();
+        // The window changes it, not through the pane: the pane hears `reach.changed`.
+        app.hub()
+            .call_raw("reach.set", json!({"reach": to}))
+            .await
+            .unwrap();
         state_until(&mut out_rx, &mut seen, |s| {
             s["areaData"]["settings"]["reach"]["reach"] == to
         })

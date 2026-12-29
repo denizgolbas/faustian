@@ -1,8 +1,12 @@
 //! Setting the limit registry (plan/18 §1, item 0zx3k0): `limits.set` and `limits.reset` from
 //! the app or the CLI. A value out of its range is refused, the words naming the range, never
 //! clipped; a value set applies at once and is kept in the data root, so a new hub has it; an
-//! agent cannot set one (until the owner's card comes, agents only read). Only a scratch data
-//! root.
+//! agent cannot set one (until the owner's card comes, agents only read). A protective or
+//! security row (K, G) is loosened by the proven window only (plan/19-pencere-kaniti-tr.md §3);
+//! the CLI, or a window that did not start the hub, tightens it at once and is refused a
+//! loosening (`proven_window_only`), by set, reset or undo alike. Only a scratch data root.
+
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -66,7 +70,9 @@ async fn a_limit_set_in_its_range_applies_at_once_and_a_new_hub_keeps_it() {
         })
         .unwrap();
     let root = Root::from_flag(dir.path().join("h"));
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root)))
+        .await
+        .unwrap();
 
     // One value, at once.
     let got = set(&c, json!({"key": "chats.sleepAfterMinutes", "value": 30}))
@@ -123,7 +129,9 @@ async fn a_limit_set_in_its_range_applies_at_once_and_a_new_hub_keeps_it() {
 
     // A new hub has them all.
     stop(c, &root).await;
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root)))
+        .await
+        .unwrap();
     assert_eq!(
         row(&c, "chats.sleepAfterMinutes").await["parts"][0]["value"],
         30
@@ -150,8 +158,85 @@ async fn a_limit_set_in_its_range_applies_at_once_and_a_new_hub_keeps_it() {
         (&json!(false), &json!(15))
     );
     stop(c, &root).await;
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    let c = HubClient::connect(window::proven(opts(&root)))
+        .await
+        .unwrap();
     assert_eq!(row(&c, "chats.sleepAfterMinutes").await["set"], false);
+
+    // Not the proven window: the CLI, and a ui with no window key. A neutral row and a tighter
+    // value apply at once; a looser one of a K or G row is refused, and the value stays.
+    for role in [faustian_proto::Role::Cli, faustian_proto::Role::Ui] {
+        let mut o = opts(&root);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        set(
+            &other,
+            json!({"key": "chats.sleepAfterMinutes", "value": 20}),
+        )
+        .await
+        .unwrap();
+        // "Agents may start agents": ask → no is tighter.
+        let no = set(&other, json!({"key": "agents.nestedStart", "choice": "no"}))
+            .await
+            .unwrap();
+        assert_eq!(no["parts"][0]["value"], 1, "{role:?}");
+        let line = c
+            .call_raw("limits.history", json!({"key": "agents.nestedStart"}))
+            .await
+            .unwrap()["changes"]
+            .as_array()
+            .and_then(|l| l.last())
+            .map(|l| l["id"].clone())
+            .expect("its line");
+        let refused = |r: Result<Value, faustian_link::LinkError>| match r {
+            Err(faustian_link::LinkError::Hub {
+                code: Some(code),
+                detail: Some(d),
+                ..
+            }) => (code, d["code"].clone(), d["args"]["op"].clone()),
+            other => panic!("{role:?}: not refused: {other:?}"),
+        };
+        let looser = [
+            (
+                "limits.set",
+                json!({"key": "agents.nestedStart", "choice": "ask"}),
+            ),
+            ("limits.reset", json!({"key": "agents.nestedStart"})),
+            ("limits.undo", json!({"id": line})),
+            (
+                "limits.set",
+                json!({"key": "cli.unattendedAutoApprove", "choice": "on"}),
+            ),
+        ];
+        for (op, args) in looser {
+            assert_eq!(
+                refused(other.call_raw(op, args.clone()).await),
+                (
+                    faustian_proto::ErrorCode::Refused,
+                    json!("proven_window_only"),
+                    json!(op)
+                ),
+                "{role:?} {args}"
+            );
+        }
+        assert_eq!(row(&c, "agents.nestedStart").await["parts"][0]["value"], 1);
+        assert_eq!(
+            row(&c, "cli.unattendedAutoApprove").await["parts"][0]["value"],
+            0
+        );
+        other.close().await;
+        // The proven window loosens it.
+        c.call_raw("limits.reset", json!({"key": "agents.nestedStart"}))
+            .await
+            .unwrap();
+    }
+    let on = set(
+        &c,
+        json!({"key": "cli.unattendedAutoApprove", "choice": "on"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(on["parts"][0]["value"], 1);
     let _ = c.call_raw("hub.stop", json!({})).await;
 }
 

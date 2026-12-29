@@ -222,10 +222,31 @@ fn the_op_table_is_complete() {
         commit
             .description
             .contains("The user's other changes stay as they were")
-            && commit.description.contains("project_commit_ui_only"),
+            && commit.description.contains("proven_window_only"),
         "{}",
         commit.description
     );
+    // The settings that widen what agents may do are the proven window's (plan/19 §3, 3c): each
+    // says who is refused, and with what.
+    for name in [
+        "project.commit",
+        "reach.set",
+        "reach.unlink",
+        "accounts.signIn",
+        "mcpClients.list",
+        "mcpClients.add",
+        "mcpClients.update",
+        "mcpClients.remove",
+        "limits.set",
+    ] {
+        let o = op(name).unwrap();
+        assert!(
+            o.description.contains("proven_window_only")
+                && o.description.contains("the window that started the hub"),
+            "{name}: {}",
+            o.description
+        );
+    }
     // Only the app takes a project off the list, its files kept (dvvkc0).
     let forget = op("project.forget").unwrap();
     assert!(forget.tool.is_none() && !forget.agents);

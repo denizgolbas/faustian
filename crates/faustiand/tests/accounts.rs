@@ -3,6 +3,8 @@
 //! the settings its agents offered last (kept when they end; another account's when it has none);
 //! and the name, colour and group Faustian 2's card of it gives it, and `accounts.update` changes.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -259,9 +261,9 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
         }
         o
     };
-    let c = HubClient::connect(with(faustian_proto::Role::Cli))
-        .await
-        .unwrap();
+    let mut first = with(faustian_proto::Role::Cli);
+    let key = window::key_for(&mut first);
+    let c = HubClient::connect(first).await.unwrap();
     let w = account(&c, "claude-work").await;
     assert_eq!(
         (&w["label"], &w["color"], &w["group"], &w["defaultModel"]),
@@ -355,7 +357,7 @@ async fn v2s_account_cards_name_and_colour_the_accounts() {
         "the Codex card has no folder: {r}"
     );
     assert_eq!(ids.len(), 9, "{r}");
-    let app = HubClient::connect(with(faustian_proto::Role::Ui))
+    let app = HubClient::connect(window::window(with(faustian_proto::Role::Ui), &key))
         .await
         .unwrap();
     // Its sign-in is its tool's, whose program is not here: the notice names the tool.
@@ -460,11 +462,10 @@ async fn each_agents_sign_in_runs_its_own_command_in_its_own_folder() {
     )
     .unwrap();
     let mut o = opts(&root);
-    o.link.role = faustian_proto::Role::Ui;
     if let Some(p) = o.starter.program.take() {
         o.starter.program = Some(p.env("FAUSTIAN_TEST_PROGRAM_DIRS", &programs));
     }
-    let c = HubClient::connect(o).await.unwrap();
+    let c = HubClient::connect(window::proven(o)).await.unwrap();
     let (_, mut events) = c
         .subscribe(faustian_link::Subscription::events(serde_json::Map::new()))
         .await
@@ -948,7 +949,7 @@ async fn an_account_is_removed_once_its_chats_are_closed() {
 /// "Giriş yap" (`accounts.signIn`): Claude Code with the account's folder in a terminal of the
 /// hub, which the card shows; once it has signed in, `accounts.changed` says so. The same
 /// account's terminal is given again while it runs, also to `term.rerun` of an ended one, which
-/// otherwise starts it again in its place; only the app opens one; no Claude Code is said with
+/// otherwise starts it again in its place; only the proven window opens one; no Claude Code is said with
 /// how to install it. Claude Code here is a script that signs in as `/login` would and
 /// waits.
 #[cfg(unix)]
@@ -978,7 +979,7 @@ async fn an_account_is_signed_in_in_a_terminal_of_the_hub() {
         }
         o
     };
-    let c = HubClient::connect(at(faustian_proto::Role::Ui))
+    let c = HubClient::connect(window::proven(at(faustian_proto::Role::Ui)))
         .await
         .unwrap();
     c.call_raw("accounts.add", json!({"label": "Work"}))
@@ -1110,12 +1111,21 @@ async fn an_account_is_signed_in_in_a_terminal_of_the_hub() {
         (c, r)
     };
     use faustian_proto::ErrorCode::{BadArgs, NotFound, Refused};
-    let cli = HubClient::connect(at(faustian_proto::Role::Cli))
-        .await
-        .unwrap();
-    let (cli, (code, _)) = refused(cli, size.clone()).await;
-    assert_eq!(code, Refused, "only the app");
-    cli.close().await;
+    // Only the proven window (plan/19-pencere-kaniti-tr.md §3): the CLI, and a window with no
+    // window key, are refused.
+    for (who, role) in [
+        ("the CLI", faustian_proto::Role::Cli),
+        ("a ui with no window key", faustian_proto::Role::Ui),
+    ] {
+        let other = HubClient::connect(at(role)).await.unwrap();
+        let (other, (code, detail)) = refused(other, size.clone()).await;
+        assert_eq!(
+            (code, &detail.expect("its notice")["code"]),
+            (Refused, &json!("proven_window_only")),
+            "{who}"
+        );
+        other.close().await;
+    }
     let (c, (code, _)) = refused(c, json!({"id": "..", "cols": 80, "rows": 24})).await;
     assert_eq!(code, BadArgs);
     let (c, (code, _)) = refused(c, json!({"id": "claude-none", "cols": 80, "rows": 24})).await;

@@ -4525,7 +4525,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
-        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
+        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. A neutral limit, or a tighter value, applies at once; loosening a protective or security one (K, G) is the window that started the hub (its proven window, plan/19)'s only, any other connection refused proven_window_only. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
             ArgInfo { name: "value", kind: "integer", required: false, cli: false, description: "A row of one value." },
@@ -4594,7 +4594,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
-        description: "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+        description: "Puts a limit of the registry back to its default, kept in the data root and applied at once. When that loosens a protective or security limit (K, G), the window that started the hub (its proven window, plan/19) only, as limits.set.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
         ],
@@ -4615,7 +4615,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("undoing a line comes with the limit registry's CLI (0zx3k0)"),
-        description: "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is, and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
+        description: "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is (loosening a K or G limit: the proven window only), and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
         args: &[
             ArgInfo { name: "id", kind: "integer", required: true, cli: false, description: "" },
         ],
@@ -4717,7 +4717,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. The app's own connection only.",
+        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[],
         has_data: true,
     },
@@ -4736,7 +4736,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
             ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -4758,7 +4758,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. The app's own connection only.",
+        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
             ArgInfo { name: "grants", kind: "object", required: true, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -4780,7 +4780,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. The app's own connection only.",
+        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
         ],
@@ -5394,8 +5394,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"),
-        description: "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+        cli: Cli::None("the app's settings: only the user changes it, refused to any connection but the proven window (proven_window_only)"),
+        description: "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
         args: &[
             ArgInfo { name: "reach", kind: "string", required: false, cli: false, description: "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking." },
             ArgInfo { name: "mayStart", kind: "boolean", required: false, cli: false, description: "Whether agents may start agents (start_agent): off, an agent's start_agent is refused team_start_off." },
@@ -5417,8 +5417,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's settings: only the user takes a pair away, refused to any connection but the app's own (reach_ui_only)"),
-        description: "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
+        cli: Cli::None("the app's settings: only the user takes a pair away, refused to any connection but the proven window (proven_window_only)"),
+        description: "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
         args: &[
             ArgInfo { name: "chats", kind: "array", required: true, cli: false, description: "The pair's two chats' keys, in either order." },
         ],
@@ -5704,7 +5704,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the account card's Giriş yap only, in the app"),
-        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. An account of another tool (its card's: codex, gemini, grok, opencode, deepseek, antigravity) opens its tool's own sign-in command instead (codex login --device-auth, gemini, grok login, opencode auth login, opencode auth login --provider deepseek) with its tool's variable set to the account's folder (CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_DATA_HOME), and no then; Antigravity, one sign-in for the computer, has no folder: agy acp --login alone, for its card. Its accounts.changed comes once the tool's sign-in file is there (looked at, never opened); OpenCode's and DeepSeek's cannot say. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the app's own connection (role ui) opens one; any other is REFUSED. An id that is not a plain folder name is BAD_ARGS; an account with no folder (Antigravity's: no card) is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it); sign_in_no_program {tool, name, program, via?} (REFUSED: another tool's program is not installed; via: the tool whose program it is, when it runs on another one's, as DeepSeek on OpenCode's).",
+        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. An account of another tool (its card's: codex, gemini, grok, opencode, deepseek, antigravity) opens its tool's own sign-in command instead (codex login --device-auth, gemini, grok login, opencode auth login, opencode auth login --provider deepseek) with its tool's variable set to the account's folder (CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_DATA_HOME), and no then; Antigravity, one sign-in for the computer, has no folder: agy acp --login alone, for its card. Its accounts.changed comes once the tool's sign-in file is there (looked at, never opened); OpenCode's and DeepSeek's cannot say. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the window that started the hub (its proven window, plan/19) opens one; any other connection is refused proven_window_only. An id that is not a plain folder name is BAD_ARGS; an account with no folder (Antigravity's: no card) is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it); sign_in_no_program {tool, name, program, via?} (REFUSED: another tool's program is not installed; via: the tool whose program it is, when it runs on another one's, as DeepSeek on OpenCode's).",
         args: &[
             ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
@@ -6579,7 +6579,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("no v2 command"),
-        description: "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. The app's only: another connection is refused project_commit_ui_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
+        description: "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
         ],

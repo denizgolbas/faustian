@@ -2131,7 +2131,8 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
 /// The shown chat's header says whom its agent may write to, as v2's head did: "Konuşabilir: N
 /// ajan", the names in its tip, "(önce sana sorulur)" beside one the user is asked about first
 /// (the hub's reach rules, its row's `peers`); no chip with no one. It follows the user's
-/// setting. Outside the team its menu only lists them: nothing there is a button.
+/// setting, changed in Ayarlar (only the window that started the hub changes it). Outside the
+/// team its menu only lists them: nothing there is a button.
 #[test]
 fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
     let s = Scratch::new();
@@ -2159,13 +2160,27 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
         let other = started["nickname"].as_str().unwrap_or("").to_string();
         assert!(!other.is_empty(), "{started}");
         rt.block_on(hub.close());
-        // Only the app's own connection changes the user's setting.
-        let hub = {
-            let mut o =
-                faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(s.home()), "test");
-            o.link.role = faustian_proto::Role::Ui;
-            rt.block_on(faustian_hub_client::HubClient::connect(o))
-                .map_err(|e| format!("connect: {e}"))?
+        // Only the window that started the hub changes the user's setting (plan/19 §3): as the
+        // user does, in Ayarlar' "Ajanlar arası erişim", then back to the chat.
+        let set_reach = |to: &str| -> Result<(), String> {
+            r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+            let choice = format!("#root .ajan.fa-sxpage .fa-sx .fa-sx-opt input[value={to}]");
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": choice, "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": choice}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell",
+                    "selector": format!("#root .fa-sx .fa-sx-opt.on input[value={to}]:not(:disabled)"),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("reach {to}: {e}"))?;
+            go_to(&r, "chat").map(drop)
         };
         let chip = "const c = document.querySelector('#root .ajan .chead .fa-team'); ";
         // The chip as it is once it says `text` with the tip `tip` (no chip: both empty).
@@ -2187,12 +2202,10 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
             &format!("{other} (önce sana sorulur)"),
         )?;
         // Only its own work: no one, no chip.
-        rt.block_on(hub.call_raw("reach.set", json!({"reach": "linked"})))
-            .map_err(|e| format!("reach.set: {e}"))?;
+        set_reach("linked")?;
         says("", "")?;
         // Every chat without asking.
-        rt.block_on(hub.call_raw("reach.set", json!({"reach": "all"})))
-            .map_err(|e| format!("reach.set: {e}"))?;
+        set_reach("all")?;
         says("Konuşabilir: 1 ajan", &other)?;
         // Its menu lists them only.
         let menu = r.call(
@@ -2209,7 +2222,6 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
             menu,
             json!({"seen": {"names": [other], "buttons": 0}, "closed": true})
         );
-        rt.block_on(hub.close());
         Ok(())
     })();
     r.end(steps, "quit");
