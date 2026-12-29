@@ -10080,6 +10080,16 @@ const CARD_PLACE_JS: &str = "const l = document.getElementById('log'); \
     return JSON.stringify([Math.round(c.getBoundingClientRect().top - l.getBoundingClientRect().top), \
       Math.round(l.scrollTop), l.clientHeight]);";
 
+/// What sets the log's height: the page's height and what stands beside the log, each with its
+/// height ("dock:122" and below it "composer:94", …), so a log of another height says why.
+const LOG_ROOM_JS: &str = "const l = document.getElementById('log'); \
+    const name = (e) => (e.id || e.tagName.toLowerCase()) + ':' + e.offsetHeight \
+      + (getComputedStyle(e).display === 'none' ? '(none)' : ''); \
+    const tree = (e, d) => d > 0 && e.children.length \
+      ? name(e) + ' [' + [...e.children].map((c) => tree(c, d - 1)).join(', ') + ']' : name(e); \
+    return 'page ' + innerHeight + ', ' + [...l.parentElement.children] \
+      .filter((e) => e.tagName !== 'SCRIPT').map((e) => tree(e, e === l ? 0 : 3)).join(', ');";
+
 /// The asking chat's name in a reach card's head ("Sohbet 2 bu sohbete mesaj göndermek istiyor.").
 fn card_head_name(card: &Value) -> String {
     let head = card["head"].as_str().unwrap_or_default();
@@ -10142,15 +10152,18 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .unwrap_or_default();
         let card = reach_card(&r)?;
         let place = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
-        let log_height = |p: &Value| {
+        let room = r.call("island.eval", json!({ "js": LOG_ROOM_JS }))?;
+        let read = |p: &Value| {
             p.as_str()
                 .and_then(|p| serde_json::from_str::<Vec<i64>>(p).ok())
-                .and_then(|p| p.get(2).copied())
+                .filter(|p| p.len() == 3)
+                .ok_or_else(|| format!("no card place: {p}"))
         };
-        assert!(
-            log_height(&place).is_some_and(|h| h > 0),
-            "B's log has no height: {place}"
-        );
+        let (at, log_height) = {
+            let p = read(&place)?;
+            ([p[0], p[1]], p[2])
+        };
+        assert!(log_height > 0, "B's log has no height: {place}; {room}");
         let after = r.seq()?;
         r.call("island.click", json!({"selector": OPEN}))?;
         let shown = r.event("chat_ready", after)?;
@@ -10193,7 +10206,22 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
         )?;
         assert_eq!(reach_card(&r)?, card);
         let again = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
-        assert_eq!(again, place, "the card moved: {place} then {again}");
+        let room_again = r.call("island.eval", json!({ "js": LOG_ROOM_JS }))?;
+        let p = read(&again)?;
+        // Where the card is and how high the log is are told apart: a log of another height
+        // (a page laid out for another size, or something beside the log of another height)
+        // says what stood beside it each time.
+        assert_eq!(
+            [p[0], p[1]],
+            at,
+            "the card moved: top and scroll {at:?} then {:?}",
+            [p[0], p[1]]
+        );
+        assert_eq!(
+            p[2], log_height,
+            "B's log changed height: {log_height} then {}; before: {room}; after: {room_again}",
+            p[2]
+        );
         rt.block_on(hub.close());
         Ok(())
     })();
