@@ -119,6 +119,17 @@ jobs:
           curl -fs http://127.0.0.1:9342/json/list | head -c 1500 || echo "no CDP"
           kill $p 2>/dev/null; sleep 2; pkill -9 -f /tmp/s12/v2/Faustian.app/Contents/ || true
           head -80 "$RUNNER_TEMP/direct.log"
+          echo "--- the same copy through LaunchServices (open -g -j -n), as bench.mjs starts it"
+          spctl --assess -vv /tmp/s12/v2/Faustian.app 2>&1 | head -3 || true
+          xattr -l /tmp/s12/v2/Faustian.app | head -5 || true
+          home=$(mktemp -d); ud=$(mktemp -d)
+          env -i HOME="$home" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR=/tmp/ /usr/bin/open -g -j -n -a /tmp/s12/v2/Faustian.app \
+            --env HOME="$home" --args --user-data-dir="$ud" --remote-debugging-port=9343 --use-mock-keychain --disable-crash-reporter; echo "open exited $?"
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:9343/json/list >/dev/null && { echo "CDP up after ${i}s"; break; }; sleep 1; done
+          ps -axo pid,ppid,etime,command | grep -a "[F]austian.app/Contents/MacOS/Faustian " | cut -c1-200 || echo "no copy running"
+          curl -fs http://127.0.0.1:9343/json/list | head -c 600 || echo "no CDP"
+          log show --last 3m --style compact --predicate 'process == "syspolicyd" OR process == "launchservicesd" OR eventMessage CONTAINS "s12bench"' 2>/dev/null | tail -30 || true
+          pkill -9 -f /tmp/s12/v2/Faustian.app/Contents/ || true
       - name: what came to the front (guard, report only)
         if: ${{ always() }}
         run: cat "$RUNNER_TEMP"/out/run*/guard-front.log 2>/dev/null || echo "the copy never came to the front"
