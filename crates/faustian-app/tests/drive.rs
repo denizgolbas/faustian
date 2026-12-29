@@ -19211,9 +19211,24 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
             }
             Err(format!("the rail was not drawn again at {w} px"))
         };
+        // The rail as it was, and how many of its parts were built (`FaustianRail.partsBuilt`).
+        let parts = |js: &str| shell(&format!("{js} return window.FaustianRail.partsBuilt();"));
+        let before = parts("window.__wideRail = document.querySelector('#root .ajan .inbox');")?;
         let t = r.seq()?;
         let narrow = rail(900.0)?;
         assert_eq!(narrow["w"], 56, "{narrow}");
+        // Its places and foot are drawn from the narrow line too: the whole rail went in anew, its
+        // top, search, places and foot built again (none kept as the wide rail drew them).
+        let after = parts("")?;
+        let anew = shell("return !window.__wideRail.isConnected;")?;
+        assert!(
+            anew == json!(true)
+                && after
+                    .as_u64()
+                    .zip(before.as_u64())
+                    .is_some_and(|(a, b)| a >= b + 4),
+            "the rail across the narrow line: anew {anew}, parts built {before} then {after}"
+        );
         assert!(narrow["chat"].as_i64().is_some_and(|x| x < 90), "{narrow}");
         // The chat island goes where the page has its column now, beside the strip.
         let mut at = t;
