@@ -1871,9 +1871,24 @@ fn an_mcp_sign_in_card_shows_its_pages_host_only_and_the_window_opens_it() {
         let events = r.call("events", json!({}))?;
         let said = events.to_string();
         assert!(
-            !said.contains("st4te") && !said.contains("authorize"),
+            !said.contains("st4te") && !said.contains("/authorize"),
             "{said}"
         );
+        // The window opened it: the page never had it, in its document or its strings.
+        let whole = r.call(
+            "island.eval",
+            json!({"js": "return document.documentElement.outerHTML + JSON.stringify(window.STR || {});"}),
+        )?;
+        let whole = whole.as_str().unwrap_or("");
+        for part in [
+            "st4te",
+            "/authorize",
+            "ch4llenge",
+            "fa-test-client",
+            "redirect_uri",
+        ] {
+            assert!(!whole.contains(part), "{part} in the page after Giriş yap");
+        }
 
         // One of the server's tools used: signed in.
         send(&r, "use-linear")?;

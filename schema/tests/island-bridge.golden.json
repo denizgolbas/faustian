@@ -343,7 +343,10 @@
       }
     },
     "chat.signin": {
-      "b": {}
+      "b": {
+        "item": "s1",
+        "accept": true
+      }
     },
     "chat.mcpRefresh": {
       "b": {}
