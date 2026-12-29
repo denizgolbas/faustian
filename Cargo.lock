@@ -2223,6 +2223,7 @@ dependencies = [
  "sysinfo 0.37.2",
  "tempfile",
  "tokio",
+ "toml 0.8.23",
  "unicode-normalization",
  "windows-sys 0.61.2",
 ]
@@ -7480,6 +7481,7 @@ version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362"
 dependencies = [
+ "indexmap",
  "serde",
  "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",

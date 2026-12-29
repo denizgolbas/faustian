@@ -47,6 +47,8 @@ regex = "1"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11"
+# Codex's config.toml, for the MCP servers set up in it, in the file's order (mcp/servers.rs).
+toml = { version = "0.8", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "time", "sync", "macros", "signal", "process"] }
 notify = "8"
 # An item's branch name, folded to ASCII as v2 folds it (projects/git.rs).

@@ -1444,6 +1444,133 @@
         "properties": {},
         "required": []
       }
+    },
+    {
+      "name": "mcpServers.list",
+      "grant": "read",
+      "agents": false,
+      "readOnly": true,
+      "since": "v3",
+      "cli": {
+        "none": "the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"
+      },
+      "description": "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "Folders to look for a .mcp.json in, besides the open chats' (absolute paths)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "builtin",
+                    "faustian",
+                    "mcpjson",
+                    "claude",
+                    "codex",
+                    "gemini"
+                  ]
+                },
+                "scope": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http",
+                    "sse"
+                  ]
+                },
+                "target": {
+                  "type": "string"
+                },
+                "envKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "headerKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "accounts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "allowed": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "native": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "missing": {
+                  "type": "boolean"
+                },
+                "file": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "source",
+                "type",
+                "target",
+                "envKeys",
+                "headerKeys",
+                "enabled",
+                "allowed",
+                "native",
+                "missing",
+                "file"
+              ]
+            }
+          }
+        },
+        "required": [
+          "servers"
+        ]
+      }
     }
   ]
 }
