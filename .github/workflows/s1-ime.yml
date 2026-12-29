@@ -1,0 +1,75 @@
+name: s1-ime
+
+# The IME and clipboard matrix at depth 0 (y78ybh, UI-S1.8; plan/03-ui-stack-deep.md §4.6):
+# real input methods type into the app's web islands as into a GTK text view.
+# Linux here: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean)
+# and the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
+# (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on
+# this ephemeral runner only. The input methods come from Ubuntu's own archive; their versions
+# are in the log. out/matrix.json, every cell's result, is the run's artifact.
+on:
+  pull_request:
+    paths:
+      - "crates/faustian-app/tests/ime.rs"
+      - "crates/faustian-app/tests/ime/**"
+      - "crates/s11-ime/src/corpus.rs"
+      - "ci/ime/**"
+      - ".github/workflows/s1-ime.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s1-ime-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: IME matrix, ubuntu-24.04 (Xvfb, IBus)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - name: Linux packages (the app's, then IBus and its input methods)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libvulkan1 mesa-vulkan-drivers libgl1-mesa-dri \
+            xvfb x11-utils x11-xkb-utils fonts-dejavu-core fonts-noto-cjk dbus dbus-x11 at-spi2-core \
+            dconf-gsettings-backend dconf-service \
+            ibus ibus-gtk3 ibus-mozc mozc-server ibus-libpinyin ibus-hangul \
+            python3-gi gir1.2-gtk-3.0
+          dpkg-query -W ibus ibus-gtk3 ibus-mozc mozc-server ibus-libpinyin ibus-hangul \
+            libwebkit2gtk-4.1-0 libgtk-3-0t64 xkb-data
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: s1-ime-linux
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
+      - name: build the test
+        run: cargo test --locked -p faustian-app --all-features --test ime --no-run
+      - name: the key plans
+        run: cargo test --locked -p faustian-app --all-features --test ime
+      - name: the matrix (IBus, a GTK text view, the app's islands)
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" ci/ime/run-linux.sh out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: s1-ime-linux
+          path: out/
+          if-no-files-found: warn
