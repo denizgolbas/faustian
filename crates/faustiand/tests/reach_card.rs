@@ -8,6 +8,8 @@
 //! the hub ended is refused when it starts again (`decidedBy: "restart"`). The pairs allowed for
 //! good are said (`reach.changed`), and only the app takes one away (`reach.unlink`).
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -196,7 +198,7 @@ async fn saved_until(root: &Root, want: Value) {
 async fn the_user_is_asked_and_only_the_app_answers_for_an_hour_never_or_for_good() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui, "60")))
         .await
         .unwrap();
     let a = start(&app, &dir.path().join("a"), "hello a", true).await;
@@ -228,15 +230,16 @@ async fn the_user_is_asked_and_only_the_app_answers_for_an_hour_never_or_for_goo
     assert!(card.get("toolKind").is_none() && card.get("detail").is_none());
     assert_eq!(p["meta"]["state"], "permission", "its agent is idle");
 
-    // Only the app answers it.
-    for role in [Role::Cli, Role::Client, Role::Mcp] {
+    // Only the app answers it, the hub's proven window: not the CLI, a client, an MCP
+    // connection, nor a `ui` that only read the cookie.
+    for role in [Role::Cli, Role::Client, Role::Mcp, Role::Ui] {
         let c = HubClient::connect(opts(&root, role, "60")).await.unwrap();
         let r = c
             .call_raw("permission.answer", answer(&far, &card, "allow_hour"))
             .await;
         assert_eq!(
             refusal(r),
-            (Some(ErrorCode::Refused), json!("reach_answer_ui_only")),
+            (Some(ErrorCode::Refused), json!("proven_window_only")),
             "{role:?}"
         );
         c.close().await;
@@ -323,7 +326,7 @@ async fn the_user_is_asked_and_only_the_app_answers_for_an_hour_never_or_for_goo
         serde_json::from_slice(&std::fs::read(root.path().join("reach.json")).unwrap()).unwrap();
     assert_eq!(saved["always"], json!([[a, kept]]));
 
-    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui, "60")))
         .await
         .unwrap();
     let p = page_until(&app, &last, |_| true).await;
@@ -346,7 +349,7 @@ async fn the_user_is_asked_and_only_the_app_answers_for_an_hour_never_or_for_goo
 async fn a_card_left_unanswered_is_a_no_and_its_chat_says_so() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui, "1"))
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui, "1")))
         .await
         .unwrap();
     let a = start(&app, &dir.path().join("a"), "hello a", true).await;
@@ -386,7 +389,7 @@ async fn a_card_left_unanswered_is_a_no_and_its_chat_says_so() {
 async fn a_chat_only_a_card_holds_is_not_at_work_and_closing_it_takes_the_card_away() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui, "60")))
         .await
         .unwrap();
     let a = start(&app, &dir.path().join("a"), "hello a", true).await;
@@ -426,7 +429,7 @@ async fn a_chat_only_a_card_holds_is_not_at_work_and_closing_it_takes_the_card_a
 async fn a_card_that_outlives_its_chats_turn_keeps_the_chat_waiting_until_it_is_answered() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui, "60")))
         .await
         .unwrap();
     let a = start(&app, &dir.path().join("a"), "hello a", true).await;
@@ -458,7 +461,7 @@ async fn a_card_that_outlives_its_chats_turn_keeps_the_chat_waiting_until_it_is_
 async fn the_user_sees_the_pairs_allowed_for_good_and_only_the_app_takes_one_away() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui, "60"))
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui, "60")))
         .await
         .unwrap();
     let mut kinds = Map::new();

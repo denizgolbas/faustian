@@ -152,6 +152,11 @@ pub fn refused_in(lang: Lang, detail: &Value) -> Option<String> {
             args["max"].as_u64()?,
             s("setting")?
         ),
+        // Not the window that started the hub (plan/19): it answers no card and sets no
+        // automatic approval.
+        "proven_window_only" => "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. \
+                                 Faustian penceresinden onaylayın."
+            .into(),
         _ => return None,
     })
 }

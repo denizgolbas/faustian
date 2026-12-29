@@ -1454,12 +1454,28 @@ fn notice_error(n: Notice) -> HubError {
 }
 
 /// Automatic approval asked of anyone but the app's own connection.
-fn auto_approve_ui_only() -> Notice {
-    Notice::new(
-        "auto_approve_ui_only",
-        json!({}),
-        "Only the Faustian app turns a chat's automatic approval on or off.",
-    )
+/// The owner's work is the proven window's only (plan/19-pencere-kaniti-tr.md §3): the
+/// connection of the app that started the hub, role `ui` with the window key's proof. A `ui`
+/// that only read the cookie (an agent with a shell can), the CLI and every other client are
+/// refused `proven_window_only` for `op` ([`proven_window_only`]).
+fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
+    if conn.role() == Role::Ui && conn.proven_ui() {
+        return Ok(());
+    }
+    Err(refused(ErrorCode::Refused, proven_window_only(op)))
+}
+
+/// [`proven_window`]'s refusal, in the hub's language ([`LANG_ENV`]): the CLI says the message
+/// as it is.
+fn proven_window_only(op: &str) -> Notice {
+    let text = if turkish(std::env::var(LANG_ENV).ok().as_deref()) {
+        "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. Faustian penceresinden \
+         onaylayın."
+    } else {
+        "Only the Faustian window that started the hub may do this. Approve it in the Faustian \
+         window."
+    };
+    Notice::new("proven_window_only", json!({"op": op}), text)
 }
 
 fn bad(msg: impl Into<String>) -> HubError {
@@ -3684,10 +3700,8 @@ impl Hub {
             // Automatic approval is no option here: it is `chat.autoApprove`, the app's alone.
             let auto = args.contains_key("autoApprove")
                 || args.get("option").and_then(Value::as_str) == Some("autoApprove");
-            if auto && conn.role() != Role::Ui {
-                return Err(refused(ErrorCode::Refused, auto_approve_ui_only()));
-            }
             if auto {
+                proven_window(conn, "chat.setOption")?;
                 return Err(bad(
                     "chat.setOption: automatic approval is chat.autoApprove's, not an option",
                 ));
@@ -4810,17 +4824,9 @@ impl Hub {
     /// yap" gives the window the page's address to open (the only place it goes) and the card
     /// waits for the sign-in; "Geç" skips it.
     fn answer_sign_in(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
-        // The app's only: the address goes to the window that opens it, nowhere else.
-        if conn.role() != Role::Ui {
-            return Err(refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "signin_ui_only",
-                    json!({}),
-                    "Only the Faustian app answers an MCP sign-in card.",
-                ),
-            ));
-        }
+        // The proven window's only: the address goes to the window that opens it, nowhere
+        // else.
+        proven_window(conn, "chat.signin")?;
         let name = args
             .get("chat")
             .and_then(Value::as_str)
@@ -5146,13 +5152,16 @@ impl Hub {
         let mut chats = self.chats.lock().unwrap();
         let e = Self::chat_of(&mut chats, name)?;
         if !e.session.perms.contains_key(item) {
+            // The team's cards (more work items, a limit, a reach) are the owner's, in the
+            // proven window, whatever the answer: a reach's "never" is kept as a setting.
+            proven_window(conn, "permission.answer")?;
             if self.is_more_card(item) {
-                return self.answer_more(conn, e, item, option);
+                return self.answer_more(e, item, option);
             }
             if self.is_limit_card(item) {
-                return self.answer_limit(conn, e, item, option);
+                return self.answer_limit(e, item, option);
             }
-            return self.answer_reach(conn, e, item, option);
+            return self.answer_reach(e, item, option);
         }
         let &(_, n) = e.session.perms.get(item).ok_or_else(|| {
             HubError::new(
@@ -5168,6 +5177,11 @@ impl Hub {
             .and_then(|o| o["kind"].as_str())
             .ok_or_else(|| bad(format!("question {item:?} has no option {option:?}")))?
             .to_string();
+        // An allow is the owner's, in the proven window; a reject lets the agent do nothing
+        // more, so whoever could answer before still may (`faustiand ask` rejects by itself).
+        if kind.starts_with("allow") {
+            proven_window(conn, "permission.answer")?;
+        }
         // "Allow always" would change what the agent may do from now on: not in this preview.
         if !matches!(
             kind.as_str(),
@@ -5181,16 +5195,15 @@ impl Hub {
         Ok(json!({"chat": e.chat.key, "decision": kind, "decidedBy": "you"}))
     }
 
-    /// `chat.autoApprove`: the user turns a chat's automatic approval on or off. Only the app's
-    /// own connection (role `ui`) may, and on only when confirmed (`confirmed: "yes"`): an
-    /// agent, the CLI or another client is refused `auto_approve_ui_only`, for any chat. On, the
+    /// `chat.autoApprove`: the user turns a chat's automatic approval on or off. Only the proven
+    /// window may ([`proven_window`]), and on only when confirmed (`confirmed: "yes"`): an
+    /// agent, the CLI, a `ui` that is not proven or another client is refused
+    /// `proven_window_only`, for any chat. On, the
     /// questions open in it and each one that comes are answered "allow once" by the hub, each
     /// staying as a card decided by `auto`; off, the next ones are asked again. Each change is a
     /// notice in the chat (`auto_approve_on`, `auto_approve_off`).
     fn set_auto_approve(&self, conn: &Conn, args: &Map<String, Value>) -> Result<Value, HubError> {
-        if conn.role() != Role::Ui {
-            return Err(refused(ErrorCode::Refused, auto_approve_ui_only()));
-        }
+        proven_window(conn, "chat.autoApprove")?;
         let name = args
             .get("chat")
             .and_then(Value::as_str)
@@ -5390,9 +5403,9 @@ impl Handler for Hub {
                     .cloned();
                 Err(e)
             }
-            // The answer to an item's question goes to its agent.
-            "item.answer" => self
-                .projects_op(conn, "item.answer", &args)
+            // The answer to an item's question goes to its agent; the proven window gives it.
+            "item.answer" => proven_window(conn, "item.answer")
+                .and_then(|()| self.projects_op(conn, "item.answer", &args))
                 .map(|answer| me.tell_answered(&args, answer)),
             op if crate::projects::OPS.contains(&op) => self.projects_op(conn, op, &args),
             "chat.rename" => self.rename_chat(&args),

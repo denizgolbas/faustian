@@ -55,7 +55,8 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
     assert_eq!(code, 0, "stdout {out:?} stderr {err:?}");
     assert_eq!(out.trim(), "echo: hello there", "stderr {err:?}");
 
-    // The agent's permission question: rejected, or allowed once with --allow.
+    // The agent's permission question: rejected. Allowed once with --allow only by the
+    // proven window (plan/19-pencere-kaniti-tr.md §3): the CLI asks, and the hub refuses it.
     let (code, out, err) = ask(&home, &folder, "please permission");
     assert_eq!(code, 0, "stderr {err:?}");
     assert_eq!(out.trim(), "echo: please permission (rejected)");
@@ -64,9 +65,14 @@ fn ask_starts_the_hub_sends_and_prints_the_streamed_answer() {
         "the refused permission is reported: {err:?}"
     );
     let (code, out, err) = ask_with(&home, &folder, &["--allow"], "please permission");
-    assert_eq!(code, 0, "stderr {err:?}");
-    assert_eq!(out.trim(), "echo: please permission (allowed)");
-    assert!(err.contains("touch a file: allowed once"), "{err:?}");
+    assert_eq!(code, 1, "stdout {out:?} stderr {err:?}");
+    assert!(!out.contains("(allowed)"), "{out:?}");
+    assert!(
+        err.contains("permission.answer")
+            && (err.contains("Approve it in the Faustian window")
+                || err.contains("Faustian penceresinden onaylayın")),
+        "the refused allow is said: {err:?}"
+    );
 
     // A turn that ends for another reason than the end of the answer says so.
     let (code, out, err) = ask(&home, &folder, "please refuse");

@@ -4,6 +4,8 @@
 //! from the agent's `usage_update`; and `commands`, the agent's slash commands from its
 //! `available_commands_update`, without the sign-in ones.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -116,7 +118,10 @@ async fn the_meta_says_what_waits_and_how_full_the_context_is() {
     let root = Root::from_flag(dir.path().join("h"));
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
-    let c = HubClient::connect(opts(&root)).await.unwrap();
+    // The proven window: it answers the card.
+    let c = HubClient::connect(window::proven(opts(&root)))
+        .await
+        .unwrap();
     let r = c
         .call_raw(
             "agent.start",

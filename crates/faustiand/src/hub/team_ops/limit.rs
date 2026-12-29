@@ -25,8 +25,8 @@
 //!   Allowed, the change applies as asked, checked again against the values then (a line with
 //!   `approval: card`); denied, with no answer in [`ask_seconds`] (`expired`, `decidedBy:
 //!   "timeout"`), its chat closed (`cancelled`) or the hub ended meanwhile (`decidedBy:
-//!   "restart"`), it is refused (`limit_not_allowed {key}`) and nothing is written. Only the app's
-//!   own connection (role `ui`) answers it (`limit_answer_ui_only`).
+//!   "restart"`), it is refused (`limit_not_allowed {key}`) and nothing is written. Only the proven
+//!   window answers it (`proven_window_only`, plan/19-pencere-kaniti-tr.md §3).
 //!
 //! `old` and `new` are the values in the hub's English words ([`crate::limits::shown`]);
 //! `oldParts` and `newParts` the same in parts, `[{n?, unit, of?}]`, for the window's own words
@@ -39,8 +39,8 @@ use super::{Answer, Hub};
 use crate::chats::Notice;
 use crate::hub::{LimitBy, limit_args};
 use crate::limits::registry::{self, Class};
-use faustian_hub_wire::{Conn, HubError};
-use faustian_proto::{ErrorCode, Role};
+use faustian_hub_wire::HubError;
+use faustian_proto::ErrorCode;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -314,10 +314,9 @@ impl Hub {
         self.reach.lock().unwrap().limit.contains_key(item)
     }
 
-    /// `permission.answer` of card `item` in `e`: the user's only (role `ui`).
+    /// `permission.answer` of card `item` in `e`, asked by the proven window (`answer_permission`).
     pub(in crate::hub) fn answer_limit(
         &self,
-        conn: &Conn,
         e: &mut super::Entry,
         item: &str,
         option: &str,
@@ -332,16 +331,6 @@ impl Hub {
                 ),
             ));
         };
-        if conn.role() != Role::Ui {
-            return Err(super::super::refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "limit_answer_ui_only",
-                    json!({}),
-                    "Only the user answers whether an agent may change a limit, in Faustian.",
-                ),
-            ));
-        }
         let kind = e.chat.items[card.n]["options"]
             .as_array()
             .into_iter()

@@ -97,7 +97,9 @@ async fn sign_in_news(events: &mut EventStream, before: &Value) -> Value {
     }
 }
 
-/// `accounts.list`'s first account once `done` holds for it (within 20 s).
+/// `accounts.list`'s first account once `done` holds for it (within 20 s). It polls: the same
+/// word kept anew leaves the row as it was, and the hub tells `accounts.changed` only of a
+/// changed row (`accounts_told`), so no event says it.
 async fn account_until(c: &HubClient, done: impl Fn(&Value) -> bool) -> Value {
     let mut check = tokio::time::interval(Duration::from_millis(50));
     let mut last = Value::Null;

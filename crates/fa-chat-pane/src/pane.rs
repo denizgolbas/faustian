@@ -44,7 +44,8 @@ pub enum HubIn {
     },
     /// A call the hub refused with a code and args beside its message: its error's `detail
     /// {code, args}`. A message that comes back to the box says why
-    /// ([`crate::notice::refused_in`], else `msg`); any other call is as [`HubIn::Failed`].
+    /// ([`crate::notice::refused_in`], else `msg`), as does any call refused `proven_window_only`;
+    /// any other call is as [`HubIn::Failed`].
     Refused {
         op: String,
         tag: Option<u32>,
@@ -1243,6 +1244,15 @@ impl ChatPane {
                 };
                 out.extend(self.sent_back(tag, why));
                 out
+            }
+            // Only the window that started the hub answers cards and sets automatic approval
+            // (plan/19): why, beside the box, which keeps what is typed (the card still asks).
+            HubIn::Refused { msg, detail, .. } if detail["code"] == "proven_window_only" => {
+                let note = crate::notice::refused_in(outcome::language(), &detail).unwrap_or(msg);
+                vec![post(Envelope::event(
+                    "chat.draft",
+                    Some(json!({ "text": "", "note": note })),
+                ))]
             }
             HubIn::Refused { op, tag, msg, .. } => self.on_hub(HubIn::Failed {
                 op,

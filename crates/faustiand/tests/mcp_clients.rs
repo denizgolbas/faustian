@@ -3,6 +3,8 @@
 //! it by the token's hash in `remote/clients.json` (v2's file, as v2 wrote it) and lets it do
 //! what its grants allow (v2's table), with v2's words for the rest.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -692,10 +694,16 @@ async fn an_outside_client_messages_starts_stops_marks_and_sets_as_its_grants_al
                 "grants": starts},
         ]),
     );
-    let c = HubClient::connect(opts(&root)).await.unwrap();
-    let app = HubClient::connect(as_role(&root, faustian_proto::Role::Ui))
-        .await
-        .unwrap();
+    // The hub `c` starts takes the app's connection as its proven window.
+    let mut first = opts(&root);
+    let key = window::key_for(&mut first);
+    let c = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(
+        as_role(&root, faustian_proto::Role::Ui),
+        &key,
+    ))
+    .await
+    .unwrap();
     let folder = dir.path().join("w");
     std::fs::create_dir_all(&folder).unwrap();
     let r = c
@@ -1602,8 +1610,8 @@ async fn an_agent_changes_a_limit_with_set_limit_and_an_outside_client_cannot() 
                     "permissions": true, "jobs": true, "jobsAdmin": true}},
         ]),
     );
-    // The app's own connection: the only one that answers a card.
-    let c = HubClient::connect(as_role(&root, faustian_proto::Role::Ui))
+    // The app's own connection, the proven window: the only one that answers a card.
+    let c = HubClient::connect(window::proven(as_role(&root, faustian_proto::Role::Ui)))
         .await
         .unwrap();
     let folder = dir.path().join("w");

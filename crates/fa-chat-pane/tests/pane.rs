@@ -2082,8 +2082,9 @@ fn a_chat_that_waits_for_a_sign_in_offers_neither_to_go_on_nor_to_start_again() 
 }
 
 /// A message with an image the hub refuses comes back to the box with why, in the user's
-/// language when the code is known (chat.draft {note}), else the hub's own words; an image taken
-/// off the page (attach.cancel) is dropped at once.
+/// language when the code is known (chat.draft {note}), else the hub's own words, as does a card
+/// answer refused `proven_window_only`; an image taken off the page (attach.cancel) is dropped at
+/// once.
 #[test]
 fn a_refused_message_comes_back_with_why_and_a_cancelled_image_goes() {
     let mut pane = ChatPane::new(CHAT);
@@ -2157,6 +2158,19 @@ fn a_refused_message_comes_back_with_why_and_a_cancelled_image_goes() {
         detail: json!({"code": "x"}),
     });
     assert!(out.is_empty(), "{out:?}");
+    // A card answered from a window that did not start the hub (plan/19): why, beside the box,
+    // with nothing typed touched.
+    let back = draft(pane.on_hub(HubIn::Refused {
+        op: "permission.answer".into(),
+        tag: None,
+        msg: "hub: Only the Faustian window that started the hub may do this.".into(),
+        detail: json!({"code": "proven_window_only", "args": {"op": "permission.answer"}}),
+    }));
+    assert_eq!(
+        back,
+        json!({"text": "", "note": "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. \
+            Faustian penceresinden onaylayın."})
+    );
 
     // Taken off the page: gone at once, so ten more fit.
     let t = whole(&mut pane);

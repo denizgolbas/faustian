@@ -1,12 +1,16 @@
 //! Permission questions end to end with the stand-in agent: the agent's question is a
 //! `permission` item (state `open`, the chat's state `permission`); `permission.answer` with an
 //! option the item does not have is refused; "allow once" lets the turn go on (the item is
-//! `decided`); a question still open when `chat.stop` comes is answered "cancelled".
+//! `decided`), given by the proven window only (the CLI and a `ui` that only read the cookie are
+//! refused `proven_window_only`); a question still open when `chat.stop` comes is answered
+//! "cancelled".
+
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_link::{EventStream, LinkError, StreamItem};
-use faustian_proto::ErrorCode;
+use faustian_proto::{ErrorCode, Role};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -93,7 +97,7 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
             .own_home()
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
-    let a = HubClient::connect(opts).await.unwrap();
+    let a = HubClient::connect(window::proven(opts)).await.unwrap();
     let started = a
         .call_raw(
             "agent.start",
@@ -150,6 +154,37 @@ async fn a_permission_question_is_an_item_answered_by_permission_answer() {
         .await
         .unwrap_err();
     assert_eq!(code(&wrong), Some(ErrorCode::BadArgs), "{wrong:?}");
+    // An allow is the proven window's only (plan/19-pencere-kaniti-tr.md §3): the CLI, and a
+    // `ui` that only read the cookie, are refused, and the question stays open.
+    let mut cookie_ui = HubOpts::new(root.clone(), "faustian-app");
+    cookie_ui.link.role = Role::Ui;
+    for (who, o) in [
+        ("the CLI", HubOpts::new(root.clone(), "faustian-cli")),
+        ("a ui with no window key", cookie_ui),
+    ] {
+        let c = HubClient::connect(o).await.unwrap();
+        let refused = c
+            .call_raw(
+                "permission.answer",
+                json!({"chat": chat, "item": item, "option": "allow"}),
+            )
+            .await
+            .unwrap_err();
+        let said = match &refused {
+            LinkError::Hub { code, detail, .. } => {
+                (*code, detail.as_ref().map(|d| d["code"].clone()))
+            }
+            _ => (None, None),
+        };
+        assert_eq!(
+            said,
+            (Some(ErrorCode::Refused), Some(json!("proven_window_only"))),
+            "{who}: {refused:?}"
+        );
+        c.close().await;
+    }
+    let r = row(a.call_raw("chats.list", json!({})).await.unwrap());
+    assert_eq!(r["permission"]["item"], json!(item), "still open: {r}");
     let r = a
         .call_raw(
             "permission.answer",

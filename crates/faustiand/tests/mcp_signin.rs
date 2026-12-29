@@ -6,6 +6,8 @@
 //! PKCE challenge) is never kept: not in an item, the chat's file, the hub's log or any file of
 //! the data root. A card back from disk is expired: its page went with the hub that had it.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -182,7 +184,9 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
     let root = Root::from_flag(dir.path().join("h"));
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let r = app
         .call_raw(
             "agent.start",
@@ -241,9 +245,9 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
         .unwrap();
     no_secret(&now.to_string(), "the chat's page");
 
-    // Only the app answers it: the user's terminal, an outside client or an MCP client is
-    // refused, and the card still asks.
-    for role in [Role::Cli, Role::Client, Role::Mcp] {
+    // Only the app answers it, the hub's proven window: the user's terminal, an outside client,
+    // an MCP client or a `ui` that only read the cookie is refused, and the card still asks.
+    for role in [Role::Cli, Role::Client, Role::Mcp, Role::Ui] {
         let other = HubClient::connect(opts(&root, role)).await.unwrap();
         let refused = other
             .call_raw(
@@ -252,10 +256,10 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
             )
             .await
             .expect_err("only the app");
-        assert_eq!(
-            refused.to_string(),
-            "Only the Faustian app answers an MCP sign-in card.",
-            "{role:?}"
+        assert!(
+            matches!(&refused, faustian_link::LinkError::Hub { detail: Some(d), .. }
+                if d["code"] == "proven_window_only"),
+            "{role:?}: {refused:?}"
         );
         no_secret(&refused.to_string(), "the refusal");
         other.close().await;
@@ -329,7 +333,9 @@ async fn an_mcp_sign_in_card_shows_the_host_only_and_its_address_is_never_kept()
     let files = no_secret_on_disk(dir.path());
     assert!(files > 3, "the chat was saved: {files} files");
 
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let back = app
         .call_raw("chat.page", json!({"chat": chat, "tail": 200}))
         .await

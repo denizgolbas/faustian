@@ -1,11 +1,14 @@
-//! A chat's automatic approval (`chat.autoApprove`): only the app's own connection (role `ui`)
-//! turns it on or off, and on only when the user confirmed it; an agent (no team tool reaches
-//! it), the CLI, a client or an MCP connection is refused, for its own chat or another. It is off
+//! A chat's automatic approval (`chat.autoApprove`): only the proven window (the app that started
+//! the hub) turns it on or off, and on only when the user confirmed it; an agent (no team tool
+//! reaches it), the CLI, a client, an MCP connection or a `ui` that only read the cookie is
+//! refused, for its own chat or another. It is off
 //! for a new chat and after the hub starts again. On, the hub answers the chat's open questions
 //! and each one that comes "allow once", each staying in the chat as a card decided by `auto`;
 //! the chat says it is on (its row, its meta) and a notice says each change. Off, the next
 //! question is the user's again. A chat its agent starts does not get it, and a card asking
 //! whether another chat's agent may reach this one stays the user's.
+
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -163,7 +166,9 @@ fn auto(chat: &str, on: bool) -> Value {
 async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirmed() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let a = start(&app, &dir.path().join("w"), true).await;
     let b = start(&app, &dir.path().join("w"), false).await;
     // Off for a new chat.
@@ -173,15 +178,16 @@ async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirme
         assert!(p["meta"].get("autoApprove").is_none(), "{}", p["meta"]);
     }
 
-    // The CLI, a client, an MCP connection: refused, on or off, for any chat.
-    for role in [Role::Cli, Role::Client, Role::Mcp] {
+    // The CLI, a client, an MCP connection, and a `ui` that only read the cookie (it is not the
+    // proven window, plan/19-pencere-kaniti-tr.md §3): refused, on or off, for any chat.
+    for role in [Role::Cli, Role::Client, Role::Mcp, Role::Ui] {
         let c = HubClient::connect(opts(&root, role)).await.unwrap();
         for chat in [&a, &b] {
             for on in [true, false] {
                 let r = c.call_raw("chat.autoApprove", auto(chat, on)).await;
                 assert_eq!(
                     refusal(r),
-                    (Some(ErrorCode::Refused), json!("auto_approve_ui_only")),
+                    (Some(ErrorCode::Refused), json!("proven_window_only")),
                     "{role:?} {chat} {on}"
                 );
             }
@@ -193,7 +199,7 @@ async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirme
                 let r = c.call_raw("chat.setOption", args.clone()).await;
                 assert_eq!(
                     refusal(r),
-                    (Some(ErrorCode::Refused), json!("auto_approve_ui_only")),
+                    (Some(ErrorCode::Refused), json!("proven_window_only")),
                     "{role:?} {args}"
                 );
             }
@@ -272,7 +278,9 @@ async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirme
         .await
         .unwrap();
     stop(app, &root).await;
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     assert_eq!(row(&app, &a).await["autoApprove"], false);
     stop(app, &root).await;
 }
@@ -281,7 +289,9 @@ async fn only_the_app_turns_a_chats_automatic_approval_on_and_only_when_confirme
 async fn automatic_approval_answers_the_open_and_coming_questions_until_it_is_turned_off() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let a = start(&app, &dir.path().join("w"), false).await;
 
     // A question open when it is turned on: answered "allow once" by it.
@@ -360,7 +370,9 @@ async fn automatic_approval_answers_the_open_and_coming_questions_until_it_is_tu
 async fn a_chat_started_by_an_auto_approving_chats_agent_asks_its_own_questions() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let a = start(&app, &dir.path().join("w"), true).await;
     app.call_raw("chat.autoApprove", auto(&a, true))
         .await
@@ -396,7 +408,9 @@ async fn a_chat_started_by_an_auto_approving_chats_agent_asks_its_own_questions(
 async fn automatic_approval_leaves_a_reach_card_to_the_user() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let a = start(&app, &dir.path().join("a"), true).await;
     let far = start(&app, &dir.path().join("o"), false).await;
     app.call_raw("chat.autoApprove", auto(&far, true))
