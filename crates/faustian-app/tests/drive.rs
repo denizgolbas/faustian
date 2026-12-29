@@ -19286,9 +19286,24 @@ fn the_rail_is_a_strip_of_icons_in_a_narrow_window() {
             }
             Err(format!("the rail was not drawn again at {w} px"))
         };
+        // The rail as it was, and how many of its parts were built (`FaustianRail.partsBuilt`).
+        let parts = |js: &str| shell(&format!("{js} return window.FaustianRail.partsBuilt();"));
+        let before = parts("window.__wideRail = document.querySelector('#root .ajan .inbox');")?;
         let t = r.seq()?;
         let narrow = rail(900.0)?;
         assert_eq!(narrow["w"], 56, "{narrow}");
+        // Its places and foot are drawn from the narrow line too: the whole rail went in anew, its
+        // top, search, places and foot built again (none kept as the wide rail drew them).
+        let after = parts("")?;
+        let anew = shell("return !window.__wideRail.isConnected;")?;
+        assert!(
+            anew == json!(true)
+                && after
+                    .as_u64()
+                    .zip(before.as_u64())
+                    .is_some_and(|(a, b)| a >= b + 4),
+            "the rail across the narrow line: anew {anew}, parts built {before} then {after}"
+        );
         assert!(narrow["chat"].as_i64().is_some_and(|x| x < 90), "{narrow}");
         // The chat island goes where the page has its column now, beside the strip.
         let mut at = t;
@@ -19786,13 +19801,15 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
                    if (window.__stTok === tok && window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
                      {{ window.__st.word = performance.now(); }} }}, true); \
-                 let before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; \
+                 const now = () => ({{ built: window.FaustianRail.rowsBuilt(), parts: window.FaustianRail.partsBuilt(), lines: lines() }}); \
+                 let before = now(); \
                  window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
                    const it = [...document.querySelectorAll('#root .ajan .inbox .list .it')].find((i) => i.querySelector('.nm').textContent === nm); \
                    if (it && it.querySelector('.l3 .dot.run')) {{ window.__st.row = performance.now(); \
                      window.__st.built = window.FaustianRail.rowsBuilt() - before.built; \
+                     window.__st.parts = window.FaustianRail.partsBuilt() - before.parts; \
                      window.__st.changed = [...lines()].filter(([n, t]) => before.lines.get(n) !== t).length; }} \
-                   else {{ before = {{ built: window.FaustianRail.rowsBuilt(), lines: lines() }}; }} }}); \
+                   else {{ before = now(); }} }}); \
                  window.__stObs.observe(document.querySelector('#root'), {{ childList: true, subtree: true }}); \
                  window.__kept = [...document.querySelectorAll('#root .ajan .inbox .list .it')].reverse().find((i) => i.querySelector('.nm').textContent !== nm); \
                  window.__kept.focus({{ preventScroll: true }}); \
@@ -19832,6 +19849,11 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
             assert!(
                 st["changed"].as_u64().is_some_and(|n| n >= 1) && st["built"] == st["changed"],
                 "rows built for one row's change: {st}"
+            );
+            // The rest of the rail (its top, search, places and foot) is not built for it at all.
+            assert_eq!(
+                st["parts"], 0,
+                "parts of the rail built for one row's change: {st}"
             );
             // The rows in view stay where they were: the kept row (the list's last) where it was in
             // the list, within a few pixels. A row above that changed its height moves them that

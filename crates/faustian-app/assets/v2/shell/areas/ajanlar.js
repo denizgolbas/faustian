@@ -402,9 +402,10 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
    * longer than a frame on a slow machine (Linux' CI: 10–37 ms, the page's own work).
    */
   let drawnRows = new Set();
-  /** How many chats' rows were built since the page loaded: the tests read it (`FaustianRail`). */
+  /** How many chats' rows, and parts of the rail beside its list (`railPart`), were built since the page loaded: the tests read them (`FaustianRail`). */
   let rowsBuilt = 0;
-  window.FaustianRail = { rowsBuilt: () => rowsBuilt };
+  let partsBuilt = 0;
+  window.FaustianRail = { rowsBuilt: () => rowsBuilt, partsBuilt: () => partsBuilt };
 
   /**
    * A chat's row; one the same as a row in the page (`drawnRows`) is only a stand-in with its key:
@@ -420,8 +421,26 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     return stand;
   }
 
-  /** A stand-in row (`inboxItem`) built, where the rail goes in whole. */
+  /**
+   * The rail's parts beside its list (its top, search, places and foot) drawn as they are in the
+   * page (`drawnParts`, each with the key of what it is drawn from): a part the same is only a
+   * stand-in, as a row is (`inboxItem`). A row's state then builds no part of the rail but the row.
+   */
+  let drawnParts = new Set();
+
+  /** A part of the rail drawn from `key` (all `make` reads), or its stand-in when one is drawn. */
+  function railPart(key, make) {
+    const built = () => { partsBuilt += 1; const x = make(); x.faRow = key; return x; };
+    if (!drawnParts.has(key)) { return built(); }
+    const stand = document.createElement('div');
+    stand.faRow = key;
+    stand.faBuild = built;
+    return stand;
+  }
+
+  /** The stand-ins (`inboxItem`, `railPart`) built, where the rail goes in whole. */
   function builtRows(col) {
+    for (const x of [...col.children]) { if (x.faBuild) { x.replaceWith(x.faBuild()); } }
     const list = col.querySelector(':scope > .list');
     if (!list) { return col; }
     for (const x of [...list.children]) { if (x.faBuild) { x.replaceWith(x.faBuild()); } }
@@ -574,37 +593,51 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     // pressed: a window without the system's focus (Windows) gives the page no focus event.
     const wide = (on) => bodyClass('fa-railwide', on, () => col.classList.toggle('fa-wide', on));
     narrowBody();
+    drawnParts = new Set([...document.querySelectorAll('#root .ajan .inbox > *')].map((x) => x.faRow).filter((k) => k !== undefined));
     drawnRows = new Set([...document.querySelectorAll('#root .ajan .inbox > .list > .it')].map((x) => x.faRow));
     const searching = () => { const a = document.activeElement; return Boolean(a && a.matches && a.matches('#root .ajan .search input')); };
     wide(Boolean(inboxQuery || rowMenu || searching()));
-    const head = el('div', 'fa-rail-top');
-    const add = btn('', 'fa-new', () => post({ op: 'newAgent' }));
-    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
-    head.append(add);
-    const top = el('div', 'searchrow');
-    const search = el('label', 'search');
-    const input = el('input');
-    input.placeholder = 'Sohbetlerde ara';
-    input.value = inboxQuery;
-    input.addEventListener('focus', () => wide(true));
-    input.addEventListener('pointerdown', () => wide(true));
-    input.addEventListener('blur', () => { if (!regridding && !inboxQuery.trim() && !rowMenu) { wide(false); } });
-    input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
-    search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
-    top.append(search);
+    const say = (x, text) => { x.title = text; x.setAttribute('aria-label', text); };
+    const head = railPart(JSON.stringify(['top', MAC]), () => {
+      const h = el('div', 'fa-rail-top');
+      const add = btn('', 'fa-new', () => post({ op: 'newAgent' }));
+      add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘N' : 'Ctrl+N'));
+      h.append(add);
+      return h;
+    });
+    // The search as drawn (its words are the input's own, not drawn: one kept keeps them).
+    const top = railPart(JSON.stringify(['search', MAC]), () => {
+      const t = el('div', 'searchrow');
+      const search = el('label', 'search');
+      const input = el('input');
+      input.placeholder = 'Sohbetlerde ara';
+      input.value = inboxQuery;
+      input.addEventListener('focus', () => wide(true));
+      input.addEventListener('pointerdown', () => wide(true));
+      input.addEventListener('blur', () => { if (!regridding && !inboxQuery.trim() && !rowMenu) { wide(false); } });
+      input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
+      search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
+      t.append(search);
+      return t;
+    });
     // The places: the chats, the projects and their work items, the closed chats with the figures.
-    const nav = el('div', 'fa-places');
-    const place = (route, label, iconName, on, count) => {
-      const p = el('button', `fa-place${on ? ' on' : ''}`);
-      p.type = 'button';
-      p.dataset.route = route;
-      if (on) { p.setAttribute('aria-current', 'page'); }
-      p.append(icon(iconName, 15), el('span', null, label));
-      if (count) { p.append(el('span', 'fa-sr', ', '), el('span', 'fa-count', String(count))); }
-      if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
-      return p;
-    };
-    nav.append(place('pending', 'Bekleyenler', 'inbox', data.route === 'pending', data.pendingCount), place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review' && data.route !== 'pending'), place('review', 'İnceleme', 'diff', data.route === 'review', data.reviewFiles), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+    const nav = railPart(JSON.stringify(['places', data.route, data.pendingCount, data.reviewFiles, narrow()]), () => {
+      const n = el('div', 'fa-places');
+      const place = (route, label, iconName, on, count) => {
+        const p = el('button', `fa-place${on ? ' on' : ''}`);
+        p.type = 'button';
+        p.dataset.route = route;
+        if (on) { p.setAttribute('aria-current', 'page'); }
+        p.append(icon(iconName, 15), el('span', null, label));
+        if (count) { p.append(el('span', 'fa-sr', ', '), el('span', 'fa-count', String(count))); }
+        if (!on) { p.addEventListener('click', () => post({ op: 'route', route })); }
+        return p;
+      };
+      n.append(place('pending', 'Bekleyenler', 'inbox', data.route === 'pending', data.pendingCount), place('chat', 'Ajanlar', 'grid', data.route !== 'projects' && data.route !== 'accounts' && data.route !== 'settings' && data.route !== 'review' && data.route !== 'pending'), place('review', 'İnceleme', 'diff', data.route === 'review', data.reviewFiles), place('projects', 'Projeler', 'board', data.route === 'projects'), place('history', 'Geçmiş', 'clock', false));
+      // The narrow rail shows icons: the words they had are their names.
+      if (narrow()) { n.querySelectorAll('.fa-place').forEach((p) => say(p, p.textContent.trim())); }
+      return n;
+    });
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
     const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
@@ -660,12 +693,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     }
     // No chat yet: one plain line, as design/ says it (the middle says the rest); a search that finds none says so.
     if (!chats.length && !orphans.length) { list.append(q ? el('div', 'empty', 'Aramaya uyan sohbet yok.') : el('div', 'fa-nochat', `Henüz sohbet yok. ${MAC ? '⌘N' : 'Ctrl+N'} ile ilk ajanı başlat.`)); }
-    col.append(head, top, nav, list, railFoot(s));
+    // The foot from each signed-in account's use, the shown route and the hub (`railFoot`).
+    const accs = (s.accounts || []).filter((a) => a.signedIn && a.read !== false).slice(0, 4).map((a) => [a.label, a.plan, a.h5, a.week]);
+    const foot = railPart(JSON.stringify(['foot', accs, data.route === 'accounts', hubState, narrow()]), () => railFoot(s));
+    col.append(head, top, nav, list, foot);
     // The narrow rail shows icons: the words they had are their names and titles.
     if (narrow()) {
-      const say = (x, text) => { x.title = text; x.setAttribute('aria-label', text); };
-      col.querySelectorAll('.fa-place').forEach((p) => say(p, p.textContent.trim()));
-      col.querySelectorAll('.fold').forEach((f) => say(f, [...f.children].filter((x) => !x.classList.contains('chev')).map((x) => x.textContent).join(' ')));
+      list.querySelectorAll('.fold').forEach((f) => say(f, [...f.children].filter((x) => !x.classList.contains('chev')).map((x) => x.textContent).join(' ')));
     }
     // The row's right-click menu; Takipte's title in its words' own language (its capitals).
     const menuFor = rowMenu && (s.chats || []).find((c) => c.id === rowMenu.id);
