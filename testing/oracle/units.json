@@ -177,8 +177,13 @@
         "platform"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustian-link/src/discover.rs",
+        "crates/faustian-agent/src/spec.rs"
+      ],
+      "note": "the pure part, on the system the test runs on (the hub's functions follow the system they are built for, not an argument): the pipe name (another home, another pipe; case and separators as path.resolve), the socket file, paths compared (case only on Windows), the search path (PATH first, then npm's and Claude's installer's folders, none twice) and which (tool.cmd on Windows, never the bare script). Diverges, Windows only, all three to be fixed by go33ir: the hub does not look in WinGet's Links folder, nor drop a PATH folder that is there twice in another case; which tries name.exe and name.cmd, not PATHEXT. isInside, expandHome, tildePath, baseName, the npm shim, cmd quoting, starting programs, killTree, the socket's and folder's owner-only modes: next"
     },
     {
       "file": "test/remote-crypto.test.js",
@@ -216,8 +221,12 @@
         "session"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustiand/tests/agent_dies.rs"
+      ],
+      "note": "all of it, through the hub with faustian-acp-stub (its \"exit\" cue for v2's agent that exits when a prompt comes); the session kept is the one chat.restart takes up"
     },
     {
       "file": "test/session-exit.test.js",
@@ -226,8 +235,12 @@
         "session"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustiand/tests/agent_dies.rs"
+      ],
+      "note": "all of it, through the hub with faustian-acp-stub: the agent killed in a turn with a subagent running (v2's subagent_update and HANG: \"run-subagent leave-running hang-turn\"), and how turns end (v2's ERROR lines: \"fail-midway\", \"quota-error\"); v2's lastStop and outcomeOf are the chat's outcome, in its row and on its page"
     },
     {
       "file": "test/shell-leftovers.test.js",
@@ -236,8 +249,13 @@
         "workitems/service"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustiand/tests/projects.rs",
+        "crates/faustiand/tests/agent_projects.rs"
+      ],
+      "note": "the project.forget part, through the hub: off the list with its files kept (a personal one's too), not brought back by a window's folders or a hub started again, brought back as it was by the user only (an agent is refused: project_create_removed). The phone's way to it (remote/projects PHONE_OPS) waits for the phone's ops in the hub (8638q4); the page's question (states.js confirm) and Pano's account words are the app's, not the hub's"
     },
     {
       "file": "test/shell-pair.test.js",

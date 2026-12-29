@@ -776,6 +776,70 @@ mod tests {
         }
     }
 
+    /// v2's platform test (testing/oracle/units.json), finding programs: in an npm-style install
+    /// (`tool`, a shell script, beside `tool.cmd` and `tool.ps1`), Windows finds `tool.cmd`, never
+    /// the bare script; macOS and Linux find the executable itself. A folder that is not there is
+    /// passed over.
+    #[test]
+    fn a_program_is_found_as_v2_finds_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("tool"), "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(bin.join("tool"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        std::fs::write(bin.join("tool.cmd"), "@ECHO off\r\n").unwrap();
+        std::fs::write(bin.join("tool.ps1"), "#!/usr/bin/env pwsh\r\n").unwrap();
+        let dirs = [tmp.path().join("nothing"), bin.clone()];
+        let want = if cfg!(windows) { "tool.cmd" } else { "tool" };
+        assert_eq!(super::which_in("tool", &dirs), Some(bin.join(want)));
+    }
+
+    /// v2's platform test, the search path: `PATH` split at the system's separator, then the
+    /// user's own install folders (on Windows npm's `%APPDATA%\npm` and Claude's installer's
+    /// `~\.local\bin`; elsewhere `~/.local/bin`), none twice. (v2 also looks in WinGet's
+    /// `Links` folder and drops a folder that is there twice in another case: the hub does
+    /// neither, nor reads `PATHEXT`: go33ir, listed in units.json.)
+    #[test]
+    fn the_search_path_is_path_then_the_users_installs() {
+        use std::ffi::OsString;
+        use std::path::PathBuf;
+        let (home, path, more): (&str, &str, Vec<&str>) = if cfg!(windows) {
+            (
+                r"C:\Users\Ada",
+                r"C:\Windows\system32;C:\Tools",
+                vec![
+                    r"C:\Users\Ada\AppData\Roaming\npm",
+                    r"C:\Users\Ada\.local\bin",
+                ],
+            )
+        } else {
+            ("/home/ada", "/x/bin:/y/bin", vec!["/home/ada/.local/bin"])
+        };
+        let var = |k: &str| -> Option<OsString> {
+            match k {
+                "PATH" => Some(path.into()),
+                "APPDATA" if cfg!(windows) => Some(r"C:\Users\Ada\AppData\Roaming".into()),
+                "LOCALAPPDATA" if cfg!(windows) => Some(r"C:\Users\Ada\AppData\Local".into()),
+                _ => None,
+            }
+        };
+        let dirs = super::search_dirs(&var, Some(std::path::Path::new(home)));
+        let from_path: Vec<PathBuf> = std::env::split_paths(path).collect();
+        assert_eq!(dirs[..from_path.len()], from_path[..], "PATH first, split");
+        for d in more {
+            assert!(dirs.contains(&PathBuf::from(d)), "{d} in {dirs:?}");
+        }
+        let mut seen = dirs.clone();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), dirs.len(), "none twice: {dirs:?}");
+    }
+
     /// A plain account folder is `<root>/accounts/<id>`; a link there gives the folder it names,
     /// as written (an absolute one) or under `accounts` (a relative one), and so do the sign-in
     /// command and the agent's `CLAUDE_CONFIG_DIR`.

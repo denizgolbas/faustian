@@ -303,6 +303,32 @@ mod tests {
         );
     }
 
+    /// v2's platform test (testing/oracle/units.json), the hub's address: another home is another
+    /// pipe; on macOS and Linux two paths that differ in case only are two folders, and a
+    /// trailing separator does not matter.
+    #[test]
+    fn another_home_is_another_pipe() {
+        let (a, b) = if cfg!(windows) {
+            (r"C:\Users\Ada", r"C:\Users\Ada\scratch")
+        } else {
+            ("/home/ada", "/home/ada/scratch")
+        };
+        assert_ne!(
+            pipe_name("faustian", "ada", Path::new(a)),
+            pipe_name("faustian", "ada", Path::new(b))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn posix_paths_are_compared_with_their_case() {
+        assert!(same_path(Path::new("/a/b"), Path::new("/a/b/")));
+        assert!(!same_path(
+            Path::new("/Users/ada/Proj"),
+            Path::new("/users/ada/proj")
+        ));
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_paths_resolve_as_node_does() {
