@@ -4,6 +4,8 @@
 //! `fixtures/projects/v2-golden.js` from a v2 checkout); the hub must give the same, and write an
 //! item's file as v2 writes it where a case records the file.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -77,10 +79,10 @@ fn opts(root: &Root, home: &Path) -> HubOpts {
     o
 }
 
-/// As the Faustian app connects: the only connection that may give `folders`.
-fn ui(mut o: HubOpts) -> HubOpts {
-    o.link.role = Role::Ui;
-    o
+/// As the Faustian app connects: the only connection that may give `folders`. A hub it starts
+/// takes it as its proven window, the only one that answers a card or an item's question.
+fn ui(o: HubOpts) -> HubOpts {
+    window::proven(o)
 }
 
 async fn stop(c: HubClient, root: &Root) {
@@ -4271,8 +4273,8 @@ async fn an_items_first_message_is_as_long_as_the_registry_lets_it() {
 /// words and two answers, the chat's state `permission` meanwhile. Allowed, the call goes
 /// through (51 items in one call; past 200 in the chat, whose count then starts again); denied,
 /// or not answered in time, it is refused with the limit's code and v2's words and makes
-/// nothing; its chat closed, the card goes (`cancelled`). Only the app answers a card
-/// (`more_items_answer_ui_only`).
+/// nothing; its chat closed, the card goes (`cancelled`). Only the app answers a card, the hub's
+/// proven window (`proven_window_only`).
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_past_the_items_limits_waits_for_the_users_answer() {
@@ -4425,7 +4427,7 @@ async fn an_agent_past_the_items_limits_waits_for_the_users_answer() {
     match not_app {
         Err(LinkError::Hub { detail, .. }) => assert_eq!(
             detail.and_then(|d| d.get("code").cloned()),
-            Some(json!("more_items_answer_ui_only"))
+            Some(json!("proven_window_only"))
         ),
         other => panic!("the CLI answered: {other:?}"),
     }
@@ -5518,7 +5520,8 @@ async fn team_answer(root: &Root, token: &str, args: Value) -> Value {
 /// refused and the question stays open. The item's agent never answers its own question: no
 /// tool of its answers one, nor an `ITEM:` line, and the hub refuses `item.answer` to anyone
 /// but the user (its team connection, an MCP connection) in v2's words, "not allowed: only the
-/// user answers".
+/// user answers". The user answers in the hub's proven window: the CLI, and a `ui` that only read
+/// the cookie, are refused `proven_window_only` (plan/19-pencere-kaniti-tr.md §3).
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
@@ -5634,6 +5637,21 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
         other => panic!("an MCP connection answered: {other:?}"),
     }
     mcp.close().await;
+    for role in [Role::Cli, Role::Ui] {
+        let mut o = opts(&root, &base.join("home"));
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        match other
+            .call_raw("item.answer", json!({"item": "m0n1p2", "answer": "Blue."}))
+            .await
+        {
+            Err(LinkError::Hub {
+                detail: Some(d), ..
+            }) => assert_eq!(d["code"], "proven_window_only", "{role:?}"),
+            other => panic!("{role:?} answered: {other:?}"),
+        }
+        other.close().await;
+    }
     assert_eq!(question("m0n1p2")["text"], "Which colour?");
     assert_eq!(last_log("m0n1p2"), asked);
 

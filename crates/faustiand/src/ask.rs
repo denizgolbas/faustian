@@ -1,8 +1,9 @@
 //! `faustiand ask [--account ID] [--folder DIR] [--timeout-s N] [--allow] TEXT`: start the hub
 //! when it is not running (faustian-hub-client's `ensure_running`, with this program as
 //! faustiand), open a chat with an agent, send TEXT, print the agent's answer as it streams, exit
-//! when the turn ends. The agent's permission questions are rejected, or allowed once with
-//! `--allow`; each is named on stderr. Exit 0 when the turn ended, 1 when the chat failed (its
+//! when the turn ends. The agent's permission questions are rejected; with `--allow` they are
+//! asked to be allowed once, which the hub refuses (only the proven window allows, plan/19 §3),
+//! so the run ends with exit 1. Each is named on stderr. Exit 0 when the turn ended, 1 when the chat failed (its
 //! notices go to stderr), 2 for usage.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};

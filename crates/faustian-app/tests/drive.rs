@@ -10710,10 +10710,13 @@ fn stop_and_quit_ends_the_agent_and_the_hub_at_once() {
 
 /// A window whose hub another program started (with a key of its own) is not the hub's proven
 /// window (plan/19-pencere-kaniti-tr.md §2c). It says so under the top bar, "Hub'ı bu pencere
-/// başlatmadı.", with "Ajanları durdurup hub'ı yeniden başlat". Pressed, that asks first and
+/// başlatmadı.", with "Ajanları durdurup hub'ı yeniden başlat". It allows no permission (§3):
+/// the hub refuses, the chat says why beside the box and the card still asks; a reject it may
+/// give. "Ajanları durdurup hub'ı yeniden başlat" pressed asks first and
 /// says how many agents work; "Vazgeç" (Escape) leaves everything as it was. "Durdur ve yeniden
 /// başlat" only stops: the hub ends with its agent, the window's connection starts a new hub
-/// with the window's key, and the window is its proven one, the band gone.
+/// with the window's key, and the window is its proven one, the band gone: its "allow once"
+/// now goes through.
 #[test]
 fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
     let s = Scratch::new();
@@ -10751,7 +10754,40 @@ fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
             json!({"cond": {"test_id": "app.button.unproven-restart",
                     "text": "Ajanları durdurup hub'ı yeniden başlat"}, "timeout_ms": 10000}),
         )?;
-        a_working_chat(&r)?;
+        // A permission question: "allow once" is refused (plan/19 §3), why beside the box,
+        // the card still asks; "reject" stays open to this window and the agent goes on.
+        open_chat(&r)?;
+        send(&r, "permission please")?;
+        const ALLOW: &str = "button[data-act=\"decide\"].pri";
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        r.call("island.click", json!({"selector": ALLOW}))?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ".fa-attach-note",
+                "text": "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. Faustian penceresinden onaylayın.",
+                "timeout_ms": 20000}),
+        )?;
+        let open = r.call("island.query", json!({"selector": ALLOW}))?;
+        assert_eq!(
+            open.as_array().map(Vec::len),
+            Some(1),
+            "the card was answered: {open}"
+        );
+        let seen = drawn(&r, "permission please")?;
+        assert!(
+            !seen.contains("echo:"),
+            "allowed from an unproven window: {seen:?}"
+        );
+        r.call(
+            "island.click",
+            json!({"selector": "button[data-act=\"decide\"][data-kind=\"reject_once\"]"}),
+        )?;
+        drawn(&r, "echo: permission please (rejected)")?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 3")?;
         agent = Some(s.stub_pid().ok_or("no agent")?);
         let ask = |r: &Run| -> Result<Value, String> {
             let after = r.seq()?;
@@ -10801,6 +10837,14 @@ fn an_unproven_window_stops_the_hub_and_is_proven_once_it_started_it_again() {
         )?;
         let new = s.hub_pid().ok_or("no hub after the restart")?;
         assert_ne!(new, old, "the hub was not started again");
+        // Proven now: the same chat's next question is allowed from this window.
+        send(&r, "permission please")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": ALLOW, "timeout_ms": 20000}),
+        )?;
+        r.call("island.click", json!({"selector": ALLOW}))?;
+        drawn(&r, "echo: permission please (allowed)")?;
         Ok(())
     })();
     r.end(steps, "quit");

@@ -6,6 +6,8 @@
 //! cannot check; the limit changes at once. Its CPU is watched over a window before it sleeps. Woken, a chat's record, settings and automatic approval are as they were. Only the stand-in
 //! agent, in scratch folders; a minute is made short (`FAUSTIAN_SLEEP_MINUTE_MS`).
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -185,9 +187,9 @@ fn settings(p: &Value) -> Vec<(String, String)> {
 async fn a_chat_wakes_as_it_slept_its_record_settings_and_automatic_approval_the_same() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    // The app's connection (only it turns automatic approval on); every round is the test's.
-    let mut o = opts(&root, 1, Some(3_600_000));
-    o.link.role = faustian_proto::Role::Ui;
+    // The app's connection, the proven window (only it turns automatic approval on); every
+    // round is the test's.
+    let o = window::proven(opts(&root, 1, Some(3_600_000)));
     let c = HubClient::connect(o).await.unwrap();
     sleep_after(&c, 1).await;
     let work = dir.path().join("with-effort");

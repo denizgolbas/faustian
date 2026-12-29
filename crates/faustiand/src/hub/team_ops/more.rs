@@ -16,8 +16,8 @@
 //!   is open the chat's state is `permission`. The call waits for the answer: allowed, it runs
 //!   again from the start past that limit (past the chat's, the chat's count starts again with
 //!   it, as v2's did); denied, or with no answer in [`ask::ask_seconds`] (`expired`,
-//!   `decidedBy: "timeout"`), it is refused with the limit's code and v2's words. Only the app's
-//!   own connection (role `ui`) answers it (`more_items_answer_ui_only`). The chat closed or
+//!   `decidedBy: "timeout"`), it is refused with the limit's code and v2's words. Only the proven
+//!   window answers it (`proven_window_only`, plan/19-pencere-kaniti-tr.md §3). The chat closed or
 //!   deleted takes the card away (`cancelled`) and refuses the call; one open when the hub
 //!   ended is refused when it starts again (`decidedBy: "restart"`).
 
@@ -25,8 +25,8 @@ use super::ask::{self, ask_seconds, settle};
 use super::{Answer, Hub};
 use crate::chats::Notice;
 use crate::projects::agent::{self, Allowed};
-use faustian_hub_wire::{Conn, HubError};
-use faustian_proto::{ErrorCode, Role};
+use faustian_hub_wire::HubError;
+use faustian_proto::ErrorCode;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -244,10 +244,9 @@ impl Hub {
         self.reach.lock().unwrap().more.contains_key(item)
     }
 
-    /// `permission.answer` of card `item` in `e`: the user's only (role `ui`).
+    /// `permission.answer` of card `item` in `e`, asked by the proven window (`answer_permission`).
     pub(in crate::hub) fn answer_more(
         &self,
-        conn: &Conn,
         e: &mut super::Entry,
         item: &str,
         option: &str,
@@ -262,17 +261,6 @@ impl Hub {
                 ),
             ));
         };
-        if conn.role() != Role::Ui {
-            return Err(super::super::refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "more_items_answer_ui_only",
-                    json!({}),
-                    "Only the user answers whether an agent may make or change more work \
-                     items, in Faustian.",
-                ),
-            ));
-        }
         let kind = e.chat.items[card.n]["options"]
             .as_array()
             .into_iter()

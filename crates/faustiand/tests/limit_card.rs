@@ -5,6 +5,8 @@
 //! card. Each change is a line of the limit history with who, from where and how it was
 //! approved. Only a scratch data root.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_proto::Role;
@@ -37,10 +39,10 @@ fn opts(root: &Root, ask_seconds: u64) -> HubOpts {
     o
 }
 
-/// As the Faustian app connects: the only connection that answers a card.
-fn ui(mut o: HubOpts) -> HubOpts {
-    o.link.role = Role::Ui;
-    o
+/// As the Faustian app connects, the hub's proven window: the only connection that answers a
+/// card.
+fn ui(o: HubOpts) -> HubOpts {
+    window::proven(o)
 }
 
 /// A team agent's chat and what its MCP server is given: the data root, its token and address.
@@ -310,17 +312,22 @@ async fn an_agent_changes_a_neutral_limit_at_once_and_another_only_on_the_owners
     assert_eq!(value(&c, "agents.messagesPerHour").await, 30);
     let answer =
         |card: &Value, option: &str| json!({"chat": chat, "item": card["id"], "option": option});
-    // Only the app answers it.
-    let mut o = opts(&root, 60);
-    o.link.role = Role::Cli;
-    let cli = HubClient::connect(o).await.unwrap();
-    let not_app = cli
-        .call_raw("permission.answer", answer(&k, "allow"))
-        .await
-        .unwrap_err()
-        .to_string();
-    cli.close().await;
-    assert!(not_app.contains("Only the user answers"), "{not_app}");
+    // Only the proven window answers it: not the CLI, nor a `ui` that only read the cookie.
+    for role in [Role::Cli, Role::Ui] {
+        let mut o = opts(&root, 60);
+        o.link.role = role;
+        let other = HubClient::connect(o).await.unwrap();
+        let not_app = other
+            .call_raw("permission.answer", answer(&k, "allow"))
+            .await
+            .unwrap_err();
+        other.close().await;
+        assert!(
+            matches!(&not_app, faustian_link::LinkError::Hub { detail: Some(d), .. }
+                if d["code"] == "proven_window_only"),
+            "{role:?}: {not_app:?}"
+        );
+    }
     assert_eq!(value(&c, "agents.messagesPerHour").await, 30);
     c.call_raw("permission.answer", answer(&k, "allow"))
         .await

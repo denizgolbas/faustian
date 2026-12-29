@@ -4,7 +4,7 @@
 //! options, `allow_hour` (allow_once: the pair for an hour), `allow_always` (the pair for good,
 //! kept in [`crate::reach_file`]) and `reject` (reject_once: the pair is refused for ten
 //! minutes). The op waits for the answer; it then runs again from the start with the same token,
-//! every check made again. Only the app's own connection (role `ui`) answers a card. One
+//! every check made again. Only the proven window answers a card (`proven_window_only`). One
 //! unanswered for [`ask_seconds`] is refused (`expired`, `decidedBy: "timeout"`, a
 //! `reach_timeout {from, fromName}` notice in the chat); one open when the hub ended is
 //! refused when it starts again (`decidedBy: "restart"`). While a card is open its chat's state
@@ -24,8 +24,8 @@ use super::{Answer, Hub, closed};
 use crate::chats::{Chat, Notice};
 use crate::reach::Reach;
 use crate::reach_file::{self, Pair, pair};
-use faustian_hub_wire::{Conn, HubError};
-use faustian_proto::{ErrorCode, Role};
+use faustian_hub_wire::HubError;
+use faustian_proto::ErrorCode;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -381,11 +381,10 @@ impl Hub {
         true
     }
 
-    /// `permission.answer` of card `item` in `e`: the user's only (role `ui`). An error when `e`
+    /// `permission.answer` of card `item` in `e`, asked by the proven window (`answer_permission`). An error when `e`
     /// has no such card open.
     pub(in crate::hub) fn answer_reach(
         &self,
-        conn: &Conn,
         e: &mut super::Entry,
         item: &str,
         option: &str,
@@ -400,16 +399,6 @@ impl Hub {
                 ),
             ));
         };
-        if conn.role() != Role::Ui {
-            return Err(super::super::refused(
-                ErrorCode::Refused,
-                Notice::new(
-                    "reach_answer_ui_only",
-                    json!({}),
-                    "Only the user answers whether an agent may reach a chat, in Faustian.",
-                ),
-            ));
-        }
         let kind = e.chat.items[ask.n]["options"]
             .as_array()
             .into_iter()
