@@ -19,7 +19,7 @@ Koşucular referans makine değil: GPU'ları yok (WebKitGTK ve GPUI Mesa'nın ya
 
 1. **Windows kökeni (ilk iş): `https://faustian-island.<tür>.localhost` olmalı.** Köprü v0'ın bugünkü yazımı (`https://faustian-island.chat/`) CI'da ölçüldü: ada sayfası, adanın kendi sıkı CSP'siyle yalnız yüklenirken bile WebView2 `faustian-island.chat` adını DNS sunucusuna soruyor (paket yakalamada görüldü, iki mimaride). `.invalid`, `.test` ve `.example` son ekleri de DNS'e gidiyor. Hiçbir kipte DNS'e gitmeyen tek aday `.localhost`. Bu deneme `.localhost` üzerinde koştu; #169'da `s1-bridge` değiştirilmedi. **Karar verildi (plan/13, 25 Aralık 2026): `.localhost` benimsendi** ve `fix/origin-localhost` PR'ıyla köprüye uygulandı (§1).
 2. **UI-S3.1: v2'nin kabuk ve sohbet sayfaları, tek satırı değişmeden, ada olarak çiziliyor.** Dört koşucuda betik hatası, yüklenemeyen kaynak ya da reddedilme yok. Planın CSP'si yalnız bir şeyi durduruyor: `style="…"` öznitelikleri (sohbet sayfasında 2 yer, kabukta 6 yer; liste §3). CSP'ye `style-src-attr 'unsafe-inline'` eklenince konsolda gösterilecek hiçbir şey kalmıyor.
-3. **UI-S3.2: altı sohbet aynı anda akarken WebView2 rahat yetişiyor; WebKitGTK CI koşucularında yalnız yazılım bileşikleştirme kapalıyken yetişiyor.** Windows'ta 6/6 sohbet yetişti (en kötü p95 gecikme 10 ms'nin altında, düşen kare yok). Linux'ta yazılım bileşikleştirme açıkken hiçbir kipte yetişmiyor (p95 gecikme 1,9–6,9 s). Kapalıyken ada başına web süreciyle iki koşucuda da 6/6; tek web süreciyle x64'te 6/6, arm64'te 0/6 (altı sayfa tek ana iş parçacığını paylaşıyor) (§4).
+3. **UI-S3.2: altı sohbet aynı anda akarken WebView2 rahat yetişiyor; WebKitGTK CI koşucularında yalnız yazılım bileşikleştirme kapalıyken yetişiyor.** Windows'ta 6/6 sohbet yetişti (en kötü p95 gecikme 10 ms'nin altında, düşen kare yok). Linux'ta yazılım bileşikleştirme açıkken hiçbir kipte yetişmiyor (p95 gecikme 1,9–6,9 s). Kapalıyken ada başına web süreciyle iki koşucuda da 6/6; tek web süreciyle x64'te 6/6, arm64'te 0/6 (altı sayfa tek ana iş parçacığını paylaşıyor) (§4). 29 Aralık yeniden ölçümünde tek süreç kapalı kipte tersi çıktı (x64 0/6, arm64 6/6) ve arm64'te ada başına süreçle açıkken de 6/6; iki ayrı darboğaz var: açıkken bileşikleştirme, x64'te kapalıyken tek süreçte paylaşılan ana iş parçacığı (§4, "Yeniden ölçüm").
 4. **UI-S3.3 ve `chats-5`: ada bütçesi (195 MB) ölçülen hiçbir kipte tutmuyor.** WebView2'de her sohbet adası kendi işleyici sürecinde; 300 öğelik sohbetle ada başına 56–66 MB, neredeyse boş sohbetle 22–29 MB. `chats-5`'te adalar 386–397 MB, uygulamayla birlikte 409–418 MB (hub ve `faustian-mcp` hariç). WebKitGTK'da koşucunun GPU'su olmadığı için yazılım GL belleği sayıları kat kat şişiriyor; o kapalıyken ortak süreçte ada başına 14–23 MB (§5).
 5. **UI-S3.4: donuktan canlıya (web görünümü yeniden yaratılıp sohbet çizilip yazı kutusu girdi alana kadar) Windows koşucularında 229–255 ms**; Linux koşucularında 0,4–1,4 s. B2 (≤ 500 ms) R-mac için tanımlı; macOS ölçülmedi (§6).
 6. **UI-S3.5: son 200 öğe çiziliyken (belge değişmeden) kaydırmada Windows'ta düşen kare yok; 5.000 öğenin hepsi çizilince (108 bin düğüm) var.** Okurun yukarı kaydırırken yaşadığı "200 öğe daha çiz" adımının kare maliyeti ölçülmedi. v2 sayfası çizilen öğe sayısını sınırlamıyor; planın "en çok ~2.000 öğe düğümü" sınırı gerekli (§7).
@@ -215,6 +215,30 @@ Senaryo `stream`: altı sohbet (her biri 300 öğe) açılır; her birinde iki t
 - **Windows (WebView2): 6/6 yetişiyor**; her ada kendi işleyici sürecinde, kare kaybı yok.
 - **Linux (WebKitGTK, 4 çekirdekli GPU'suz koşucular)**: yazılım bileşikleştirme açıkken iki paylaşım kipinde de 0/6 (p95 gecikme 1,9–6,9 s). Kapalıyken ada başına web süreciyle iki koşucuda 6/6 (p95 9–13 ms). Tek web sürecinde (`related-view`) altı sayfa tek ana iş parçacığını paylaşıyor: saniyede 150 güncelleme o iş parçacığından geçiyor; x64 koşucusunda (güncelleme başına ortanca 4 ms) yetişiyor (p95 197 ms), arm64 koşucusunda (7 ms) yetişmiyor (p95 1,05 s). Gerçek bir GPU'da bileşikleştirmenin maliyeti ölçülmedi.
 - Sonuç: plan/03 §4.8'in Linux için önerdiği "bütün sohbet adaları tek web sürecinde" bellek kazandırıyor (§5) ama altı canlı akışı tek iş parçacığına bağlıyor; pay kalmıyor (bir koşucuda yetişti, öbüründe yetişmedi).
+
+### Yeniden ölçüm (29 Aralık 2026): Linux'ta darboğaz ne
+
+Yukarıdaki tablo 51790580213 koşusundan. Aynı senaryo 29 Aralık'ta yeniden koşuldu: `s3-chats` koşusu 52467144041 (commit a181a389, aynı koşucu türleri, WebKitGTK 2.52.6, Mesa 25.2.8, 4 çekirdek). Ek olarak 52482704218 koşusunda bileşikleştirme açık/kapalı ve tek/ayrı süreç kipleri, Skia'nın GL ve CPU çizimiyle ikişer tur koşuldu (CPU çizimi: `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1`).
+
+Sütunlar: altı sohbetin p95 uygulama gecikmesi aralığı; sayfa işleyicisinin ortanca / p95 aralığı; sohbet başına 23 s akışta sayfanın saydığı kare. "İşleyici yükü": altı sohbette güncelleme sayısı × işleyici ortancası, akış süresine bölünmüş. Tek web sürecinde bu, altı sayfanın paylaştığı tek ana iş parçacığının yalnız v2 koduna giden payı (yerleşim ve çizim hariç). Ayrı süreçte altı iş parçacığına dağılır.
+
+| Koşucu · kip (52467144041) | Yetişen | p95 gecikme ms | İşleyici ms: ortanca / p95 | Kare / sohbet | İşleyici yükü |
+|---|---|---|---|---|---|
+| Linux x64 · tek web süreci | 0 / 6 | 7238–8596 | 10–11 / 16–18 | 49–62 | %104 |
+| Linux x64 · tek web süreci · bileşikleştirme kapalı | 0 / 6 | 798–898 | 5–6 / 7–8 | 443–475 | %59 |
+| Linux x64 · ada başına web süreci | 0 / 6 | 1792–3048 | 34–37 / 72–83 | 83–233 | (6 sürece dağılı) |
+| Linux x64 · ada başına web süreci · bileşikleştirme kapalı | 6 / 6 | 14–17 | 6–8 / 11–13 | 1505–1609 | (6 sürece dağılı) |
+| Linux arm64 · tek web süreci | 0 / 6 | 734–745 | 4–5 / 7–8 | 186–239 | %48 |
+| Linux arm64 · tek web süreci · bileşikleştirme kapalı | 6 / 6 | 83–85 | 3 / 4–5 | 811–867 | %30 |
+| Linux arm64 · ada başına web süreci | 6 / 6 | 53–73 | 10–13 / 28–31 | 402–506 | (6 sürece dağılı) |
+| Linux arm64 · ada başına web süreci · bileşikleştirme kapalı | 6 / 6 | 5–6 | 3 / 4–5 | 1640–1723 | (6 sürece dağılı) |
+
+İki ayrı darboğaz var; ikisi ayrı tutulmalı:
+
+1. **Bileşikleştirme açıkken: bileşikleştirme.** GPU'suz koşucuda WebKit'in hızlandırılmış bileşikleştirmesi Mesa'nın yazılım GL'siyle çalışıyor. Tek süreçte sayfa 23 s'de 49–239 kare çizebiliyor; kapalıyken 443–867. x64'te ada başına süreçle de açıkken 83–233 kare ve 0/6. Sayfanın v2 kodu bu sırada hızlı (işleyici p95 7–18 ms); güncellemeler kare bekliyor. 52482704218'de Skia'yı CPU'ya almak bunu değiştirmedi: x64 tek süreçte GL ile p95 6,9–8,9 s, CPU ile 6,9–9,2 s (iki tur, 0/6); arm64 tek süreçte GL 1,5–1,8 s, CPU 1,6–1,9 s (0/6). Yani yük Skia'nın çiziminde değil, bileşikleştiricinin yazılım GL'sinde. Bileşikleştirme kapatılınca arm64 iki kipte de 6/6 yetişiyor (52482704218'in iki turunda da tek süreç 6/6).
+2. **x64'te bileşikleştirme kapalıyken de tek süreçte 0/6 (p95 0,80–0,90 s; 52482704218'in dört turunda 0,84–1,02 s): darboğaz bileşikleştirme değil, altı sayfanın paylaştığı tek ana iş parçacığı.** Kare sayısı burada yeterli (443–475, aralık ~20 ms), ama işleyici ortancası x64'te 5–6 ms, arm64'te 3 ms. Saniyede ~100 güncelleme tek iş parçacığından geçince x64'te yalnız v2 kodu iş parçacığının %59'unu alıyor; yerleşim ve altı sayfanın çizimi üstüne binince gecikme birikiyor. arm64'te aynı yük %30, pay kalıyor. Aynı x64 koşucusunda ada başına web süreciyle (iş altı iş parçacığına dağılınca) 6/6 ve p95 14–17 ms.
+
+51790580213 ile fark: orada tek süreç kapalı kipte x64 yetişmiş (işleyici ortancası 4 ms), arm64 yetişmemişti (7 ms). 29 Aralık'ta ikisi yer değiştirdi: x64 5–6 ms, arm64 3 ms. Koşucuların işlemcisi kaydedilmiyor; neden yer değiştirdiği ölçülmedi. Sonuç değişmiyor: tek web sürecinde altı canlı akışın payı koşucudan koşucuya ya var ya yok; ada başına web süreci ve bileşikleştirme kapalıyken iki koşucuda da her ölçümde 6/6.
 
 ## 5. UI-S3.3 ve `chats-5`: bellek
 
