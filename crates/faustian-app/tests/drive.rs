@@ -2912,6 +2912,57 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
     r.end(steps, "quit");
 }
 
+/// While a turn runs, the working mark at the log's end (its spinning ✱, its shimmering words)
+/// keeps its animations through the answer's updates: the same two, started when they were,
+/// the tail still the log's last row. Moved at each update, it started them anew each time, and
+/// each one cancelled was kept with its keyframes until the page drew again: a chat not drawn
+/// (another tab, a hidden window) grew by megabytes in a long turn.
+#[test]
+fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        chat(&r, "merhaba")?;
+        send(&r, "slow 10s")?;
+        drawn(&r, "slow line 2")?;
+        let marks = |keep: bool| -> Result<Value, String> {
+            let js = format!(
+                "const log = document.getElementById('log'); \
+                 const t = log.querySelector(':scope > .tail.working'); \
+                 const an = document.getAnimations().filter((a) => t && a.effect && a.effect.target && t.contains(a.effect.target)); \
+                 if ({keep}) {{ window.faMarks = an; }} \
+                 return JSON.stringify({{ names: an.map((a) => a.animationName), starts: an.map((a) => a.startTime), \
+                   same: !!window.faMarks && an.length === window.faMarks.length && an.every((a, i) => a === window.faMarks[i]), \
+                   last: !!t && log.lastElementChild === t, tail: t ? t.className : null }});"
+            );
+            let v = r.call("island.eval", json!({ "js": js }))?;
+            serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
+        };
+        let first = marks(true)?;
+        assert_eq!(first["names"], json!(["spin", "shimmer"]), "{first}");
+        assert_eq!(first["last"], true, "{first}");
+        // Many updates later (a line every 50 ms), the turn still running.
+        drawn(&r, "slow line 60")?;
+        let later = marks(false)?;
+        assert_eq!(later["tail"], "tail working", "{later}");
+        assert_eq!(
+            later["same"], true,
+            "the same animations: {first} then {later}"
+        );
+        assert_eq!(
+            later["starts"], first["starts"],
+            "started when they were: {later}"
+        );
+        assert_eq!(
+            later["last"], true,
+            "the tail is still the log's last row: {later}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A chat whose agent died offers "Yeniden başlat" (faustiand's `chat.restart`, #335): it starts
 /// the agent again on the same chat, the offer goes, and the next message is answered.
 #[test]
