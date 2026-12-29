@@ -257,9 +257,15 @@ impl Run {
 
 /// Waits until the chat island has its place again after `after` (the first `chat_slot` that
 /// is not null: a dialog, or another chat being shown, takes it away for a moment) and its page
-/// is of that place's size. A call made to the page before that may be lost (Windows: the page
+/// is of the place said last. A call made to the page before that may be lost (Windows: the page
 /// did not answer) or find it laid out for its old size (Linux). Where the place was not taken
 /// away (no `chat_slot` comes: Linux, a hand-over), the place it has is the one said last.
+///
+/// The place may move again a moment after it came back (a hand-over's bar over the chat comes
+/// and goes; drive.rs:253 in run 52364256182 waited for the first of two places, and the page
+/// had the second): the page is waited for at the last place said, read again each time the
+/// page's size changes (the app says a place before the page gets its size, window.rs
+/// `PaneApp::Slot`).
 fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
     let mut at = after;
     let mut first = true;
@@ -295,15 +301,62 @@ fn slot_back(r: &Run, after: u64) -> Result<Value, String> {
             break slot;
         }
     };
-    r.call(
-        "island.wait_for",
-        json!({"selector": "body", "until": format!(
-            "return Math.abs(innerWidth - {}) < 2 && Math.abs(innerHeight - {}) < 2 || null;",
-            slot["w"], slot["h"]),
-            "timeout_ms": 20000}),
-    )
-    .map_err(|e| format!("the chat's page is not of its place's size {slot}: {e}"))?;
-    Ok(slot)
+    // The places said after `after` (null: none then), and the page's size.
+    let said = || -> Result<Vec<Value>, String> {
+        Ok(r.call("events", json!({}))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["name"] == "chat_slot" && e["seq"].as_u64() > Some(after))
+            .map(|e| e["data"]["slot"].clone())
+            .collect())
+    };
+    let size = || {
+        r.call(
+            "island.eval",
+            json!({"js": "return [innerWidth, innerHeight];"}),
+        )
+    };
+    let mut slot = slot;
+    loop {
+        if let Some(last) = said()?.into_iter().rev().find(|s| !s.is_null()) {
+            slot = last;
+        }
+        let now = size()?;
+        let (w, h) = (
+            now[0].as_f64().unwrap_or(-1.0),
+            now[1].as_f64().unwrap_or(-1.0),
+        );
+        let at = |w: f64, h: f64| {
+            (w - slot["w"].as_f64().unwrap_or(0.0)).abs() < 2.0
+                && (h - slot["h"].as_f64().unwrap_or(0.0)).abs() < 2.0
+        };
+        if at(w, h) {
+            return Ok(slot);
+        }
+        // Of the place, or of another size than now: a place said since (read again).
+        let got = r.call(
+            "island.wait_for",
+            json!({"selector": "body", "until": format!(
+                "const w = innerWidth, h = innerHeight; \
+                 if (Math.abs(w - {}) < 2 && Math.abs(h - {}) < 2) return 'at'; \
+                 return w !== {w} || h !== {h} ? 'moved' : null;",
+                slot["w"], slot["h"]),
+                "timeout_ms": 20000}),
+        );
+        match got {
+            Ok(got) if got["text"] == "at" => return Ok(slot),
+            Ok(_) => continue,
+            Err(e) => {
+                let all = said().map_or_else(|e| e, |a| json!(a).to_string());
+                let last = size().map_or_else(|e| e, |v| v.to_string());
+                return Err(format!(
+                    "the chat's page is not of its place's size {slot}: {e}; the places said \
+                     since: {all}; the page's size: {last}"
+                ));
+            }
+        }
+    }
 }
 
 /// Presses the list's "+ Yeni ajan" once the page has drawn it and waits for its dialog. The
@@ -2933,6 +2986,46 @@ fn a_chat_at_its_limit_goes_on_with_the_account_picked_for_it() {
             json!({"selector": "#bar [data-act=\"account\"][disabled]", "timeout_ms": 20000}),
         )
         .map_err(|e| format!("the account at its limit is still offered: {e}"))?;
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// A chat whose place moves twice in a row (the window made smaller, then larger again) has
+/// its page at the last place, and [`slot_back`] waits for that one, not for the first (the
+/// hand-over's red in run 52364256182: the bar over the chat came and went).
+#[test]
+fn a_chat_moved_twice_has_its_page_at_the_last_place() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        let after = r.seq()?;
+        r.call("window.resize", json!({"w": 1000.0, "h": 700.0}))?;
+        let first = r.event("chat_slot", after)?;
+        let mid = r.seq()?;
+        r.call("window.resize", json!({"w": 1200.0, "h": 780.0}))?;
+        let second = r.event("chat_slot", mid)?;
+        assert_ne!(first["slot"], second["slot"], "the place moved twice");
+        let slot = slot_back(&r, after)?;
+        let now = r.call(
+            "island.eval",
+            json!({"js": "return [innerWidth, innerHeight];"}),
+        )?;
+        let last = r
+            .call("events", json!({}))?
+            .as_array()
+            .and_then(|e| e.iter().rev().find(|e| e["name"] == "chat_slot").cloned())
+            .map(|e| e["data"]["slot"].clone())
+            .unwrap_or(Value::Null);
+        assert_eq!(slot, last, "the place said last");
+        assert!(
+            (now[0].as_f64().unwrap_or(0.0) - last["w"].as_f64().unwrap_or(-9.0)).abs() < 2.0
+                && (now[1].as_f64().unwrap_or(0.0) - last["h"].as_f64().unwrap_or(-9.0)).abs()
+                    < 2.0,
+            "the page is of the last place: {now} {last}"
+        );
         Ok(())
     })();
     r.end(steps, "quit");
