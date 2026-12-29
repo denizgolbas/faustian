@@ -172,7 +172,9 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
   fs.mkdirSync(path.join(ROOT, 'ext'), { recursive: true });
   const envs = Object.entries({ HOME, FAUSTIAN_TEST_AGENT: STUB, ...env }).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
   const t0 = Date.now();
-  execFileSync('/usr/bin/open', ['-g', '-j', '-n', '-a', APP, ...envs, '--args', `--user-data-dir=${ud}`, `--extensions-dir=${path.join(ROOT, 'ext')}`, `--remote-debugging-port=${PORT}`,
+  const appLog = path.join(ROOT, `app-${path.basename(ud)}.log`);
+  fs.rmSync(appLog, { force: true });
+  execFileSync('/usr/bin/open', ['-g', '-j', '-n', '--stdout', appLog, '--stderr', appLog, '-a', APP, ...envs, '--args', `--user-data-dir=${ud}`, `--extensions-dir=${path.join(ROOT, 'ext')}`, `--remote-debugging-port=${PORT}`,
     '--use-mock-keychain', '--disable-crash-reporter', ...(throttled ? [] : UNTHROTTLED), '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', '-ApplePersistenceIgnoreState', 'YES', ...files], { env: clean() });
   let pid;
   for (let i = 0; i < 200 && !pid; i++) { pid = mainPid(ud); if (!pid) { await sleep(20); } }
@@ -187,7 +189,9 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
   }
   if (!t) {
     const alive = psRows().filter((r) => r.cmd.includes(KILL_PATTERN)).map((r) => `${r.pid} ${r.cmd.slice(0, 120)}`);
-    throw new Error(`no workbench page on CDP port ${PORT}; last answer: ${last}; copy processes: ${alive.length ? alive.join(' | ') : 'none'}`);
+    let out = '';
+    try { out = fs.readFileSync(appLog, 'utf8').split('\n').filter((l) => !/XPC error|is not in the list of known options/.test(l)).slice(-25).join('\n'); } catch { /* none */ }
+    throw new Error(`no workbench page on CDP port ${PORT}; last answer: ${last}; copy processes: ${alive.length ? alive.join(' | ') : 'none'}; the copy's output:\n${out}`);
   }
   const c = connect(t.webSocketDebuggerUrl); await c.ready;
   await c.send('Emulation.setFocusEmulationEnabled', { enabled: true });
