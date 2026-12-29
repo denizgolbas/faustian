@@ -4,7 +4,8 @@ name: s4-kod-select
 #   - the proptest model test in release with 20 times the default case count (Linux, Windows)
 #   - the wall-clock bench per keystroke at 1/10/100/1000 cursors (Linux, Windows)
 #   - instructions per keystroke under valgrind (Linux)
-#   - the fuzz target for 60 s and cargo-deny on the fuzz workspace (Linux, dated nightly)
+#   - the fuzz target: the checked-in corpus replayed, then 60 s from it; the minimised corpus is an
+#     artifact. cargo-deny on the fuzz workspace (Linux, dated nightly)
 # Every result goes to the job summary and an artifact. macOS is left out on purpose: the free
 # macOS queue is too slow to wait for; s4-kod.yml still builds and tests the crate there.
 on:
@@ -143,6 +144,19 @@ jobs:
       - name: cargo deny (fuzz workspace's own deny.toml; plan/13 NCSA decision)
         run: cargo deny --locked check licenses bans sources advisories
       - name: fuzz
-        run: cargo fuzz run multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+        # Starts from the corpus above and adds what it finds to it (in this checkout only).
+        run: cargo fuzz run multi_cursor corpus/multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: the corpus, minimised
+        # The smallest set with the same coverage. To update the repository's corpus, put this
+        # artifact's files in fuzz/corpus/multi_cursor in a pull request.
+        run: |
+          cargo fuzz cmin multi_cursor corpus/multi_cursor 2>&1 | tail -2
+          echo "corpus after this run, minimised: $(find corpus/multi_cursor -type f | wc -l) inputs" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kod-select-fuzz-corpus
+          path: spikes/s4/crates/kod_select/fuzz/corpus/multi_cursor/
+          if-no-files-found: error
       - name: Cargo.lock still unchanged
         run: git diff --exit-code Cargo.lock
