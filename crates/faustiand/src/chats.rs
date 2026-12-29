@@ -88,6 +88,42 @@ impl Notice {
     /// because the hub says it takes them: "Model fallback", "Auto mode unavailable", an MCP
     /// server's start…): `agent_notice {severity, title, description}`, its words as they came
     /// (cut to 200 and 2000 characters). None without a title.
+    /// The MCP servers a notice of Claude's adapter says did not start, and whether they wait
+    /// for a sign-in: `MCP server "x" failed to start`, `MCP server "x" needs authentication`
+    /// or `3 MCP servers failed to start` (their names quoted in the description). None for
+    /// any other notice.
+    pub fn mcp_servers(update: &Value) -> Option<(Vec<String>, bool)> {
+        let title = update["title"].as_str()?.trim();
+        if let Some(rest) = title.strip_prefix("MCP server \"") {
+            for (end, auth) in [
+                ("\" failed to start", false),
+                ("\" needs authentication", true),
+            ] {
+                if let Some(name) = rest.strip_suffix(end)
+                    && !name.is_empty()
+                {
+                    return Some((vec![name.to_string()], auth));
+                }
+            }
+            return None;
+        }
+        // The count says how many names come first: the error after them may quote too.
+        let count: usize = title
+            .strip_suffix(" MCP servers failed to start")?
+            .parse()
+            .ok()?;
+        let description = update["description"].as_str().unwrap_or("");
+        let names: Vec<String> = description
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .take(count)
+            .filter(|x| !x.is_empty())
+            .map(str::to_string)
+            .collect();
+        (!names.is_empty()).then_some((names, false))
+    }
+
     pub fn from_agent(update: &Value) -> Option<Notice> {
         let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
         let title = cut(update["title"].as_str()?.trim(), 200);
@@ -1076,6 +1112,41 @@ impl Chat {
         self.add_item(f).0
     }
 
+    /// MCP servers that did not start, or wait for a sign-in (`auth`), in the chat's one MCP
+    /// line (v2's `mcp` item, `{failed, auth}` of `{name}`): a server is listed once. Only the
+    /// names are kept, not the agent's words on why: those may carry a path ("spawn /Users/…").
+    pub fn mcp_line(&mut self, names: &[String], auth: bool) {
+        let n = match self.items.iter().rposition(|i| i["kind"] == "mcp") {
+            Some(n) => n,
+            None => {
+                let mut f = Map::new();
+                f.insert("kind".into(), json!("mcp"));
+                f.insert("failed".into(), json!([]));
+                f.insert("auth".into(), json!([]));
+                self.add_item(f).0
+            }
+        };
+        let list = if auth { "auth" } else { "failed" };
+        let listed = |i: &Value, name: &str| {
+            i[list]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|x| x["name"] == name))
+        };
+        let new: Vec<&String> = names
+            .iter()
+            .filter(|x| !listed(&self.items[n], x))
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        let new: Vec<Value> = new.into_iter().map(|x| json!({"name": x})).collect();
+        self.update_item(n, |i| {
+            if let Some(Value::Array(l)) = i.get_mut(list) {
+                l.extend(new);
+            }
+        });
+    }
+
     /// A notice of why the chat's agent did not start. A step of its set-up (`setup_needed`,
     /// `sign_in_needed`) said just before, the same but for whether a message waits and for the
     /// agent's own words (`error`, when it was the agent that refused), is said again in place,
@@ -1550,6 +1621,62 @@ mod tests {
         );
         let long = Notice::from_agent(&json!({"title": "x".repeat(300)})).unwrap();
         assert_eq!(long.args["title"].as_str().unwrap().len(), 200);
+    }
+
+    /// The adapter's notices of MCP servers that did not start name them (as many as the
+    /// count says, not words the error after them quotes); another notice names none. They
+    /// go in one line, each server once, by name only.
+    #[test]
+    fn an_adapters_mcp_notices_are_one_line_of_names() {
+        let of = |title: &str, description: &str| {
+            Notice::mcp_servers(&json!({"sessionUpdate": "notice", "title": title,
+                "description": description}))
+        };
+        assert_eq!(
+            of(
+                "MCP server \"a b\" failed to start",
+                "spawn /home/u/x ENOENT"
+            ),
+            Some((vec!["a b".to_string()], false))
+        );
+        assert_eq!(
+            of("MCP server \"gh\" needs authentication", ""),
+            Some((vec!["gh".to_string()], true))
+        );
+        assert_eq!(
+            of(
+                "3 MCP servers failed to start",
+                "The tools of \"x\", \"y\" and \"z\" are unavailable in this session. bad \"q\""
+            ),
+            Some((vec!["x".into(), "y".into(), "z".into()], false))
+        );
+        for (title, description) in [
+            ("Model fallback", "Opus is busy"),
+            ("MCP server \"\" failed to start", ""),
+            ("MCP server \"gh\" is slow", ""),
+            ("many MCP servers failed to start", "\"x\""),
+            ("2 MCP servers failed to start", "no names"),
+        ] {
+            assert_eq!(of(title, description), None, "{title}");
+        }
+
+        let mut c = chat();
+        c.mcp_line(&["a".into()], false);
+        c.mcp_line(&["g".into()], true);
+        c.mcp_line(&["a".into(), "b".into()], false);
+        c.add("agent", "hi");
+        c.mcp_line(&["a".into()], false);
+        let lines: Vec<&Value> = c.items.iter().filter(|i| i["kind"] == "mcp").collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            (&lines[0]["failed"], &lines[0]["auth"], &lines[0]["rev"]),
+            (
+                &json!([{"name": "a"}, {"name": "b"}]),
+                &json!([{"name": "g"}]),
+                &json!(3)
+            ),
+            "a server already listed changes nothing"
+        );
     }
 
     #[test]

@@ -1682,6 +1682,56 @@ fn tool_cards_diffs_and_code_blocks_are_drawn_as_v2_draws_them() {
     r.end(steps, "quit");
 }
 
+/// MCP servers the agent says did not start are one line of the chat, as v2 draws it: how
+/// many and their names, and when opened what each needs (a sign-in, or it did not start), in
+/// v2's own words. The agent's words on why are not shown: they may carry a path.
+#[test]
+fn the_mcp_line_names_the_servers_that_did_not_start() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        send(&r, "say-mcp")?;
+        drawn(&r, "echo: say-mcp")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#log .mcpline .thought", "timeout_ms": 20000}),
+        )?;
+        let line = r.call(
+            "island.eval",
+            json!({"js": "const l = [...document.querySelectorAll('#log .mcpline')]; \
+                const t = l[0].querySelector('.thought'); \
+                return JSON.stringify({ n: l.length, head: t.firstChild.textContent, \
+                  rows: [...t.querySelectorAll('.body > div')].map((d) => d.textContent), \
+                  all: l[0].textContent });"}),
+        )?;
+        let line: Value = serde_json::from_str(line.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {line}"))?;
+        assert_eq!(line["n"], 1, "{line}");
+        assert_eq!(
+            line["head"], "4 MCP sunucusu bu sohbette kullanılamıyor: pg, db, web, linear",
+            "{line}"
+        );
+        assert_eq!(
+            line["rows"],
+            json!([
+                "pg: başlatılamadı (hizmeti çalışıyor mu?)",
+                "db: başlatılamadı (hizmeti çalışıyor mu?)",
+                "web: başlatılamadı (hizmeti çalışıyor mu?)",
+                "linear: giriş istiyor; ajan kullanacağı zaman sorulacak"
+            ]),
+            "{line}"
+        );
+        let all = line["all"].as_str().unwrap_or("");
+        for word in ["/home", "spawn", "127.0.0.1", "unavailable", "/mcp"] {
+            assert!(!all.contains(word), "{word} in the line: {line}");
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// Nothing opens a file yet and nothing undoes an edit: a change's card keeps its lines but
 /// shows no button ("Kodda aç", "Geri al", "Farkı aç"), and its file path is not drawn as a
 /// link. A change too long to draw says only that, not v2's "Uzun bir değişiklik: Kodda aç.";
