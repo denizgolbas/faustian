@@ -7,8 +7,8 @@ status: running
 flags: [gorunen]
 createdBy: agent Düdüklü Vahit
 created: 2026-12-27T13:45:25Z
-updated: 2026-12-29T06:45:41Z
-rev: 5
+updated: 2026-12-29T11:15:44Z
+rev: 6
 account: claude-altay-ea-claude
 ---
 #652 büyümeyi azalttı, durdurmadı; sürüm paketinde ölçüm bekleniyor.
@@ -18,3 +18,5 @@ Sürüm paketinde ölçüldü (Uşak 95): on tur sonunda 321 MB yerine 147 MB; t
 28 Aralık ölçümü (dvvkc0, v3 7d06414a, sürüm paketi, 3 koşu × 10 tur, ~570 satırlık cevap): sohbet sayfası tur başına 4–5 MB büyüyor (bir koşuda 11 MB), boşta geri vermiyor; 10 turda ~110–190 MB. Büyümenin yarısı WebKit belleği (DOM/JS), yarısı eski cevapların grafik katmanları. Ölü düğüm birikmiyor. Kapanmadı; nedeni ayırmak için iki ölçüm daha yapılıyor.
 
 29 Aralık ikinci ölçüm (dvvkc0, v3 7d06414a, ürüne değişiklik yok): önceki notun "yarısı grafik katmanları" kısmı yanlış çıktı. Grafik belleği ilk turda bir kez ~30 MB alıyor, sonra turla büyümüyor. Eski cevapların içi boşaltılınca da (DOM ~5650 yerine ~630 düğüm) WebKit belleği aynı hızla büyüyor; eski cevapların DOM'u 10 turda yalnız ~4 MB tutuyor. Büyümenin asıl kısmı (~4 MB/tur) DOM dışında (JS yığını, dizeler ya da ayırıcının geri vermediği bellek). Sayfa kodunda geçmiş biriktiren bir yapı bulunmadı. Boşta 60 sn geri verme yok. Ara sıra tur başına ~12 MB'lık "hızlı mod" çıkıyor, nedeni bilinmiyor. Kapanmadı. Ölçüm, v3'teki Windows proje yolu kırmızısı düzelene kadar bekliyor; sonraki adım bellek ayırma yığınlarını tur 2 ve tur 10 arasında karşılaştırmak.
+
+29 Aralık, 3. bellek ölçümü (dvvkc0, v3 522ba3c0 release, MallocStackLogging, 2.→10. tur): footprint 64→165 MB (12,6 MB/tur). Büyümenin çoğu WebKit Malloc'ta tipsiz +78 MB ve CSS animasyon nesneleri +8,5 MB. Sebep chat.js:379 renderLog: her güncellemede `log.append(tail)` tail'i yeniden taşıyor, `.working` içindeki spin ve shimmer animasyonları iptal edilip yeniden başlıyor (turda ~525). Sayfa çizim adımı almadığı için animationcancel olayları ve KeyframeEffect'ler birikiyor. Kanıt: iki animasyon kapalıyken 2,9 MB/tur. Kalan büyüme DOM satırları (+5 MB, beklenen) ve tipsiz +9 MB. Koordinatör kararı: düzeltme dvvkc0'da (tail yalnız son çocuk değilken eklenir), sonrasında aynı yöntemle yeniden ölçüm. Önceki 'hızlı mod' gözlemi geçersiz (style-src 'self' yüzünden <style> kuralları uygulanmamıştı).

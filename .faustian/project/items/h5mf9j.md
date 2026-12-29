@@ -10,8 +10,8 @@ createdBy: agent Planlayıcı
 owner: agent Uşak 93
 pr: https://github.com/denizgolbas/faustian/pull/171
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-29T07:17:35Z
-rev: 8
+updated: 2026-12-29T10:50:31Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -46,3 +46,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [x] UI-S1.7: Tab yerel → ada → yerel dönüyor; ada içindeyken ⌘K çalışıyor (3 işletim sistemi)
 
 29 Aralık P0 kapanış denetimi (g19yb1): UI-S1.7 karşılandı, koşu 52244613829.
+
+29 Aralık önbellek ölçümü (Uşak 93, #1178 sonrası 08:46–10:46 UTC): PR koşuları 'Cache restored' alıyor; ci-pr-full Linux derlemesi 5m31→1m07–1m53, ci-pr-fast 1m40–2m31→24–37 s, Windows 2/2 derlemesi ~11 dk→3m58. #1178 öncesinden kalan 7 eski v3 anahtarı (4.7 GB) silindi; toplam 6.10 GB, v3'te 5 kalıcı anahtar 5.5 GB. #1174 Windows parçaları önbelleksiz 19.7/18.1/16.4 dk.

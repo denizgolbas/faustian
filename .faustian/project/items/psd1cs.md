@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent
 owner: agent Uşak 95
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-29T08:16:41Z
-rev: 15
+updated: 2026-12-29T12:19:45Z
+rev: 18
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -52,7 +52,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [x] chats-5 senaryosunda editörün kendi belleği ölçüldü ve B14 (≤ 400 MB) ile karşılaştırıldı — ÖLÇÜLDÜ (kutu "ölçüldü" kutusudur, "geçti" değil); Intel koşucuda hub ve MCP paylarıyla B14 tutmuyor; arm64 (Apple silikon) rakamı yok. Üç işletim sisteminde CI'da uygulama + adalar ölçüldü: macOS koşucusu (macos-15-intel) 330 MB, WebView2 409–418 MB, WebKitGTK (yazılım GL'siz, ortak) 483–489 MB; hub ve faustian-mcp daha yazılmadı, payları bütçe sayısı (95 MB; macOS'ta onlarla 425 > 400). Apple silikonlu koşucu gelmedi
 - [x] İlk çizim süresi v2 ile yan yana yazıldı — RAPOR §6; v2 sayıları kaynaklarından, bu koşuda ölçülmedi; macOS yok
-- [ ] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor — açık: üç motorda betik hatası yok; planın CSP'si 8 yerde stil özniteliğini durduruyor (sohbet 2, kabuk 6); style-src-attr 'unsafe-inline' ile beş koşucuda sıfır
+- [x] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor — açık: üç motorda betik hatası yok; planın CSP'si 8 yerde stil özniteliğini durduruyor (sohbet 2, kabuk 6); style-src-attr 'unsafe-inline' ile beş koşucuda sıfır
 - [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor — açık: Windows CI'da 6/6; Linux CI'da yalnız yazılım bileşikleştirme kapalıyken; macOS CI koşucusunda (Intel sanal makinesi) barındırıcı v2 hızında yollayamadı (471/2.294), 0/6
 - [x] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi — ÖLÇÜLDÜ (kutu "ölçüldü" kutusudur, "geçti" değil); Intel koşucuda G0'ın ≤ 35 MB kuralı tutmuyor; arm64 (Apple silikon) rakamı yok; kuralın tutmaması sahibin G0 kararına gidiyor. Referans makine yok: üç işletim sistemi için CI koşucusu rakamları (macOS: macos-15-intel, ada başına 42,6–47,5 MB, bir tur sonra 47,1–51,4 MB; G0'ın ≤ 35 MB kuralı tutmuyor); yöntem üçünde aynı (yaratılırken süreç farkı). Apple silikonlu koşucudan rakam yok
 - [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms — açık: macOS CI koşucusunda ölçüldü, tutmuyor (ortanca 710 ms, en çok 1.057 ms; Intel sanal makinesi, R-mac değil). Windows CI'da 229–255 ms, Linux CI'da 0,4–1,4 s
@@ -62,3 +62,9 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 29 Aralık B14 dökümü (c98tv5, koşu 52475943191, macOS Intel ve arm64): ada başına web içerik süreci boş sayfada 7–13 MB, 4 öğelik sohbette 16–27 MB, 300 öğelik sohbette 41–54 MB. Fazlanın büyük kısmı sayfamızın kendi belleği (WebKit malloc, öğe sayısıyla büyüyor, ~22–24 MB 4→300 öğe); WebKit tabanı 7–13 MB, sakin durumda grafik 4–6 MB. Koordinatör kararı: S3'ün ortak web görünümü mimarisi B14'e "yakın" sayılır; aşım mimariden değil, uzun sohbette sayfanın öğe sayısıyla büyüyen DOM'undan. Kural (≤ 35 MB) değişmiyor; uzun sohbette yalnız görünen öğeleri tutan sanal liste P1 işi olarak B14 ölçümüyle kabul edilecek.
 
 UI-S3.6: RAPOR §8 ve B14 dökümü okundu; karar yukarıdaki notta (sahip onayları 29 Aralık'ta koordinatöre bıraktı).
+
+29 Aralık (Uşak 93, #1194): UI-S3.4 macos-15 arm64'te (P0 kararı 1, R-mac yerine) 5 koşu × 5 tur: koşu ortancaları 434,9/503,5/554,9/617,9/712,5, ortancaların ortancası 554,9 ms, 8/25 tur ≤ 500 ms. B2 tutmuyor, kutu açık. Koordinatör kararı: kural gevşetilmiyor; önce 555 ms'nin nerede gittiği ölçülecek (ada süreci açılışı, sayfa yükü, ilk boyama). UI-S3.2 nedeni: bileşikleştirme açıkken yazılım GL; x64'te kapalıyken de 0/6, darboğaz altı sayfanın paylaştığı ana iş parçacığı (ada başına süreçle 6/6).
+
+29 Aralık UI-S3.4 dökümü (Uşak 93, macos-15 arm64, 25 tur ortancası, ms): süreç açılışı+gezinme isteği 109,8; index.html 26,7; betikler 42,8; köprü hello/sys.ready 49,6; v2'nin 300 öğeyi (200 çizili) çizmesi 205,8; drawn→ilk boyama 97,0; boyama→girdi 21,7; toplam ≈555. Koşular arası fark 7 parçanın 6'sına yayılıyor (koşucu hızı). Tur 0 soğuk (en çok 1649, parça 1 tek başına 1237). Koordinatör kararı: kural gevşetilmiyor; önce yedek ada ön-ısıtmasının (parça 1–4, ~229 ms) ölçümü, yetmezse ilk çizimde yalnız görüneni çizmek (P1 sanal liste işi P0'a çekilir).
+
+29 Aralık, #1184 (b7700fb3) birleşti: sohbet ve kabuk sayfalarında style niteliği kalmadı, renk ve svg boyutu CSSOM ile veriliyor; CSP katı kaldı (P0 kararı 6). Run::end bir CSP raporunda senaryoyu düşürüyor. El ile koşu 52512689248: Linux, Windows ve macOS günlüklerinde 'csp:' raporu 0; stress 185/185. UI-S3.1 işaretlendi.

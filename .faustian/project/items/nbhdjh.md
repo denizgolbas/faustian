@@ -8,8 +8,8 @@ owner: agent Uzun Hasan
 flags: [p0, hub, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-29T07:17:35Z
-rev: 21
+updated: 2026-12-29T10:50:31Z
+rev: 22
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -54,3 +54,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [x] HUB-05 (Rust hub için yeniden yazıldı, koordinatör kararı 29 Aralık): hub uygulama paketinden 3 işletim sisteminde başlıyor; 10 paralel başlatıcı → tam bir hub; `hub.json` yazılıyor; bayat soketi yalnız kilidi tutan temizliyor. Eski metin Node SEA içindi; v3 Rust hub kullanıyor.
 
 29 Aralık P0 kapanış denetimi (g19yb1): HUB-05 Rust hub'a göre yeniden yazıldı ve karşılandı (crates/faustiand/tests/start_stop.rs:231).
+
+29 Aralık, koordinatör kararı (Uşak 93 ölçümü, run 52491532115, macos-15-intel): macOS x86_64'te `--hub=node` oracle 29 dosyanın 0'ı yeşil; SEA hub ikilisi JS koşmadan açılışta çöküyor (dyld: unsupported thread-local, larger than 4GB). Derleme adımları eksiksiz (remove-signature, postject, adhoc imza). Node macOS x64'te SEA'yı desteklemiyor (Node belgesi; nodejs/node#62893). macOS x86_64 P0 kapsamı dışı; Linux ve Windows sonuçları geçerli. Intel'de hub gerekirse yol SEA değil (paketli node + hub.js), P0 dışı tasarım kararı. arm64 karşılaştırması runner kapasitesi yüzünden koşmadı.
