@@ -15,7 +15,9 @@
 //! not null, false or undefined, is the answer; a MutationObserver in the page answers through
 //! the bridge's `test.event`, and while it waits the driver asks the page to look again every
 //! 250 ms (`LOOK_AGAIN`): on macOS and Windows runners a hidden or unfocused page's observer was seen
-//! not to wake for a change a test's script made), `island.snapshot` (the web view's picture of an island,
+//! not to wake for a change a test's script made; with `until_event: {event, after}` it ends
+//! too, answered `{"event": …}`, once the app says that event after `after`: a wait for what the
+//! page has that the app may make needless, as a place said again), `island.snapshot` (the web view's picture of an island,
 //! as PNG), `close` (the window, as its close button), `quit`. The island calls take
 //! `island: "shell" | "chat"`; without it they go to the chat once one is open. On every system
 //! one to an island that is there but not drawn (the chat behind another place of the rail, a
@@ -197,6 +199,8 @@ mod on {
         waits: HashMap<u64, (Option<String>, String)>,
         /// The waits whose script is to run again, and when ([`LOOK_AGAIN`] after it was cut).
         rerun: HashMap<u64, Instant>,
+        /// The `island.wait_for` calls that an app event ends too: its name, and after which seq.
+        until_event: HashMap<u64, (String, u64)>,
         answers: Answers,
         #[cfg(target_os = "macos")]
         pump: Option<Pump>,
@@ -267,6 +271,7 @@ mod on {
                 waiting: HashMap::new(),
                 waits: HashMap::new(),
                 rerun: HashMap::new(),
+                until_event: HashMap::new(),
                 answers: Answers::default(),
                 #[cfg(target_os = "macos")]
                 pump: None,
@@ -295,6 +300,17 @@ mod on {
     pub fn emit(name: &str, data: &Value) {
         with(|d| {
             d.core.emit(name, data.clone(), Instant::now());
+            if let Some(e) = d.core.events().last().cloned() {
+                let ended: Vec<u64> = d
+                    .until_event
+                    .iter()
+                    .filter(|(_, (n, after))| *n == e.name && e.seq > *after)
+                    .map(|(re, _)| *re)
+                    .collect();
+                for re in ended {
+                    d.end_by_event(re, json!(e));
+                }
+            }
             d.flush();
         });
     }
@@ -411,6 +427,7 @@ mod on {
                 d.waiting.remove(&re);
                 d.waits.remove(&re);
                 d.rerun.remove(&re);
+                d.until_event.remove(&re);
                 if d.island.remove(&re) {
                     d.send(Response::err(
                         re,
@@ -594,6 +611,30 @@ mod on {
                 if m == "island.wait_for" {
                     let island = p["island"].as_str().map(str::to_string);
                     with(|d| d.waits.insert(re, (island, js.clone())));
+                    if let Some(event) = p["until_event"]["event"].as_str() {
+                        let after = p["until_event"]["after"].as_u64().unwrap_or(0);
+                        // Said already: answered at once, the page asked nothing.
+                        let said = with(|d| {
+                            let e = d
+                                .core
+                                .events()
+                                .find(|e| e.name == event && e.seq > after)
+                                .cloned();
+                            match e {
+                                Some(e) => {
+                                    d.end_by_event(re, json!(e));
+                                    true
+                                }
+                                None => {
+                                    d.until_event.insert(re, (event.to_string(), after));
+                                    false
+                                }
+                            }
+                        });
+                        if said == Some(true) {
+                            return;
+                        }
+                    }
                 }
                 // "island": "shell" | "chat" names one; without it, the one in front.
                 let sent = this.update(cx, |w, _| match w.island_named(p["island"].as_str()) {
@@ -1151,6 +1192,17 @@ mod on {
             }
         }
 
+        /// An `island.wait_for` ended by the app's event `e` (its `until_event`): the page's
+        /// answer, if one comes after, finds the call gone.
+        fn end_by_event(&mut self, re: u64, e: Value) {
+            self.island.remove(&re);
+            self.waiting.remove(&re);
+            self.waits.remove(&re);
+            self.rerun.remove(&re);
+            self.until_event.remove(&re);
+            self.send(Response::ok(re, json!({ "event": e })));
+        }
+
         /// A page's answer (`text`: what the script returned, as wry gives it) to call `re`.
         fn answer_island(&mut self, re: u64, text: String) {
             if !self.island.contains(&re) {
@@ -1173,6 +1225,7 @@ mod on {
             self.island.remove(&re);
             self.waiting.remove(&re);
             self.waits.remove(&re);
+            self.until_event.remove(&re);
             let r = if let Some(err) = v["err"].as_str() {
                 Response::err(re, "island", err)
             } else if let Some(done) = v.get("done") {
