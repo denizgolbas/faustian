@@ -144,7 +144,8 @@ async function main() {
     const wrong = cs => cs.filter(([en, want]) => pseudo(en) !== want).length;
     const bent = cases.map(([en, want], i) => (i === 0 ? [en, want + 'x'] : [en, want]));
     rows.push({ name: 'sözde dil: JavaScript algoritması Rust ile paylaşılan durumlardan saptı', kind: 'sözde dil', red: wrong(bent) > 0, clean: wrong(cases) === 0 });
-    const runKnown = known => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--screen', 'ice-aktarma', '--lang', 'pseudo'], { env: { ...process.env, ...(known === null ? {} : { FAUSTIAN_PSEUDO_KNOWN: known }) }, stdio: 'pipe' }); return false; } catch { return true; } };
+    // pano: sözde dilde bilinen kırpmaları olan bir ekran (15–23 px, macOS'ta da Linux'ta da); boş listeyle YENİ görünmeli.
+    const runKnown = known => { try { execFileSync(process.execPath, [join(here, 'check.mjs'), '--screen', 'pano', '--lang', 'pseudo'], { env: { ...process.env, ...(known === null ? {} : { FAUSTIAN_PSEUDO_KNOWN: known }) }, stdio: 'pipe' }); return false; } catch { return true; } };
     rows.push({ name: 'sözde dil: bilinenler listesinde olmayan YENİ kırpma', kind: 'sözde dil', red: runKnown('[]'), clean: !runKnown(null) });
     // TR/EN ekranları tabanla aynı (B1): bozukluk yalnız ilgili birleşimde görünür; kapsamdaki her birleşim kırmızı vermeli
     const same = (plant, extra = []) => { try { execFileSync(process.execPath, [join(here, 'same-as-base.mjs'), '--base', 'WORKTREE', '--screen', 'pano', ...(plant ? ['--plant-css', plant] : []), ...extra], { stdio: 'pipe', env: process.env }); return false; } catch { return true; } };
