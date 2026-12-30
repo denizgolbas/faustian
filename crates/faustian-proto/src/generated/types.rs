@@ -2022,6 +2022,9 @@ pub struct ChatSummary {
     /// How many of its subagents run now (subagent items with state running); 0 when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagents: Option<u64>,
+    /// How full its context is, in whole percent of the context window (used * 100 / size, a half rounded up), as the chat's bar says it: the app's "Bağlam N%". Said only once its agent told the hub its usage (ACP usage_update) and the size is not 0. v2 had it in the shell's summary (extension.js shellSummary), not in its hub's chats.list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctx: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// chats.history rows only: the first user message, whole (trimmed), at most 2000 characters (ending in … when cut); absent before a message.
