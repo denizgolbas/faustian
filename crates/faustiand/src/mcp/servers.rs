@@ -1941,12 +1941,14 @@ mod tests {
                 "env": {"K": "v1"}, "url": "", "headers": {}})
         );
         assert_eq!(add(&mut data, one), "faustian::s");
+        // A folder is absolute on the machine it runs on: Windows needs its drive.
+        let folder = if cfg!(windows) { r"C:\p" } else { "/p" };
         let web = added(&ask(
             json!({"name": "s", "type": "http", "url": "https://s.example",
-            "headers": [{"name": "H", "value": "v2"}], "scope": "/p"}),
+            "headers": [{"name": "H", "value": "v2"}], "scope": folder}),
         ))
         .unwrap();
-        assert_eq!(add(&mut data, web), "faustian:/p:s");
+        assert_eq!(add(&mut data, web), format!("faustian:{folder}:s"));
         let again = added(&ask(json!({"name": "s", "command": "other"}))).unwrap();
         add(&mut data, again);
         let commands: Vec<&str> = data["servers"]
