@@ -209,8 +209,8 @@ pub async fn run(
                     outs = pane.on_hub(HubIn::ServersChanged);
                 }
                 StreamItem::Event(ev) if ev.event == "chat.mcpChanged" => {
-                    if let Some(chat) = ev.data.get("chat").and_then(Value::as_str) {
-                        outs = pane.on_hub(HubIn::McpChanged(chat.to_string()));
+                    if let Some(h) = mcp_changed(&ev.data) {
+                        outs = pane.on_hub(h);
                     }
                 }
                 // A new hub, or missed changes: its answer is the list from the start.
@@ -229,6 +229,12 @@ async fn next(events: &mut Option<EventStream>) -> Option<StreamItem> {
         Some(s) => s.next().await,
         None => std::future::pending().await,
     }
+}
+
+/// `chat.mcpChanged {chat}`: that chat's MCP servers are to be read again. None without a chat.
+fn mcp_changed(data: &Map<String, Value>) -> Option<HubIn> {
+    let chat = data.get("chat").and_then(Value::as_str)?;
+    Some(HubIn::McpChanged(chat.to_string()))
 }
 
 /// Whether `op` is something the user did, to reach the hub in order. Not a read, nor the
@@ -342,7 +348,26 @@ pub fn real_path(folder: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_git, real_path};
+    use super::{in_git, in_order, mcp_changed, real_path};
+    use fa_shell_pane::HubIn;
+    use serde_json::json;
+
+    #[test]
+    fn a_chats_mcp_change_reads_its_servers_again_and_the_read_does_not_wait_in_order() {
+        let data = |v: serde_json::Value| v.as_object().unwrap().clone();
+        assert!(matches!(
+            mcp_changed(&data(json!({"chat": "c1"}))),
+            Some(HubIn::McpChanged(c)) if c == "c1"
+        ));
+        assert!(mcp_changed(&data(json!({}))).is_none());
+        assert!(mcp_changed(&data(json!({"chat": 1}))).is_none());
+        assert!(!in_order("chat.mcp"), "a read goes at once");
+        assert!(
+            in_order("chat.mcpSet"),
+            "a choice goes in the order it was made"
+        );
+        assert!(in_order("chat.mcpRefresh"));
+    }
 
     #[test]
     fn a_folder_through_a_link_has_its_real_path() {
