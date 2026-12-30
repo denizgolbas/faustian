@@ -157,13 +157,21 @@ const heard = (t, ms) => new Promise((resolve) => {
 });
 
 (async () => {
-  // v3's hub, with its data in the folder v2 uses.
+  // v3's hub, with its data in the folder v2 uses. Its idle time is an argument (faustiand
+  // reads no FAUSTIAN_HUB_IDLE_MS): without one it ends 30 s after its last client.
   fs.mkdirSync(DATA, { recursive: true });
-  const v3 = spawn(BIN, [], { env: { ...process.env, HOME, USERPROFILE: HOME, FAUSTIAN_HOME: DATA, FAUSTIAN_HUB_IDLE_MS: '600000' }, stdio: 'ignore' });
+  const v3 = spawn(BIN, ['--idle-ms', '600000'], { env: { ...process.env, HOME, USERPROFILE: HOME, FAUSTIAN_HOME: DATA }, stdio: 'ignore' });
   children.push(v3);
   const up = await until(() => { const j = hubJson(); return j && j.state === 'ready' && j.pid === v3.pid; }, 30000);
   check("v3's hub comes up in the folder v2 uses", up, hubJson());
   if (!up) { process.exit(1); }
+  // On Windows a Preview hub (P1-P3, faustian-hub-life paths.rs CHANNEL) listens on its own
+  // '-preview' pipe, not v2's: v2 finding v3's hub there is the Stable channel's guarantee.
+  const at = hubJson().socket;
+  if (process.platform === 'win32' && at !== SOCK && /^\\\\\.\\pipe\\faustian-preview-hub-/i.test(at)) {
+    console.log(`SKIP Preview pipe is '-preview' suffixed by design (plan/13); v2 discovery is a Stable-channel guarantee (v3's hub: ${at}, v2's: ${SOCK})`);
+    process.exit(0);
+  }
   const still = async (when) => {
     check(`${when}: v3's hub is still running`, v3.exitCode === null, { exit: v3.exitCode });
     const j = hubJson();
