@@ -100,6 +100,10 @@ pub enum App {
     /// Show this item of the shown chat (a file row of the right panel clicked: the card of its
     /// last change). The window asks the chat's pane (`fa_chat_live::PageIn::Reveal`).
     Reveal { chat: String, item: String },
+    /// "MCP sunucuları"'s "Klasörde göster": this settings file (`~/` for the home, as
+    /// `mcpServers.list` gives it), selected in the computer's file manager (Finder, Explorer,
+    /// the desktop's); its content is not opened.
+    ShowInFolder(String),
     /// `agent.start` made this chat (it is shown too: an [`App::Show`] follows).
     Started { chat: String, start: Start },
     /// `agent.start` failed.
@@ -144,6 +148,9 @@ pub enum HubIn {
     /// The user's reach setting or its pairs allowed for good changed (`reach.changed`: from
     /// the settings, a card's "Her zaman izin ver", a chat deleted).
     ReachChanged,
+    /// An MCP server's choices changed, or one was added or taken away (`mcpServers.changed
+    /// {key}`: from the settings, of this window or another).
+    ServersChanged,
     /// An agent made a work-item project (`projects.created {project, title, folder,
     /// personal, by: {chat, nickname}}`, to the app only): the user is told, as v2 tells
     /// ([`state::made_by_agent`]).
@@ -282,6 +289,14 @@ enum Waiting {
     ClientGrants(String),
     /// `mcpClients.remove` of a client (its name) from the settings.
     ClientRemove(String),
+    /// `mcpServers.list` for the settings' "MCP sunucuları".
+    Servers,
+    /// `mcpServers.set` of a server from the settings.
+    ServersSet,
+    /// `mcpServers.add` of a server (its name) from the settings.
+    ServersAdd(String),
+    /// `mcpServers.remove` of a server (its name) from the settings.
+    ServersRemove(String),
     /// `usage.history` for the history's figures, for this period.
     Usage(u32),
     /// `chats.search` for the history's search box, for this text.
@@ -566,7 +581,7 @@ impl ShellPane {
             Out::Hub(Call {
                 op: "events.subscribe",
                 args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed",
-                    "projects.created"] }),
+                    "projects.created", "mcpServers.changed"] }),
                 tag: None,
             }),
             accounts,
@@ -1009,12 +1024,16 @@ impl ShellPane {
             if self.shell.settings.clients_busy.is_none() {
                 self.shell.settings.clients_note = None;
             }
+            if self.shell.settings.servers_busy.is_none() {
+                self.shell.settings.servers_note = None;
+            }
             out = self.state().into_iter().collect();
             out.extend(self.read_reach());
             out.extend(self.read_close_finished());
             out.extend(self.read_font_size());
             out.extend(self.read_accounts_again());
             out.extend(self.read_clients());
+            out.extend(self.read_servers());
         }
         // Bekleyenler opens without what its last refused answer said; its list is the chats'
         // rows, and the questions of the work items the open chats' agents work on: their
@@ -1218,6 +1237,37 @@ impl ShellPane {
             return None;
         }
         Some(self.call("mcpClients.list", json!({}), Waiting::Clients))
+    }
+
+    /// The settings' "MCP sunucuları" row of this key, as `mcpServers.list` gave it.
+    fn server_row(&self, key: &str) -> Option<&Value> {
+        self.shell
+            .settings
+            .servers
+            .as_ref()?
+            .get("servers")?
+            .as_array()?
+            .iter()
+            .find(|r| r["key"] == json!(key))
+    }
+
+    /// `mcpServers.list` for the settings, with the projects' folders (their `.mcp.json`), unless
+    /// one is already out (its answer is the newest).
+    fn read_servers(&mut self) -> Option<Out> {
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::Servers))
+        {
+            return None;
+        }
+        let folders = self.project_folders();
+        self.shell.settings.servers_folders.clone_from(&folders);
+        Some(self.call(
+            "mcpServers.list",
+            json!({ "folders": folders }),
+            Waiting::Servers,
+        ))
     }
 
     /// `limits.list` of "Biten maddenin sohbeti kapansın" for the settings, unless one is
@@ -1883,6 +1933,60 @@ impl ShellPane {
                 self.shell.settings.connected = None;
                 self.state().into_iter().collect()
             }
+            // "MCP sunucuları": one change at a time; the section waits for it. What a server is
+            // added with goes to the hub only: never into the view.
+            Ask::ServersSet(args) => {
+                let key = args["key"].as_str().unwrap_or_default().to_string();
+                if self.shell.settings.servers_busy.is_some() {
+                    return vec![];
+                }
+                self.shell.settings.servers_busy = Some(json!({ "key": key }));
+                self.shell.settings.servers_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("mcpServers.set", args, Waiting::ServersSet));
+                out
+            }
+            Ask::ServersAdd(state::Typed(server)) => {
+                if self.shell.settings.servers_busy.is_some() {
+                    return vec![];
+                }
+                let name = server["name"].as_str().unwrap_or_default().to_string();
+                self.shell.settings.servers_busy = Some(json!({ "add": name }));
+                self.shell.settings.servers_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call("mcpServers.add", server, Waiting::ServersAdd(name)));
+                out
+            }
+            Ask::ServersRemove(key) => {
+                if self.shell.settings.servers_busy.is_some() {
+                    return vec![];
+                }
+                let name = self
+                    .server_row(&key)
+                    .and_then(|r| r["name"].as_str().map(str::to_string))
+                    .unwrap_or_else(|| key.clone());
+                self.shell.settings.servers_busy = Some(json!({ "remove": key }));
+                self.shell.settings.servers_note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                out.push(self.call(
+                    "mcpServers.remove",
+                    json!({ "key": key }),
+                    Waiting::ServersRemove(name),
+                ));
+                out
+            }
+            // Only a server listed, and its file as the hub said it.
+            Ask::ServersShow(key) => self
+                .server_row(&key)
+                .and_then(|r| {
+                    r["file"]
+                        .as_str()
+                        .filter(|f| !f.is_empty())
+                        .map(str::to_string)
+                })
+                .map(|f| Out::App(App::ShowInFolder(f)))
+                .into_iter()
+                .collect(),
             Ask::HistoryPick(chat) => {
                 self.shell.pick = Some(chat);
                 self.state().into_iter().collect()
@@ -2569,6 +2673,14 @@ impl ShellPane {
                 }
                 self.read_reach().into_iter().collect()
             }
+            // Read again while the settings show them (this window's change, another window's);
+            // the view reads them when it opens.
+            HubIn::ServersChanged => {
+                if self.shell.route != Route::Settings {
+                    return vec![];
+                }
+                self.read_servers().into_iter().collect()
+            }
             HubIn::NeedsConfirm { tag, text } => {
                 let close = self
                     .waiting
@@ -2687,6 +2799,15 @@ impl ShellPane {
                 let forgot = self.waiting.iter().any(|(t, w)| {
                     *t == tag && matches!(w, Waiting::ProjectRemove { files: false, .. })
                 });
+                let servers = self.waiting.iter().any(|(t, w)| {
+                    *t == tag
+                        && matches!(
+                            w,
+                            Waiting::ServersSet
+                                | Waiting::ServersAdd(_)
+                                | Waiting::ServersRemove(_)
+                        )
+                });
                 // A chat opened again (a handed-over chat's "Sohbeti aç", the history's) that the
                 // hub no longer has: deleted meanwhile.
                 let gone = detail["code"] == "not_found"
@@ -2740,6 +2861,9 @@ impl ShellPane {
                 } else if let Some(why) = committed
                     .then(|| state::project_commit_refusal(&detail))
                     .flatten()
+                {
+                    why
+                } else if let Some(why) = servers.then(|| state::servers_refusal(&detail)).flatten()
                 {
                     why
                 } else {
@@ -3167,6 +3291,47 @@ impl ShellPane {
                     (Waiting::ClientGrants(_) | Waiting::ClientRemove(_), Err(e)) => {
                         self.shell.settings.clients_busy = None;
                         self.shell.settings.clients_note = Some(json!({ "error": e }));
+                        self.state().into_iter().collect()
+                    }
+                    // "MCP sunucuları": the list as the hub gives it (never a key's value); a
+                    // change is read again from it (its `mcpServers.changed` too).
+                    (Waiting::Servers, Ok(v)) => {
+                        self.shell.settings.servers = Some(v);
+                        self.shell.settings.servers_error = None;
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::Servers, Err(e)) => {
+                        self.shell.settings.servers_error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::ServersSet, Ok(_)) => {
+                        self.shell.settings.servers_busy = None;
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_servers());
+                        out
+                    }
+                    (Waiting::ServersAdd(name), Ok(_)) => {
+                        self.shell.settings.servers_busy = None;
+                        self.shell.settings.servers_note = Some(json!({ "added": name }));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_servers());
+                        out
+                    }
+                    (Waiting::ServersRemove(name), Ok(_)) => {
+                        self.shell.settings.servers_busy = None;
+                        self.shell.settings.servers_note = Some(json!({ "removed": name }));
+                        let mut out: Vec<Out> = self.state().into_iter().collect();
+                        out.extend(self.read_servers());
+                        out
+                    }
+                    (Waiting::ServersAdd(_), Err(e)) => {
+                        self.shell.settings.servers_busy = None;
+                        self.shell.settings.servers_note = Some(json!({ "error": e, "add": true }));
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::ServersSet | Waiting::ServersRemove(_), Err(e)) => {
+                        self.shell.settings.servers_busy = None;
+                        self.shell.settings.servers_note = Some(json!({ "error": e }));
                         self.state().into_iter().collect()
                     }
                     // Made: shown (its snapshot is the answer), said once; the list read

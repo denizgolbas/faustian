@@ -1928,6 +1928,20 @@ impl AppWindow {
                     report("chat_reveal", json!({"chat": chat, "item": item}));
                 }
             }
+            // "MCP sunucuları"'s "Klasörde göster": the settings file, selected in the computer's
+            // file manager; its content is not opened. Not while a driver runs the window (no
+            // Finder window comes up in a test), as a link is not opened then.
+            PaneApp::ShowInFolder(file) => {
+                let path = match file.strip_prefix("~/").or_else(|| file.strip_prefix("~\\")) {
+                    Some(rest) => std::env::home_dir().map(|h| h.join(rest)),
+                    None => Some(std::path::PathBuf::from(&file)),
+                };
+                let opened = !drive::active() && path.is_some();
+                if let Some(p) = path.filter(|_| opened) {
+                    cx.reveal_path(&p);
+                }
+                report("show_in_folder", json!({"file": file, "opened": opened}));
+            }
             // Said when the chat gets a place or loses it (not the first "none yet").
             PaneApp::Slot(slot) => {
                 let at = slot.map(|r| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}));
