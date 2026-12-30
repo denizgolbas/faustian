@@ -310,52 +310,41 @@
     });
   }
 
-  // MCP paneli açık: geniş bölmede, ajan çalışırken (bir değişiklik tur bitince geçerli).
+  // MCP paneli Odak düzeninde: çipler (Bağlam, MCP, …) ve "+N" katlanması uygulamada yalnız tek sohbet ve odak başlığında
+  // durur (v2 gibi; ızgara ve yığın bölmelerinin başlığında çip yok). Bir sohbet, tuvalin tamamında.
+  const focusOf = (a, o) => F.win({
+    rail: { active: 'ajanlar', current: a.id }, railSide: o.railSide, titlebar: { bell: 2 },
+    bar: bar({ tpl: 'focus', meta: t('4 açık · odakta 1', '4 open · 1 in focus') }),
+    body: `<div class="panes" style="grid-template-columns: ${o.cols || 'minmax(0, 1fr)'};${o.dar ? 'justify-content: start;' : ''}">
+        ${F.chatPane(a, { focused: true, showModel: !o.dar, wt: !o.dar, body: o.body, chips: o.chips })}
+      </div>`,
+  });
+
+  // Geniş: ajan çalışırken bir değişiklik tur bitince geçerli; çiplerin hepsi görünür.
   function mcp() {
     const a = A('odeme');
-    return F.win({
-      rail: { active: 'ajanlar', current: 'odeme' }, titlebar: { bell: 2, crumb: t('4 ajan dalı', '4 agent branches') },
-      bar: bar(),
-      body: `<div class="panes" style="grid-template-columns: 1.15fr 1fr; grid-template-rows: 1fr 1fr;">
-        ${F.chatPane(a, { focused: true, body: mcpBody(a) + mcpPanel(a, { pending: true }), style: 'grid-row: 1 / 3', chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true })] })}
-        ${F.chatPane(A('test'), { attn: true, body: body.test(), chips: [chips.by('odeme')] })}
-        ${tabGroup(['harita', 'erisim', 'notlar'], 'harita')}
-      </div>`,
-    });
+    // Panel, açtığı çipin altında (uygulamadaki gibi).
+    return focusOf(a, { body: mcpBody(a) + mcpPanel(a, { pending: true, style: 'left: 582px; right: auto' }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
   }
 
-  // Dar bölmeler: ilkinde iki çip sığar, panel bölmenin genişliğine iner; ikincisinde çipler "+N"e katlanır.
+  // Dar (480 px'lik bir odak bölmesi, dar pencerede olduğu gibi; Ayarlar'ın dar durumu gibi tuvalin kalanı boş): Bağlam ve MCP hiç kısalmaz, sığmayınca öbürüyle birlikte
+  // "+N"e katlanır; panel o düğmeden açılır ve bölmenin genişliğine iner.
   function mcpNarrow() {
     const a = A('odeme');
-    return F.win({
-      rail: { active: 'ajanlar', current: 'odeme' }, titlebar: { bell: 2 },
-      bar: bar({ meta: t('3 açık · 3 bölme', '3 open · 3 panes') }),
-      body: `<div class="panes" style="grid-template-columns: 480px 360px minmax(0, 1fr);">
-        ${F.chatPane(a, { focused: true, showModel: false, wt: false, body: mcpBody(a) + mcpPanel(a, { pending: true }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true })] })}
-        ${F.chatPane(A('test'), { attn: true, showModel: false, wt: false, body: body.test(), chips: [whole(chips.ctx(12)), chips.mcp(3), chips.by('odeme')] })}
-        <aside aria-label="${t('Öteki ajanlar', 'Other agents')}" class="col gap-3" style="min-height:0;min-width:0"><div class="label" style="padding:4px 2px 0">${t('Öteki ajanlar · canlı', 'Other agents · live')}</div><ul class="col" style="gap:6px">${others(['harita', 'erisim', 'notlar', 'belge'])}</ul></aside>
-      </div>`,
-    });
+    return focusOf(a, { dar: true, cols: '480px', body: mcpBody(a) + mcpPanel(a, { pending: true }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
   }
 
   // Oturumunu yeniden açamayan ajan (session/load yok): değişiklik reddedilir (mcp_no_reload); panel nedenini söyler.
   function mcpLocked() {
     const a = A('harita');
-    return F.win({
-      rail: { active: 'ajanlar', current: 'harita' }, titlebar: { bell: 2 },
-      bar: bar(),
-      body: `<div class="panes" style="grid-template-columns: 1.15fr 1fr;">
-        ${F.chatPane(a, { focused: true, body: body.harita() + mcpPanel(a, { locked: true, short: true }), chips: [whole(chips.ctx(23)), chips.mcp(3, { warn: true, open: true })] })}
-        ${F.chatPane(A('odeme'), { body: body.odeme({ diff: false }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true })] })}
-      </div>`,
-    });
+    return focusOf(a, { body: body.harita() + mcpPanel(a, { locked: true, short: true, style: 'left: 582px; right: auto' }), chips: [whole(chips.ctx(23)), chips.mcp(3, { warn: true, open: true })] });
   }
 
   F.screen({
     id: 'ajanlar', no: '04', title: ['Ajanlar · yan yana', 'Agents · side by side'], css,
     states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'yigin', 'surukle', 'ipucu', 'mcp', 'mcpDar', 'mcpRet'],
     extra: { yigin: ['Yığın şablonu', 'Stack template'], surukle: ['Sürükle bırak', 'Drag and drop'], ipucu: ['İpucu kipi', 'Hint mode'],
-      mcp: ['MCP paneli', 'MCP panel'], mcpDar: ['MCP paneli · dar bölme', 'MCP panel · narrow pane'], mcpRet: ['MCP paneli · oturumu yeniden açamayan ajan', 'MCP panel · an agent that cannot take its session up again'] },
+      mcp: ['MCP paneli · odak', 'MCP panel · focus'], mcpDar: ['MCP paneli · dar odak başlığı', 'MCP panel · narrow focus head'], mcpRet: ['MCP paneli · oturumu yeniden açamayan ajan', 'MCP panel · an agent that cannot take its session up again'] },
     render: s => ({ normal, bos: empty, yukleniyor: loading, hata: error, cok: many, yigin: stack, surukle: drag, ipucu: hints, mcp, mcpDar: mcpNarrow, mcpRet: mcpLocked })[s](),
   });
 })();
