@@ -331,6 +331,34 @@ jobs:
           mkdir -p out
           cargo test --locked -p faustian-app --all-features --test drive --test tour --test focus_other --no-fail-fast \
             -- --nocapture 2>&1 | tee out/driver.txt
+      # The runner has the system's animations off, so its pages ask for less motion and the
+      # working mark's test checks that path above. Here it runs once more with them on
+      # (SPI_SETCLIENTAREAANIMATION, this runner's own setting, put back after), on the path
+      # where the two animations play: the test fails if the page still asks for less.
+      - name: the working mark with the system's animations on (tests/drive.rs)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          FAUSTIAN_TEST_WANT_MOTION: "1"
+        run: |
+          if ($env:CI -ne 'true') { Write-Host "not run: only on a CI runner"; exit 0 }
+          Add-Type -Namespace Fa -Name Spi -MemberDefinition @'
+          [DllImport("user32.dll", SetLastError = true)]
+          public static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint ini);
+          [DllImport("user32.dll", SetLastError = true)]
+          public static extern bool SystemParametersInfo(uint action, uint param, System.IntPtr value, uint ini);
+          '@
+          $was = $false
+          [void][Fa.Spi]::SystemParametersInfo(0x1042, 0, [ref]$was, 0)  # SPI_GETCLIENTAREAANIMATION
+          Write-Host "the system's animations were on: $was"
+          try {
+            if (-not [Fa.Spi]::SystemParametersInfo(0x1043, 0, [System.IntPtr]1, 2)) { throw "SPI_SETCLIENTAREAANIMATION refused" }
+            cargo test --locked -p faustian-app --all-features --test drive -- --nocapture --exact `
+              the_working_mark_keeps_its_animations_through_a_turns_updates 2>&1 | Tee-Object out/working-mark-motion.txt
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            [void][Fa.Spi]::SystemParametersInfo(0x1043, 0, [System.IntPtr][int]$was, 2)
+          }
       # Keys typed through the OS (SendInput) into the page Tab went to: the one test that makes
       # the window the active one, so it runs alone and only here, where nothing else is on the
       # screen (the app refuses `window.activate` without CI=true and this variable).

@@ -3031,7 +3031,8 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
 /// keeps its animations through the answer's updates: the same two, started when they were,
 /// the tail still the log's last row. Moved at each update, it started them anew each time, and
 /// each one cancelled was kept with its keyframes until the page drew again: a chat not drawn
-/// (another tab, a hidden window) grew by megabytes in a long turn.
+/// (another tab, a hidden window) grew by megabytes in a long turn. Where the system asks for
+/// less motion the two are cut short and none plays (the test says which it checked).
 #[test]
 fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
     let s = Scratch::new();
@@ -3047,14 +3048,75 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
                  const t = log.querySelector(':scope > .tail.working'); \
                  const an = document.getAnimations().filter((a) => t && a.effect && a.effect.target && t.contains(a.effect.target)); \
                  if ({keep}) {{ window.faMarks = an; }} \
-                 return JSON.stringify({{ names: an.map((a) => a.animationName), starts: an.map((a) => a.startTime), \
+                 const styled = t ? [t, ...t.querySelectorAll('*')].map((e) => getComputedStyle(e)).filter((c) => c.animationName !== 'none') \
+                   .map((c) => [c.animationName, parseFloat(c.animationDuration) * (c.animationDuration.endsWith('ms') ? 1 : 1000), c.animationIterationCount]) : []; \
+                 return JSON.stringify({{ reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, styled, \
+                   names: an.map((a) => a.animationName), starts: an.map((a) => a.startTime), \
                    same: !!window.faMarks && an.length === window.faMarks.length && an.every((a, i) => a === window.faMarks[i]), \
+                   timing: an.map((a) => [a.animationName ?? a.transitionProperty ?? null, a.effect.getComputedTiming().activeDuration, a.playState]), \
+                   long: an.filter((a) => !(a.effect.getComputedTiming().activeDuration <= 0.011)).length, \
+                   fresh: window.faMarks ? an.filter((a) => !window.faMarks.includes(a)).length : null, \
                    last: !!t && log.lastElementChild === t, tail: t ? t.className : null }});"
             );
             let v = r.call("island.eval", json!({ "js": js }))?;
             serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
         };
         let first = marks(true)?;
+        // The system asks for less motion (the CI runners of Windows and macOS have their
+        // animations off): the page makes every animation and transition a hundredth of a
+        // millisecond, once (chat/a11y.js), so the mark's two are over at their first frame and
+        // none plays. Then that is what is checked: the two cut short, none in the tail that
+        // lasts longer, none started anew through the updates, the tail the log's last row. A
+        // window that draws no frame (hidden, on macOS) keeps them pending, not over, so they
+        // are counted by how long they last, not by being gone. Windows' step that turns the
+        // system's animations on asks for the other path (`FAUSTIAN_TEST_WANT_MOTION`), so
+        // neither is left out unsaid.
+        let reduce = first["reduce"] == true;
+        if std::env::var("FAUSTIAN_TEST_WANT_MOTION").is_ok_and(|v| v == "1") {
+            assert!(!reduce, "the system's animations were turned on: {first}");
+        }
+        eprintln!(
+            "the working mark: the {} path ({first})",
+            if reduce { "reduced motion" } else { "motion" }
+        );
+        if reduce {
+            let cut = |v: &Value| {
+                v["styled"].as_array().is_some_and(|s| {
+                    s.iter().map(|x| x[0].clone()).collect::<Vec<_>>()
+                        == [json!("spin"), json!("shimmer")]
+                        && s.iter()
+                            .all(|x| x[1].as_f64().is_some_and(|ms| ms <= 0.011) && x[2] == "1")
+                })
+            };
+            assert!(cut(&first), "the mark's animations cut short: {first}");
+            assert_eq!(first["long"], 0, "none plays: {first}");
+            assert_eq!(first["last"], true, "{first}");
+            drawn(&r, "slow line 60")?;
+            let later = marks(false)?;
+            assert_eq!(later["tail"], "tail working", "{later}");
+            assert!(cut(&later), "the mark's animations cut short: {later}");
+            assert_eq!(later["long"], 0, "none plays through the updates: {later}");
+            assert_eq!(
+                later["fresh"], 0,
+                "none started anew through the updates: {first} then {later}"
+            );
+            assert_eq!(
+                later["last"], true,
+                "the tail is still the log's last row: {later}"
+            );
+            // Which way none played: gone (over at their first frame), or pending in a window
+            // that draws no frame, none longer than 0.01 ms and none new (by identity).
+            let gone = |v: &Value| v["timing"].as_array().is_some_and(Vec::is_empty);
+            eprintln!(
+                "the working mark: reduced motion checked as {} ({later})",
+                if gone(&first) && gone(&later) {
+                    "the list empty"
+                } else {
+                    "pending, none longer than 0.01 ms and none new"
+                }
+            );
+            return Ok(());
+        }
         assert_eq!(first["names"], json!(["spin", "shimmer"]), "{first}");
         assert_eq!(first["last"], true, "{first}");
         // Many updates later (a line every 50 ms), the turn still running.
