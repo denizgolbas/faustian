@@ -14988,6 +14988,38 @@ fn the_keyboard_goes_from_pane_to_pane() {
 /// {type: "hubStatus", state, note?}}`, a `faustian-page` event): ready once the hub is; when
 /// the hub dies, lost with what the rail says while the link brings a new one, then ready
 /// again. The rail's foot says it; the top bar says nothing of the hub.
+/// A wait whose condition never holds ends with `island_timeout` saying the page answered all
+/// along, and how it stood: not "the page did not answer", which is kept for a silent page.
+#[test]
+fn an_island_wait_that_never_holds_says_the_page_answered() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("ready", 0)?;
+        let e = r
+            .call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .no-such-thing", "timeout_ms": 1500}),
+            )
+            .err()
+            .ok_or("a wait for nothing was answered")?;
+        for part in [
+            "island_timeout: the page answered, but what the call waits for did not come",
+            "looks answered",
+            "the page has its wait",
+            "the selector matches {",
+            r#""n":0"#,
+        ] {
+            if !e.contains(part) {
+                return Err(format!("{part:?} not in {e}"));
+            }
+        }
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 #[test]
 fn the_shell_page_hears_where_the_hub_is() {
     let s = Scratch::new();
