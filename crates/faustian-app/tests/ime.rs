@@ -2,7 +2,8 @@
 //! real input methods typing into the app's web islands, each island's document the web view's
 //! main frame. Linux (X11 under Xvfb, IBus: Mozc, libpinyin, Hangul, and the Turkish Q and F
 //! layouts) and Windows (TSF: Microsoft IME, Microsoft Pinyin, the Microsoft Korean IME, and the
-//! Turkish Q and F layouts); the clipboard's cells are `ime/clip.rs`.
+//! Turkish Q and F layouts); the clipboard's cells are `ime/clip.rs`, and the same cells against
+//! a composer nested in a frame (v2's way, in a test page) are `ime/nested.rs`.
 //!
 //! Each cell's keys go through the OS on the active layout's keys (XTest, `SendInput`), so the
 //! input method composes them as a user's. The same keys go first to the input method's own kind
@@ -29,6 +30,9 @@ mod corpus;
 #[allow(dead_code)]
 #[path = "keys/driven.rs"]
 mod driven;
+#[cfg(target_os = "linux")]
+#[path = "ime/nested.rs"]
+mod nested;
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 #[path = "ime/plan.rs"]
 mod plan;

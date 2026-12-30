@@ -13,6 +13,7 @@
 
 use super::Red;
 use super::driven::{self, Driven};
+use super::nested::WebPage;
 use super::plan::Key;
 use super::xkeys::{self, Keyboard, Popup};
 use serde_json::{Value, json};
@@ -188,9 +189,11 @@ impl Drop for Gtk {
     }
 }
 
-/// A box a cell is done in: the GTK program's text view, or an island's focused box.
+/// A box a cell is done in: the GTK program's text view, an island's focused box, or the test
+/// page's (`nested.rs`).
 struct Place<'a> {
     island: Option<(&'a Driven<'a>, &'static str)>,
+    page: Option<&'a WebPage>,
     /// The island's marks so far.
     seen: u64,
 }
@@ -225,6 +228,9 @@ const CLEAR: &str = "const box = document.activeElement; \
 
 impl<'a> Place<'a> {
     fn eval(&self, js: &str) -> Result<Value, String> {
+        if let Some(page) = self.page {
+            return page.eval(js);
+        }
         match self.island {
             Some((d, "shell")) => d.shell(js),
             Some((d, _)) => d.chat(js),
@@ -232,7 +238,15 @@ impl<'a> Place<'a> {
         }
     }
 
+    /// Whether it is a web page's box (an island's or the test page's), not the GTK view.
+    fn web(&self) -> bool {
+        self.island.is_some() || self.page.is_some()
+    }
+
     fn name(&self) -> &'static str {
+        if self.page.is_some() {
+            return "page";
+        }
         match self.island {
             None => "view",
             Some((_, "shell")) => "dialog",
@@ -241,9 +255,9 @@ impl<'a> Place<'a> {
     }
 
     fn clear(&mut self, g: &mut Gtk) -> Result<(), String> {
-        match self.island {
-            None => g.ask(json!({"clear": true})).map(drop),
-            Some(_) => match self.eval(CLEAR)? {
+        match self.web() {
+            false => g.ask(json!({"clear": true})).map(drop),
+            true => match self.eval(CLEAR)? {
                 Value::Bool(true) => Ok(()),
                 other => Err(format!("no box has the focus to empty ({other})")),
             },
@@ -253,6 +267,15 @@ impl<'a> Place<'a> {
     /// What the box holds now (its mark at a Pause key).
     fn held(&mut self, g: &mut Gtk, kb: &Keyboard) -> Result<Value, String> {
         kb.press(Key::Pause)?;
+        if let Some(page) = self.page {
+            self.seen += 1;
+            page.wait(
+                &format!("return window.__clip.length >= {} || null;", self.seen),
+                driven::WAIT_MS,
+            )
+            .map_err(|e| format!("no mark from the page: {e}"))?;
+            return page.eval(&format!("return window.__clip[{}];", self.seen - 1));
+        }
         let Some((d, island)) = self.island else {
             return g.line();
         };
@@ -350,14 +373,14 @@ fn run(
         "undo" => {
             // Whether the page's editor had the cut to undo, and whether its own undo command
             // brings it back where the key did not: the engine's binding or its stack.
-            let can_undo = match p.island {
-                Some(_) => p.eval("return document.queryCommandEnabled('undo');")?,
-                None => Value::Null,
+            let can_undo = match p.web() {
+                true => p.eval("return document.queryCommandEnabled('undo');")?,
+                false => Value::Null,
             };
             kb.press(Key::Ctrl('z'))?;
             let held = p.held(g, kb)?;
-            let by_command = match p.island {
-                Some(_) if held["text"] != json!(c.text) => p.eval(
+            let by_command = match p.web() {
+                true if held["text"] != json!(c.text) => p.eval(
                     "const box = document.activeElement; \
                      return [document.execCommand('undo'), box && 'value' in box ? box.value : null];",
                 )?,
@@ -389,8 +412,15 @@ fn run(
                 None => 0,
             };
             kb.press(Key::ShiftF10)?;
-            let page = match p.island {
-                Some((d, island)) => d
+            let page = match (p.island, p.page) {
+                (None, Some(page)) => page
+                    .wait(
+                        "return window.__menu || null;",
+                        MENU_WAIT.as_millis() as u64,
+                    )
+                    .map(|_| p.eval("return window.__menu;"))
+                    .unwrap_or(Ok(Value::Null))?,
+                (Some((d, island)), _) => d
                     .call(
                         "island.wait_for",
                         json!({"island": island, "selector": "body",
@@ -399,7 +429,7 @@ fn run(
                     )
                     .map(|_| p.eval("return window.__menu;"))
                     .unwrap_or(Ok(Value::Null))?,
-                None => Value::Null,
+                (None, None) => Value::Null,
             };
             let menu = shown(pops);
             // Which menu: its window's class and type, and what the app said meanwhile.
@@ -618,6 +648,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         kb.focus(g.xid)?;
         let mut p = Place {
             island: None,
+            page: None,
             seen: 0,
         };
         all.iter()
@@ -643,6 +674,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
             let kb = Keyboard::new()?;
             let mut p = Place {
                 island: Some((d, island)),
+                page: None,
                 seen: 0,
             };
             p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
@@ -731,4 +763,61 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         table.len(),
         failed.join("\n")
     );
+}
+
+/// The cells of the dialog's box (the ones no host takes part in) in the test page of
+/// `nested.rs`, flat and nested, against the GTK view: rows as the matrix's, a cell that did not
+/// finish a row of its own.
+pub(super) fn in_pages(modes: &[&'static str]) -> Result<Vec<Value>, String> {
+    us_layout()?;
+    let pops = xkeys::popups_watched()?;
+    let mut g = Gtk::start()?;
+    let all = cells(false);
+    let kb = Keyboard::new()?;
+    let mut view = Vec::new();
+    let mut p = Place {
+        island: None,
+        page: None,
+        seen: 0,
+    };
+    for c in &all {
+        view.push(
+            kb.focus(g.xid)
+                .and_then(|()| run(c, &mut p, &mut g, &kb, &pops))
+                .map_err(|e| format!("the GTK view, {} {}: {e}", c.what, c.lang))?,
+        );
+    }
+    let mut rows = Vec::new();
+    for &mode in modes {
+        let page = WebPage::start(mode)?;
+        page.focus(&kb)?;
+        let mut p = Place {
+            island: None,
+            page: Some(&page),
+            seen: 0,
+        };
+        p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
+        let mut stopped = None;
+        for (c, v) in all.iter().zip(&view) {
+            let app = match &stopped {
+                Some(why) => json!({ "error": format!("not run after {why}") }),
+                None => match kb
+                    .focus(page.xid)
+                    .and_then(|()| run(c, &mut p, &mut g, &kb, &pops))
+                {
+                    Ok(a) => a,
+                    Err(e) => {
+                        stopped = Some(format!("{} {}", c.what, c.lang));
+                        json!({ "error": e })
+                    }
+                },
+            };
+            let wrong = verdict(c, &app, v);
+            rows.push(
+                json!({"table": "clip", "place": format!("page {mode}"), "cell": c.what,
+                "lang": c.lang, "app": app, "view": v, "pass": wrong.is_empty(), "wrong": wrong}),
+            );
+        }
+    }
+    Ok(rows)
 }
