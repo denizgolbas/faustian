@@ -3,6 +3,8 @@
 //! says them, `limits.undo` takes a line's limit back in one call, and a new hub has them all.
 //! An agent can neither read nor undo them. Only a scratch data root.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -68,6 +70,7 @@ async fn every_limit_change_is_a_line_and_each_line_is_undone_in_one_call() {
             std::env::temp_dir()
         })
         .unwrap();
+    let dir = guard::Scratch::new(dir);
     let root = Root::from_flag(dir.path().join("h"));
     let c = HubClient::connect(opts(&root)).await.unwrap();
     assert_eq!(lines(&c, json!({})).await, Vec::<Value>::new());

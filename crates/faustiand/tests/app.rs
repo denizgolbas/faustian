@@ -3,6 +3,8 @@
 //! demand, an account is picked, a chat started and opened, a message sent, and the answer read
 //! as it streams; a refused permission shows as a notice; `chat.stop` answers; `hub.stop` ends it.
 
+mod guard;
+
 use faustian_hub_client::{AppHub, HubOpts, HubProgram, OpenChat};
 use faustian_hub_life::Root;
 use faustian_link::StreamItem;
@@ -10,28 +12,7 @@ use faustian_proto::generated::ops::ChatSubscribeArgsForm;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-/// Kills the hub `hub.json` names when the test ends early (a panic), so a failed run leaves no
-/// faustiand behind; its agent ends with it (its stdin closes).
-struct KillOnDrop(Root);
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        if let Ok(Some(j)) = faustian_hub_life::hub_json::read(&self.0.hub_json())
-            && faustian_hub_life::liveness::same_process(j.pid, j.pid_start)
-        {
-            #[cfg(unix)]
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &j.pid.to_string()])
-                .status();
-            #[cfg(windows)]
-            let _ = std::process::Command::new("taskkill")
-                .args(["/F", "/PID", &j.pid.to_string()])
-                .status();
-        }
-    }
-}
-
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -40,6 +21,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 /// Reads the chat's deltas until a turn is over (`idle` after the answer began), within 60 s.
@@ -94,7 +80,7 @@ async fn the_app_talks_to_an_agent_through_faustiand() {
     let home = dir.path().join("h");
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
-    let _guard = KillOnDrop(Root::new(&home));
+    let _guard = guard::HubGuard(Root::new(&home));
 
     let mut opts =
         HubOpts::new(Root::new(&home), faustian_hub_client::app::APP_NAME).may_start(true);
