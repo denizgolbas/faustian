@@ -194,6 +194,19 @@ impl Island {
         self.drops.as_ref().is_some_and(|d| crate::dragged(d, drop))
     }
 
+    /// TEST ONLY (WebView2): the page's script heap after a full garbage collection, as the
+    /// DevTools protocol says it (JSON with `usedSize`), or why there is none.
+    #[cfg(all(feature = "test-hooks", windows))]
+    pub fn heap_after_gc_for_test(
+        &self,
+        done: impl FnOnce(Result<String, String>) + Send + 'static,
+    ) {
+        match &*self.state.borrow() {
+            State::Live(web) => web.heap_after_gc_for_test(done),
+            State::Starting(_) | State::Failed => done(Err("the web view is not there".into())),
+        }
+    }
+
     /// The island as an element ([`Island::view`], cloned).
     pub fn element(&self) -> AnyElement {
         self.view.clone().into_any_element()

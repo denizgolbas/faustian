@@ -64,6 +64,8 @@ use windows::Win32::{
         TranslateMessage, WM_APP,
     },
 };
+#[cfg(feature = "test-hooks")]
+use windows::core::HSTRING;
 use wry::{
     MemoryUsageLevel, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
@@ -361,6 +363,29 @@ impl Web {
         true
     }
 
+    /// TEST ONLY: the page's script heap after a full garbage collection, as the DevTools
+    /// protocol says it (`HeapProfiler.collectGarbage`, then `Runtime.getHeapUsage`): that
+    /// call's JSON (`usedSize`, `totalSize`), or why there is none. What a page holds, without
+    /// the garbage it has not collected yet.
+    #[cfg(feature = "test-hooks")]
+    pub fn heap_after_gc_for_test(
+        &self,
+        done: impl FnOnce(Result<String, String>) + Send + 'static,
+    ) {
+        on_view(self.id, move |view| {
+            let core = view.webview();
+            let again = core.clone();
+            devtools(
+                &core,
+                "HeapProfiler.collectGarbage",
+                move |collected| match collected {
+                    Ok(_) => devtools(&again, "Runtime.getHeapUsage", done),
+                    Err(e) => done(Err(e)),
+                },
+            );
+        });
+    }
+
     /// Draws the page at `zoom` times its CSS size (the engine's ZoomFactor).
     pub fn set_zoom(&self, zoom: f64) {
         on_view(self.id, move |view| {
@@ -493,6 +518,37 @@ fn capture(view: &WebView, done: impl FnOnce(Result<Vec<u8>, String>) + 'static)
         )
     } {
         answer(&done, Err(format!("CapturePreview: {e}")));
+    }
+}
+
+/// TEST ONLY: calls one DevTools protocol method with no parameters, and `done` with its
+/// JSON result or why there is none, once.
+#[cfg(feature = "test-hooks")]
+fn devtools(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    method: &str,
+    done: impl FnOnce(Result<String, String>) + 'static,
+) {
+    let done = Rc::new(Cell::new(Some(
+        Box::new(done) as Box<dyn FnOnce(Result<String, String>)>
+    )));
+    let in_handler = done.clone();
+    let name = method.to_string();
+    let handler = webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+        move |hr, json| {
+            if let Some(done) = in_handler.take() {
+                done(hr.map(|()| json).map_err(|e| format!("{name}: {e}")));
+            }
+            Ok(())
+        },
+    ));
+    // SAFETY: a call on the island's own web view, on its thread, with a handler WebView2
+    // holds until it is called.
+    if let Err(e) = unsafe {
+        core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from("{}"), &handler)
+    } && let Some(done) = done.take()
+    {
+        done(Err(format!("{method}: {e}")));
     }
 }
 

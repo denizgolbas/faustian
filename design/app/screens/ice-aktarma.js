@@ -53,7 +53,7 @@
   function conflicts(list, extra = 0) {
     return `<section class="card" aria-labelledby="ia-cf" style="flex:none"><div class="card-h"><h3 id="ia-cf" class="t-h3">${t('Çakışan tuşlar', 'Clashing keys')}</h3><span class="tag ember">${list.length + extra}</span><span class="tx-2 t-meta">${t('Faustian\'ın tuşu kalır; seninkini başka tuşa taşıyabilirsin', 'Faustian\'s key wins; you can move yours to another key')}</span></div>
       <table class="tbl"><thead><tr><th scope="col">${t('Tuş', 'Key')}</th><th scope="col">${t('Editörde', 'In your editor')}</th><th scope="col">${t('Faustian\'da', 'In Faustian')}</th><th scope="col">${t('Öneri', 'Suggestion')}</th></tr></thead>
-      <tbody>${list.map(([key, a, b, mv]) => `<tr><td>${k(key)}<span class="sr-only">${key}</span></td><td>${a}</td><td>${b}</td><td>${mv && mv.text ? `<span class="t-meta tx-2">${mv.text}</span>` : mv ? btn(t(`${mv} tuşuna taşı`, `Move to ${mv}`), { sm: true }) : `<span class="t-meta tx-2">${t('değişiklik gerekmez', 'no change needed')}</span>`}</td></tr>`).join('')}
+      <tbody>${list.map(([key, a, b, mv]) => `<tr><td>${k(key)}<span class="sr-only">${key}</span></td><td>${a}</td><td class="wrap">${b}</td><td>${mv && mv.text ? `<span class="t-meta tx-2">${mv.text}</span>` : mv ? btn(t(`${mv} tuşuna taşı`, `Move to ${mv}`), { sm: true }) : `<span class="t-meta tx-2">${t('değişiklik gerekmez', 'no change needed')}</span>`}</td></tr>`).join('')}
       ${extra ? `<tr><td colspan="4">${btn(t(`${extra} çakışma daha`, `${extra} more clashes`), { sm: true, kind: 'ghost', icon: 'chev-d' })}</td></tr>` : ''}</tbody></table></section>`;
   }
 

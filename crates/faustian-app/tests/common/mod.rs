@@ -392,7 +392,7 @@ impl Drop for Scratch {
             } else {
                 Duration::ZERO
             };
-            let pid = match tokio::time::timeout(wait, async {
+            let (pid, found) = match tokio::time::timeout(wait, async {
                 loop {
                     if let Some(pid) = ready() {
                         return pid;
@@ -402,26 +402,58 @@ impl Drop for Scratch {
             })
             .await
             {
-                Ok(Some(pid)) => pid,
+                Ok(Some(pid)) => (pid, "ready"),
                 Ok(None) => return,
                 Err(_) => match self.hub_pid() {
-                    Some(pid) => pid,
+                    Some(pid) => (pid, "not ready in 10 s"),
                     None => return,
                 },
             };
-            if let Ok(c) = HubClient::connect(HubOpts::new(Root::new(&home), "test")).await {
-                let _ = c.call_raw("hub.stop", serde_json::json!({})).await;
-            }
+            // What the stop was told, for a red to say: whether the hub was reached at all.
+            let told = match HubClient::connect(HubOpts::new(Root::new(&home), "test")).await {
+                Ok(c) => match c.call_raw("hub.stop", serde_json::json!({})).await {
+                    Ok(v) => format!("hub.stop answered {v}"),
+                    Err(e) => format!("hub.stop failed: {e}"),
+                },
+                Err(e) => format!("not connected, no hub.stop sent: {e}"),
+            };
+            let asked = std::time::Instant::now();
             let _ = tokio::time::timeout(Duration::from_secs(10), async {
                 while faustian_hub_life::liveness::pid_alive(pid) {
                     tick.tick().await;
                 }
             })
             .await;
-            assert!(
-                !faustian_hub_life::liveness::pid_alive(pid),
-                "the test's hub {pid} still runs"
-            );
+            let runs = faustian_hub_life::liveness::pid_alive(pid);
+            // Only on a red (the green way is not made longer): how long it took to end, up to
+            // 30 s more, its `hub.json` as it is then and the last lines of its own log.
+            let why = if runs {
+                let ended = tokio::time::timeout(Duration::from_secs(30), async {
+                    while faustian_hub_life::liveness::pid_alive(pid) {
+                        tick.tick().await;
+                    }
+                })
+                .await
+                .is_ok();
+                let after = asked.elapsed().as_millis();
+                let ends = if ended {
+                    format!("it ended {after} ms after the stop")
+                } else {
+                    format!("it had not ended {after} ms after the stop")
+                };
+                let json = match faustian_hub_life::hub_json::read(&Root::new(&home).hub_json()) {
+                    Ok(Some(j)) => format!("pid {} {:?}", j.pid, j.state),
+                    Ok(None) => "none".to_string(),
+                    Err(e) => format!("unread: {e}"),
+                };
+                let log = faustian_hub_client::start::log_tail(&Root::new(&home));
+                format!(
+                    " (found {found}; {told}; {ends}; hub.json: {json}); its log's last lines:\n{log}"
+                )
+            } else {
+                String::new()
+            };
+            assert!(!runs, "the test's hub {pid} still runs{why}");
         });
     }
 }

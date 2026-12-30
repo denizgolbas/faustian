@@ -9,7 +9,8 @@ Every file found under every run directory (by path relative to the run) is put 
 - `*.jsonl`: one JSON object per line. The string fields and `mib` name a group; `run` is
   dropped; every other number is a value. Per run the values of a group are reduced to their
   median (a run may hold several lines of a group, e.g. open_mem's 5 children), then the median
-  of the run medians is given, with the worst (largest) value of all lines next to it.
+  of the run medians is given, with the worst (largest) value of all lines next to it. A list of
+  numbers (repeated tries inside a run) adds each of its numbers to the run's values.
 - other text files (`*.md`, `*.txt`): the lines of Markdown tables (`|...`) are matched across
   runs by position; when a line has as many numbers in every run, each number becomes
   `median [worst]` (worst = largest); if its words differ (a "yes" in one run, a "no" in
@@ -58,7 +59,10 @@ def jsonl(files):
             for k, v in obj.items():
                 if k == "run" or k in ID_NUMBERS or isinstance(v, (str, bool)):
                     continue
-                if isinstance(v, (int, float)):
+                if isinstance(v, list) and all(isinstance(x, (int, float)) for x in v):
+                    # repeated tries inside one run (e.g. the 1 GB probe's first_screen_ms)
+                    groups[key].setdefault(k, [[] for _ in files])[r].extend(map(float, v))
+                elif isinstance(v, (int, float)):
                     runs = groups[key].setdefault(k, [[] for _ in files])
                     runs[r].append(float(v))
     out = []
@@ -131,6 +135,7 @@ def self_test():
             (run / "j.jsonl").write_text(
                 f'{{"probe":"p","mib":1,"run":1,"ms":{ms}}}\n{{"probe":"p","mib":1,"run":2,"ms":{ms + 1}}}\n'
             )
+            (run / "l.jsonl").write_text(f'{{"label":"w","tries":[{ms}, 1, 2]}}\n')
         import io
         import contextlib
 
@@ -142,6 +147,8 @@ def self_test():
         assert "head 0" in got, got
         # run medians 5.5, 9.5, 7.5 -> 7.5; worst of all lines 10
         assert "| ms | 7.5 | 10 | 3 |" in got, got
+        # lists: run medians 2, 2, 2 -> 2; worst 9
+        assert "| tries | 2 | 9 | 3 |" in got, got
         # a table line that differs between runs is not merged
         (root / "run2" / "t.md").write_text("head\n| y | 1 / 2 |\n")
         buf = io.StringIO()
