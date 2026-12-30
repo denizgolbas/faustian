@@ -58,7 +58,9 @@ async fn answered(c: &HubClient, chat: &str, text: &str) {
     .unwrap_or_else(|_| panic!("no answer to {text}"));
 }
 
-/// `hub.metrics` once every client named in `names` is in it.
+/// `hub.metrics` once every client named in `names` is in it and let in. A connection is in
+/// the metrics from its hello, but its origin is said only once its cookie answer is taken
+/// (`Handler::opened`): when the hub tells origins at all, wait for each one's.
 async fn metrics_with(c: &HubClient, names: &[&str]) -> Value {
     let mut check = tokio::time::interval(Duration::from_millis(50));
     let mut last = Value::Null;
@@ -66,12 +68,13 @@ async fn metrics_with(c: &HubClient, names: &[&str]) -> Value {
         loop {
             check.tick().await;
             last = c.call_raw("hub.metrics", json!({})).await.unwrap();
+            let tells = last["tree"].is_string();
             let has = |n: &str| {
                 last["clients"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|r| r["name"] == n)
+                    .any(|r| r["name"] == n && (!tells || !r["origin"].is_null()))
             };
             if names.iter().all(|n| has(n)) {
                 return last.clone();
@@ -79,7 +82,7 @@ async fn metrics_with(c: &HubClient, names: &[&str]) -> Value {
         }
     })
     .await;
-    found.unwrap_or_else(|_| panic!("not all of {names:?} dialed the hub: {last}"))
+    found.unwrap_or_else(|_| panic!("not all of {names:?} dialed the hub and were let in: {last}"))
 }
 
 fn row<'a>(m: &'a Value, name: &str) -> &'a Value {
