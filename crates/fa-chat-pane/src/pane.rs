@@ -597,6 +597,10 @@ fn handed_over(b: Value) -> Out {
     Out::Page(Envelope::event(HANDED_OVER, Some(b)))
 }
 
+/// The name of a picture pasted from the clipboard ([`ChatPane::pasted`]), as WebKit names one
+/// it gives a page.
+const PASTED: &str = "image.png";
+
 fn post(env: Envelope) -> Out {
     debug_assert!(
         check_host(&env).is_ok(),
@@ -774,6 +778,29 @@ impl ChatPane {
             .map(Out::Page)
             .into_iter()
             .collect()
+    }
+
+    /// The page's `clip.readFiles` request (a paste that gave the page no file: WebKitGTK gives
+    /// it no picture) answered with what the host read off the clipboard after the user's paste
+    /// key: the picture kept for the next message as pasted bytes
+    /// ([`crate::attach::Attachments::add_bytes`]), `{files: [{name, mime, size, token}]}`;
+    /// `{files: []}` when there was no picture. Refused with the host's code (no paste key:
+    /// `clip_no_paste_key`) or the limits' (`attachment_too_large` and the like), in the error's
+    /// message as `attach.begin`'s.
+    pub fn pasted(&mut self, req: &Envelope, got: Result<Option<Vec<u8>>, &str>) -> Vec<Out> {
+        let files = match got {
+            Ok(None) => Ok(vec![]),
+            Ok(Some(png)) => self
+                .attachments
+                .add_bytes(PASTED, "image/png", &png)
+                .map(|file| vec![file])
+                .map_err(crate::attach::Refused::code),
+            Err(code) => Err(code),
+        };
+        vec![post(match files {
+            Ok(files) => Envelope::reply_ok(req, &req.t, Some(json!({ "files": files }))),
+            Err(code) => Envelope::reply_err(req, ErrorCode::Denied, Some(code)),
+        })]
     }
 
     /// What this update asks of the page once (`pickAccount`, `revealItem`), and the asks used

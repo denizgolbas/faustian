@@ -1130,6 +1130,20 @@ impl AppWindow {
                     self.pick_for = side.then(|| c.chat.clone());
                     open_file_picker(cx);
                 }
+                // A paste that gave the page no file (Linux: WebKitGTK gives the page no
+                // picture): the host reads the clipboard's picture, after the user's paste key
+                // in this island only, and the pane keeps it for the next message and answers
+                // the page. The bytes go to the pane only: no file, no log.
+                #[cfg(target_os = "linux")]
+                Inbound::App(env) if env.t == "clip.readFiles" && env.is_request() => {
+                    report("clip_read", json!({"for": to}));
+                    if let Some(page) = &c.page {
+                        let to_pane = c.to_pane.clone();
+                        page.island.pasted_image(move |got| {
+                            let _ = to_pane.send(PageIn::Pasted(env, got));
+                        });
+                    }
+                }
                 // `focus.*` and `key.*` are the window's, not the pane's. Of the chat
                 // beside the shown one only its chords count (the handover knows one chat
                 // island).

@@ -140,6 +140,23 @@ impl Attachments {
         Ok(token)
     }
 
+    /// A file the host read itself (the clipboard's picture after the page's `clip.readFiles`,
+    /// on Linux): kept whole and ready at once, within the limits of one handed over
+    /// ([`Self::begin`], refused with the same codes). Its `{name, mime, size, token}`, as
+    /// `attach.added` gives a file.
+    pub fn add_bytes(&mut self, name: &str, mime: &str, bytes: &[u8]) -> Result<Value, Refused> {
+        let size = bytes.len() as u64;
+        let token = self.begin(name, mime, size)?;
+        let img = self
+            .images
+            .last_mut()
+            .expect("begin keeps the image it gives a token for");
+        img.data = base64(bytes);
+        img.got = size;
+        img.ended = true;
+        Ok(json!({ "name": img.name, "mime": img.mime, "size": size, "token": token }))
+    }
+
     /// The bytes kept (handed over, not picked by their path).
     fn bytes(&self) -> u64 {
         self.images
@@ -330,6 +347,26 @@ impl Attachments {
     }
 }
 
+/// `bytes` as base64 (the standard alphabet, padded), as a page's chunks give them.
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let n = group
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (u32::from(b) << (16 - 8 * i)));
+        for i in 0..4 {
+            out.push(if i <= group.len() {
+                char::from(ABC[((n >> (18 - 6 * i)) & 63) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
 /// The bytes `text` decodes to, if it is base64 (padding only at its end); `None` otherwise.
 fn decoded_len(text: &str) -> Option<u64> {
     let b = text.as_bytes();
@@ -353,6 +390,67 @@ fn decoded_len(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RFC 4648's examples.
+    #[test]
+    fn bytes_are_written_as_base64() {
+        for (bytes, text) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(bytes.as_bytes()), text);
+        }
+        assert_eq!(base64(&[0xfb, 0xff, 0xbf]), "+/+/");
+    }
+
+    /// The clipboard's picture the host read itself is ready at once and goes with the message
+    /// as pasted bytes; within the same limits as one handed over, refused with the same codes.
+    #[test]
+    fn a_picture_the_host_read_is_ready_within_the_same_limits() {
+        let mut a = Attachments::default();
+        let png = [0x89, b'P', b'N', b'G'];
+        let file = a.add_bytes("image.png", "image/png", &png).unwrap();
+        let token = file["token"].as_str().unwrap().to_string();
+        assert_eq!(
+            file,
+            json!({"name": "image.png", "mime": "image/png", "size": 4, "token": token})
+        );
+        assert_eq!(
+            a.take(&[token.as_str()]),
+            [json!({"name": "image.png", "mimeType": "image/png", "data": "iVBORw=="})]
+        );
+        assert_eq!(
+            a.add_bytes("e.png", "image/png", &[]),
+            Err(Refused::BadData)
+        );
+        let big = vec![0u8; MAX_TOTAL as usize + 1];
+        assert_eq!(
+            a.add_bytes("b.png", "image/png", &big)
+                .map_err(Refused::code),
+            Err("attachment_too_large")
+        );
+        let half = vec![0u8; MAX_TOTAL as usize / 2 + 1];
+        a.add_bytes("h.png", "image/png", &half).unwrap();
+        assert_eq!(
+            a.add_bytes("h.png", "image/png", &half)
+                .map_err(Refused::code),
+            Err("attachment_total_too_large")
+        );
+        let mut a = Attachments::default();
+        for _ in 0..MAX_KEPT {
+            a.add_bytes("i.png", "image/png", &png).unwrap();
+        }
+        assert_eq!(
+            a.add_bytes("i.png", "image/png", &png)
+                .map_err(Refused::code),
+            Err("attachment_too_many")
+        );
+    }
 
     #[test]
     fn base64_lengths_are_read() {

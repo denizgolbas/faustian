@@ -312,6 +312,20 @@ impl Island {
         }
     }
 
+    /// The clipboard's picture as PNG bytes, for the page's `clip.readFiles` after the user's
+    /// paste key in this island (`linux::Web::pasted_image`), handed to `done` on the engine's
+    /// thread; an island with no web view has had no key pressed in it.
+    #[cfg(target_os = "linux")]
+    pub fn pasted_image(
+        &self,
+        done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
+    ) {
+        match &*self.state.borrow() {
+            State::Live(web) => web.pasted_image(done),
+            State::Starting(_) | State::Failed => done(Err(crate::NO_PASTE_KEY)),
+        }
+    }
+
     /// Loads another URL of the island's origin (the navigation rule still applies).
     pub fn load(&self, url: &str) -> bool {
         match &mut *self.state.borrow_mut() {
