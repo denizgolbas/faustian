@@ -130,6 +130,9 @@ struct Cell {
     ends: Option<String>,
     /// Typed into the page all at once, not a key at a time (see `typed_into`).
     at_once: bool,
+    /// Typed into the page a key at a time, its Pause once no reading is open (Windows ja; see
+    /// `typed_into`). The reference and GPUI's field have its keys as they are.
+    paced: bool,
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -145,6 +148,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(s.text.clone()),
             ends: None,
             at_once: false,
+            paced: false,
         })
         .collect();
     if input.composes() {
@@ -159,6 +163,7 @@ fn cells(input: Input) -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
+                paced: false,
             });
         }
     }
@@ -175,7 +180,15 @@ fn cells(input: Input) -> Vec<Cell> {
             _ => None,
         })
         .collect();
+    // WebView2 with the Microsoft Japanese IME drops keys that come at once through SendInput
+    // too, rarely (one key in 4 of 12 runs: "私ｈ" for "私は", "今日はい" for "今日はいい"), and
+    // took a Pause before Escape had cancelled the reading (runs 52742713101, 52752183995,
+    // 52756459956, 52762358093). Its cells go into the pages a key at a time, as a person types.
+    // No Japanese "at once" cell: the same limit of WebView2's is shown in every run by
+    // Microsoft Pinyin's "at once" cell, and one that is red in only some runs shows nothing.
+    let paced = cfg!(windows) && input == Input::Japanese;
     for c in &mut cells {
+        c.paced = paced;
         if on_text {
             c.ends = Some(match (&c.corpus, c.what.as_str()) {
                 (Some(t), _) => t.chars().last().map(String::from).unwrap_or_default(),
@@ -198,6 +211,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(all.iter().map(|s| s.text.as_str()).collect()),
             ends: all.last().map(|s| s.text.clone()),
             at_once: true,
+            paced: false,
         });
     }
     cells
@@ -541,8 +555,8 @@ fn typed_into(
         })?;
         eval("window.__take(false); return window.__ime.length;").map(drop)
     };
-    // A cell that ends on its text is typed a key at a time, each after the page has had an
-    // event of the one before. No timing trick: WebView2 with Microsoft Pinyin drops keys that
+    // A cell that ends on its text (and a Japanese one on Windows, `Cell::paced`) is typed a key
+    // at a time, each after the page has had an event of the one before. No timing trick: WebView2 with Microsoft Pinyin drops keys that
     // come at once through SendInput ("niao" for "nihao", in both islands), where the RichEdit
     // control drops none (run 52734369159); a person does not type so fast. The "at once" cell
     // keeps that platform red in the matrix.
@@ -590,6 +604,24 @@ fn typed_into(
         let mark = loop {
             seen += 1;
             let marked = match &c.ends {
+                // Its keys one at a time, then its Pause once the last one's reading has closed
+                // (committed or cancelled): a Pause before it goes into the reading.
+                None if c.paced => {
+                    let (pause, keys) = c.keys.split_last().ok_or("a cell with no keys")?;
+                    paced(keys)
+                        .and_then(|()| {
+                            d.call(
+                                "island.wait_for",
+                                json!({"island": island, "selector": "body",
+                                    "timeout_ms": driven::WAIT_MS,
+                                    "until": "return !window.__composing || null;"}),
+                            )
+                            .map(drop)
+                            .map_err(|e| format!("a reading still open: {e}"))
+                        })
+                        .and_then(|()| os.type_keys(std::slice::from_ref(pause)))
+                        .and_then(|()| wait(seen).map_err(|e| e.to_string()))
+                }
                 None => {
                     os.type_keys(&c.keys)?;
                     wait(seen).map_err(|e| e.to_string())
