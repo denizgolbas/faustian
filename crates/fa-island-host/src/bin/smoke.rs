@@ -251,6 +251,25 @@ fn big_envelope(k: u32) -> String {
     }
 }
 
+/// The processes under `pid` (its children, theirs, and so on), from `(pid, parent, name)` of
+/// every process: a sandbox or the engine's own browser process may stand between.
+#[cfg(any(target_os = "linux", windows))]
+fn descendants(procs: &[(u32, u32, String)], pid: u32) -> Vec<u32> {
+    let mut under = vec![pid];
+    let mut i = 0;
+    while let Some(&p) = under.get(i) {
+        for c in procs {
+            // A process is its own parent at the root of some systems' trees (pid 0).
+            if c.1 == p && c.0 != p && !under.contains(&c.0) {
+                under.push(c.0);
+            }
+        }
+        i += 1;
+    }
+    under.remove(0);
+    under
+}
+
 /// The engine's page process, whose memory [`web_memory`] reads (in KB, by name).
 #[cfg(target_os = "linux")]
 const PAGE_PROCESS: &str = "WebKitWebProcess";
@@ -278,16 +297,11 @@ fn web_rss_kb(pid: u32) -> Option<u64> {
             Some((head.parse().ok()?, ppid, name.to_string()))
         })
         .collect();
-    let mut under = vec![pid];
-    let mut i = 0;
-    while let Some(&p) = under.get(i) {
-        under.extend(procs.iter().filter(|c| c.1 == p).map(|c| c.0));
-        i += 1;
-    }
+    let under = descendants(&procs, pid);
     // The kernel keeps 15 characters of a name: "WebKitWebProces".
     let web: Vec<u32> = procs
         .iter()
-        .filter(|c| under[1..].contains(&c.0) && c.2.starts_with("WebKitWebProc"))
+        .filter(|c| under.contains(&c.0) && c.2.starts_with("WebKitWebProc"))
         .map(|c| c.0)
         .collect();
     if web.is_empty() {
@@ -349,15 +363,10 @@ fn renderer_memory_kb(pid: u32) -> Option<(u64, u64)> {
         }
         let _ = CloseHandle(snap);
     }
-    let mut under = vec![pid];
-    let mut i = 0;
-    while let Some(&p) = under.get(i) {
-        under.extend(procs.iter().filter(|c| c.1 == p && c.0 != p).map(|c| c.0));
-        i += 1;
-    }
+    let under = descendants(&procs, pid);
     let mut found = None;
     for (p, _, name) in &procs {
-        if !under[1..].contains(p) || !name.eq_ignore_ascii_case("msedgewebview2.exe") {
+        if !under.contains(p) || !name.eq_ignore_ascii_case("msedgewebview2.exe") {
             continue;
         }
         // SAFETY: the process is opened to read its command line and memory counters, into
@@ -956,4 +965,52 @@ fn main() {
         })
         .detach();
     });
+}
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+mod tests {
+    use super::{MEMORY_PAD, big_envelope, descendants};
+
+    /// The processes under one are its children and theirs, not its parent, a sibling or a
+    /// process that names itself as its parent.
+    #[test]
+    fn the_processes_under_one_are_its_descendants_only() {
+        let procs: Vec<(u32, u32, String)> = [
+            (1, 0, "init"),
+            (10, 1, "smoke"),
+            (11, 10, "browser"),
+            (12, 11, "renderer"),
+            (13, 11, "gpu"),
+            (14, 10, "bwrap"),
+            (15, 14, "WebKitWebProcess"),
+            (20, 1, "sibling"),
+            (21, 20, "renderer"),
+            (0, 0, "idle"),
+        ]
+        .into_iter()
+        .map(|(p, parent, name)| (p, parent, name.to_string()))
+        .collect();
+        let mut under = descendants(&procs, 10);
+        under.sort_unstable();
+        assert_eq!(under, [11, 12, 13, 14, 15]);
+        assert!(descendants(&procs, 12).is_empty());
+        assert!(!descendants(&procs, 0).contains(&0));
+    }
+
+    /// Each envelope of `--memory` is a script the host takes for an envelope's, with a body of
+    /// at least [`MEMORY_PAD`] characters, and no two are alike.
+    #[test]
+    fn the_memory_envelopes_are_envelopes_each_unlike_the_others() {
+        let all: Vec<String> = (0..50).map(big_envelope).collect();
+        for script in &all {
+            let json = s1_bridge::envelope::page_json(script).expect("an envelope's script");
+            assert!(json.len() > MEMORY_PAD, "{}", json.len());
+        }
+        let mut seen = all.clone();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), all.len());
+        // Unlike all along the body, not only in the number at its head.
+        assert_ne!(all[1][100..], all[2][100..]);
+    }
 }
