@@ -116,6 +116,8 @@ impl Keys {
             Key::Return => chord(VK_RETURN, &[], false),
             Key::Escape => chord(VK_ESCAPE, &[], false),
             Key::Pause => chord(VK_PAUSE, &[], false),
+            // GPUI's field: what it holds, kept (`faustian-ime-field`'s peek).
+            Key::ShiftPause => chord(VK_PAUSE, &[VK_SHIFT], false),
             other => Err(format!("{other:?} is not a key of the clipboard cells")),
         }
     }
