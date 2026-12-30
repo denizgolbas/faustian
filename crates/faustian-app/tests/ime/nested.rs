@@ -186,21 +186,36 @@ fn the_composer_flat_and_nested_in_a_frame_as_v2_held_it() {
     let mut failed = Vec::new();
     let mut ime: Vec<(&str, Vec<Value>)> = Vec::new();
     for mode in ["flat", "nested"] {
-        let page = WebPage::start(mode).unwrap_or_else(|e| panic!("the {mode} page: {e}"));
-        println!(
-            "{}",
-            json!({"page": mode, "structure": page.structure, "xid": page.xid})
-        );
-        let nested = mode == "nested";
-        if page.structure["below_another"] != nested
-            || (page.structure["origin"] == "null") != nested
-        {
-            failed.push(format!(
-                "the {mode} page's document is not what it is said to be: {}",
-                page.structure
-            ));
+        // A page of its own for each input method: in this page WebKitGTK shows the reading in
+        // the box (composition events, unlike the app's islands), and Escape in Mozc's reading
+        // left the page's input method taking keys and giving no text until it was loaded again
+        // (run 52745331944, the same flat and nested); one input method's cell is not to decide
+        // the next one's.
+        let mut held = Vec::new();
+        for input in Input::ALL {
+            let page = WebPage::start(mode).unwrap_or_else(|e| panic!("the {mode} page: {e}"));
+            println!(
+                "{}",
+                json!({"page": mode, "input": input.name(), "structure": page.structure})
+            );
+            let nested = mode == "nested";
+            if page.structure["below_another"] != nested
+                || (page.structure["origin"] == "null") != nested
+            {
+                failed.push(format!(
+                    "the {mode} page's document is not what it is said to be: {}",
+                    page.structure
+                ));
+            }
+            let theirs: Vec<Cell> = cells.iter().filter(|c| c.input == input).cloned().collect();
+            let mut marks = typed_into(&page, &theirs);
+            marks.resize(
+                theirs.len(),
+                json!({"text": null, "error": "not typed after a cell that did not finish"}),
+            );
+            held.extend(marks);
         }
-        ime.push((mode, typed_into(&page, &cells)));
+        ime.push((mode, held));
     }
     for (mode, held) in &ime {
         let place = format!("page {mode}");
