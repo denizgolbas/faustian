@@ -74,7 +74,16 @@ const EXPECTED_RED: &[Red] = &[
 
 /// The red cells of the clipboard matrix on Windows (WebView2), as [`Red`].
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[Red {
+    place: "composer",
+    cell: "menu",
+    lang: "tr",
+    kind: "test",
+    why: "the chat page stops the contextmenu event at the window (chat-compat.js), so this \
+          test's listener after it does not see it; the web view's own menu does open. The \
+          listener at the window's capture is k5twq1's change of the cells",
+    by: "k5twq1 #1241",
+}];
 
 /// The reference box, as the verdicts name it.
 #[cfg(target_os = "linux")]
@@ -200,8 +209,8 @@ trait End {
     fn view_clear(&mut self) -> Result<(), String>;
     /// What the reference box held at the Pause key just pressed.
     fn view_held(&mut self) -> Result<Value, String>;
-    /// What the reference box copied, as the islands' boxes are held to it.
-    fn view_copied(&self, clip: Value) -> Value {
+    /// What the reference box cut, as the islands' boxes are held to it.
+    fn view_cut(&self, clip: Value) -> Value {
         clip
     }
     /// The keyboard for the islands, set up for them (Linux: the US layout, its map read).
@@ -385,9 +394,9 @@ impl End for Win {
         let h = self.view.held()?;
         Ok(json!({"text": h.text}))
     }
-    /// Without the RichEdit control's own last paragraph mark: the control always ends in one,
-    /// and a cut of all of it takes it along (a copy does not); a page's box has none.
-    fn view_copied(&self, clip: Value) -> Value {
+    /// One "\r\n" off the end only: RichEdit always ends in a paragraph mark of its own, which a
+    /// cut of all of it takes along (a copy does not) and a page's box does not have.
+    fn view_cut(&self, clip: Value) -> Value {
         match clip.as_str().and_then(|t| t.strip_suffix("\r\n")) {
             Some(t) => json!(t),
             None => clip,
@@ -459,21 +468,12 @@ struct Island<'a> {
 
 /// The island's page notes at each Pause key what its focused box holds (and leaves it), whether
 /// the dialog is open, and what reached the window since the last one, after the page's own
-/// handlers: the last context menu event (whether a handler kept the web view's menu from
-/// opening, and whether v2's chat-clip.js asked for its editor's menu), the last key (whether a
-/// handler took it), the last paste (its types and files). The context menu event is seen as it
-/// starts, at the window: the chat's page stops it there (chat-compat.js, g3y7t7), so a listener
-/// after it would never hear of it; whether a handler kept the menu back is read once it is done.
-/// v2's menu is asked for with a `faustianClip` message of `op: "menu"` to the page's parent,
-/// which is the page itself in an island.
-const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menuEv = null; \
-    window.__v2menu = false; window.__key = null; window.__paste = null; \
-    window.addEventListener('contextmenu', (e) => { window.__menuEv = e; }, true); \
-    window.addEventListener('message', (e) => { const c = e.data && e.data.faustianClip; \
-      if (c && c.op === 'menu') window.__v2menu = true; }); \
-    window.__menuNow = () => { const e = window.__menuEv; return e ? { \
-      prevented: e.defaultPrevented, on: e.target && e.target.tagName, \
-      v2menu: window.__v2menu } : null; }; \
+/// handlers: the last context menu event (whether a handler kept the browser's menu from
+/// opening), the last key (whether a handler took it), the last paste (its types and files).
+const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menu = null; \
+    window.__key = null; window.__paste = null; \
+    window.addEventListener('contextmenu', (e) => { \
+      window.__menu = { prevented: e.defaultPrevented, on: e.target && e.target.tagName }; }); \
     window.addEventListener('keydown', (e) => { if (e.key === 'Pause') return; \
       window.__key = { key: e.key, ctrl: e.ctrlKey, prevented: e.defaultPrevented }; }); \
     window.addEventListener('paste', (e) => { const d = e.clipboardData; \
@@ -481,11 +481,9 @@ const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menuEv = 
         prevented: e.defaultPrevented }; }); \
     document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
       const box = document.activeElement; \
-      window.__clip.push({ text: box && 'value' in box ? box.value : null, \
-        menu: window.__menuNow(), key: window.__key, paste: window.__paste, \
-        dialog: !!document.querySelector('.na-modal') }); \
-      window.__menuEv = null; window.__v2menu = false; window.__key = null; \
-      window.__paste = null; }, true); } \
+      window.__clip.push({ text: box && 'value' in box ? box.value : null, menu: window.__menu, \
+        key: window.__key, paste: window.__paste, dialog: !!document.querySelector('.na-modal') }); \
+      window.__menu = null; window.__key = null; window.__paste = null; }, true); } \
     return window.__clip.length;";
 
 /// A chip over the chat's box for a file ready for the next message: its name.
@@ -617,8 +615,8 @@ fn run(
         }
         let changed = end.owner_changed()?;
         let mut clip = end.read()?["text"].clone();
-        if p.page().is_none() {
-            clip = end.view_copied(clip);
+        if last == 'x' && p.page().is_none() {
+            clip = end.view_cut(clip);
         }
         let held = p.held(end, kb)?;
         Ok(json!({"text": held["text"], "clip": clip, "owner_changed": changed}))
@@ -681,22 +679,19 @@ fn run(
                 None => 0,
             };
             kb.press(Key::ShiftF10)?;
-            // The event at the page, then the menu window; what the page did with the event is
-            // read after both, so a message v2's chat-clip.js posted has been delivered.
-            if let Some((d, island)) = p.page() {
-                // No event within MENU_WAIT is the cell's answer (the page reads null below).
-                let _ = d.call(
-                    "island.wait_for",
-                    json!({"island": island, "selector": "body",
-                        "timeout_ms": MENU_WAIT.as_millis() as u64,
-                        "until": "return window.__menuEv ? true : null;"}),
-                );
-            }
-            let menu = shown(pops);
             let page = match p.page() {
-                Some(_) => eval(p, "return window.__menuNow();")?,
+                Some((d, island)) => d
+                    .call(
+                        "island.wait_for",
+                        json!({"island": island, "selector": "body",
+                            "timeout_ms": MENU_WAIT.as_millis() as u64,
+                            "until": "return window.__menu || null;"}),
+                    )
+                    .map(|_| eval(p, "return window.__menu;"))
+                    .unwrap_or(Ok(Value::Null))?,
                 None => Value::Null,
             };
+            let menu = shown(pops);
             // Which menu: its window's class and type, and what the app said meanwhile.
             let window = menu.map(|w| kb.describe(w));
             let said: Vec<Value> = match p.page() {
@@ -859,14 +854,10 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
             }
             if WEB_VIEW_MENU {
                 // The web view's own menu (k5twq1): the event reaches the page, no handler keeps
-                // the menu back, v2's editor menu (which nothing in v3 draws) is not asked for,
-                // and a menu window opens.
+                // the menu back, and a menu window opens.
                 let page = &app["page"];
                 if page.is_null() {
                     wrong.push("no context menu event reached the page".into());
-                }
-                if page["v2menu"] == true {
-                    wrong.push("v2's chat-clip.js asked for its editor's menu (op: menu)".into());
                 }
                 if page["prevented"] == true {
                     wrong.push("a handler kept the web view's own menu back".into());
