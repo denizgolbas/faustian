@@ -4,6 +4,9 @@
 //! the field says what it holds at each Pause key, on a line of its standard output, then
 //! empties itself: as the islands' pages do with their mark.
 //!
+//! The mark is the Pause key, not F24: GPUI gives Pause to the window (as `pause`) and no input
+//! method takes it, the same mark as the islands' and the reference views'.
+//!
 //! `FAUSTIAN_IME_FIELD_BIN` names the program (`ci/ime/run-linux.sh` builds it).
 
 use super::driven;

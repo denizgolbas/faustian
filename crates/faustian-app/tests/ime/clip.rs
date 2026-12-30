@@ -803,10 +803,12 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
             "composer: a clipboard read with no paste key was answered {no_key}, not refused"
         ));
     }
-    if let Ok(out) = std::env::var("FAUSTIAN_CLIP_OUT") {
-        std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
+    let out = std::env::var("FAUSTIAN_CLIP_OUT").ok();
+    if let Some(out) = &out {
+        std::fs::write(out, serde_json::to_string_pretty(&table).unwrap())
             .unwrap_or_else(|e| panic!("{out}: {e}"));
     }
+    super::summary(&table, out.as_deref());
     println!(
         "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
          the platform",

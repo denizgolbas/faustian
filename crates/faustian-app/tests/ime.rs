@@ -782,6 +782,47 @@ const EXPECTED_RED: &[Red] = &[Red {
     by: "y78ybh C: to be given out",
 }];
 
+/// Each place's counts for the S1 report's table (y78ybh E), from the matrix's rows in order:
+/// its cells, green, red as listed by the app's known faults or the test's setup
+/// (`expected_red`), red by the platform, and red as not listed (`unexpected`). Printed, and
+/// written beside `out` (`matrix.json` → `matrix.summary.json`) when there is one.
+#[cfg(any(target_os = "linux", windows))]
+fn summary(table: &[serde_json::Value], out: Option<&str>) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let mut places: Vec<(String, [u64; 5])> = Vec::new();
+    for row in table {
+        let place = row["place"].as_str().unwrap_or_default().to_string();
+        if places.last().is_none_or(|(p, _)| *p != place) {
+            places.push((place, [0; 5]));
+        }
+        let n = &mut places.last_mut().expect("pushed").1;
+        n[0] += 1;
+        let kind = row["expected_red"]["kind"].as_str();
+        match (row["pass"] == true, kind) {
+            (true, None) => n[1] += 1,
+            (false, Some("platform")) => n[3] += 1,
+            (false, Some(_)) => n[2] += 1,
+            _ => n[4] += 1,
+        }
+    }
+    let rows: Vec<_> = places
+        .into_iter()
+        .map(|(place, n)| {
+            json!({"place": place, "cells": n[0], "green": n[1], "expected_red": n[2],
+                "platform": n[3], "unexpected": n[4]})
+        })
+        .collect();
+    for r in &rows {
+        println!("{}", json!({ "summary": r }));
+    }
+    if let Some(out) = out {
+        let at = format!("{}.summary.json", out.strip_suffix(".json").unwrap_or(out));
+        std::fs::write(&at, serde_json::to_string_pretty(&rows).unwrap())
+            .unwrap_or_else(|e| panic!("{at}: {e}"));
+    }
+    rows
+}
+
 /// Whether the matrix runs here: only on a CI runner that lets the window come to the front and
 /// has the input methods.
 #[cfg(any(target_os = "linux", windows))]
@@ -873,10 +914,12 @@ fn matrix() {
             ));
         }
     }
-    if let Ok(out) = std::env::var("FAUSTIAN_IME_OUT") {
-        std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
+    let out = std::env::var("FAUSTIAN_IME_OUT").ok();
+    if let Some(out) = &out {
+        std::fs::write(out, serde_json::to_string_pretty(&table).unwrap())
             .unwrap_or_else(|e| panic!("{out}: {e}"));
     }
+    summary(&table, out.as_deref());
     println!(
         "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
          the platform, {test_red} red by the test's setup",

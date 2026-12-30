@@ -7,31 +7,23 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle, Focusable,
-    IntoElement, KeyBinding, ParentElement, Pixels, Render, ShapedLine, SharedString, Styled,
-    TextRun, UTF16Selection, UnderlineStyle, Window, actions, canvas, div, fill, point, prelude::*,
-    px, rgb, size,
+    App, Bounds, Context, Entity, EntityInputHandler, FocusHandle, Focusable, IntoElement,
+    KeyBinding, ParentElement, Pixels, Render, ShapedLine, SharedString, Styled, TextRun,
+    UTF16Selection, UnderlineStyle, Window, actions, canvas, div, fill, point, prelude::*, px, rgb,
+    size,
 };
 
 use crate::{ime_sim::ImeSink, model::TextModel};
 
 actions!(
     s11_field,
-    [
-        Backspace, Delete, Left, Right, SelectAll, Submit, Copy, Cut, Paste
-    ]
+    [Backspace, Delete, Left, Right, SelectAll, Submit]
 );
 
 #[cfg(target_os = "macos")]
 const SELECT_ALL_KEY: &str = "cmd-a";
 #[cfg(not(target_os = "macos"))]
 const SELECT_ALL_KEY: &str = "ctrl-a";
-/// Copy, cut and paste; elsewhere than macOS Shift+Insert pastes too, as in GTK's and
-/// Windows' own text boxes.
-#[cfg(target_os = "macos")]
-const CLIPBOARD_KEYS: (&str, &str, &str) = ("cmd-c", "cmd-x", "cmd-v");
-#[cfg(not(target_os = "macos"))]
-const CLIPBOARD_KEYS: (&str, &str, &str) = ("ctrl-c", "ctrl-x", "ctrl-v");
 
 /// Key bindings for the field. Characters never need a binding: they come through the input
 /// handler (that is what makes the IME work).
@@ -44,14 +36,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(SELECT_ALL_KEY, SelectAll, Some("S11Field")),
         KeyBinding::new("enter", Submit, Some("S11Field")),
     ]);
-    let (copy, cut, paste) = CLIPBOARD_KEYS;
-    cx.bind_keys([
-        KeyBinding::new(copy, Copy, Some("S11Field")),
-        KeyBinding::new(cut, Cut, Some("S11Field")),
-        KeyBinding::new(paste, Paste, Some("S11Field")),
-    ]);
-    #[cfg(not(target_os = "macos"))]
-    cx.bind_keys([KeyBinding::new("shift-insert", Paste, Some("S11Field"))]);
 }
 
 pub struct TextField {
@@ -118,42 +102,6 @@ impl TextField {
         if !self.model.is_composing() {
             self.submitted = true;
             cx.notify();
-        }
-    }
-
-    /// The selection to the system's clipboard, through GPUI's own clipboard (none while a
-    /// composition is open: the input method owns the keys then).
-    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = self
-            .model
-            .selected_text()
-            .filter(|_| !self.model.is_composing())
-        {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-        }
-    }
-
-    fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = self
-            .model
-            .selected_text()
-            .filter(|_| !self.model.is_composing())
-        {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-            self.model.backspace();
-            self.changed(window, cx);
-        }
-    }
-
-    /// The clipboard's text in place of the selection; a clipboard with no text (a picture,
-    /// files) leaves the field as it was.
-    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model.is_composing() {
-            return;
-        }
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.model.replace_text_in_range(None, &text);
-            self.changed(window, cx);
         }
     }
 
@@ -386,9 +334,6 @@ impl Render for TextField {
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::submit))
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::cut))
-            .on_action(cx.listener(Self::paste))
             .w_full()
             .h(px(28.))
             .px_2()
