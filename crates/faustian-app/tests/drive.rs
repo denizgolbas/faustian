@@ -2131,7 +2131,8 @@ fn a_changes_card_shows_no_button_that_does_nothing() {
 /// The shown chat's header says whom its agent may write to, as v2's head did: "Konuşabilir: N
 /// ajan", the names in its tip, "(önce sana sorulur)" beside one the user is asked about first
 /// (the hub's reach rules, its row's `peers`); no chip with no one. It follows the user's
-/// setting. Outside the team its menu only lists them: nothing there is a button.
+/// setting, changed in Ayarlar (only the window that started the hub changes it). Outside the
+/// team its menu only lists them: nothing there is a button.
 #[test]
 fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
     let s = Scratch::new();
@@ -2159,13 +2160,27 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
         let other = started["nickname"].as_str().unwrap_or("").to_string();
         assert!(!other.is_empty(), "{started}");
         rt.block_on(hub.close());
-        // Only the app's own connection changes the user's setting.
-        let hub = {
-            let mut o =
-                faustian_hub_client::HubOpts::new(faustian_hub_life::Root::new(s.home()), "test");
-            o.link.role = faustian_proto::Role::Ui;
-            rt.block_on(faustian_hub_client::HubClient::connect(o))
-                .map_err(|e| format!("connect: {e}"))?
+        // Only the window that started the hub changes the user's setting (plan/19 §3): as the
+        // user does, in Ayarlar' "Ajanlar arası erişim", then back to the chat.
+        let set_reach = |to: &str| -> Result<(), String> {
+            r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+            let choice = format!("#root .ajan.fa-sxpage .fa-sx .fa-sx-opt input[value={to}]");
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": choice, "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": choice}),
+            )?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell",
+                    "selector": format!("#root .fa-sx .fa-sx-opt.on input[value={to}]:not(:disabled)"),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("reach {to}: {e}"))?;
+            go_to(&r, "chat").map(drop)
         };
         let chip = "const c = document.querySelector('#root .ajan .chead .fa-team'); ";
         // The chip as it is once it says `text` with the tip `tip` (no chip: both empty).
@@ -2187,12 +2202,10 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
             &format!("{other} (önce sana sorulur)"),
         )?;
         // Only its own work: no one, no chip.
-        rt.block_on(hub.call_raw("reach.set", json!({"reach": "linked"})))
-            .map_err(|e| format!("reach.set: {e}"))?;
+        set_reach("linked")?;
         says("", "")?;
         // Every chat without asking.
-        rt.block_on(hub.call_raw("reach.set", json!({"reach": "all"})))
-            .map_err(|e| format!("reach.set: {e}"))?;
+        set_reach("all")?;
         says("Konuşabilir: 1 ajan", &other)?;
         // Its menu lists them only.
         let menu = r.call(
@@ -2209,7 +2222,6 @@ fn the_header_says_whom_the_agent_may_write_to_and_follows_the_setting() {
             menu,
             json!({"seen": {"names": [other], "buttons": 0}, "closed": true})
         );
-        rt.block_on(hub.close());
         Ok(())
     })();
     r.end(steps, "quit");
@@ -3019,7 +3031,8 @@ fn an_agent_that_dies_mid_turn_is_shown_as_an_error_and_the_next_message_is_answ
 /// keeps its animations through the answer's updates: the same two, started when they were,
 /// the tail still the log's last row. Moved at each update, it started them anew each time, and
 /// each one cancelled was kept with its keyframes until the page drew again: a chat not drawn
-/// (another tab, a hidden window) grew by megabytes in a long turn.
+/// (another tab, a hidden window) grew by megabytes in a long turn. Where the system asks for
+/// less motion the two are cut short and none plays (the test says which it checked).
 #[test]
 fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
     let s = Scratch::new();
@@ -3035,14 +3048,75 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
                  const t = log.querySelector(':scope > .tail.working'); \
                  const an = document.getAnimations().filter((a) => t && a.effect && a.effect.target && t.contains(a.effect.target)); \
                  if ({keep}) {{ window.faMarks = an; }} \
-                 return JSON.stringify({{ names: an.map((a) => a.animationName), starts: an.map((a) => a.startTime), \
+                 const styled = t ? [t, ...t.querySelectorAll('*')].map((e) => getComputedStyle(e)).filter((c) => c.animationName !== 'none') \
+                   .map((c) => [c.animationName, parseFloat(c.animationDuration) * (c.animationDuration.endsWith('ms') ? 1 : 1000), c.animationIterationCount]) : []; \
+                 return JSON.stringify({{ reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, styled, \
+                   names: an.map((a) => a.animationName), starts: an.map((a) => a.startTime), \
                    same: !!window.faMarks && an.length === window.faMarks.length && an.every((a, i) => a === window.faMarks[i]), \
+                   timing: an.map((a) => [a.animationName ?? a.transitionProperty ?? null, a.effect.getComputedTiming().activeDuration, a.playState]), \
+                   long: an.filter((a) => !(a.effect.getComputedTiming().activeDuration <= 0.011)).length, \
+                   fresh: window.faMarks ? an.filter((a) => !window.faMarks.includes(a)).length : null, \
                    last: !!t && log.lastElementChild === t, tail: t ? t.className : null }});"
             );
             let v = r.call("island.eval", json!({ "js": js }))?;
             serde_json::from_str(v.as_str().unwrap_or("{}")).map_err(|e| format!("{e}: {v}"))
         };
         let first = marks(true)?;
+        // The system asks for less motion (the CI runners of Windows and macOS have their
+        // animations off): the page makes every animation and transition a hundredth of a
+        // millisecond, once (chat/a11y.js), so the mark's two are over at their first frame and
+        // none plays. Then that is what is checked: the two cut short, none in the tail that
+        // lasts longer, none started anew through the updates, the tail the log's last row. A
+        // window that draws no frame (hidden, on macOS) keeps them pending, not over, so they
+        // are counted by how long they last, not by being gone. Windows' step that turns the
+        // system's animations on asks for the other path (`FAUSTIAN_TEST_WANT_MOTION`), so
+        // neither is left out unsaid.
+        let reduce = first["reduce"] == true;
+        if std::env::var("FAUSTIAN_TEST_WANT_MOTION").is_ok_and(|v| v == "1") {
+            assert!(!reduce, "the system's animations were turned on: {first}");
+        }
+        eprintln!(
+            "the working mark: the {} path ({first})",
+            if reduce { "reduced motion" } else { "motion" }
+        );
+        if reduce {
+            let cut = |v: &Value| {
+                v["styled"].as_array().is_some_and(|s| {
+                    s.iter().map(|x| x[0].clone()).collect::<Vec<_>>()
+                        == [json!("spin"), json!("shimmer")]
+                        && s.iter()
+                            .all(|x| x[1].as_f64().is_some_and(|ms| ms <= 0.011) && x[2] == "1")
+                })
+            };
+            assert!(cut(&first), "the mark's animations cut short: {first}");
+            assert_eq!(first["long"], 0, "none plays: {first}");
+            assert_eq!(first["last"], true, "{first}");
+            drawn(&r, "slow line 60")?;
+            let later = marks(false)?;
+            assert_eq!(later["tail"], "tail working", "{later}");
+            assert!(cut(&later), "the mark's animations cut short: {later}");
+            assert_eq!(later["long"], 0, "none plays through the updates: {later}");
+            assert_eq!(
+                later["fresh"], 0,
+                "none started anew through the updates: {first} then {later}"
+            );
+            assert_eq!(
+                later["last"], true,
+                "the tail is still the log's last row: {later}"
+            );
+            // Which way none played: gone (over at their first frame), or pending in a window
+            // that draws no frame, none longer than 0.01 ms and none new (by identity).
+            let gone = |v: &Value| v["timing"].as_array().is_some_and(Vec::is_empty);
+            eprintln!(
+                "the working mark: reduced motion checked as {} ({later})",
+                if gone(&first) && gone(&later) {
+                    "the list empty"
+                } else {
+                    "pending, none longer than 0.01 ms and none new"
+                }
+            );
+            return Ok(());
+        }
         assert_eq!(first["names"], json!(["spin", "shimmer"]), "{first}");
         assert_eq!(first["last"], true, "{first}");
         // Many updates later (a line every 50 ms), the turn still running.
@@ -7128,7 +7202,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
             Ok(())
         };
         let pick = |chip: &str, item: &str| -> Result<(), String> {
-            in_shell("#root .ajan .chead .row.chips .fa-team", chip)?;
+            in_shell("#root .ajan .chead .fa-team", chip)?;
             let js = format!(
                 "document.querySelector('#root .ajan .chead .fa-team').click(); \
                  const b = [...document.querySelectorAll('.fa-team-menu [role=menuitem]')]\
@@ -7265,7 +7339,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         in_shell("#root .ajan .list .it.kid", "")?;
         click("#root .ajan .list .it.kid", "")?;
         in_shell(
-            "#root .ajan .chead .row.chips .fa-started-by",
+            "#root .ajan .chead .fa-started-by",
             &format!("↳ {starter} başlattı"),
         )?;
         let helper = shown()?;
@@ -7309,7 +7383,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
             click("#root .ajan .list .it.kid", &helper)?;
         }
         let closed_text = format!("↳ {starter} başlattı · başlatanı kapandı");
-        in_shell("#root .ajan .chead .row.chips .fa-started-by", &closed_text)
+        in_shell("#root .ajan .chead .fa-started-by", &closed_text)
             .map_err(|e| format!("the header does not say the starter is closed: {e}"))?;
         r.call(
             "island.wait_for",
@@ -10586,6 +10660,7 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .to_string();
         let b = open_chat(&r)?;
         let hub = s.client(&rt);
+        let before_a = r.seq()?;
         let a = team_agent(&s, &rt, &hub, &account)?;
         let to_b = format!(
             "team-call send_message {}",
@@ -10618,6 +10693,19 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .find(|(_, shown)| *shown)
             .map(|(n, _)| n)
             .unwrap_or_default();
+        // With A open, B's head says whom B may write to ("Konuşabilir: 1 ajan", team.js), in
+        // its first row (s928ih; it was a row under it that moved the chat down by 34 px:
+        // Windows, run 52520094965, 693 px then 659). It comes with the hub's list (its tick
+        // makes B's peers again), not with the card, so B is measured once its head has the
+        // chip (shown, or folded into "+N") and its page is of the place said last, as it is
+        // when B comes back.
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-team",
+                "until": HEAD_CHIP_SHOWN_JS, "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("B's head never said whom B may write to: {e}"))?;
+        slot_back(&r, before_a)?;
         let card = reach_card(&r)?;
         let place = r.call("island.eval", json!({ "js": CARD_PLACE_JS }))?;
         let room = r.call("island.eval", json!({ "js": LOG_ROOM_JS }))?;
@@ -10690,6 +10778,183 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             "B's log changed height: {log_height} then {}; before: {room}; after: {room_again}",
             p[2]
         );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Whether the chip `sel` (a selector in the shown chat's head) is shown, or folded into the
+/// head's "+N" (team.js, s928ih): `island.wait_for`'s `until`.
+const HEAD_CHIP_SHOWN_JS: &str = "const e = document.querySelector(sel); if (!e) return null; \
+    const more = document.querySelector('#root .ajan .chead .fa-hc-more'); \
+    return e.offsetHeight > 0 || (more && more.offsetHeight > 0) ? 'shown' : null;";
+
+/// The shown chat's head: its height, its rows shown, the chips shown in it and what its name's
+/// description says (null without one); a JSON string.
+const HEAD_JS: &str = "const h = document.querySelector('#root .ajan .chead'); if (!h) return 'null'; \
+    const n = h.querySelector('h1'); const d = n && n.getAttribute('aria-describedby'); \
+    const said = d && document.getElementById(d); \
+    return JSON.stringify({ height: h.offsetHeight, \
+      rows: [...h.children].filter((r) => r.offsetHeight > 0).length, \
+      chips: [...h.querySelectorAll('.chip')].filter((c) => c.offsetHeight > 0) \
+        .map((c) => c.textContent.replace(/\\s+/g, ' ').trim()), \
+      said: said ? said.textContent : null });";
+
+/// v2's "Bağlam 26%" chip, put where v2 draws it (`.row.chips`, under the name) as v2 would.
+const PUT_CONTEXT_CHIP_JS: &str = "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
+    if (!r) return false; const c = document.createElement('span'); \
+    c.className = 'chip fa-test-ctx'; const b = document.createElement('b'); \
+    b.textContent = '26%'; c.append('Bağlam ', b); r.append(c); return true;";
+
+/// What may come to the shown chat's head after it is drawn: whom its agent may write to
+/// ("Konuşabilir: N ajan", once an agent on a team opens), how full its context is (v2's
+/// "Bağlam N%") and who started it ("↳ X başlattı", with the chat itself). Each stands in the
+/// head's first row (s928ih), so the head keeps its height and the chat its place and its
+/// page's size; before, the first chip opened a second row under the name and the page went
+/// from 693 px to 659 (Windows, run 52520094965). What the chips say is the name's description.
+#[test]
+fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let opened = r.seq()?;
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let head = || -> Result<Value, String> {
+            let v = r.call("island.eval", json!({"island": "shell", "js": HEAD_JS}))?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let page = || r.call("island.eval", json!({"js": "return innerHeight;"}));
+        // A place to the pixel (the app says it in points, maybe with a fraction).
+        let round = |p: &Value| {
+            ["x", "y", "w", "h"].map(|k| p[k].as_f64().map_or(i64::MIN, |v| v.round() as i64))
+        };
+        // B as it is drawn first, with no chip.
+        let place = round(&slot_back(&r, opened)?);
+        let (head0, page0) = (head()?, page()?);
+        assert_eq!(head0["chips"], json!([]), "{head0}");
+        // After a chip came (`after`: before it was asked for): the head, the chat's place and
+        // its page are as they were.
+        let same = |what: &str, after: u64| -> Result<Value, String> {
+            let now = round(&slot_back(&r, after)?);
+            let (h, p) = (head()?, page()?);
+            assert_eq!(
+                p, page0,
+                "{what}: the chat's page was {page0} px high, then {p}; the head: {head0}, then {h}"
+            );
+            assert_eq!(
+                h["height"], head0["height"],
+                "{what}: the head grew: {head0}, then {h}"
+            );
+            assert_eq!(
+                now, place,
+                "{what}: the chat moved: {place:?}, then {now:?}"
+            );
+            Ok(h)
+        };
+        let chip = |sel: &str, what: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "until": HEAD_CHIP_SHOWN_JS,
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{what}: no chip in the head: {e}; {:?}", head()))
+        };
+        let says = |h: &Value, want: &str| {
+            assert!(
+                h["said"].as_str().is_some_and(|t| t.contains(want)),
+                "the name's description does not say {want:?}: {h}"
+            );
+        };
+
+        // "Konuşabilir: 1 ajan": an agent on a team opens (A), and B may write to it.
+        let mark = r.seq()?;
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        chip("#root .ajan .chead .fa-team", "Konuşabilir")?;
+        let h = same("Konuşabilir", mark)?;
+        says(&h, "Konuşabilir: 1 ajan");
+
+        // v2's "Bağlam N%", where v2 draws it (`.row.chips`, under the name). v3's rows say no
+        // context yet (`fa-shell-pane` gives no `ctx`), so it is put there as v2 would draw it.
+        // The real chip is item nxo1ms; this test must pass with it then too.
+        println!("Bağlam çipi testte v2 biçiminde kondu; v3 henüz çizmiyor, nxo1ms");
+        let mark = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": PUT_CONTEXT_CHIP_JS}),
+        )?;
+        chip("#root .ajan .chead .fa-test-ctx", "Bağlam")?;
+        let h = same("Bağlam", mark)?;
+        says(&h, "Bağlam 26%");
+
+        // "↳ <A> başlattı": a chat A starts, shown.
+        let mark = r.seq()?;
+        let ask = format!(
+            "team-call start_agent {}",
+            json!({"account": account, "folder": ".", "prompt": "yardım"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &ask)?;
+        assert!(!answer.contains("refused"), "{answer}");
+        let listed = rt
+            .block_on(hub.call_raw("chats.list", json!({})))
+            .map_err(|e| format!("chats.list: {e}"))?;
+        let helper = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c["key"].as_str())
+            .find(|k| *k != a && *k != b)
+            .ok_or_else(|| format!("no chat started by A: {listed}"))?
+            .to_string();
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!(
+                "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+                   msg: {{op: 'show', chat: {}}}}}); return true;",
+                json!(helper)
+            )}),
+        )?;
+        let shown = r.event("chat_ready", mark)?;
+        assert_eq!(shown["chat"], json!(helper), "{shown}");
+        chip("#root .ajan .chead .fa-started-by", "başlattı")?;
+        let h = same("başlattı", mark)?;
+        says(&h, "başlattı");
+        // A look, wide and narrow (FAUSTIAN_LOOK_DIR: the PR's pictures): the shell's page, the
+        // head with its three chips.
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": PUT_CONTEXT_CHIP_JS}),
+            )?;
+            chip("#root .ajan .chead .fa-test-ctx", "Bağlam")?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("head-chips-wide.png")}),
+            )?;
+            r.call("window.resize", json!({"w": 640.0, "h": 760.0}))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": "return innerWidth <= 641 ? true : null;", "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("head-chips-narrow.png")}),
+            )?;
+        }
         rt.block_on(hub.close());
         Ok(())
     })();
@@ -19672,6 +19937,16 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// a frame on Linux' CI.
 #[test]
 fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
+    // The fixed work's time (see `speed` below) on CI's runner of each OS when the row's time
+    // was well within the bound (faustian-app's run 52706069836: the row in 7 to 28 ms on Linux,
+    // load 23): what a red's own time is read against. The shared Mac does it in 12 to 13 ms.
+    const USUAL_SPEED_MS: f64 = if cfg!(target_os = "macos") {
+        43.0
+    } else if cfg!(windows) {
+        54.0
+    } else {
+        94.0
+    };
     const N: usize = 50;
     let s = Scratch::new();
     s.sign_in("claude");
@@ -19774,6 +20049,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         // and a row in view that goes to the top moves every row below it (Windows' CI once
         // picked the list's last row, and the kept row moved one row, 74 px).
         let mut tries = Vec::new();
+        let mut speeds = Vec::new();
+        let mut loads = Vec::new();
         let mut picked: Vec<String> = Vec::new();
         for k in 0..3 {
             let pick = shell(&format!(
@@ -19876,6 +20153,19 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 "the row with the keyboard lost it: {st}"
             );
             tries.push(row - word);
+            // The runner's speed then, for a red to tell a slow runner from a slower page: the same
+            // fixed work in the same page (strings made, sorted and joined, and 1500 elements built
+            // off the page), timed right after the try, and the machine's load where it is known.
+            // Only said: the bound above does not look at it.
+            let speed = shell(
+                "const t = performance.now(); const a = []; \
+                 for (let i = 0; i < 100000; i++) { a.push('r' + ((i * 7919) % 100000)); } a.sort(); \
+                 const joined = a.join(',').length; const box = document.createElement('div'); \
+                 for (let i = 0; i < 1500; i++) { const e = document.createElement('div'); e.className = 'it'; e.textContent = a[i]; box.append(e); } \
+                 return { ms: performance.now() - t, size: joined + box.childElementCount };",
+            )?;
+            speeds.push((speed["ms"].as_f64().unwrap_or(f64::NAN) * 10.0).round() / 10.0);
+            loads.push(load_average());
             // Its turn stopped, and its row no longer at work, before the next one starts: one
             // row at work at a time, as the first try has it.
             rt.block_on(hub.call_raw("chat.stop", json!({"chat": chat})))
@@ -19897,14 +20187,32 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         }
         let mut sorted = tries.clone();
         sorted.sort_by(f64::total_cmp);
+        let mut fast = speeds.clone();
+        fast.sort_by(f64::total_cmp);
+        let runner = format!(
+            "the runner's speed: the same work took {} ms (the median of {speeds:?}; {} ms on CI's usual {} runner), load {loads:?}",
+            fast[1],
+            USUAL_SPEED_MS,
+            std::env::consts::OS
+        );
+        eprintln!("{runner}");
         assert!(
             sorted[1] < 16.7,
-            "a row changed {} ms after the hub's word (the median of the three, {tries:?})",
+            "a row changed {} ms after the hub's word (the median of the three, {tries:?}); {runner}",
             sorted[1]
         );
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// The machine's load averages (1, 5 and 15 minutes) where the OS tells them (`/proc/loadavg`),
+/// else "unknown".
+fn load_average() -> String {
+    std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .map(|l| l.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+        .unwrap_or_else(|| "unknown".into())
 }
 
 /// A question a work item's agent asked (`ITEM: ask`, the item's `runtime.question`, as the hub

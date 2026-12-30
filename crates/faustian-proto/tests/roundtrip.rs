@@ -222,10 +222,31 @@ fn the_op_table_is_complete() {
         commit
             .description
             .contains("The user's other changes stay as they were")
-            && commit.description.contains("project_commit_ui_only"),
+            && commit.description.contains("proven_window_only"),
         "{}",
         commit.description
     );
+    // The settings that widen what agents may do are the proven window's (plan/19 §3, 3c): each
+    // says who is refused, and with what.
+    for name in [
+        "project.commit",
+        "reach.set",
+        "reach.unlink",
+        "accounts.signIn",
+        "mcpClients.list",
+        "mcpClients.add",
+        "mcpClients.update",
+        "mcpClients.remove",
+        "limits.set",
+    ] {
+        let o = op(name).unwrap();
+        assert!(
+            o.description.contains("proven_window_only")
+                && o.description.contains("the window that started the hub"),
+            "{name}: {}",
+            o.description
+        );
+    }
     // Only the app takes a project off the list, its files kept (dvvkc0).
     let forget = op("project.forget").unwrap();
     assert!(forget.tool.is_none() && !forget.agents);
@@ -2111,4 +2132,105 @@ fn mcp_clients_ops_are_the_apps_alone_and_typed() {
             .contains("Never a token"),
         "the list says it gives no token"
     );
+}
+
+#[test]
+fn mcp_servers_list_reads_only_and_says_no_key() {
+    let o = op("mcpServers.list").expect("mcpServers.list in the table");
+    assert_eq!((o.area, o.grant, o.since), ("hub", "read", "v3"));
+    assert!(!o.agents && o.tool.is_none(), "no agent, no MCP tool yet");
+    assert!(o.read_only, "it changes nothing");
+    let args = serde_json::json!({"folders": ["/w"]});
+    same::<McpServersListArgs>(&args, "mcpServers.list args");
+    assert_eq!(check_args("mcpServers.list", Some(&args)), "");
+    assert_eq!(
+        check_args("mcpServers.list", Some(&serde_json::json!({}))),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "mcpServers.list",
+            Some(&serde_json::json!({"folders": "/w"}))
+        ),
+        "",
+        "folders is a list"
+    );
+    let row = serde_json::json!({"key": "mcpjson:/w:proj", "name": "proj", "source": "mcpjson",
+        "scope": "/w", "type": "stdio", "target": "proj-mcp --token ••••", "envKeys": ["K"],
+        "headerKeys": [], "enabled": true, "accounts": ["claude-a"], "allowed": ["claude-a"],
+        "native": [], "missing": true, "file": "/w/.mcp.json"});
+    let list = serde_json::json!({"servers": [row]});
+    same::<McpServersListData>(&list, "mcpServers.list data");
+    assert_eq!(check_data("mcpServers.list", Some(&list)), "");
+    // As the hub says a server for every folder and with no accounts picked.
+    let builtin = serde_json::json!({"servers": [{"key": "builtin::faustian", "name": "faustian",
+        "source": "builtin", "scope": null, "type": "stdio", "target": "", "envKeys": [],
+        "headerKeys": [], "enabled": true, "accounts": null, "allowed": [], "native": [],
+        "missing": false, "file": ""}]});
+    assert_eq!(check_data("mcpServers.list", Some(&builtin)), "");
+    let mut bad = row.clone();
+    bad["source"] = serde_json::json!("elsewhere");
+    assert_ne!(
+        check_data(
+            "mcpServers.list",
+            Some(&serde_json::json!({"servers": [bad]}))
+        ),
+        "",
+        "a source is one of v2's"
+    );
+    assert!(
+        op("mcpServers.list")
+            .unwrap()
+            .description
+            .contains("Never a key"),
+        "the list says it gives no key"
+    );
+}
+
+#[test]
+fn mcp_servers_set_add_remove_are_the_windows_and_answer_a_key_only() {
+    for name in ["mcpServers.set", "mcpServers.add", "mcpServers.remove"] {
+        let o = op(name).expect("in the table");
+        assert_eq!((o.area, o.grant, o.since), ("hub", "ui", "v3"), "{name}");
+        assert!(!o.agents && o.tool.is_none() && !o.read_only, "{name}");
+        assert!(
+            o.description.contains("proven_window_only"),
+            "{name} says who may"
+        );
+        let data = serde_json::json!({"key": "faustian::s"});
+        assert_eq!(check_data(name, Some(&data)), "", "{name}");
+    }
+    assert!(op("mcpServers.remove").unwrap().destructive);
+    let set = serde_json::json!({"key": "claude::cl", "enabled": false, "accounts": ["a"]});
+    same::<McpServersSetArgs>(&set, "mcpServers.set args");
+    assert_eq!(check_args("mcpServers.set", Some(&set)), "");
+    let back = serde_json::json!({"key": "claude::cl", "sourceAccounts": true});
+    same::<McpServersSetArgs>(&back, "mcpServers.set args, back to its source's");
+    assert_ne!(
+        check_args(
+            "mcpServers.set",
+            Some(&serde_json::json!({"enabled": true}))
+        ),
+        "",
+        "a key is needed"
+    );
+    let add = serde_json::json!({"name": "s", "type": "http", "url": "https://s.example",
+        "headers": [{"name": "Authorization", "value": "v"}], "scope": "/p"});
+    same::<McpServersAddArgs>(&add, "mcpServers.add args");
+    assert_eq!(check_args("mcpServers.add", Some(&add)), "");
+    let stdio = serde_json::json!({"name": "s", "command": "run", "args": ["-v"],
+        "env": [{"name": "K", "value": "v"}]});
+    same::<McpServersAddArgs>(&stdio, "mcpServers.add args, a command");
+    assert_ne!(
+        check_args(
+            "mcpServers.add",
+            Some(&serde_json::json!({"name": "s", "env": {"K": "v"}}))
+        ),
+        "",
+        "env is a list of name and value pairs"
+    );
+    let remove = serde_json::json!({"key": "faustian::s"});
+    same::<McpServersRemoveArgs>(&remove, "mcpServers.remove args");
+    let ev = serde_json::json!({"key": "faustian::s"});
+    same::<faustian_proto::generated::types::McpServersChanged>(&ev, "mcpServers.changed");
 }

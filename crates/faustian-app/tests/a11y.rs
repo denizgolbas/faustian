@@ -1018,6 +1018,142 @@ fn the_pages_fit_a_narrow_window() {
     });
 }
 
+/// The shown chat's head and its chips (s928ih): whether each is shown, the "+N" they fold into,
+/// what the name's description says, and where focus is; a JSON string.
+const HEAD_CHIPS_JS: &str = "const h = document.querySelector('#root .ajan .chead'); \
+    const row = h.querySelector(':scope > .row:first-child'); const n = row.querySelector('h1'); \
+    const d = n.getAttribute('aria-describedby'); const said = d && document.getElementById(d); \
+    const more = row.querySelector('.fa-hc-more'); const a = document.activeElement; \
+    const stops = [...row.querySelectorAll('button')].filter((b) => b.offsetHeight > 0 && b.tabIndex >= 0); \
+    return JSON.stringify({ height: h.offsetHeight, \
+      shown: [...row.querySelectorAll('.fa-hchips > .chip:not(.fa-hc-more)')].filter((c) => c.offsetHeight > 0) \
+        .map((c) => c.textContent.trim()), \
+      more: more && more.offsetHeight > 0 ? more.textContent.replace(/\\s+/g, ' ').trim() : null, \
+      said: said ? said.textContent : null, \
+      stops: stops.map((b) => b.classList.contains('fa-hc-more') ? '+N' : b.textContent.replace(/\\s+/g, ' ').trim()), \
+      on: a && a.closest('.fa-hc-menu') ? 'menu: ' + a.textContent.replace(/\\s+/g, ' ').trim() \
+        : a && a.classList.contains('fa-hc-more') ? '+N' : null, \
+      menu: [...document.querySelectorAll('.fa-hc-menu [role=menuitem]')].map((o) => o.textContent.replace(/\\s+/g, ' ').trim()) });";
+
+/// The chips of a chat's head (s928ih: "Bağlam N%", "Konuşabilir: N ajan", "↳ X başlattı") are
+/// said with its name, as its description, whether they are shown or not. Out of room they
+/// first get shorter, then fold into one "+N" button: a Tab stop before the head's buttons, named with what they say,
+/// whose menu lists them; Escape closes it and focus goes back to "+N". The head keeps its
+/// height and nothing is cut, wide and narrow.
+#[test]
+fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard() {
+    driven(|d| {
+        d.start_chat()?;
+        let head = || -> Result<Value, String> {
+            let v = d.shell(HEAD_CHIPS_JS)?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let before = head()?;
+        assert_eq!(before["said"], Value::Null, "{before}");
+        // Chips where v2 draws them, under the name (v3's rows give v2 none of its own yet):
+        // team.js puts them in the head's first row.
+        println!("Bağlam çipi testte v2 biçiminde kondu; v3 henüz çizmiyor, nxo1ms");
+        d.shell(
+            "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
+             for (const t of ['Bağlam 26%', 'Konuşabilir: 2 ajan', '↳ Yardımcı sohbet başlattı']) { \
+               const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
+             return true;",
+        )?;
+        let said = "Bağlam 26%, Konuşabilir: 2 ajan, Yardımcı sohbet başlattı";
+        d.there("shell", "#root .ajan .chead h1[aria-describedby]")?;
+        let wide = head()?;
+        assert_eq!(wide["said"], said, "{wide}");
+        assert_eq!(
+            wide["height"], before["height"],
+            "the head grew: {before}, then {wide}"
+        );
+        assert!(
+            wide["shown"].as_array().is_some_and(|s| s.len() == 3) && wide["more"].is_null(),
+            "{wide}"
+        );
+        assert_eq!(
+            misfits(d, "shell")?,
+            Vec::<String>::new(),
+            "wide, with the chips"
+        );
+        // Narrow: first they get shorter (…), all three still shown, nothing cut.
+        narrow(d, 640.0)?;
+        let short = head()?;
+        assert!(
+            short["shown"].as_array().is_some_and(|s| s.len() == 3) && short["more"].is_null(),
+            "{short}"
+        );
+        assert_eq!(
+            misfits(d, "shell")?,
+            Vec::<String>::new(),
+            "at 640, shorter"
+        );
+        // Then, with more than fit even when short, folded into "+6", said the same.
+        d.shell(
+            "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
+             for (const t of ['Dördüncü çip', 'Beşinci çip', 'Altıncı çip']) { \
+               const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
+             return true;",
+        )?;
+        let said = format!("{said}, Dördüncü çip, Beşinci çip, Altıncı çip");
+        d.there("shell", "#root .ajan .chead .fa-hc-more:not([hidden])")?;
+        let folded = head()?;
+        assert_eq!(
+            folded["more"],
+            format!("+6 Sohbet bilgisi: {said}"),
+            "{folded}"
+        );
+        assert_eq!(folded["said"], said, "{folded}");
+        assert_eq!(folded["shown"], json!([]), "{folded}");
+        assert_eq!(
+            folded["height"], before["height"],
+            "the head grew: {before}, then {folded}"
+        );
+        assert_eq!(misfits(d, "shell")?, Vec::<String>::new(), "at 640, folded");
+        // A Tab stop, before the head's buttons, named and with its menu, for a reader too.
+        let stops = folded["stops"].as_array().cloned().unwrap_or_default();
+        let at = stops.iter().position(|s| s == "+N");
+        assert!(
+            at.is_some_and(|i| i + 1 < stops.len()),
+            "+N is not a stop before the buttons: {folded}"
+        );
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the head with its chips folded");
+        let more = node(&tree, "button", &format!("+6 Sohbet bilgisi: {said}"));
+        assert_eq!(more["focusable"], true, "{more}");
+        assert_eq!(more["st"]["haspopup"], "menu", "{more}");
+        assert_eq!(more["st"]["expanded"], "false", "{more}");
+        // Enter on it (a button's click): its menu, the first line focused; Escape: back.
+        d.shell("const b = document.querySelector('#root .ajan .chead .fa-hc-more'); b.focus(); b.click(); return true;")?;
+        d.there("shell", ".fa-hc-menu [role=menuitem]")?;
+        let open = head()?;
+        assert_eq!(
+            open["menu"],
+            json!([
+                "Bağlam 26%",
+                "Konuşabilir: 2 ajan",
+                "↳ Yardımcı sohbet başlattı",
+                "Dördüncü çip",
+                "Beşinci çip",
+                "Altıncı çip"
+            ]),
+            "{open}"
+        );
+        assert_eq!(open["on"], "menu: Bağlam 26%", "{open}");
+        let tree = d.shell(AX_JS)?;
+        node(&tree, "menu", "Sohbet bilgisi");
+        assert_eq!(
+            node(&tree, "button", &format!("+6 Sohbet bilgisi: {said}"))["st"]["expanded"],
+            "true"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-hc-menu))")?;
+        let closed = head()?;
+        assert_eq!(closed["on"], "+N", "focus did not go back to +N: {closed}");
+        Ok(())
+    });
+}
+
 /// The app's own words follow the user's language (`LC_ALL` here; the system's otherwise), as
 /// v2's chat page does: the chat pane's lines for a usage limit and an interrupted turn and
 /// the names this app gives for a screen reader, in Turkish and in English. The shell page is

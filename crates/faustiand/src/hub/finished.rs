@@ -52,6 +52,38 @@ impl Hub {
     /// just went from working to finished, the item's last worker chat and open here, is closed
     /// soon; one whose item is working again is not.
     pub(super) fn note_finished(self: &Arc<Self>) {
+        for (chat, item, now, was) in self.seen_now() {
+            self.item_went(&chat, &item, &now, &was);
+        }
+    }
+
+    /// Chat `chat` was just bound to the item `b` keeps: what the files say of its item now is
+    /// what it was before its next change, unless it was seen before. v2's window saw the item
+    /// start as it was made; the hub's watcher may tell the start only together with the change
+    /// after it (a busy machine), and the chat of an item finished so would not be closed.
+    pub(super) fn seen_at_bind(&self, chat: &str, b: &crate::projects::start::Bound) {
+        let home = places::home();
+        let now = tokio::task::block_in_place(|| close::item_now(home.as_deref(), b, chat));
+        if let Some(now) = now {
+            let mut f = self.finished.lock().unwrap();
+            f.was.entry(chat.to_string()).or_insert(now.status);
+        }
+    }
+
+    /// `projects.closeFinishedChats` is about to change: while it is off, what the projects'
+    /// files say now is seen first, under it as it was. v2's window saw each change as it was
+    /// made; the hub's watcher may tell it after the switch (a busy machine), and a chat whose
+    /// item finished while the setting was off would then be closed as if it had been on. Turned
+    /// off, nothing is needed: a chat to close is let go at its time ([`Self::close_if_done`]).
+    pub(super) fn before_close_setting(&self) {
+        if !self.close_finished() {
+            let _ = self.seen_now();
+        }
+    }
+
+    /// Each bound chat's item as the files say it now, set as what it was last seen as: the
+    /// chats seen before, with their item and what it was.
+    fn seen_now(&self) -> Vec<(String, String, ItemNow, String)> {
         let bound: Vec<_> = self
             .item_chats
             .lock()
@@ -60,7 +92,7 @@ impl Hub {
             .map(|(c, b)| (c.clone(), b.clone()))
             .collect();
         if bound.is_empty() {
-            return;
+            return Vec::new();
         }
         let home = places::home();
         let seen: Vec<(String, String, Option<ItemNow>)> = tokio::task::block_in_place(|| {
@@ -72,6 +104,7 @@ impl Hub {
                 })
                 .collect()
         });
+        let mut went = Vec::new();
         for (chat, item, now) in seen {
             let Some(now) = now else { continue };
             let was = {
@@ -80,8 +113,9 @@ impl Hub {
             };
             // Not seen before: nothing to compare with (v2 has no snapshot before it).
             let Some(was) = was else { continue };
-            self.item_went(&chat, &item, &now, &was);
+            went.push((chat, item, now, was));
         }
+        went
     }
 
     /// The agent of `chat` changed its item with its reply's `ITEM:` lines, the item `was` so

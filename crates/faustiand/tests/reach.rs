@@ -1,8 +1,11 @@
 //! The user's reach setting (`reach.get`, `reach.set`; [`faustiand::reach`]): whom an agent may
-//! reach outside its work. Only the app's own connection (role `ui`) changes it; the CLI, a
-//! client or an MCP connection is refused, and no team tool reaches it. It is kept in the data
+//! reach outside its work. Only the proven window (plan/19-pencere-kaniti-tr.md §3) changes it;
+//! the CLI, a client, an MCP connection or a window that did not start the hub is refused
+//! (`proven_window_only`), and no team tool reaches it. It is kept in the data
 //! root and is there again after the hub starts again (a file that cannot be read is the default
 //! and is left as it is), and the agents' `list_chats` says it.
+
+mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -70,7 +73,9 @@ fn refusal(r: Result<Value, LinkError>) -> (Option<ErrorCode>, Value) {
 async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
@@ -79,7 +84,9 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
         "the default asks the user, agents may start agents, and none makes a project"
     );
 
-    for role in [Role::Cli, Role::Client, Role::Mcp] {
+    // A window that did not start the hub is not the app either (plan/19-pencere-kaniti-tr.md
+    // §3): `Role::Ui` here has no window key.
+    for role in [Role::Cli, Role::Client, Role::Mcp, Role::Ui] {
         let c = HubClient::connect(opts(&root, role)).await.unwrap();
         for args in [
             json!({"reach": "all"}),
@@ -89,7 +96,7 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
             let r = c.call_raw("reach.set", args.clone()).await;
             assert_eq!(
                 refusal(r),
-                (Some(ErrorCode::Refused), json!("reach_ui_only")),
+                (Some(ErrorCode::Refused), json!("proven_window_only")),
                 "{role:?} {args}"
             );
         }
@@ -149,7 +156,9 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     }
     stop(app, &root).await;
 
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         got,
@@ -162,7 +171,9 @@ async fn only_the_app_changes_whom_agents_may_reach_and_it_stays_after_a_restart
     // A file that cannot be read is the default with no agent starting agents nor making a
     // project, and is not written over.
     std::fs::write(root.path().join("reach.json"), "{broken").unwrap();
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let got = app.call_raw("reach.get", json!({})).await.unwrap();
     assert_eq!(
         (&got["reach"], &got["mayStart"], &got["mayCreateProjects"]),
@@ -264,7 +275,9 @@ async fn can_message(c: &HubClient, chat: &str, to: &str) -> Value {
 async fn an_agent_may_reach_a_chat_outside_its_work_as_the_users_setting_says() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let a = start(&app, &dir.path().join("a"), "hello a", true).await;
     let mate = start(&app, &dir.path().join("m"), "hello m", true).await;
     let far = start(&app, &dir.path().join("o"), "hello o", false).await;
@@ -369,7 +382,9 @@ async fn tool(c: &HubClient, chat: &str, tool: &str, args: Value) -> String {
 async fn a_chats_peers_are_whom_its_agent_may_write_to_and_follow_each_change() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
+    let app = HubClient::connect(window::proven(opts(&root, Role::Ui)))
+        .await
+        .unwrap();
     let a = start(&app, &dir.path().join("a"), "hello a", false).await;
     let near = start(&app, &dir.path().join("a").join("in"), "hello near", false).await;
     let far = start(&app, &dir.path().join("o"), "hello o", false).await;

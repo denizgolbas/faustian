@@ -9,3 +9,17 @@
 .fa-team-menu .fa-t-why { font-size: 11px; color: var(--tx3); white-space: normal; }
 .fa-team-menu .o.fa-t-peer { cursor: default; }
 .fa-team-menu .o.fa-t-peer:hover { background: none; }
+/* s928ih: the header's chips in its first row, after its state and before its buttons, as
+   design/'s pane head has them (design/ui.css `.pane-head .hchips`): the row keeps its height
+   when a chip comes. Out of room the account and model line goes first, then the chips get
+   shorter (…), then team.js folds them into "+N"; the name is not cut. */
+.ajanlar.ajan .chead .fa-hchips { display: flex; align-items: center; gap: 6px; flex: 0 0.001 auto; min-width: 0; }
+.ajanlar.ajan .chead .fa-hchips > .chip { display: block; flex: 0 1 auto; min-width: 52px; height: 22px; line-height: 20px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.ajan .chead .fa-hchips > .fa-team-note { flex: 0 1 auto; min-width: 52px; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.ajan .chead .fa-hchips > .fa-hc-more { flex: none; min-width: 0; font-variant-numeric: tabular-nums; }
+.ajanlar.ajan .chead .fa-hchips > [hidden] { display: none; }
+.ajanlar.ajan .chead h1 { flex-shrink: 0; }
+/* The name gets shorter only when the row is too narrow with no chip at all (team.js). */
+.ajanlar.ajan .chead .fa-name-shrinks > h1 { flex-shrink: 1; }
+/* Said, not seen: what the chips say, as the name's description, and the "+N" button's words. */
+.ajanlar.ajan .chead .fa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -122,13 +122,56 @@
     return `<div class="canvas-bar"><h1 class="title t-ui">${b.title}</h1>${b.meta ? `<span class="meta">${b.meta}</span>` : ''}<span class="grow"></span>${b.right || ''}</div>`;
   }
 
-  /** Bölme başlığı + gövde. a: sohbet; o: {focused, attn, body, compact, actions} */
+  /** Başlık çipleri (s928ih): bağlamın doluluğu, kimlerle konuşabildiği, kimin başlattığı. Başlık satırında, durumdan sonra,
+   *  eylemlerden önce durur; başlık tek satır kalır, çip gelince sohbet aşağı kaymaz. Yer azalınca önce hesap · model yazısı,
+   *  sonra çipler kısalır (…); en kısa hâlleri de sığmazsa "+N" düğmesine katlanırlar (fitHeadChips). Ad ve eylemler kırpılmaz.
+   *  Söyledikleri her durumda adın açıklamasıdır (aria-describedby); katlıyken "+N" düğmesi klavyeyle ulaşılır, adı ve ipucu
+   *  hepsini sayar. chips: [{ text, title?, button?, popup? }]. Döner: [çipler, adın açıklaması, açıklamanın kimliği]. */
+  function headChips(a, chips) {
+    if (!chips || !chips.length) return ['', '', ''];
+    const id = `hc-${a.id}`;
+    const words = chips.map(c => F.stripTags(c.text));
+    const one = c => {
+      const tip = c.title || F.stripTags(c.text);
+      return c.button
+        ? `<button type="button" class="chip link" title="${esc(tip)}"${c.popup ? ` aria-haspopup="${c.popup}"` : ''}><span class="ell">${c.text}</span></button>`
+        : `<span class="chip" title="${esc(tip)}"><span class="ell">${c.text}</span></span>`;
+    };
+    const more = `<button type="button" class="chip link hc-more" aria-haspopup="menu" title="${esc(words.join('\n'))}" hidden>+${chips.length}<span class="sr-only"> ${esc(`${t('sohbet bilgisi', 'chat details')}: ${words.join(', ')}`)}</span></button>`;
+    return [`<span class="hchips">${chips.map(one).join('')}${more}</span>`, `<span class="sr-only" id="${id}">${esc(words.join(', '))}</span>`, id];
+  }
+
+  /** Başlıktaki çipler sığmıyorsa "+N"e katlanır: önce açık hâliyle ölçülür, başlık taşıyorsa katlanır; "+N" de sığmıyorsa
+   *  (başlık çipsiz de taşıyor) o da gizlenir. Çizimden sonra,
+   *  yazı tipi gelince ve başlığın boyu değişince (olaylarla; zamanlayıcı yok). Uygulamadaki karşılığı assets/shell/team.js. */
+  function fitHeadChips(root) {
+    const heads = [...root.querySelectorAll('.pane-head')].filter(h => h.querySelector(':scope > .hchips'));
+    const fit = () => {
+      for (const h of heads) {
+        const box = h.querySelector(':scope > .hchips');
+        const more = box.querySelector('.hc-more');
+        const over = () => box.scrollWidth > box.clientWidth + 1 || h.scrollWidth > h.clientWidth + 1;
+        // 0: açık; 1: "+N"; 2: hiçbiri (başlık çipsiz de taşıyorsa; söyledikleri adın açıklamasında kalır).
+        const set = n => { for (const c of box.children) c.hidden = n === 2 || (c === more) !== (n === 1); };
+        set(0);
+        if (over()) { set(1); if (over()) set(2); }
+      }
+    };
+    fit();
+    if (!heads.length) return;
+    const ro = new ResizeObserver(fit);
+    for (const h of heads) ro.observe(h);
+    if (document.fonts) document.fonts.addEventListener('loadingdone', fit);
+  }
+
+  /** Bölme başlığı + gövde. a: sohbet; o: {focused, attn, body, compact, actions, chips} */
   function chatPane(a, o = {}) {
     const meta = [a.accName, o.showModel === false ? null : a.model].filter(Boolean).join(' · ');
     const stTxt = o.stText || D.STATE_TEXT[a.state]();
+    const [chips, said, saidId] = headChips(a, o.chips);
     return `<section class="pane ${a.c} ${o.focused ? 'focused' : ''} ${o.attn ? 'attn' : ''}" aria-label="${t('Sohbet', 'Chat')}: ${esc(F.stripTags(a.name))}" ${o.style ? `style="${o.style}"` : ''}>
-      <div class="pane-head">${av(a, 'sm')}<h2 class="nm t-ui">${a.name}</h2><span class="meta"><span class="ell">${meta}</span>${a.wt && o.wt !== false ? `<span class="wt" title="worktree">${ic('branch', 'xs')}<span class="ell">${a.wt}</span></span>` : ''}</span>
-        ${st(a.state, stTxt)}
+      <div class="pane-head">${av(a, 'sm')}<h2 class="nm t-ui"${saidId ? ` aria-describedby="${saidId}"` : ''}>${a.name}</h2>${said}<span class="meta"><span class="ell">${meta}</span>${a.wt && o.wt !== false ? `<span class="wt" title="worktree">${ic('branch', 'xs')}<span class="ell">${a.wt}</span></span>` : ''}</span>
+        ${st(a.state, stTxt)}${chips}
         <span class="acts">${o.actions !== undefined ? o.actions : `${ib('expand', t('Odakta aç', 'Open in focus'), { sm: true, kbd: '⌘⇧↵' })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}`}</span></div>
       <div class="pane-body">${o.body || ''}</div>
     </section>`;
@@ -153,5 +196,5 @@
     return `<div class="toast" role="status" aria-live="polite">${o.icon}<div class="col gap-1"><b>${o.title}</b><span class="t-meta tx-2">${o.text}</span>${o.acts ? `<div class="row" style="margin-top:6px">${o.acts}</div>` : ''}</div></div>`;
   }
 
-  Object.assign(F, { NAV, titlebar, rail, chatRow, win, canvasBar, chatPane, composer, toast });
+  Object.assign(F, { NAV, titlebar, rail, chatRow, win, canvasBar, chatPane, fitHeadChips, composer, toast });
 })();

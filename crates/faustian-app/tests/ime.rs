@@ -17,6 +17,9 @@
 //! (`CI=true`, `FAUSTIAN_TEST_MAY_ACTIVATE=1`, `FAUSTIAN_TEST_IME=1`: s1-ime.yml); elsewhere
 //! the matrix says so and does nothing. The key plans are checked everywhere.
 
+#[cfg(target_os = "linux")]
+#[path = "ime/clip.rs"]
+mod clip;
 mod common;
 #[allow(dead_code)]
 #[path = "../../s11-ime/src/corpus.rs"]
@@ -52,6 +55,7 @@ fn the_keys_of_a_sentence_are_what_a_user_presses() {
             .map(|k| match k {
                 Key::Char(c) => *c,
                 Key::Tab => '⇥',
+                Key::Ctrl(_) | Key::ShiftInsert | Key::ShiftF10 => '^',
                 Key::Return => '⏎',
                 Key::Escape => '⎋',
                 Key::Pause => '‖',
@@ -367,6 +371,107 @@ fn verdict(
     wrong
 }
 
+/// The app's window made the active one and given the input focus, then the new agent dialog
+/// opened as a user does: Tab through the OS to the list's first stop (the new agent button),
+/// Return; its box has the keyboard. `except`: a window of the test's own that is not the app's.
+#[cfg(target_os = "linux")]
+fn to_the_dialog(d: &driven::Driven, except: &[u32]) -> Result<(), String> {
+    use serde_json::json;
+    d.event("ready", 0)?;
+    // The shell page has named its parts, the list among them (Tab before that enters the
+    // page as a whole), as in `tests/focus_other.rs`.
+    let mut seen = 0;
+    loop {
+        let e = d.call(
+            "wait_for",
+            json!({"cond": {"event": "page_focus", "after": seen}, "timeout_ms": driven::WAIT_MS}),
+        )?;
+        seen = e["event"]["seq"]
+            .as_u64()
+            .ok_or("a page_focus event with no seq")?;
+        if e["event"]["data"]["said"]["parts"]
+            .as_array()
+            .is_some_and(|p| p.iter().any(|x| x == "inbox"))
+        {
+            break;
+        }
+    }
+    let t = d.last_seq()?;
+    d.call("window.activate", json!({}))?;
+    // No window manager under Xvfb: the test gives the window the input focus.
+    let kb = xkeys::Keyboard::new()?;
+    kb.focus(kb.child_window(except)?)?;
+    d.event("accounts_read", t)?;
+    // The new agent dialog, reached as a user does: Tab through the OS to the list's first
+    // stop (the new agent button), Return.
+    switch(Input::TurkishQ)?;
+    // The keyboard is the title's where the window starts (no focus event says so), or a
+    // click gives it.
+    let now = d
+        .call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rfind(|e| e["name"] == "focus")
+        .map_or(Some("title".to_string()), |e| {
+            e["data"]["owner"].as_str().map(String::from)
+        });
+    let mut t = if now.as_deref() == Some("title") {
+        d.last_seq()?
+    } else {
+        let t = d.last_seq()?;
+        d.call("click", json!({"test_id": "app.label.title"}))?;
+        d.owner(t, "title")?
+    };
+    let mut bar = Vec::new();
+    loop {
+        if bar.len() > 8 {
+            return Err(format!("Tab did not reach the shell's list: {bar:?}"));
+        }
+        xkeys::Keyboard::new()?.press(Key::Tab)?;
+        let (owner, seq) = driven::next_owner(d, t)?;
+        t = seq;
+        if owner == "shell:inbox" {
+            break;
+        }
+        bar.push(owner);
+    }
+    // The keyboard's owner moves before the page has focused its stop: Return waits for
+    // the button focused in a document with the focus (as in `tests/focus_other.rs`).
+    d.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "body", "timeout_ms": driven::WAIT_MS,
+            "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
+    )
+    .map_err(|e| format!("the list's first stop without the OS focus: {e}"))?;
+    xkeys::Keyboard::new()?.press(Key::Return)?;
+    d.event("new_agent_dialog", t)?;
+    d.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": driven::WAIT_MS,
+            "until": "return document.hasFocus() && document.activeElement === document.querySelector('.na-modal textarea.txt') || null;"}),
+    )
+    .map_err(|e| format!("the dialog's box without the OS focus: {e}"))?;
+    Ok(())
+}
+
+/// Out of the dialog (no input method takes Escape on a layout), into a new chat: its composer
+/// has the keyboard.
+#[cfg(target_os = "linux")]
+fn to_the_composer(d: &driven::Driven) -> Result<(), String> {
+    use serde_json::json;
+    switch(Input::TurkishQ)?;
+    xkeys::Keyboard::new()?.press(Key::Escape)?;
+    d.start_chat()?;
+    d.call(
+        "island.wait_for",
+        json!({"selector": "#input", "timeout_ms": driven::WAIT_MS,
+            "until": "return document.hasFocus() && document.activeElement === document.querySelector('#input') || null;"}),
+    )
+    .map_err(|e| format!("the composer without the OS focus: {e}"))?;
+    Ok(())
+}
+
 /// Real input methods type into both islands as into a GTK text view (y78ybh, UI-S1.8, Linux X11):
 /// the Turkish Q and F layouts, Japanese (Mozc), Chinese (libpinyin) and Korean (Hangul), five
 /// sentences each, and for the three that compose, Return and Escape in an open reading (Mozc and
@@ -394,92 +499,9 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
     let mut dialog = Vec::new();
     let mut composer = Vec::new();
     driven::driven(|d| {
-        d.event("ready", 0)?;
-        // The shell page has named its parts, the list among them (Tab before that enters the
-        // page as a whole), as in `tests/focus_other.rs`.
-        let mut seen = 0;
-        loop {
-            let e = d.call(
-                "wait_for",
-                json!({"cond": {"event": "page_focus", "after": seen}, "timeout_ms": driven::WAIT_MS}),
-            )?;
-            seen = e["event"]["seq"]
-                .as_u64()
-                .ok_or("a page_focus event with no seq")?;
-            if e["event"]["data"]["said"]["parts"]
-                .as_array()
-                .is_some_and(|p| p.iter().any(|x| x == "inbox"))
-            {
-                break;
-            }
-        }
-        let t = d.last_seq()?;
-        d.call("window.activate", json!({}))?;
-        // No window manager under Xvfb: the test gives the window the input focus.
-        let kb = xkeys::Keyboard::new()?;
-        kb.focus(kb.child_window()?)?;
-        d.event("accounts_read", t)?;
-        // The new agent dialog, reached as a user does: Tab through the OS to the list's first
-        // stop (the new agent button), Return.
-        switch(Input::TurkishQ)?;
-        // The keyboard is the title's where the window starts (no focus event says so), or a
-        // click gives it.
-        let now = d
-            .call("events", json!({}))?
-            .as_array()
-            .into_iter()
-            .flatten()
-            .rfind(|e| e["name"] == "focus")
-            .map_or(Some("title".to_string()), |e| {
-                e["data"]["owner"].as_str().map(String::from)
-            });
-        let mut t = if now.as_deref() == Some("title") {
-            d.last_seq()?
-        } else {
-            let t = d.last_seq()?;
-            d.call("click", json!({"test_id": "app.label.title"}))?;
-            d.owner(t, "title")?
-        };
-        let mut bar = Vec::new();
-        loop {
-            if bar.len() > 8 {
-                return Err(format!("Tab did not reach the shell's list: {bar:?}"));
-            }
-            xkeys::Keyboard::new()?.press(Key::Tab)?;
-            let (owner, seq) = driven::next_owner(d, t)?;
-            t = seq;
-            if owner == "shell:inbox" {
-                break;
-            }
-            bar.push(owner);
-        }
-        // The keyboard's owner moves before the page has focused its stop: Return waits for
-        // the button focused in a document with the focus (as in `tests/focus_other.rs`).
-        d.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": "body", "timeout_ms": driven::WAIT_MS,
-                "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
-        )
-        .map_err(|e| format!("the list's first stop without the OS focus: {e}"))?;
-        xkeys::Keyboard::new()?.press(Key::Return)?;
-        d.event("new_agent_dialog", t)?;
-        d.call(
-            "island.wait_for",
-            json!({"island": "shell", "selector": ".na-modal textarea.txt", "timeout_ms": driven::WAIT_MS,
-                "until": "return document.hasFocus() && document.activeElement === document.querySelector('.na-modal textarea.txt') || null;"}),
-        )
-        .map_err(|e| format!("the dialog's box without the OS focus: {e}"))?;
+        to_the_dialog(d, &[])?;
         dialog = typed_into(d, "shell", &cells)?;
-        // Out of the dialog (no input method takes Escape on a layout), into a chat.
-        switch(Input::TurkishQ)?;
-        xkeys::Keyboard::new()?.press(Key::Escape)?;
-        d.start_chat()?;
-        d.call(
-            "island.wait_for",
-            json!({"selector": "#input", "timeout_ms": driven::WAIT_MS,
-                "until": "return document.hasFocus() && document.activeElement === document.querySelector('#input') || null;"}),
-        )
-        .map_err(|e| format!("the composer without the OS focus: {e}"))?;
+        to_the_composer(d)?;
         composer = typed_into(d, "chat", &cells)?;
         Ok(())
     });

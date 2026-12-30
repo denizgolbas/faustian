@@ -847,6 +847,208 @@ pub struct McpClientsRemoveArgs {
 /// `mcpClients.remove` data.
 pub type McpClientsRemoveData = serde_json::Map<String, serde_json::Value>;
 
+/// `mcpServers.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersListArgs {
+    /// Folders to look for a .mcp.json in, besides the open chats' (absolute paths).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `mcpServers.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersListData {
+    pub servers: Vec<McpServersListDataServers>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServersListDataServersSource {
+    #[serde(rename = "builtin")]
+    Builtin,
+    #[serde(rename = "faustian")]
+    Faustian,
+    #[serde(rename = "mcpjson")]
+    Mcpjson,
+    #[serde(rename = "claude")]
+    Claude,
+    #[serde(rename = "codex")]
+    Codex,
+    #[serde(rename = "gemini")]
+    Gemini,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl McpServersListDataServersSource {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McpServersListDataServersSource::Builtin => "builtin",
+            McpServersListDataServersSource::Faustian => "faustian",
+            McpServersListDataServersSource::Mcpjson => "mcpjson",
+            McpServersListDataServersSource::Claude => "claude",
+            McpServersListDataServersSource::Codex => "codex",
+            McpServersListDataServersSource::Gemini => "gemini",
+            McpServersListDataServersSource::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServersListDataServersType {
+    #[serde(rename = "stdio")]
+    Stdio,
+    #[serde(rename = "http")]
+    Http,
+    #[serde(rename = "sse")]
+    Sse,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl McpServersListDataServersType {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McpServersListDataServersType::Stdio => "stdio",
+            McpServersListDataServersType::Http => "http",
+            McpServersListDataServersType::Sse => "sse",
+            McpServersListDataServersType::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersListDataServers {
+    pub key: String,
+    pub name: String,
+    pub source: McpServersListDataServersSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    pub r#type: McpServersListDataServersType,
+    pub target: String,
+    #[serde(rename = "envKeys")]
+    pub env_keys: Vec<String>,
+    #[serde(rename = "headerKeys")]
+    pub header_keys: Vec<String>,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<String>>,
+    pub allowed: Vec<String>,
+    pub native: Vec<String>,
+    pub missing: bool,
+    pub file: String,
+}
+
+/// `mcpServers.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersSetArgs {
+    /// The server's key (mcpServers.list's key): <source>:<scope>:<name>.
+    pub key: String,
+    /// Given to the agents, or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// The accounts that get it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<String>>,
+    /// true: back to the accounts its source gives it to (a tool's own servers to that tool's accounts, the others to every account), as when none were picked.
+    #[serde(rename = "sourceAccounts")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_accounts: Option<bool>,
+}
+
+/// `mcpServers.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersSetData {
+    pub key: String,
+}
+
+/// `mcpServers.add` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddArgs {
+    /// Letters, digits, _, . and -.
+    pub name: String,
+    /// stdio: a command it starts; http or sse: an address. stdio when not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<McpServersAddArgsType>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    /// The command's environment variables, each {name, value}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Vec<McpServersAddArgsEnv>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The address's headers, each {name, value}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Vec<McpServersAddArgsHeaders>>,
+    /// A project's folder (a whole path) it is for; none or empty: every folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServersAddArgsType {
+    #[serde(rename = "stdio")]
+    Stdio,
+    #[serde(rename = "http")]
+    Http,
+    #[serde(rename = "sse")]
+    Sse,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl McpServersAddArgsType {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McpServersAddArgsType::Stdio => "stdio",
+            McpServersAddArgsType::Http => "http",
+            McpServersAddArgsType::Sse => "sse",
+            McpServersAddArgsType::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddArgsEnv {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddArgsHeaders {
+    pub name: String,
+    pub value: String,
+}
+
+/// `mcpServers.add` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddData {
+    pub key: String,
+}
+
+/// `mcpServers.remove` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersRemoveArgs {
+    /// The server's key (mcpServers.list's key): <source>:<scope>:<name>.
+    pub key: String,
+}
+
+/// `mcpServers.remove` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersRemoveData {
+    pub key: String,
+}
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -4525,7 +4727,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
-        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
+        description: "Sets a limit of the registry (plan/18): its one value, its parts or list in order, or a choice by its word. Out of its range it is refused, the words naming the range; never clipped. Kept in the data root with its line of the limit history (limits.history) and applied at once. A neutral limit, or a tighter value, applies at once; loosening a protective or security one (K, G) is the window that started the hub (its proven window, plan/19)'s only, any other connection refused proven_window_only. An agent changes a limit with MCP set_limit: a neutral one at once, another after the owner's card.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
             ArgInfo { name: "value", kind: "integer", required: false, cli: false, description: "A row of one value." },
@@ -4594,7 +4796,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("faustian limit set and reset come with the limit registry's CLI (0zx3k0)"),
-        description: "Puts a limit of the registry back to its default, kept in the data root and applied at once.",
+        description: "Puts a limit of the registry back to its default, kept in the data root and applied at once. When that loosens a protective or security limit (K, G), the window that started the hub (its proven window, plan/19) only, as limits.set.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "" },
         ],
@@ -4615,7 +4817,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("undoing a line comes with the limit registry's CLI (0zx3k0)"),
-        description: "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is, and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
+        description: "Undoes a line of the limit history: its limit back to the line's old value, checked, kept and applied as limits.set is (loosening a K or G limit: the proven window only), and a line of its own that says which it undid. NOT_FOUND when there is no such line.",
         args: &[
             ArgInfo { name: "id", kind: "integer", required: true, cli: false, description: "" },
         ],
@@ -4717,7 +4919,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. The app's own connection only.",
+        description: "The MCP clients outside Faustian the user connected (Claude Desktop, Claude Code in a terminal, Codex, Cursor): each one's id, name, grants, when it was added and last seen, and how many of its connections are open. Never a token: only its hash is kept, and that is not given. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[],
         has_data: true,
     },
@@ -4736,7 +4938,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. The app's own connection only.",
+        description: "Connects an MCP client outside Faustian: a new client token, given in this answer only, once (the hub keeps its hash). The client runs Faustian's MCP server (command and args: R/bin/faustian-mcp, on Windows through cmd /c) with it in FAUSTIAN_MCP_TOKEN. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "What the user calls it (60 characters at most are kept)." },
             ArgInfo { name: "grants", kind: "object", required: false, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -4758,7 +4960,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. The app's own connection only.",
+        description: "Changes what an MCP client outside Faustian may do: the grants given change, the others stay. At its next call. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
             ArgInfo { name: "grants", kind: "object", required: true, cli: false, description: "What it may do: read, message, autoChats (message chats that approve on their own), start, permissions (answer permission questions), jobs, jobsAdmin. One not given: false, except read and message (true) when it is added." },
@@ -4780,9 +4982,103 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP clients); faustian mcp clients comes with CLI-1.13"),
-        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. The app's own connection only.",
+        description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.list",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
+        args: &[
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look for a .mcp.json in, besides the open chats' (absolute paths)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.set",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), and to which accounts (accounts, or sourceAccounts: as its source says). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
+            ArgInfo { name: "enabled", kind: "boolean", required: false, cli: false, description: "Given to the agents, or not." },
+            ArgInfo { name: "accounts", kind: "array", required: false, cli: false, description: "The accounts that get it." },
+            ArgInfo { name: "sourceAccounts", kind: "boolean", required: false, cli: false, description: "true: back to the accounts its source gives it to (a tool's own servers to that tool's accounts, the others to every account), as when none were picked." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.add",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "Adds an MCP server in Faustian, in place of one of the same name and folder (v2's add): a command (stdio: command, args, env) or an address (http or sse: url, headers), for every folder or a project's (scope). A name that is not letters, digits, _, . and - is mcp_bad_name; a command server with no command, mcp_no_command; an address that is not http(s), mcp_bad_url; a scope that is not a whole path, mcp_bad_scope. Its key is the answer. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "Letters, digits, _, . and -." },
+            ArgInfo { name: "type", kind: "string", required: false, cli: false, description: "stdio: a command it starts; http or sse: an address. stdio when not said." },
+            ArgInfo { name: "command", kind: "string", required: false, cli: false, description: "" },
+            ArgInfo { name: "args", kind: "array", required: false, cli: false, description: "" },
+            ArgInfo { name: "env", kind: "array", required: false, cli: false, description: "The command's environment variables, each {name, value}." },
+            ArgInfo { name: "url", kind: "string", required: false, cli: false, description: "" },
+            ArgInfo { name: "headers", kind: "array", required: false, cli: false, description: "The address's headers, each {name, value}." },
+            ArgInfo { name: "scope", kind: "string", required: false, cli: false, description: "A project's folder (a whole path) it is for; none or empty: every folder." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.remove",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: true,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "Takes away an MCP server added in Faustian and the choices made about it (v2's remove). One from elsewhere (a project's .mcp.json, Claude's, Codex's or Gemini's settings, Faustian's own) is refused mcp_not_own {key}: it can be turned off (mcpServers.set). A key that is not there is no change. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
         ],
         has_data: true,
     },
@@ -5394,8 +5690,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's settings: only the user changes it, refused to any connection but the app's own (reach_ui_only)"),
-        description: "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
+        cli: Cli::None("the app's settings: only the user changes it, refused to any connection but the proven window (proven_window_only)"),
+        description: "Changes the user's setting for whom agents may reach (reach.get), or whether agents may start agents (mayStart), or whether agents may make work-item projects (mayCreateProjects), saved at once; one of them at least (else BAD_ARGS). Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only; a word other than ask, linked or all is refused reach_unknown {reach}.",
         args: &[
             ArgInfo { name: "reach", kind: "string", required: false, cli: false, description: "ask: the user is asked before an agent reaches a chat outside its work (the default); linked: only chats on the same work; all: every chat of this computer, without asking." },
             ArgInfo { name: "mayStart", kind: "boolean", required: false, cli: false, description: "Whether agents may start agents (start_agent): off, an agent's start_agent is refused team_start_off." },
@@ -5417,8 +5713,8 @@ pub const OPS: &[OpInfo] = &[
         routable: false,
         since: "v3",
         feature: None,
-        cli: Cli::None("the app's settings: only the user takes a pair away, refused to any connection but the app's own (reach_ui_only)"),
-        description: "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the app's own connection (role ui) may: an agent, the CLI or an MCP client is refused reach_ui_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
+        cli: Cli::None("the app's settings: only the user takes a pair away, refused to any connection but the proven window (proven_window_only)"),
+        description: "Takes away a pair of chats the user let reach each other for good (reach.get's always, a card's \"Always allow\"), saved at once: from now on an agent of one reaching the other is asked again, as the reach setting says. A pair that is not there is no change. Then reach.changed {reach, always}. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only. chats that is not two different keys is BAD_ARGS; a file that cannot be read is refused reach_file_unreadable {error} and is left as it is.",
         args: &[
             ArgInfo { name: "chats", kind: "array", required: true, cli: false, description: "The pair's two chats' keys, in either order." },
         ],
@@ -5704,7 +6000,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the account card's Giriş yap only, in the app"),
-        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. An account of another tool (its card's: codex, gemini, grok, opencode, deepseek, antigravity) opens its tool's own sign-in command instead (codex login --device-auth, gemini, grok login, opencode auth login, opencode auth login --provider deepseek) with its tool's variable set to the account's folder (CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_DATA_HOME), and no then; Antigravity, one sign-in for the computer, has no folder: agy acp --login alone, for its card. Its accounts.changed comes once the tool's sign-in file is there (looked at, never opened); OpenCode's and DeepSeek's cannot say. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the app's own connection (role ui) opens one; any other is REFUSED. An id that is not a plain folder name is BAD_ARGS; an account with no folder (Antigravity's: no card) is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it); sign_in_no_program {tool, name, program, via?} (REFUSED: another tool's program is not installed; via: the tool whose program it is, when it runs on another one's, as DeepSeek on OpenCode's).",
+        description: "The account card's Giriş yap: opens Claude Code with the account's folder (CLAUDE_CONFIG_DIR accounts/<id> in the data root) in a terminal of the hub (term.*, purpose signin, its account in term.list; title the account's name), in the home, and answers its term, which the app shows in the card (term.subscribe, term.input). In a folder Claude Code has been run with, the sign-in is typed: then is /login; in a fresh one it opens on its sign-in by itself. The account's folder is watched: once Claude Code has signed in, accounts.changed says the account signedIn. An account of another tool (its card's: codex, gemini, grok, opencode, deepseek, antigravity) opens its tool's own sign-in command instead (codex login --device-auth, gemini, grok login, opencode auth login, opencode auth login --provider deepseek) with its tool's variable set to the account's folder (CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_DATA_HOME), and no then; Antigravity, one sign-in for the computer, has no folder: agy acp --login alone, for its card. Its accounts.changed comes once the tool's sign-in file is there (looked at, never opened); OpenCode's and DeepSeek's cannot say. The terminal is not closed by the hub (term.close does it). An account's sign-in terminal whose program still runs is given again (again true), not a second one. Only the window that started the hub (its proven window, plan/19) opens one; any other connection is refused proven_window_only. An id that is not a plain folder name is BAD_ARGS; an account with no folder (Antigravity's: no card) is NOT_FOUND. A refusal carries detail {code, args}: sign_in_no_claude {command} (REFUSED: Claude Code is not installed; command installs it); sign_in_no_program {tool, name, program, via?} (REFUSED: another tool's program is not installed; via: the tool whose program it is, when it runs on another one's, as DeepSeek on OpenCode's).",
         args: &[
             ArgInfo { name: "id", kind: "string", required: true, cli: false, description: "The account's id (accounts.list id)." },
             ArgInfo { name: "cols", kind: "integer", required: true, cli: false, description: "" },
@@ -6579,7 +6875,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("no v2 command"),
-        description: "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. The app's only: another connection is refused project_commit_ui_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
+        description: "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself, and never pushes. The answer is {committed, message}: nothing changed is committed false, and no commit is made. The user's other changes stay as they were (those staged stay staged and out of the commit, the others unstaged), and the repository's hooks run as git runs them. Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only, an agent's project_commit_user_only (v2's \"only the user commits\"). Refused with detail {code, args}, the index then as it was: project_commit_personal {project} (a personal project is kept outside the repository), project_commit_no_repo {project} (its folder is in no git repository), project_commit_identity {project} (git does not know who commits: user.name and user.email), project_commit_refused {project, said} (a hook of the repository or git itself stopped it; said is git's last line).",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
         ],

@@ -18,5 +18,7 @@
     for (const e of items) e.setAttribute('tabindex', e === cur ? '0' : '-1');
   }
   if (P.lang === 'pseudo') F.pseudoizeDom(document.body);
+  // Bölme başlıklarındaki çipler sığmıyorsa katlanır (s928ih); çizilen yazıyla, sözde dilde çevrildikten sonra ölçülür.
+  F.fitHeadChips(root);
   document.body.dataset.ready = '1';
 })();

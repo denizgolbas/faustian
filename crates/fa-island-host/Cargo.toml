@@ -9,7 +9,15 @@ description = "The web island host shared by the app and the test scenes: one we
 # `smoke`: a try of the host with a real web view (`fa-island-host-smoke`, tests/smoke.rs). It
 # pulls in the GPUI application, so it is off in a normal build of the library.
 [features]
-smoke = ["dep:gpui_platform", "test-hooks"]
+smoke = [
+  "dep:gpui_platform",
+  "test-hooks",
+  # `--memory` on Windows: the WebView2 renderers among the try's descendant processes (their
+  # names, command lines and memory counters).
+  "windows/Win32_System_Diagnostics_ToolHelp",
+  "windows/Win32_System_ProcessStatus",
+  "windows/Wdk_System_Threading",
+]
 # TEST ONLY: `Island::drop_for_test`, a file drop without a mouse (the smoke try, a test
 # driver). A shipped build leaves it off.
 test-hooks = []
@@ -41,7 +49,9 @@ gpui_platform = { workspace = true, optional = true, features = ["runtime_shader
 wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
 gtk = "0.19"
 # `Island::snapshot`: WebKit's picture of the page (a cairo surface), written as a PNG.
-webkit2gtk = "3.1"
+# `v2_40`: `call_async_javascript_function`, how an envelope reaches the page (`Web::post`);
+# the app then needs WebKitGTK 2.40 or newer (Ubuntu 24.04 has 2.52).
+webkit2gtk = { version = "3.1", features = ["v2_40"] }
 png = "0.18"
 # The keyboard's moves (`Web::focus`, `unfocus`): the web view's X window and the X input
 # focus, on GDK's own display; `focus_in` reads the focus on a connection of its own.

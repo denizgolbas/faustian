@@ -5814,6 +5814,16 @@ fn the_projects_view_commits_a_projects_own_files() {
         ),
         "Bu projenin klasörü bir git deposunda değil; işlenecek bir şey yok."
     );
+    // A window that did not start the hub (plan/19 §3).
+    assert_eq!(
+        refused(
+            &mut p,
+            json!({"code": "proven_window_only", "args": {"op": "project.commit"}}),
+            "Only the Faustian window that started the hub may do this.",
+        ),
+        "Bunu yalnız hub'ı başlatan Faustian penceresi yapabilir. Faustian penceresinden \
+         onaylayın."
+    );
     assert_eq!(refused(&mut p, json!({}), "disk full"), "disk full");
 }
 

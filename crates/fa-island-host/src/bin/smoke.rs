@@ -36,6 +36,18 @@
 //!
 //! `--picture` takes the engine's picture of the island that is laid out
 //! (`Island::snapshot`): it must be a PNG at least as wide as the island's 480 px slot.
+//!
+//! `--order` posts [`ORDER`] pings at once, every third one as a script that is no envelope's
+//! (the host's other path to the page): the page must answer each, in the order they were
+//! posted.
+//!
+//! `--memory old|new` (Linux, Windows) posts 4000 envelopes, each 12 KB and unlike the others,
+//! in batches the page must have run before the next goes, and says the memory of the engine's
+//! page process before and after: the WebKitWebProcess's resident memory on Linux, the
+//! WebView2 renderer's working set and private bytes on Windows. `new` posts them as the host
+//! posts an envelope; `old` as a script that is no envelope's, the path every envelope took
+//! before (one script text per envelope, which the engine keeps). On Windows the two are the
+//! same path still: the host posts every script there as a script of its own.
 
 use std::time::{Duration, Instant};
 
@@ -54,6 +66,16 @@ use s1_bridge::{
 /// origins, each with its own files, as the shell and a chat are.
 const KINDS: [&str; 2] = ["probe", "stranger"];
 const LIMIT: Duration = Duration::from_secs(30);
+/// How many pings `--order` posts at once.
+const ORDER: u32 = 400;
+/// `--memory`: how many envelopes, how many in a batch the page must have run before the next
+/// goes, and how long each one's body is.
+#[cfg(any(target_os = "linux", windows))]
+const MEMORY_ENVELOPES: u32 = 4000;
+#[cfg(any(target_os = "linux", windows))]
+const MEMORY_BATCH: u32 = 200;
+#[cfg(any(target_os = "linux", windows))]
+const MEMORY_PAD: usize = 12_000;
 const HIDDEN: bool = cfg!(target_os = "macos");
 // Ready as the app's pages say it: after the first animation frame, or on the next task when
 // the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
@@ -128,6 +150,8 @@ struct Smoke {
     shown: usize,
     /// Pages that said they had an animation frame (`--swap`).
     frames: Vec<usize>,
+    /// The pings answered, in the order the answers came (`--order`).
+    pongs: Vec<u32>,
 }
 
 impl Smoke {
@@ -135,7 +159,7 @@ impl Smoke {
     fn drain(&mut self) -> bool {
         let newest = self.pages.len().saturating_sub(1);
         let mut ready = false;
-        let frames = &mut self.frames;
+        let (frames, pongs) = (&mut self.frames, &mut self.pongs);
         for (n, page) in self.pages.iter_mut().enumerate() {
             for incoming in page.inbox.take() {
                 let Incoming::Message { at, from, raw } = incoming else {
@@ -153,6 +177,7 @@ impl Smoke {
                         ready |= n == newest;
                     }
                     Inbound::App(env) if env.t == "probe.frame" => frames.push(n),
+                    Inbound::Pong { n, .. } => pongs.push(n),
                     _ => {}
                 }
             }
@@ -193,6 +218,207 @@ fn foreground(window: &gpui::WindowHandle<Smoke>, cx: &mut gpui::AsyncApp) -> bo
     // SAFETY: asks Windows which window is in front.
     let front = unsafe { GetForegroundWindow() }.0 as isize;
     ours.is_ok_and(|ours| ours != 0 && ours == front)
+}
+
+/// `--memory old|new`: which path the envelopes go by.
+#[cfg(any(target_os = "linux", windows))]
+fn memory_path() -> Option<String> {
+    let mut args = std::env::args().skip_while(|a| a != "--memory").skip(1);
+    match args.next().as_deref() {
+        None => None,
+        Some(p @ ("old" | "new")) => Some(p.to_string()),
+        Some(other) => fail(format!("--memory takes old or new, not {other}")),
+    }
+}
+
+/// Envelope `k` of `--memory`: an event no handler takes, with a body of [`MEMORY_PAD`]
+/// characters that no other envelope has, as a chat's updates differ.
+#[cfg(any(target_os = "linux", windows))]
+fn big_envelope(k: u32) -> String {
+    let mut pad = format!("{k:08}:");
+    let mut x = k.wrapping_mul(2_654_435_761) | 1;
+    while pad.len() < MEMORY_PAD {
+        // xorshift: letters that differ from one envelope to the next all along the body.
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        pad.push(char::from(b'a' + (x % 26) as u8));
+    }
+    let raw = format!(r#"{{"v":1,"t":"probe.load","b":{{"pad":"{pad}"}}}}"#);
+    match s1_bridge::envelope::parse(&raw) {
+        Ok(env) => env.to_page_script(),
+        Err(e) => fail(format!("envelope {k}: {e:?}")),
+    }
+}
+
+/// The processes under `pid` (its children, theirs, and so on), from `(pid, parent, name)` of
+/// every process: a sandbox or the engine's own browser process may stand between.
+#[cfg(any(target_os = "linux", windows))]
+fn descendants(procs: &[(u32, u32, String)], pid: u32) -> Vec<u32> {
+    let mut under = vec![pid];
+    let mut i = 0;
+    while let Some(&p) = under.get(i) {
+        for c in procs {
+            // A process is its own parent at the root of some systems' trees (pid 0).
+            if c.1 == p && c.0 != p && !under.contains(&c.0) {
+                under.push(c.0);
+            }
+        }
+        i += 1;
+    }
+    under.remove(0);
+    under
+}
+
+/// The engine's page process, whose memory [`web_memory`] reads (in KB, by name).
+#[cfg(target_os = "linux")]
+const PAGE_PROCESS: &str = "WebKitWebProcess";
+#[cfg(windows)]
+const PAGE_PROCESS: &str = "WebView2 renderer";
+
+/// The resident memory of the WebKitWebProcess processes under `pid` (its children, and theirs:
+/// a sandbox may stand between), from `/proc/<pid>/status`. None when there is none.
+#[cfg(target_os = "linux")]
+fn web_memory(pid: u32) -> Option<Vec<(&'static str, u64)>> {
+    web_rss_kb(pid).map(|kb| vec![("RSS", kb)])
+}
+
+#[cfg(target_os = "linux")]
+fn web_rss_kb(pid: u32) -> Option<u64> {
+    // (pid, parent, name) of every process, from `/proc/<pid>/stat`: "pid (name) state ppid".
+    let procs: Vec<(u32, u32, String)> = std::fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            let (head, rest) = stat.split_once(" (")?;
+            let (name, rest) = rest.rsplit_once(") ")?;
+            let ppid = rest.split_whitespace().nth(1)?.parse().ok()?;
+            Some((head.parse().ok()?, ppid, name.to_string()))
+        })
+        .collect();
+    let under = descendants(&procs, pid);
+    // The kernel keeps 15 characters of a name: "WebKitWebProces".
+    let web: Vec<u32> = procs
+        .iter()
+        .filter(|c| under.contains(&c.0) && c.2.starts_with("WebKitWebProc"))
+        .map(|c| c.0)
+        .collect();
+    if web.is_empty() {
+        return None;
+    }
+    let mut kb = 0;
+    for p in web {
+        let status = std::fs::read_to_string(format!("/proc/{p}/status")).ok()?;
+        let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+        kb += line.split_whitespace().nth(1)?.parse::<u64>().ok()?;
+    }
+    Some(kb)
+}
+
+/// The working set and private bytes of the WebView2 renderers under `pid`: the
+/// `msedgewebview2.exe` processes among its descendants (the browser process is its child, the
+/// renderers are the browser's) whose command line has `--type=renderer`. None when there is
+/// none.
+#[cfg(windows)]
+fn web_memory(pid: u32) -> Option<Vec<(&'static str, u64)>> {
+    let (working, private) = renderer_memory_kb(pid)?;
+    Some(vec![("working set", working), ("private bytes", private)])
+}
+
+#[cfg(windows)]
+fn renderer_memory_kb(pid: u32) -> Option<(u64, u64)> {
+    use windows::Wdk::System::Threading::{
+        NtQueryInformationProcess, ProcessCommandLineInformation,
+    };
+    use windows::Win32::Foundation::{CloseHandle, UNICODE_STRING};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // (pid, parent, exe name) of every process.
+    let mut procs: Vec<(u32, u32, String)> = Vec::new();
+    // SAFETY: a snapshot of the processes, read with an entry whose size is set, then closed.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(snap, &mut e).is_ok();
+        while more {
+            let len = e
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(e.szExeFile.len());
+            let name = String::from_utf16_lossy(&e.szExeFile[..len]);
+            procs.push((e.th32ProcessID, e.th32ParentProcessID, name));
+            more = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    let under = descendants(&procs, pid);
+    let mut found = None;
+    for (p, _, name) in &procs {
+        if !under.contains(p) || !name.eq_ignore_ascii_case("msedgewebview2.exe") {
+            continue;
+        }
+        // SAFETY: the process is opened to read its command line and memory counters, into
+        // buffers of the sizes given, and closed.
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, *p) else {
+                continue;
+            };
+            let mut len = 0u32;
+            let _ = NtQueryInformationProcess(
+                h,
+                ProcessCommandLineInformation,
+                std::ptr::null_mut(),
+                0,
+                &mut len,
+            );
+            // u64s: the UNICODE_STRING at its head is aligned.
+            let mut buf = vec![0u64; (len as usize).div_ceil(8).max(4)];
+            let read = NtQueryInformationProcess(
+                h,
+                ProcessCommandLineInformation,
+                buf.as_mut_ptr().cast(),
+                (buf.len() * 8) as u32,
+                &mut len,
+            );
+            let renderer = read.is_ok() && {
+                let line = &*buf.as_ptr().cast::<UNICODE_STRING>();
+                let text = std::slice::from_raw_parts(line.Buffer.0, usize::from(line.Length) / 2);
+                String::from_utf16_lossy(text).contains("--type=renderer")
+            };
+            let mut counters = PROCESS_MEMORY_COUNTERS_EX {
+                cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+                ..Default::default()
+            };
+            let counted = renderer
+                && GetProcessMemoryInfo(
+                    h,
+                    (&raw mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+                    counters.cb,
+                )
+                .is_ok();
+            let _ = CloseHandle(h);
+            if counted {
+                let (w, v) = found.unwrap_or((0, 0));
+                found = Some((
+                    w + counters.WorkingSetSize as u64 / 1024,
+                    v + counters.PrivateUsage as u64 / 1024,
+                ));
+            }
+        }
+    }
+    found
 }
 
 fn fail(why: impl std::fmt::Display) -> ! {
@@ -571,6 +797,121 @@ fn main() {
                     println!("dropped 1 file at 12,34; a drop without files is the page's");
                 }
             }
+            if std::env::args().any(|a| a == "--order") {
+                let posted = window.update(cx, |smoke, _, _| {
+                    let page = &mut smoke.pages[smoke.shown];
+                    for k in 0..ORDER {
+                        let ping = page.session.ping(Instant::now()).to_page_script();
+                        // Every third one as a script that is no envelope's.
+                        let script = if k % 3 == 2 {
+                            format!("void 0;{ping}")
+                        } else {
+                            ping
+                        };
+                        page.island.post(&script);
+                    }
+                });
+                if posted.is_err() {
+                    fail("the window is gone");
+                }
+                let since = Instant::now();
+                let pongs = loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    #[cfg(target_os = "macos")]
+                    if let Some(pump) = &pump {
+                        pump.draw();
+                    }
+                    match window.update(cx, |smoke, _, _| {
+                        smoke.drain();
+                        smoke.pongs.clone()
+                    }) {
+                        Ok(p) if p.len() >= ORDER as usize => break p,
+                        Ok(p) if since.elapsed() > Duration::from_secs(10) => {
+                            fail(format!("{} of {ORDER} pings answered in time", p.len()))
+                        }
+                        Ok(_) => {}
+                        Err(_) => fail("the window is gone"),
+                    }
+                };
+                if pongs != (1..=ORDER).collect::<Vec<_>>() {
+                    fail(format!("the pings were answered out of order: {pongs:?}"));
+                }
+                println!("{ORDER} pings answered in their order");
+            }
+            #[cfg(any(target_os = "linux", windows))]
+            if let Some(path) = memory_path() {
+                let pid = std::process::id();
+                let Some(before) = web_memory(pid) else {
+                    fail(format!(
+                        "no {PAGE_PROCESS} among this process's descendants"
+                    ))
+                };
+                let mut answered = window
+                    .update(cx, |smoke, _, _| smoke.pongs.len())
+                    .unwrap_or_else(|_| fail("the window is gone"));
+                for batch in 0..MEMORY_ENVELOPES / MEMORY_BATCH {
+                    let posted = window.update(cx, |smoke, _, _| {
+                        let page = &mut smoke.pages[smoke.shown];
+                        for k in 0..MEMORY_BATCH {
+                            let script = big_envelope(batch * MEMORY_BATCH + k);
+                            // The old path: a script that is no envelope's goes to wry as an
+                            // envelope did before, one script text per envelope.
+                            let script = if path == "old" {
+                                format!("void 0;{script}")
+                            } else {
+                                script
+                            };
+                            page.island.post(&script);
+                        }
+                        // The page answers it after the batch: the batch was run.
+                        page.island
+                            .post(&page.session.ping(Instant::now()).to_page_script());
+                    });
+                    if posted.is_err() {
+                        fail("the window is gone");
+                    }
+                    answered += 1;
+                    let since = Instant::now();
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(16))
+                            .await;
+                        match window.update(cx, |smoke, _, _| {
+                            smoke.drain();
+                            smoke.pongs.len()
+                        }) {
+                            Ok(n) if n >= answered => break,
+                            Ok(_) if since.elapsed() > Duration::from_secs(20) => fail(format!(
+                                "batch {batch} of {MEMORY_BATCH} envelopes not run in time"
+                            )),
+                            Ok(_) => {}
+                            Err(_) => fail("the window is gone"),
+                        }
+                    }
+                }
+                // A moment for the page to give back what it no longer holds.
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let Some(after) = web_memory(pid) else {
+                    fail(format!("the {PAGE_PROCESS} is gone"))
+                };
+                let said: Vec<String> = before
+                    .iter()
+                    .zip(&after)
+                    .map(|((name, b), (_, a))| {
+                        format!(
+                            "{name} {b} KB before, {a} KB after, {:+} KB",
+                            *a as i64 - *b as i64
+                        )
+                    })
+                    .collect();
+                println!(
+                    "memory {path}: {MEMORY_ENVELOPES} envelopes of {} KB, {PAGE_PROCESS} {}",
+                    MEMORY_PAD / 1000,
+                    said.join("; ")
+                );
+            }
             if std::env::args().any(|a| a == "--picture") {
                 let (tx, rx) = std::sync::mpsc::channel();
                 let asked = window.update(cx, |smoke, _, _| {
@@ -624,4 +965,52 @@ fn main() {
         })
         .detach();
     });
+}
+
+#[cfg(all(test, any(target_os = "linux", windows)))]
+mod tests {
+    use super::{MEMORY_PAD, big_envelope, descendants};
+
+    /// The processes under one are its children and theirs, not its parent, a sibling or a
+    /// process that names itself as its parent.
+    #[test]
+    fn the_processes_under_one_are_its_descendants_only() {
+        let procs: Vec<(u32, u32, String)> = [
+            (1, 0, "init"),
+            (10, 1, "smoke"),
+            (11, 10, "browser"),
+            (12, 11, "renderer"),
+            (13, 11, "gpu"),
+            (14, 10, "bwrap"),
+            (15, 14, "WebKitWebProcess"),
+            (20, 1, "sibling"),
+            (21, 20, "renderer"),
+            (0, 0, "idle"),
+        ]
+        .into_iter()
+        .map(|(p, parent, name)| (p, parent, name.to_string()))
+        .collect();
+        let mut under = descendants(&procs, 10);
+        under.sort_unstable();
+        assert_eq!(under, [11, 12, 13, 14, 15]);
+        assert!(descendants(&procs, 12).is_empty());
+        assert!(!descendants(&procs, 0).contains(&0));
+    }
+
+    /// Each envelope of `--memory` is a script the host takes for an envelope's, with a body of
+    /// at least [`MEMORY_PAD`] characters, and no two are alike.
+    #[test]
+    fn the_memory_envelopes_are_envelopes_each_unlike_the_others() {
+        let all: Vec<String> = (0..50).map(big_envelope).collect();
+        for script in &all {
+            let json = s1_bridge::envelope::page_json(script).expect("an envelope's script");
+            assert!(json.len() > MEMORY_PAD, "{}", json.len());
+        }
+        let mut seen = all.clone();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), all.len());
+        // Unlike all along the body, not only in the number at its head.
+        assert_ne!(all[1][100..], all[2][100..]);
+    }
 }

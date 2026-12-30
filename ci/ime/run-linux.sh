@@ -52,9 +52,13 @@ fi
 
 # Every client of the session uses IBus, in key order (the Pause mark after the keys).
 export GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus QT_IM_MODULE=ibus IBUS_ENABLE_SYNC_MODE=1
-export FAUSTIAN_TEST_MAY_ACTIVATE=1 FAUSTIAN_TEST_IME=1 FAUSTIAN_IME_OUT="$out/matrix.json"
+export FAUSTIAN_TEST_MAY_ACTIVATE=1 FAUSTIAN_TEST_IME=1
+export FAUSTIAN_IME_OUT="$out/matrix.json" FAUSTIAN_CLIP_OUT="$out/clip.json"
 status=0
-cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \
-  real_input_methods_type_into_both_islands_as_into_a_gtk_text_view 2>&1 | tee "$out/ime.txt" || status=$?
+# One after the other: both drive the one X server's keyboard and clipboard.
+cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact --test-threads=1 \
+  real_input_methods_type_into_both_islands_as_into_a_gtk_text_view \
+  clip::the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view \
+  2>&1 | tee "$out/ime.txt" || status=$?
 ibus exit || true
 exit "$status"

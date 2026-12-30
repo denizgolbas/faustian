@@ -8,8 +8,16 @@
         "chatoutcome"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "golden": [
+        "testing/oracle/golden/units/chat-outcome.json"
+      ],
+      "rust": [
+        "crates/faustiand/tests/v2_units.rs",
+        "crates/fa-chat-pane/tests/v2_units.rs"
+      ],
+      "note": "the pure half (stopKind, limitAtEnd, outcomeOf with no sub-tasks, words, opensAt); two listed divergences (a failed chat whose turn had finished, or never began: v2 error, the hub interrupted). Sub-tasks (childrenRunning, ownBackground, createSignals) wait for forgt9; limitAtEnd's accountFull for the accounts service's usage (j7br22)"
     },
     {
       "file": "test/chat-tree.test.js",
@@ -27,8 +35,9 @@
         "usage"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "DeepSeek in the hub: the key read from OpenCode, the balance API (j7br22 accounts and balance; tyoqxi DeepSeek)"
     },
     {
       "file": "test/device-shims.test.js",
@@ -36,8 +45,9 @@
         "devices/*"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "devices in the hub (va2qqd)"
     },
     {
       "file": "test/devices.test.js",
@@ -45,8 +55,9 @@
         "devices/*"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "devices in the hub (va2qqd)"
     },
     {
       "file": "test/docker.test.js",
@@ -55,8 +66,9 @@
         "link/ops"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "Docker in the hub (va2qqd; vrgd9z for its MCP tools, e6tthf)"
     },
     {
       "file": "test/jobs-runview.test.js",
@@ -64,8 +76,9 @@
         "jobs/runview"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "jobs in the hub (ffpya0)"
     },
     {
       "file": "test/jobs.test.js",
@@ -78,8 +91,9 @@
         "jobs/validate"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "jobs in the hub (ffpya0)"
     },
     {
       "file": "test/lan-port.test.js",
@@ -87,8 +101,9 @@
         "remote/methods/lan"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "the hub's LAN endpoint (1kbrgt)"
     },
     {
       "file": "test/machines.test.js",
@@ -100,8 +115,9 @@
         "remote/ws"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "other computers: machine levels, WebSocket, mDNS (1kbrgt; 53q4cd peers)"
     },
     {
       "file": "test/msstore.test.js",
@@ -109,8 +125,9 @@
         "jobs/alarm"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "jobs' alarms in the hub (ffpya0); the Store package itself is 4htd99"
     },
     {
       "file": "test/netwatch.test.js",
@@ -118,8 +135,9 @@
         "remote/netwatch"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "network change and wake told once (c436nc)"
     },
     {
       "file": "test/opencode-signin.test.js",
@@ -128,8 +146,9 @@
         "usage"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "agent sign-ins of OpenCode (btdpg3)"
     },
     {
       "file": "test/pair-leftovers.test.js",
@@ -137,8 +156,9 @@
         "remote/methods/cloudflare"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "pairing and the Computers page (bykmte)"
     },
     {
       "file": "test/phone-previews.test.js",
@@ -147,8 +167,9 @@
         "remote/phonefiles"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "the phone's file previews (8638q4)"
     },
     {
       "file": "test/platform.test.js",
@@ -156,8 +177,13 @@
         "platform"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustian-link/src/discover.rs",
+        "crates/faustian-agent/src/spec.rs"
+      ],
+      "note": "the pure part, on the system the test runs on (the hub's functions follow the system they are built for, not an argument): the pipe name (another home, another pipe; case and separators as path.resolve), the socket file, paths compared (case only on Windows), the search path (PATH first, then npm's and Claude's installer's folders, none twice) and which (tool.cmd on Windows, never the bare script). Diverges, Windows only, all three to be fixed by go33ir: the hub does not look in WinGet's Links folder, nor drop a PATH folder that is there twice in another case; which tries name.exe and name.cmd, not PATHEXT. isInside, expandHome, tildePath, baseName, the npm shim, cmd quoting, starting programs, killTree, the socket's and folder's owner-only modes: next"
     },
     {
       "file": "test/remote-crypto.test.js",
@@ -179,8 +205,15 @@
         "remote/ws"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "golden": [
+        "testing/oracle/golden/units/remote-lines.json"
+      ],
+      "rust": [
+        "crates/faustian-proto/tests/v2_units.rs"
+      ],
+      "note": "the lines half, against faustian-proto's NDJSON decoder, with its listed divergences (blank lines and CR skipped, a line over the limit closes the decoder); the WebSocket half waits for a hub WebSocket server (1kbrgt)"
     },
     {
       "file": "test/session-crash.test.js",
@@ -188,8 +221,12 @@
         "session"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustiand/tests/agent_dies.rs"
+      ],
+      "note": "all of it, through the hub with faustian-acp-stub (its \"exit\" cue for v2's agent that exits when a prompt comes); the session kept is the one chat.restart takes up"
     },
     {
       "file": "test/session-exit.test.js",
@@ -198,8 +235,12 @@
         "session"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustiand/tests/agent_dies.rs"
+      ],
+      "note": "all of it, through the hub with faustian-acp-stub: the agent killed in a turn with a subagent running (v2's subagent_update and HANG: \"run-subagent leave-running hang-turn\"), and how turns end (v2's ERROR lines: \"fail-midway\", \"quota-error\"); v2's lastStop and outcomeOf are the chat's outcome, in its row and on its page"
     },
     {
       "file": "test/shell-leftovers.test.js",
@@ -208,8 +249,13 @@
         "workitems/service"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "rust": [
+        "crates/faustiand/tests/projects.rs",
+        "crates/faustiand/tests/agent_projects.rs"
+      ],
+      "note": "the project.forget part, through the hub: off the list with its files kept (a personal one's too), not brought back by a window's folders or a hub started again, brought back as it was by the user only (an agent is refused: project_create_removed). The phone's way to it (remote/projects PHONE_OPS) waits for the phone's ops in the hub (8638q4); the page's question (states.js confirm) and Pano's account words are the app's, not the hub's"
     },
     {
       "file": "test/shell-pair.test.js",
@@ -217,8 +263,9 @@
         "remote/methods/cloudflare"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "pairing ways (bykmte; k1szsc)"
     },
     {
       "file": "test/sleep.test.js",
@@ -229,8 +276,15 @@
         "platform"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "golden": [
+        "testing/oracle/golden/units/sleep.json"
+      ],
+      "rust": [
+        "crates/faustiand/tests/v2_units.rs"
+      ],
+      "note": "the process rules (isServer, shownName, sameProcess), all as v2's (ruby a launcher, two seconds of start time the same process: 2mwct1's sleep PR). chatReason, scheduledWork, the trees, the CPU window and the Sleeper: next, through the hub"
     },
     {
       "file": "test/tool-output.test.js",
@@ -238,8 +292,15 @@
         "session"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "golden": [
+        "testing/oracle/golden/units/tool-output.json"
+      ],
+      "rust": [
+        "crates/faustiand/tests/v2_units.rs"
+      ],
+      "note": "all of it: unfenced and mergeTool's joining, through tools::merge"
     },
     {
       "file": "test/tunnel-publish.test.js",
@@ -247,8 +308,9 @@
         "remote/methods/cloudflare"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "the Cloudflare path (k1szsc; b0ct5z)"
     },
     {
       "file": "test/tunnel-watch.test.js",
@@ -256,8 +318,9 @@
         "remote/methods/cloudflare"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "the Cloudflare path (k1szsc; b0ct5z)"
     },
     {
       "file": "test/vendors.test.js",
@@ -265,8 +328,9 @@
         "session"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "waits",
+      "by": "2mwct1",
+      "waits": "agent logos (tyoqxi)"
     },
     {
       "file": "test/workitems.test.js",
@@ -274,8 +338,15 @@
         "workitems/*"
       ],
       "target": "golden",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "golden": [
+        "testing/oracle/golden/units/workitems.json"
+      ],
+      "rust": [
+        "crates/faustiand/tests/v2_units.rs"
+      ],
+      "note": "the pure half (between, spread, outline numbers, rollup, progressText, blockers, makesCycle, may, itemLines, itemsBlock); front matter, the service, the watcher and git against v2's own answers on files in crates/faustiand/tests/projects.rs"
     },
     {
       "file": "test/zero-balance.test.js",
@@ -286,8 +357,15 @@
         "usage"
       ],
       "target": "rust",
-      "state": "todo",
-      "by": "2mwct1"
+      "state": "converted (part)",
+      "by": "2mwct1",
+      "golden": [
+        "testing/oracle/golden/units/zero-balance.json"
+      ],
+      "rust": [
+        "crates/faustiand/tests/v2_units.rs"
+      ],
+      "note": "the balance.js half (isBalanceError, freeModel); a DeepSeek card's own free model waits for DeepSeek cards (tyoqxi). The card, its lines (line, amountText, creditFirst, isEmpty) and the screens wait for the accounts service's balance (j7br22)"
     }
   ]
 }

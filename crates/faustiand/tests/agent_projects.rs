@@ -6,6 +6,8 @@
 //! it makes names it as v2 names it: `createdBy` in `project.json` and on the goal, the agent
 //! and its chat in the goal's log. The app hears of it (`projects.created`, v2's `projectByAgent`);
 //! no agent does, and a project the user makes says nothing.
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
@@ -180,7 +182,7 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     let root = Root::from_flag(base.join("data"));
-    let app = HubClient::connect(opts(&root, &home, Role::Ui))
+    let app = HubClient::connect(window::proven(opts(&root, &home, Role::Ui)))
         .await
         .unwrap();
     let (a, nickname) = start(&app, &proj, "hello").await;
@@ -207,20 +209,21 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     );
     assert!(!proj.join(".faustian").exists(), "nothing made");
 
-    // Only the app turns it on: the CLI is refused, and it stays off.
-    let cli = HubClient::connect(opts(&root, &home, Role::Cli))
-        .await
-        .unwrap();
-    match cli
-        .call_raw("reach.set", json!({"mayCreateProjects": true}))
-        .await
-    {
-        Err(LinkError::Hub { detail, .. }) => {
-            assert_eq!(detail.unwrap()["code"], "reach_ui_only");
+    // Only the app turns it on: the CLI, and a window that did not start the hub, are refused,
+    // and it stays off.
+    for role in [Role::Cli, Role::Ui] {
+        let other = HubClient::connect(opts(&root, &home, role)).await.unwrap();
+        match other
+            .call_raw("reach.set", json!({"mayCreateProjects": true}))
+            .await
+        {
+            Err(LinkError::Hub { detail, .. }) => {
+                assert_eq!(detail.unwrap()["code"], "proven_window_only", "{role:?}");
+            }
+            other => panic!("{role:?} let agents make projects: {other:?}"),
         }
-        other => panic!("the CLI let agents make projects: {other:?}"),
+        other.close().await;
     }
-    cli.close().await;
     let echo = create(&app, &a, json!({"folder": proj_text, "title": "Shop"})).await;
     assert!(refused(&echo, "project_create_off"), "{echo}");
     let on = app
@@ -456,6 +459,35 @@ async fn an_agent_makes_a_project_only_where_and_when_the_user_lets_it() {
     assert!(
         echo.contains("an agent cannot create folders for a project, so pick one that exists"),
         "{echo}"
+    );
+
+    // A project the user took off the list (`project.forget`): only the user brings it back, so
+    // an agent making one in its folder is refused, in v2's words, and it stays off the list
+    // (v2's shell-leftovers test).
+    let shop = snap["id"].as_str().unwrap().to_string();
+    app.call_raw("project.forget", json!({"project": shop}))
+        .await
+        .unwrap();
+    let echo = create(
+        &app,
+        &a,
+        json!({"folder": proj_text, "title": "Shop again"}),
+    )
+    .await;
+    assert!(refused(&echo, "project_create_removed"), "{echo}");
+    assert!(
+        echo.contains(
+            "this folder has a project the user removed from the list; only the user brings it back"
+        ),
+        "{echo}"
+    );
+    let list = app
+        .call_raw("project.list", json!({"folders": [proj_text]}))
+        .await
+        .unwrap();
+    assert!(
+        !list.to_string().contains(&shop),
+        "still off the list: {list}"
     );
 
     // Off again: refused again.

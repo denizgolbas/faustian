@@ -12,7 +12,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     sync::{
         OnceLock,
@@ -31,7 +31,7 @@ use gtk::{
 };
 use raw_window_handle::RawWindowHandle;
 use s1_bridge::origin::SCHEME;
-use webkit2gtk::{SnapshotOptions, SnapshotRegion, WebViewExt as _};
+use webkit2gtk::{LoadEvent, SnapshotOptions, SnapshotRegion, WebViewExt as _};
 use wry::{
     NewWindowResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix,
     dpi::{PhysicalPosition, PhysicalSize},
@@ -55,6 +55,21 @@ thread_local! {
     static PAGES: RefCell<HashMap<usize, Spec>> = RefCell::new(HashMap::new());
     /// Where each island was last told to be, on the GTK thread only ([`place`]).
     static PLACES: RefCell<HashMap<usize, PhysRect>> = RefCell::new(HashMap::new());
+    /// The islands whose first load wry has committed, on the GTK thread only: before it wry
+    /// keeps the scripts it is given and runs them then, in their order ([`Web::post`]).
+    static COMMITTED: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
+}
+
+/// The script that hands the page an envelope given as its argument `s` ([`Web::post`]):
+/// always the same, so the page keeps one script, not one per envelope.
+const RECEIVE: &str = "window.__faustian&&window.__faustian.receive(JSON.parse(s));";
+
+/// [`RECEIVE`]'s arguments: the envelope's JSON as `s`, in the `a{sv}` dictionary
+/// `call_async_javascript_function` takes.
+fn receive_args(json: &str) -> glib::Variant {
+    let args = glib::VariantDict::new(None);
+    args.insert_value("s", &json.to_variant());
+    args.end()
 }
 
 /// When a new place is applied again. A resize that comes soon after the web view was made
@@ -410,6 +425,13 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
         take_keyboard(web);
         glib::Propagation::Proceed
     });
+    // Told after wry's own handler, which runs the scripts it kept (handlers run in the order
+    // they were connected, and wry's was connected when the view was built).
+    web.connect_load_changed(move |_, event| {
+        if event == LoadEvent::Committed {
+            COMMITTED.with(|c| c.borrow_mut().insert(id));
+        }
+    });
     VIEWS.with(|v| v.borrow_mut().insert(id, view));
     Ok(())
 }
@@ -486,9 +508,29 @@ impl Web {
     }
 
     /// Hands the page one script; a refusal is written to stderr.
+    ///
+    /// An envelope goes as the argument of a script that is always the same
+    /// ([`s1_bridge::envelope::page_json`], WebKitGTK's `call_async_javascript_function`):
+    /// WebKit keeps each script it ran by its text, and a script per envelope kept one more
+    /// each time. Before wry's first load is committed, and for any other script, it goes to
+    /// wry as ever: wry keeps those until then and runs them first, so the page gets them in
+    /// their order. Both run in the page's own world.
     pub fn post(&self, script: &str) {
-        let script = script.to_string();
-        on_view(self.id, move |view| {
+        let (id, script) = (self.id, script.to_string());
+        on_view(id, move |view| {
+            let committed = COMMITTED.with(|c| c.borrow().contains(&id));
+            if committed && let Some(json) = s1_bridge::envelope::page_json(&script) {
+                let none: Option<&gtk::gio::Cancellable> = None;
+                view.webview().call_async_javascript_function(
+                    RECEIVE,
+                    Some(&receive_args(json)),
+                    None,
+                    None,
+                    none,
+                    |_| {},
+                );
+                return;
+            }
             if view.evaluate_script(&script).is_err() {
                 errln!("fa-island-host: island call failed");
             }
@@ -579,6 +621,7 @@ impl Drop for Web {
         let (tx, rx) = mpsc::channel();
         queue(move || {
             VIEWS.with(|v| v.borrow_mut().remove(&id));
+            COMMITTED.with(|c| c.borrow_mut().remove(&id));
             PAGES.with(|pages| pages.borrow_mut().remove(&id));
             PLACES.with(|places| places.borrow_mut().remove(&id));
             if let Some(display) = gtk::gdk::Display::default() {
@@ -637,7 +680,24 @@ fn png_from_bgra(data: &[u8], w: usize, h: usize, stride: usize) -> Result<Vec<u
 
 #[cfg(test)]
 mod tests {
-    use super::png_from_bgra;
+    use super::{RECEIVE, png_from_bgra, receive_args};
+    use gtk::glib;
+
+    /// The envelope's JSON reaches the page as the one argument the script reads, as it is.
+    #[test]
+    fn an_envelope_is_the_receive_scripts_one_argument() {
+        let env =
+            s1_bridge::envelope::parse(r#"{"v":1,"t":"sys.init","b":{"kind":"x\");alert(1);//"}}"#)
+                .unwrap();
+        let script = env.to_page_script();
+        let json = s1_bridge::envelope::page_json(&script).unwrap();
+        let args = receive_args(json);
+        assert_eq!(args.type_().as_str(), "a{sv}");
+        let dict = glib::VariantDict::new(Some(&args));
+        assert_eq!(dict.lookup::<String>("s").unwrap().as_deref(), Some(json));
+        assert_eq!(args.n_children(), 1);
+        assert!(RECEIVE.contains("JSON.parse(s)"), "{RECEIVE}");
+    }
 
     /// Two rows of two pixels with padding at each row's end, as cairo keeps them: the PNG
     /// has the picture's size and its colours in RGBA order, every pixel opaque.

@@ -243,6 +243,13 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         // test of a file changed under a page that has not read it again is not decided by
         // how soon the watch tells it ([`crate::projects::watch::QUIET`]).
         let watched = !std::env::var("FAUSTIAN_TEST_NO_PROJECT_WATCH").is_ok_and(|v| v == "1");
+        // `FAUSTIAN_TEST_PROJECT_WATCH_LATE_MS=<ms>` (a test's own hub only): each burst is
+        // taken that much later, as on a busy machine, so that a test shows what the hub does
+        // when the watch tells a change after the next one was made.
+        let late = std::env::var("FAUSTIAN_TEST_PROJECT_WATCH_LATE_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(Duration::from_millis);
         let (projects_tx, mut projects_seen) = tokio::sync::mpsc::unbounded_channel();
         match watched.then(|| crate::projects::watch::watch(projects_tx)) {
             Some(Ok(w)) => {
@@ -250,6 +257,9 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
                 tokio::task::block_in_place(|| me.set_projects_watch(w));
                 tokio::spawn(async move {
                     while let Some(first) = projects_seen.recv().await {
+                        if let Some(late) = late {
+                            tokio::time::sleep(late).await;
+                        }
                         let burst = crate::projects::watch::gather(first, &mut projects_seen).await;
                         me.projects_seen(burst);
                     }

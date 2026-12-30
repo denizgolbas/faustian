@@ -4889,7 +4889,11 @@ async fn a_finished_items_chat_is_closed_as_v2s_window_closes_it() {
     let runtime_file = base.join("home/.faustian/projects/fixt01/runtime.json");
     let root = Root::from_flag(base.join("data"));
     let mut o = ui(opts(&root, &base.join("home")));
-    o.starter.program = o.starter.program.map(|p| p.env("FAUSTIAN_TEST_OPS", "1"));
+    // The watch tells each change late, as on a busy machine: the hub closes the same chats.
+    o.starter.program = o.starter.program.map(|p| {
+        p.env("FAUSTIAN_TEST_OPS", "1")
+            .env("FAUSTIAN_TEST_PROJECT_WATCH_LATE_MS", "3000")
+    });
     let c = HubClient::connect(o).await.unwrap();
     let mut kinds = serde_json::Map::new();
     kinds.insert("kinds".into(), json!(["projects.changed"]));
@@ -5705,9 +5709,11 @@ async fn an_items_question_is_answered_and_the_answer_goes_to_its_agent_once() {
 /// `project.forget`, as v2's `forget` takes a project off the list (the Projeler page's
 /// "Projeyi kaldır" with its box for the files unticked): no file is deleted, its runtime file
 /// says `hidden` and keeps the rest, the list no longer has it and hears so
-/// (`projects.changed`), even with its folder given. Making a project in its folder again brings
-/// it back as it was (`restored`), its items with it. The app's only
-/// (`project_forget_ui_only`, v2's words); one that is not there is `project_missing`.
+/// (`projects.changed`), even with its folder given, nor by a hub started again. Making a
+/// project in its folder again brings it back as it was (`restored`), its title and items with
+/// it, never written over. The app's only (`project_forget_ui_only`, v2's words); one that is not
+/// there is `project_missing`. A personal project taken off the list keeps its files too. (v2's
+/// shell-leftovers test, its project.forget part: testing/oracle/units.json.)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_it_was() {
     let dir = scratch();
@@ -5739,19 +5745,24 @@ async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_i
     kinds.insert("kinds".into(), json!(["projects.changed"]));
     let (_, mut events) = c.subscribe(Subscription::events(kinds)).await.unwrap();
     let folders = json!([repo.to_string_lossy()]);
-    let listed = || async {
-        c.call_raw("project.list", json!({"folders": folders}))
-            .await
-            .unwrap()
-            .to_string()
-            .contains("fixt01")
+    let listed = |c: &HubClient| {
+        let c = c.clone();
+        let folders = folders.clone();
+        async move {
+            c.call_raw("project.list", json!({"folders": folders}))
+                .await
+                .unwrap()
+                .to_string()
+                .contains("fixt01")
+        }
     };
-    assert!(listed().await);
-    let items_before = c
+    assert!(listed(&c).await);
+    let before = c
         .call_raw("project.snapshot", json!({"project": "fixt01"}))
         .await
-        .unwrap()["items"]
-        .clone();
+        .unwrap();
+    let (items_before, title_before) = (before["items"].clone(), before["title"].clone());
+    assert!(title_before.as_str().is_some_and(|t| t != "Another"));
     settled(&mut events).await;
     let code = |r: Result<Value, LinkError>| match r {
         Err(LinkError::Hub {
@@ -5805,11 +5816,16 @@ async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_i
         said.iter().any(|e| e["project"] == "fixt01"),
         "the list hears of it: {said:?}"
     );
-    assert!(!listed().await, "not listed, even with its folder given");
+    assert!(!listed(&c).await, "not listed, even with its folder given");
     let r = c
         .call_raw("project.forget", json!({"project": "fixt01"}))
         .await;
     assert_eq!(code(r).1, "project_missing");
+    // Nor by a hub started again.
+    drop(events);
+    stop(c, &root).await;
+    let c = HubClient::connect(ui(opts(&root, &home))).await.unwrap();
+    assert!(!listed(&c).await, "not listed by a hub started again");
 
     // Made again in its folder: back as it was, its items with it.
     let back = c
@@ -5820,8 +5836,9 @@ async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_i
         .await
         .unwrap();
     assert_eq!(
-        (&back["id"], &back["restored"]),
-        (&json!("fixt01"), &json!(true))
+        (&back["id"], &back["restored"], &back["title"]),
+        (&json!("fixt01"), &json!(true), &title_before),
+        "back as it was, its title not written over"
     );
     assert_eq!(back["items"], items_before);
     // Its folder written again as the hub and v2 say it (on Windows without the `\\?\` the
@@ -5830,7 +5847,40 @@ async fn a_project_is_taken_off_the_list_with_its_files_kept_and_comes_back_as_i
     again["folder"] = json!(plain_text(&repo));
     assert_eq!(runtime(), again);
     assert!(files() == files_before);
-    assert!(listed().await);
+    assert!(listed(&c).await);
+
+    // A personal project (its files in the home's .faustian/projects/<id>): taken off the list,
+    // its files are kept too.
+    let blog = base.join("blog");
+    std::fs::create_dir_all(&blog).unwrap();
+    let mine = c
+        .call_raw(
+            "project.create",
+            json!({"folder": blog.to_string_lossy(), "title": "Blog", "personal": true}),
+        )
+        .await
+        .unwrap();
+    let id = mine["id"].as_str().unwrap().to_string();
+    let own = home.join(".faustian/projects").join(&id);
+    assert!(
+        own.join("project.json").is_file(),
+        "a personal project's files"
+    );
+    let kept_before: Vec<_> = std::fs::read_dir(own.join("items"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    c.call_raw("project.forget", json!({"project": id}))
+        .await
+        .unwrap();
+    assert!(own.join("project.json").is_file(), "kept");
+    let kept_after: Vec<_> = std::fs::read_dir(own.join("items"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(kept_after, kept_before, "its items kept");
+    let list = c.call_raw("project.list", json!({})).await.unwrap();
+    assert!(!list.to_string().contains(&id), "off the list: {list}");
     stop(c, &root).await;
 }
 
@@ -5987,7 +6037,8 @@ async fn a_project_is_deleted_as_v2_deletes_it_its_own_files_only() {
 /// it: their hooks run, and a hook that stops it, or git not knowing who commits, is refused in
 /// plain words (`project_commit_refused` with git's last line as `said`,
 /// `project_commit_identity`), the index left as it was. The user's only, in v2's words
-/// (`project_commit_ui_only` on a hub connection, `project_commit_user_only` on an agent's);
+/// (`proven_window_only` on a hub connection but the proven window's, `project_commit_user_only`
+/// on an agent's);
 /// a personal project is `project_commit_personal`, one in no repository
 /// `project_commit_no_repo`. Faustian makes no commit by itself.
 #[cfg(unix)]
@@ -6043,23 +6094,32 @@ async fn a_projects_files_are_committed_as_v2_commits_them_and_nothing_else() {
     git(&repo, &["add", "unrelated.txt"]);
     std::fs::write(repo.join("README.md"), "changed\n").unwrap();
 
-    // Only the user commits: the CLI and another client on the hub, an agent's MCP connection.
-    for (role, code) in [
-        (Role::Cli, "project_commit_ui_only"),
-        (Role::Client, "project_commit_ui_only"),
-        (Role::Mcp, "project_commit_user_only"),
+    // Only the user commits, from the proven window (plan/19-pencere-kaniti-tr.md §3): the CLI,
+    // another client on the hub and a window that did not start the hub are refused
+    // `proven_window_only`; an agent's MCP connection in v2's words.
+    let not_the_window = "Only the Faustian window that started the hub may do this. Approve it in the Faustian \
+         window.";
+    for (role, code, message) in [
+        (Role::Cli, "proven_window_only", not_the_window),
+        (Role::Client, "proven_window_only", not_the_window),
+        (Role::Ui, "proven_window_only", not_the_window),
+        (
+            Role::Mcp,
+            "project_commit_user_only",
+            "not allowed: only the user commits",
+        ),
     ] {
         let mut o = opts(&root, &home);
         o.link.role = role;
         let other = HubClient::connect(o).await.unwrap();
-        let (message, d) = refused(
+        let (said, d) = refused(
             other
                 .call_raw("project.commit", json!({"project": "fixt01"}))
                 .await,
         );
         assert_eq!(
-            (message.as_str(), d["code"].as_str()),
-            ("not allowed: only the user commits", Some(code)),
+            (said.as_str(), d["code"].as_str()),
+            (message, Some(code)),
             "{role:?}"
         );
         other.close().await;
