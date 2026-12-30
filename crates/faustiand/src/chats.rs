@@ -256,6 +256,10 @@ pub struct Chat {
     /// The title its agent gave it (Claude's adapter's `session_info_update`): said beside its
     /// name (`agentTitle`), never in place of it; saved.
     pub agent_title: Option<String>,
+    /// Its own MCP choices (`chat.mcpSet`): the servers turned off for it alone, and those
+    /// given to it although they go only to the chats they are given to; their keys, saved at
+    /// once ([`crate::mcp::servers::Chosen`]).
+    pub mcp: crate::mcp::servers::Chosen,
     /// The sign-in pages its MCP servers gave ([`crate::mcp_signin`]): each card's id and its
     /// address. In memory only, never in an item, saved or sent but to the window that opens
     /// it (`chat.signin`); a card back from disk, or whose agent ended, has none: expired.
@@ -371,6 +375,7 @@ impl Chat {
             saver: None,
             project,
             agent_title: None,
+            mcp: crate::mcp::servers::Chosen::default(),
             sign_ins: Vec::new(),
             held_agent: String::new(),
             held_thought: String::new(),
@@ -418,6 +423,10 @@ impl Chat {
         };
         c.resets_at = s.resets_at.filter(|_| c.stop == Some("limit"));
         c.agent_title = s.agent_title;
+        c.mcp = crate::mcp::servers::Chosen {
+            off: s.mcp_off,
+            on: s.mcp_on,
+        };
         // A sign-in card that still asked or waited: its page went with the hub that had it.
         for item in &mut c.items {
             if item["kind"] == "signin" && matches!(item["state"].as_str(), Some("ask" | "waiting"))
@@ -467,6 +476,8 @@ impl Chat {
             },
             resets_at: self.resets_at.filter(|_| !self.at_work()),
             agent_title: self.agent_title.clone(),
+            mcp_off: self.mcp.off.clone(),
+            mcp_on: self.mcp.on.clone(),
         }
     }
 

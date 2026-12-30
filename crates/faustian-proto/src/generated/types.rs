@@ -1377,6 +1377,14 @@ pub struct McpServersChanged {
     pub key: String,
 }
 
+/// Event `chat.mcpChanged`.
+/// event chat.mcpChanged: one chat's own MCP choices changed (chat.mcpSet), so a window that shows its MCP panel reads chat.mcp again. What its session runs (its servers given at a start, one that did not start, a sign-in) comes in the chat's own deltas: its state, its MCP line and its sign-in cards. The chat's key only, never a server's setting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpChanged {
+    /// The chat's key.
+    pub chat: String,
+}
+
 /// Event `term.list`.
 /// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2518,6 +2526,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
     ("mcpServers.changed", "McpServersChanged"),
+    ("chat.mcpChanged", "ChatMcpChanged"),
     ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),
