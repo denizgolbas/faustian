@@ -6,6 +6,7 @@
 //! cannot check; the limit changes at once. Its CPU is watched over a window before it sleeps. Woken, a chat's record, settings and automatic approval are as they were. Only the stand-in
 //! agent, in scratch folders; a minute is made short (`FAUSTIAN_SLEEP_MINUTE_MS`).
 
+mod guard;
 mod window;
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
@@ -15,7 +16,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -24,6 +25,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 /// `minute_ms` a minute; `tick_ms` how often the rule looks by itself (`None`: once a minute).

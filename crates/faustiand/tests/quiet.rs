@@ -3,13 +3,15 @@
 //! every 500 ms to save and each second for chats waiting for an install). What changes still
 //! goes out at once: the next change's `chat.list` comes as before.
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_link::{StreamItem, Subscription};
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -18,6 +20,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 async fn wakes(c: &HubClient) -> u64 {

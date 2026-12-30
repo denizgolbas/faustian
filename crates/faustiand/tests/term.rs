@@ -6,10 +6,12 @@
 //! No real shell: each terminal runs this test binary again as a small probe program
 //! (`FT_PROBE=echo`, the `probe` test below) that answers each line it reads with `got:<line>`.
 
+mod guard;
+
 use base64::Engine;
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
-use faustian_hub_life::liveness::{pid_alive, process_start};
+use faustian_hub_life::liveness::pid_alive;
 use faustian_hub_wire::encode::Rejoin;
 use faustian_link::auth;
 use faustian_link::transport::{BoxIo, Target};
@@ -115,7 +117,7 @@ fn probe() {
     std::process::exit(0);
 }
 
-fn scratch() -> tempfile::TempDir {
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     #[cfg(unix)]
     return tempfile::Builder::new()
@@ -124,6 +126,11 @@ fn scratch() -> tempfile::TempDir {
         .unwrap();
     #[cfg(not(unix))]
     return tempfile::tempdir().unwrap();
+}
+
+/// The test's scratch folder: its hubs end with it, a failed test's too ([`guard::Scratch`]).
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 fn opts(root: &Root, role: Role) -> HubOpts {
@@ -206,120 +213,6 @@ async fn output_until(events: &mut EventStream, mut text: String, want: &str) ->
     (text, seq)
 }
 
-/// Ends the hub of a test's own root should the test end without stopping it, as a failing test
-/// does: a running terminal keeps its hub, so the hub and its terminals would run on. Only the
-/// process that root's `hub.json` names, and only while it is that process (its start time).
-/// Asked to stop, the hub ends its terminals itself; if it has not ended in 10 s, the guard ends
-/// the hub's whole process tree, not only the hub: a terminal's program sits in its own session
-/// and one that ignores the hang-up outlives a killed hub.
-struct HubGuard(Root);
-
-impl Drop for HubGuard {
-    fn drop(&mut self) {
-        let Ok(Some(hub)) = faustian_hub_life::hub_json::read(&self.0.hub_json()) else {
-            return;
-        };
-        let ours = || {
-            pid_alive(hub.pid)
-                && hub
-                    .pid_start
-                    .is_none_or(|t| process_start(hub.pid) == Some(t))
-        };
-        if !ours() {
-            return;
-        }
-        end_process(hub.pid, false);
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while ours() {
-            if std::time::Instant::now() > deadline {
-                end_tree(hub.pid);
-                return;
-            }
-            // sleep-ok: polling another process's end in a drop, there is no event to wait on
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-/// Ends process `pid` and every process under it, in an order that leaves none: on Unix the hub
-/// is stopped first (it starts no more and its children keep it as their parent), then its
-/// descendants and their process groups are killed, then the hub. Windows ends the hub at once,
-/// and its terminals' job objects (kill on close) end them with it.
-fn end_tree(pid: u32) {
-    #[cfg(unix)]
-    {
-        // SAFETY: signals to processes this test started; a stale pid gives ESRCH.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGSTOP) };
-        for p in descendants(pid) {
-            // SAFETY: as above; a program in a terminal leads its own process group.
-            unsafe {
-                libc::killpg(p as libc::pid_t, libc::SIGKILL);
-                libc::kill(p as libc::pid_t, libc::SIGKILL);
-            }
-        }
-    }
-    end_process(pid, true);
-}
-
-/// Every process under `pid`, children before their own children (from `ps`).
-#[cfg(unix)]
-fn descendants(pid: u32) -> Vec<u32> {
-    let out = std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=,ppid="])
-        .output()
-        .expect("ps");
-    let pairs: Vec<(u32, u32)> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| {
-            let mut f = l.split_whitespace().map(|n| n.parse::<u32>().ok());
-            Some((f.next()??, f.next()??))
-        })
-        .collect();
-    let mut found = vec![pid];
-    let mut at = 0;
-    while at < found.len() {
-        let parent = found[at];
-        found.extend(
-            pairs
-                .iter()
-                .filter(|(_, pp)| *pp == parent)
-                .map(|(p, _)| *p),
-        );
-        at += 1;
-    }
-    found.remove(0);
-    found
-}
-
-/// Asks process `pid` to end (Unix: `SIGTERM`, or `SIGKILL` when `now`); Windows ends it at once,
-/// and its terminals' job objects end them with it.
-fn end_process(pid: u32, now: bool) {
-    #[cfg(unix)]
-    // SAFETY: a signal to a process this test started; a stale pid gives ESRCH.
-    unsafe {
-        libc::kill(
-            pid as libc::pid_t,
-            if now { libc::SIGKILL } else { libc::SIGTERM },
-        );
-    }
-    #[cfg(windows)]
-    {
-        let _ = now;
-        use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
-        };
-        // SAFETY: the handle is checked and closed here.
-        unsafe {
-            let h = OpenProcess(PROCESS_TERMINATE, 0, pid);
-            if !h.is_null() {
-                TerminateProcess(h, 1);
-                CloseHandle(h);
-            }
-        }
-    }
-}
-
 async fn stop(c: HubClient, root: &Root) {
     let pid = faustian_hub_life::hub_json::read(&root.hub_json())
         .unwrap()
@@ -342,7 +235,7 @@ async fn stop(c: HubClient, root: &Root) {
 async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
 
@@ -428,7 +321,7 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
             "{name:?} of {exe:?}"
         );
         serde_json::from_value::<faustian_proto::generated::types::TermInfo>(row.clone()).unwrap();
-        end_process(child, true);
+        guard::end_process(child, true);
         output_until(&mut events, String::new(), "back").await;
         let list = back.call_raw("term.list", json!({})).await.unwrap();
         assert_eq!(list["terms"][0]["busy"], false, "{list}");
@@ -468,7 +361,7 @@ async fn a_terminal_lives_in_the_hub_and_the_app_finds_it_again() {
 async fn only_the_app_reaches_terminals() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     for role in [Role::Client, Role::Cli, Role::Mcp] {
@@ -506,7 +399,7 @@ async fn only_the_app_reaches_terminals() {
 async fn what_a_terminal_shows_never_reaches_the_hub_log() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let marker = format!("fpbz85-typed-{}", std::process::id());
@@ -547,7 +440,7 @@ async fn what_a_terminal_shows_never_reaches_the_hub_log() {
 async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = opts(&root, Role::Ui);
@@ -589,7 +482,7 @@ async fn on_a_framed_connection_the_output_comes_as_binary_frames() {
 async fn a_running_terminal_keeps_the_hub_until_it_ends() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let mut o = HubOpts::new(root.clone(), "faustian-app").may_start(true);
@@ -688,7 +581,7 @@ async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
 async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -836,7 +729,7 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
 async fn a_terminal_opened_beside_another_shares_its_group() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -927,7 +820,7 @@ async fn a_terminal_opened_beside_another_shares_its_group() {
 async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -1028,7 +921,7 @@ async fn a_terminal_whose_program_ended_runs_it_again_in_its_place() {
 async fn no_terminal_outlives_the_hub() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -1170,7 +1063,7 @@ impl Raw {
 async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -1271,7 +1164,7 @@ async fn a_slow_viewer_gets_a_gap_with_a_snapshot() {
 async fn closing_a_terminal_ends_every_process_it_started() {
     let dir = scratch();
     let root = Root::from_flag(dir.path().join("h"));
-    let _hub = HubGuard(root.clone());
+    let _hub = guard::HubGuard(root.clone());
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
@@ -1332,7 +1225,7 @@ async fn a_failing_test_leaves_no_hub_and_no_terminal_running() {
     std::fs::create_dir_all(&home).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let failed = tokio::spawn(async move {
-        let _hub = HubGuard(root.clone());
+        let _hub = guard::HubGuard(root.clone());
         let app = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
         let mut args = open_args(&home);
         if cfg!(unix) {

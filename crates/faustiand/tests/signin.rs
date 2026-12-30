@@ -4,6 +4,8 @@
 //! installed in scratch folders as files: even if the check were missing, nothing real could
 //! start (the `node` found is a script that only exits).
 
+mod guard;
+
 use faustian_hub_client::{HubClient, HubOpts};
 use faustian_hub_life::Root;
 use serde_json::json;
@@ -19,6 +21,7 @@ fn an_account_that_is_not_signed_in_says_how_to_sign_in() {
         .unwrap();
     #[cfg(not(unix))]
     let dir = tempfile::tempdir().unwrap();
+    let dir = guard::Scratch::new(dir);
     let home = dir.path().join("h");
     let folder = dir.path().join("work");
     let empty = dir.path().join("empty");
