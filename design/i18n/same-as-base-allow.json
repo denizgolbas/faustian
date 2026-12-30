@@ -377,7 +377,13 @@
   "ayarlar/mcpEkle|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
   "ayarlar/mcpKaldir|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
   "ayarlar/mcp|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
-  "ayarlar/mcp|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]"
+  "ayarlar/mcp|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "projeler/ilerleme|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "projeler/ilerleme|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
+  "projeler/ilerlemeDar|metin kabından taşıp kesiliyor (… yok)|[1 ŵáíťíñğ~~~]",
+  "projeler/ilerlemeDar|denetim kabının kenarını geçiyor|[2 šúƀ-áğéñťš ·~~~​~] [1 ŵáíťíñğ~~~]",
+  "projeler/ilerleme|metin kabından taşıp kesiliyor (… yok)|[ŵáíťš ƒóř 1~~~​~]",
+  "projeler/ilerleme|metin kabından taşıp kesiliyor (… yok)|[ŵáíťš ƒóř 2~~~​~]"
  ],
  "$s928ih": "s928ih (koordinatör onayı, 29 Aralık 2026): sohbet bölmesinin başlığına çipler (Bağlam, Konuşabilir, ↳ başlattı) girdi. Ajanlar ekranının normal, cok ve ipucu durumları ile arkasında ajanlar/normal'i çizen bildirimler, komut-paleti ve yeni-ajan ekranlarının her durumu bu yüzden farklı.",
  "$design-check": "design check (koordinatör onayı, 30 Aralık 2026): İşler tablosunda Bağımlılık taraması satırının son koşusu \"Kuyrukta · limit doldu\" yerine \"Limit doldu\" diyor (sıradaki koşu sütunu zaten \"19:50 (kuyrukta)\" diyor); sözde dilde 3 px kırpılıyordu. İşler ekranının normal, hata ve cok durumları bu yüzden farklı.",

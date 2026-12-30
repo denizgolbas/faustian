@@ -29,6 +29,24 @@
   .pj-det .asg > * { min-width: 0; }
   .strike { text-decoration: line-through; color: var(--tx-2); }
   .tbl tr.sel td { background: var(--bg-3); }
+  /* seocgl: an item's sub-items, as many as are done of all (the hub's "3/5 ▰▰▰▱▱"): five blocks and the words,
+     never the criteria's thin meter. On a phase's row beside its name; on an item with sub-items in its line. */
+  .pj-prog { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: var(--t-meta); font-weight: var(--w-regular); color: var(--tx-2); white-space: nowrap; }
+  .pj-segs { display: inline-flex; gap: 2px; }
+  .pj-segs > i { width: 7px; height: 9px; border-radius: 2px; background: var(--bg-4); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .pj-segs > i.on { background: var(--tx-2); box-shadow: none; }
+  .pj-segs.ok > i.on { background: var(--ok); }
+  .pj-grp-in { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .pj-grp-in > .ell { min-width: 0; }
+  /* 3ihw46: the chat of an item that closed by itself when it was done; Sürdür opens it again and the mark goes. */
+  .pj-closed { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--tx-2); white-space: nowrap; }
+  .pj-sub > .pj-prog { margin-left: 2px; }
+  .pj-sub:has(> .pj-prog) { flex-wrap: wrap; row-gap: 2px; }
+  /* Narrow: the table alone, the details under it (as the app is beside the rail in a narrow window). */
+  .pj.dar { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 46%); max-width: 720px; border-right: 1px solid var(--line-1); }
+  .pj.dar .pj-tree { display: none; }
+  .pj.dar .pj-det { border-left: 0; border-top: 1px solid var(--line-1); }
+  .pj.dar .tbl td, .pj.dar .tbl th { padding-left: 8px; padding-right: 8px; }
   .pj-main .tbl tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--ember); }
   `;
 
@@ -43,6 +61,14 @@
     bad: ['err', () => t('Okunamadı', 'Unreadable')],
   };
   const stp = s => `<span class="st ${S[s][0]}">${s === 'accepted' ? ic('checks') : s === 'reopened' ? ic('refresh') : s === 'dropped' ? ic('x') : s === 'bad' ? ic('alert') : s === 'toReview' ? ic('diff') : s === 'done' ? ic('check') : `<span class="dot ${S[s][0]}" aria-hidden="true"></span>`}${S[s][1]()}</span>`;
+
+  /** seocgl: how many of the sub-items are done (complete: accepted, or all of theirs), of all not dropped. */
+  const prog = (d, n) => {
+    const on = Math.round((d / n) * 5);
+    return `<span class="pj-prog"><span class="pj-segs${d === n ? ' ok' : ''}" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i${i < on ? ' class="on"' : ''}></i>`).join('')}</span><span class="num">${d}/${n}</span><span>${t('alt madde', 'sub-items')}</span></span>`;
+  };
+  /** 3ihw46: v2's "sohbet kapandı". */
+  const closedMark = (lead) => `<span class="pj-closed">${lead ? '· ' : ''}${ic('message', 'xs')}${t('sohbet kapandı', 'chat closed')}</span>`;
 
   const ITEMS = () => [
     { grp: t('Ödeme yenileme', 'Checkout rework'), id: 'k3x9pa', title: t('Sepet toplamı tek yuvarlama', 'Single rounding for cart total'), s: 'running', who: 'odeme', acc: [2, 5], pr: '#212', deps: 0 },
@@ -61,7 +87,7 @@
     const pctv = Math.round((it.acc[0] / it.acc[1]) * 100);
     return `<tr class="${sel ? 'sel' : ''}" ${sel ? 'aria-selected="true"' : ''}>
       <td class="ttl"><button type="button" class="ell ${it.s === 'dropped' ? 'strike' : ''}" style="font-weight:var(--w-medium);display:block;max-width:100%">${it.title}</button>
-        <span class="pj-sub"><span class="mono">${it.id}</span>${c ? `<span class="av xs ${c.c}" aria-hidden="true">${c.ini}</span><span class="ell">${c.name}</span>` : `<span>${t('Atanmadı', 'Unassigned')}</span>`}${it.deps ? `<span class="nowrap">· ${ic('link', 'xs')} ${t(`${it.deps} maddeyi bekliyor`, `waits for ${it.deps}`)}</span>` : ''}</span></td>
+        <span class="pj-sub"><span class="mono">${it.id}</span>${c ? `<span class="av xs ${c.c}" aria-hidden="true">${c.ini}</span><span class="ell">${c.name}</span>` : `<span>${t('Atanmadı', 'Unassigned')}</span>`}${it.closed ? closedMark(true) : ''}${it.kids ? prog(it.kids[0], it.kids[1]) : ''}${it.deps ? `<span class="nowrap">· ${ic('link', 'xs')} ${t(`${it.deps} maddeyi bekliyor`, `waits for ${it.deps}`)}</span>` : ''}</span></td>
       <td>${stp(it.s)}</td>
       <td><span class="acc"><span class="meter ${pctv === 100 ? 'ok' : ''}"><i style="width:${pctv}%"></i></span><span class="num">${it.acc[0]}/${it.acc[1]}</span></span></td>
       <td>${it.pr ? `<a href="#" class="t-meta ink-info row" style="gap:4px">${ic('pr', 'xs')}${it.pr}</a>` : '<span class="tx-3" aria-hidden="true">—</span>'}</td>
@@ -70,12 +96,12 @@
 
   function table(items, selId) {
     return `<table class="tbl" aria-label="${t('İş maddeleri', 'Work items')}"><colgroup><col><col style="width:136px"><col style="width:96px"><col style="width:70px"></colgroup><thead><tr><th>${t('Madde', 'Item')}</th><th>${t('Durum', 'Status')}</th><th>${t('Ölçüt', 'Criteria')}</th><th>PR</th></tr></thead><tbody>
-      ${items.map(it => (it.grp ? `<tr class="pj-grp"><td colspan="4">${it.grp}</td></tr>` : '') + row(it, it.id === selId)).join('')}</tbody></table>`;
+      ${items.map(it => (it.grp ? `<tr class="pj-grp"><td colspan="4">${it.gp ? `<span class="pj-grp-in"><span class="ell">${it.grp}</span>${prog(it.gp[0], it.gp[1])}</span>` : it.grp}</td></tr>` : '') + row(it, it.id === selId)).join('')}</tbody></table>`;
   }
 
   function tree(o = {}) {
-    const m = o.n ? 1 : 0;
-    const rows = [['board', t('Hepsi', 'All'), o.n || 9, true], ['wallet', t('Ödeme yenileme', 'Checkout rework'), m ? 41 : 4], ['a11y', t('Erişilebilirlik', 'Accessibility'), m ? 37 : 3], ['flag', t('Sürüm 2.4', 'Release 2.4'), m ? 28 : 2]].concat(m ? [['globe', t('Harita', 'Map'), 24], ['file', t('Belgeler', 'Docs'), 18]] : []);
+    const m = o.n && o.n !== 12 ? 1 : 0;
+    const rows = [['board', t('Hepsi', 'All'), o.n || 9, true], ['wallet', t('Ödeme yenileme', 'Checkout rework'), m ? 41 : 4], ['a11y', t('Erişilebilirlik', 'Accessibility'), m ? 37 : 3], ['flag', t('Sürüm 2.4', 'Release 2.4'), m ? 28 : o.n === 12 ? 5 : 2]].concat(m ? [['globe', t('Harita', 'Map'), 24], ['file', t('Belgeler', 'Docs'), 18]] : []);
     const views = [['diff', t('İncelemem gereken', 'Needs my review'), m ? 9 : 1], ['run', t('Ajanda olan', 'With an agent'), m ? 31 : 3], ['user', t('Atanmamış', 'Unassigned'), m ? 52 : 3]];
     return `<nav class="pj-tree" aria-label="${t('Proje ağacı', 'Project tree')}">
       <div class="label" style="padding:4px 10px">${t('Aşamalar', 'Phases')}</div>
@@ -167,12 +193,47 @@
     return html.replace('grid-template-columns: 232px minmax(0, 1fr) 392px', '');
   }
 
+  /** seocgl + 3ihw46: the phases and an item with sub-items say how many of them are done; the item
+   *  sent to review closed its chat by itself, and its detail offers Sürdür beside the mark. */
+  const PROG = () => {
+    const by = Object.fromEntries(ITEMS().map(it => [it.id, it]));
+    return [
+      { ...by.k3x9pa, gp: [0, 4] }, { ...by.v8m2qe, closed: true }, by.p4c7wz, by.g1h6tn,
+      { ...by.r5d2kf, gp: [1, 2] }, by.m7q3sb, by.z2w8yh,
+      { ...by.b6n1ux, gp: [0, 2], acc: [0, 2], kids: [1, 3] },
+      { id: 'c4t7rv', title: t('Rust araç zincirini yükselt', 'Upgrade the Rust toolchain'), s: 'accepted', who: 'bagimlilik', acc: [2, 2], pr: '#207', deps: 0 },
+      { id: 'n2f8kd', title: t('npm paketlerini yükselt', 'Upgrade the npm packages'), s: 'running', who: 'bagimlilik', acc: [1, 3], pr: null, deps: 0 },
+      { id: 'y6j3wq', title: t('CI imajını yükselt', 'Upgrade the CI image'), s: 'todo', who: null, acc: [0, 2], pr: null, deps: 1 },
+      by.h9e4ld,
+    ];
+  };
+
+  function detailClosed() {
+    const c = D.chat('test');
+    const crit = [t('Düşüşün nedeni bulundu', 'The cause of the failure is found'), t('Test 50 koşuda yeşil', 'The test is green in 50 runs'), t('Bekleme süresi yok', 'No sleeps in the test')];
+    return `<aside class="pj-det" aria-label="${t('Madde ayrıntısı', 'Item details')}"><div class="in">
+      <div class="row"><span class="mono t-meta tx-2">v8m2qe</span>${stp('toReview')}<span class="grow"></span>${ib('external', t('Madde dosyasını aç', 'Open item file'), { sm: true })}${ib('more', t('Madde menüsü', 'Item menu'), { sm: true, popup: 'menu' })}</div>
+      <h2 class="t-h3">${t('Ödeme testi ara sıra düşüyor', 'Payment test fails now and then')}</h2>
+      <div class="col gap-1"><div class="row"><span class="label">${t('Kabul ölçütleri', 'Acceptance criteria')}</span><span class="t-meta tx-2 ml-auto">3/3</span></div>
+        ${crit.map(x => `<button type="button" class="crit" role="checkbox" aria-checked="true"><span class="check" aria-hidden="true" style="background:var(--ember);border-color:var(--ember)">${ic('check', 'xs')}</span><span class="tx-2">${x}</span></button>`).join('')}</div>
+      <div class="row t-ui" style="gap:10px"><span class="av sm ${c.c}" aria-hidden="true">${c.ini}</span><div class="col" style="min-width:0"><span class="w-med ell">${c.name}</span><span class="t-meta tx-2 row" style="gap:6px">${t('Bu maddede çalıştı', 'Worked on this item')}${closedMark(true)}</span></div><span class="grow"></span>${btn(t('Sürdür', 'Resume'), { sm: true, attrs: { title: t('İşi bitince kapanan sohbeti kaldığı yerden aç', 'Open the chat that closed when the work was done, where it left off') } })}</div>
+      <div class="row t-meta tx-2">${ic('pr', 'xs')}<span>#209</span></div>
+      <div class="row wrap">${btn(t('Kabul et', 'Accept'), { kind: 'primary' })}${btn(t('Yeniden aç', 'Reopen'))}</div>
+    </div></aside>`;
+  }
+
+  function progress(dar) {
+    const html = page({ meta: t('kumbara · 12 madde · 2 çalışıyor · 1 incelemende', 'kumbara · 12 items · 2 running · 1 to review'), n: 12, main: table(PROG(), 'v8m2qe'), det: detailClosed() });
+    return dar ? html.replace('<div class="pj">', '<div class="pj dar">') : html;
+  }
+
   F.screen({
     id: 'projeler', no: '11', title: ['Projeler', 'Projects'], css: css + `\n.pj.wide { grid-template-columns: 232px minmax(0, 1fr); }`,
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok'],
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'ilerleme', 'ilerlemeDar'],
+    extra: { ilerleme: ['Alt madde ilerlemesi · kapanan sohbet', 'Sub-item progress · closed chat'], ilerlemeDar: ['Alt madde ilerlemesi · kapanan sohbet · dar', 'Sub-item progress · closed chat · narrow'] },
     render: s => {
       if (s === 'cok') return many().replace('<div class="pj">', '<div class="pj wide">');
-      return ({ normal: () => page(), bos: empty, yukleniyor: loading, hata: error })[s]();
+      return ({ normal: () => page(), bos: empty, yukleniyor: loading, hata: error, ilerleme: () => progress(false), ilerlemeDar: () => progress(true) })[s]();
     },
   });
 })();
