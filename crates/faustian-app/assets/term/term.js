@@ -44,6 +44,8 @@
       exitedCode: (c) => `bitti, çıkış kodu ${c}`,
       again: "İşlem bitti. Yeni terminal için Enter'a bas.",
       againFailed: "Terminal açılamadı. Yeni terminal için Enter'a bas.",
+      notProven: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede.",
+      notProvenWay: "Banttan yeniden başlatabilirsin.",
       noClaude:
         "Claude Code bu bilgisayarda kurulu değil; giriş onunla yapılıyor. Enter'a basınca açılan terminalde şunu çalıştır, sonra yeniden \"Giriş yap\"a bas:",
       noProgram: (t) => `${t} kurulu değil.`,
@@ -91,6 +93,8 @@
       exitedCode: (c) => `ended, exit code ${c}`,
       again: "The process ended. Press Enter for a new terminal.",
       againFailed: "The terminal did not open. Press Enter for a new terminal.",
+      notProven: "This window did not start the hub; terminals are only in the window that started it.",
+      notProvenWay: "You can restart it from the band.",
       noClaude:
         'Claude Code is not installed on this computer; signing in runs it. Press Enter for a terminal, run this there, then press "Sign in" again:',
       noProgram: (t) => `${t} is not installed.`,
@@ -927,6 +931,10 @@
         const via = name(b.via);
         if (b.why === "sign_in_no_claude" && command) {
           t.write(`\r\n\x1b[2m${W.noClaude}\x1b[0m\r\n\r\n  ${command}\r\n`);
+        } else if (b.why === "proven_window_only") {
+          // Only the window that started the hub reaches its terminals (plan/19 3d): why, and
+          // the way, the band's restart under the top bar.
+          t.write(`\r\n${W.notProven}\r\n\x1b[2m${W.notProvenWay}\x1b[0m\r\n`);
         } else if (b.why === "sign_in_no_program" && tool) {
           const said = via ? W.noProgramVia(tool, via) : W.noProgram(tool);
           t.write(`\r\n${said}\r\n\x1b[2m${W.againFailed}\x1b[0m\r\n`);

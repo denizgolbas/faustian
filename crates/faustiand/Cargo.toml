@@ -9,8 +9,11 @@ description = "srgfc4 (Ü0 scope): the hub process. Life cycle from faustian-hub
 [features]
 # TEST ONLY: `FAUSTIAN_TEST_GENUINE=<pid,…>` makes those processes "the app" to the hub's
 # verifier (faustian_hub_wire::verify::Fixed), so a test can see a fresh window's key given and
-# look for it where it must not be. A shipped build leaves it off and the variable does nothing.
-test-verifier = []
+# look for it where it must not be; `FAUSTIAN_TEST_GENUINE=hub-exe` makes every process that runs
+# the hub's own executable the app (verify::SameExe), as a signed install's verifier would, for a
+# test build of the app (its `automation`). A shipped build leaves it off: it has neither the
+# variable nor the code.
+test-verifier = ["faustian-hub-wire/test-verifier"]
 
 [[bin]]
 name = "faustiand"

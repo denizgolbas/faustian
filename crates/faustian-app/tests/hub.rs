@@ -547,13 +547,23 @@ fn the_apps_mcp_is_the_team_server_and_nothing_else() {
 
 /// A build as shipped (no TEST ONLY feature of faustiand) gives no window's key, whatever
 /// `FAUSTIAN_TEST_GENUINE` says: its hub, told this test's process is the app, does not take a
-/// `ui` of it as the proven window. A step of `faustian-app.yml` runs it on the app `cargo
-/// build` made (FAUSTIAN_SHIPPED_APP); with faustiand's `test-verifier` on, it fails.
+/// `ui` of it as the proven window, and the variable's name is nowhere in its executable (the
+/// test verifiers' code, `verify::Fixed`'s and `verify::SameExe`'s choice, is not built in). A
+/// step of `faustian-app.yml` runs it on the app `cargo build` made (FAUSTIAN_SHIPPED_APP); with
+/// faustiand's `test-verifier` on, it fails.
 #[test]
 #[ignore = "runs on the app as built for shipping (FAUSTIAN_SHIPPED_APP), a step of faustian-app.yml"]
 fn a_shipped_hub_gives_no_key_whatever_faustian_test_genuine_says() {
     let exe = std::path::PathBuf::from(
         std::env::var_os("FAUSTIAN_SHIPPED_APP").expect("FAUSTIAN_SHIPPED_APP names the app"),
+    );
+    let bytes = std::fs::read(&exe).unwrap();
+    assert!(
+        !bytes
+            .windows(b"FAUSTIAN_TEST_GENUINE".len())
+            .any(|w| w == b"FAUSTIAN_TEST_GENUINE"),
+        "the shipped app has FAUSTIAN_TEST_GENUINE in it: {}",
+        exe.display()
     );
     let s = Scratch::new();
     let me = std::process::id().to_string();

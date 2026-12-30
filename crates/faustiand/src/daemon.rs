@@ -32,10 +32,17 @@ pub fn read_ui_key(stdin: impl io::Read) -> Result<faustian_link::auth::UiKey, S
 
 /// Who the hub may give a fresh window's key: this build's verifier, which verifies nothing
 /// (`faustian_hub_wire::verify::Real`), so none is given. With the test-only cargo feature
-/// `test-verifier`, `FAUSTIAN_TEST_GENUINE` names the processes taken as the app instead.
+/// `test-verifier`, `FAUSTIAN_TEST_GENUINE` says instead: `hub-exe`, every process that runs this
+/// hub's own executable (`verify::SameExe`: a test build of the app, opened again while its hub
+/// runs on, is given a fresh key as a signed install is); otherwise the pids it names.
 fn verifier() -> Arc<dyn faustian_hub_wire::verify::Verifier> {
     #[cfg(feature = "test-verifier")]
     if let Ok(pids) = std::env::var("FAUSTIAN_TEST_GENUINE") {
+        if pids == "hub-exe"
+            && let Ok(v) = faustian_hub_wire::verify::SameExe::of_self()
+        {
+            return Arc::new(v);
+        }
         return Arc::new(faustian_hub_wire::verify::Fixed::of(
             pids.split(',').filter_map(|p| p.trim().parse().ok()),
         ));

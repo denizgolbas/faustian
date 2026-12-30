@@ -7,8 +7,8 @@
 //! {project, items}` when a project's files changed ([`crate::projects::watch`]): its id and the
 //! ids of its items that changed, none when its own file did (read it all), never what is in them;
 //! `reach.changed {reach, always}` when the user's reach setting or its always pairs change;
-//! `term.list {terms}` when the hub's terminals change ([`crate::term`]), to the app's own
-//! connections (role `ui`) only, as the `term.*` ops are; `projects.created {project, title,
+//! `term.list {terms}` when the hub's terminals change ([`crate::term`]), to the proven window
+//! only, as the `term.*` ops are (plan/19 §3, 3d); `projects.created {project, title,
 //! folder, personal, by}` when an agent made a project (`create_project`), to the app's own
 //! connections only too, so it tells the user (none when the user made it, as in v2).
 //!
@@ -37,16 +37,22 @@ fn wants(kinds: Option<&[String]>, event: &str) -> bool {
     kinds.is_none_or(|k| k.iter().any(|x| x == event))
 }
 
-/// Whether a connection of `role` gets `event`: the terminals' only the app's own, as the
-/// `term.*` ops are only its (an agent subscribing to every event learns of no terminal); so is
-/// `projects.created`, the notice that tells the user (v2's `projectByAgent`, to a window only).
-fn may_see(role: Role, event: &str) -> bool {
-    !(event.starts_with("term.") || event == "projects.created") || role == Role::Ui
+/// Whether a connection of `role` (`proven`: the proven window, plan/19 §3) gets `event`: the
+/// terminals' only the proven window, as the `term.*` ops are only its (an agent subscribing to
+/// every event learns of no terminal, nor does a `ui` without the window's key, 3d);
+/// `projects.created`, the notice that tells the user (v2's `projectByAgent`), a window only.
+fn may_see(role: Role, proven: bool, event: &str) -> bool {
+    if event.starts_with("term.") {
+        return role == Role::Ui && proven;
+    }
+    event != "projects.created" || role == Role::Ui
 }
 
 impl Sub {
     fn send(&self, seq: u64, event: &str, data: &Map<String, Value>) {
-        if !wants(self.kinds.as_deref(), event) || !may_see(self.conn.role(), event) {
+        if !wants(self.kinds.as_deref(), event)
+            || !may_see(self.conn.role(), self.conn.proven_ui(), event)
+        {
             return;
         }
         let msg = Msg::Event(Event {
@@ -258,12 +264,27 @@ mod tests {
     #[test]
     fn only_the_app_hears_that_an_agent_made_a_project() {
         for role in [Role::Ui, Role::Cli, Role::Client, Role::Mcp] {
-            assert_eq!(
-                may_see(role, "projects.created"),
-                role == Role::Ui,
-                "{role:?}"
-            );
-            assert!(may_see(role, "projects.changed"), "{role:?}");
+            for proven in [false, true] {
+                assert_eq!(
+                    may_see(role, proven, "projects.created"),
+                    role == Role::Ui,
+                    "{role:?}"
+                );
+                assert!(may_see(role, proven, "projects.changed"), "{role:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_proven_window_hears_of_the_terminals() {
+        for role in [Role::Ui, Role::Cli, Role::Client, Role::Mcp] {
+            for proven in [false, true] {
+                assert_eq!(
+                    may_see(role, proven, "term.list"),
+                    role == Role::Ui && proven,
+                    "{role:?} proven {proven}"
+                );
+            }
         }
     }
 }

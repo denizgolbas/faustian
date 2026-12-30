@@ -4,8 +4,9 @@
 //! opens again and finds it (`term.list`, `term.subscribe` with a snapshot). Moving the PTYs to a
 //! sidecar that also outlives the hub (plan/05-deep §6.2) comes later.
 //!
-//! - Only the app's own connection (role `ui`) may call these ops: no agent, no MCP tool and no
-//!   other client reaches a terminal.
+//! - Only the hub's proven window (the app that started it, plan/19) may call these ops: the hub
+//!   refuses any other connection `proven_window_only` before they reach this module, and no
+//!   agent, MCP tool or other client reaches a terminal.
 //! - A watcher gets `term.output` in order (a binary frame on a framed connection, base64 on
 //!   NDJSON); each event's `seq` is the output offset it reaches, so a reconnect resumes with
 //!   `since: <last seq>` from the terminal's 8 MB ring. A watcher whose connection's queue stays
@@ -151,7 +152,9 @@ impl Terms {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Answers a `term.*` call.
+    /// Answers a `term.*` call. The hub hands it only the proven window's
+    /// (`proven_window_only` for any other, plan/19-pencere-kaniti-tr.md §3); a connection that
+    /// is not the app's is refused here too.
     pub fn call(&self, conn: &Conn, id: u64, op: &str, args: &Map<String, Value>) {
         if conn.role() != Role::Ui {
             let e = HubError::new(
