@@ -1,0 +1,70 @@
+# The WebView2 renderer's memory while a page is given 4000 envelopes of 12 KB, each unlike the
+# others (`fa-island-host-smoke --memory`, the measure the Linux window smoke takes of
+# WebKitGTK): its working set and private bytes before and after, by the path every envelope
+# took before (old) and by the host's envelope path (new). Until the Windows host posts an
+# envelope another way, the two are the same path. The renderer is found among the try's own
+# descendant processes; nothing is ended by name. A measure: it fails only when the try does.
+# Started by hand only, on the free windows-2025 runner, with no secret. The pull_request trigger
+# (this file alone) is there so that GitHub knows the workflow and it can be started by hand from
+# a branch; on a pull request the job is skipped and no runner is taken.
+name: island-memory-windows
+on:
+  pull_request:
+    paths: [".github/workflows/island-memory-windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: island-memory-windows-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    name: WebView2 renderer memory, 4000 envelopes of 12 KB (windows-2025)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-app-windows
+          save-if: false
+      - name: build
+        run: cargo build --locked -p fa-island-host --features smoke
+      - name: old path, then new path
+        run: |
+          set -o pipefail
+          mkdir -p out
+          for path in old new; do
+            echo "== $path"
+            /usr/bin/timeout --signal=KILL 120 target/debug/fa-island-host-smoke.exe --memory "$path" \
+              2>"out/$path-stderr.txt" | tee "out/$path.txt"
+          done
+          {
+            echo "### WebView2 renderer memory, 4000 envelopes of 12 KB"
+            echo
+            grep -h "^memory " out/old.txt out/new.txt | sed 's/^/- /'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: island-memory-windows
+          path: out/
+          if-no-files-found: warn

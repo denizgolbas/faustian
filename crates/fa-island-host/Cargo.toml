@@ -9,7 +9,15 @@ description = "The web island host shared by the app and the test scenes: one we
 # `smoke`: a try of the host with a real web view (`fa-island-host-smoke`, tests/smoke.rs). It
 # pulls in the GPUI application, so it is off in a normal build of the library.
 [features]
-smoke = ["dep:gpui_platform", "test-hooks"]
+smoke = [
+  "dep:gpui_platform",
+  "test-hooks",
+  # `--memory` on Windows: the WebView2 renderers among the try's descendant processes (their
+  # names, command lines and memory counters).
+  "windows/Win32_System_Diagnostics_ToolHelp",
+  "windows/Win32_System_ProcessStatus",
+  "windows/Wdk_System_Threading",
+]
 # TEST ONLY: `Island::drop_for_test`, a file drop without a mouse (the smoke try, a test
 # driver). A shipped build leaves it off.
 test-hooks = []
