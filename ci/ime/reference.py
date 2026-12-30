@@ -6,7 +6,8 @@ window of its own on the test's X server; and the clipboard's other end for the 
 It prints {"xid": N} (its window) once on the screen; each key it gets goes to standard error.
 Then each Pause key it gets prints {"text": "...", "ibus": bool}, what the view holds after every
 key before it and whether IBus had the Pause, and empties it: no input method takes Pause, so
-with IBUS_ENABLE_SYNC_MODE=1 it comes after those keys. It ends when its standard input closes. Standard library and PyGObject only.
+with IBUS_ENABLE_SYNC_MODE=1 it comes after those keys. It ends when its standard input
+closes. Standard library and PyGObject only.
 
 Each line on its standard input is an order, each answered by one line:
   {"keep": true}             a Pause no longer empties the view            -> {"keep": true}
