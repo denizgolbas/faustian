@@ -191,6 +191,10 @@ trait End {
     fn own_windows(&self) -> Vec<u32>;
 }
 
+/// How long a Pause key is waited for in the GTK view while IBus may not have the window yet.
+#[cfg(target_os = "linux")]
+const PAUSE_WAIT_MS: u64 = 10_000;
+
 /// The GTK program: its text view, and the clipboard's other end.
 #[cfg(target_os = "linux")]
 struct Gtk {
@@ -234,35 +238,51 @@ impl Gtk {
 
     /// Its next line.
     fn line(&mut self) -> Result<Value, String> {
-        let l = match self
-            .lines
-            .recv_timeout(Duration::from_millis(driven::WAIT_MS))
-        {
+        self.line_within(driven::WAIT_MS)?
+            .ok_or_else(|| format!("the GTK program said nothing in {} ms", driven::WAIT_MS))
+    }
+
+    /// Its next line within `ms`, or none.
+    fn line_within(&mut self, ms: u64) -> Result<Option<Value>, String> {
+        let l = match self.lines.recv_timeout(Duration::from_millis(ms)) {
             Ok(l) => l.map_err(|e| e.to_string())?,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                return Err(format!(
-                    "the GTK program said nothing in {} ms",
-                    driven::WAIT_MS
-                ));
-            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return Ok(None),
             Err(_) => return Err("the GTK program ended".into()),
         };
-        serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
+        serde_json::from_str(&l)
+            .map(Some)
+            .map_err(|e| format!("{l}: {e}"))
     }
 
     /// The view given the keyboard, and Pause keys until IBus has its keys (its answer says the
     /// Pause came through IBus), five at most: before, a key comes to the view without IBus, and
     /// a paste raced the Pause after it (run 52748646674: the first paste left the view empty).
+    /// A Pause in that window can be lost with no answer (run 52753559022), so each one is
+    /// waited for a while only; a late answer is read off before the cells, up to the answer of
+    /// an order sent after the last one.
     fn through_ibus(&mut self) -> Result<(), String> {
         let kb = Keyboard::new()?;
         kb.focus(self.xid)?;
+        let mut took = false;
         for _ in 0..5 {
             kb.press(Key::Pause)?;
-            if self.line()?["ibus"] == true {
-                return Ok(());
+            if let Some(said) = self.line_within(PAUSE_WAIT_MS)?
+                && said["ibus"] == true
+            {
+                took = true;
+                break;
             }
         }
-        Err("IBus never took the GTK view's window: no Pause of five came through it".into())
+        if !took {
+            return Err(
+                "IBus never took the GTK view's window: no Pause of five came through it".into(),
+            );
+        }
+        let stdin = self.child.stdin.as_mut().ok_or("no stdin")?;
+        writeln!(stdin, "{}", json!({"keep": true})).map_err(|e| e.to_string())?;
+        stdin.flush().map_err(|e| e.to_string())?;
+        while self.line()?.get("keep").is_none() {}
+        Ok(())
     }
 
     /// An order, and its answer.
