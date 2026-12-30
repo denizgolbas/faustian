@@ -146,10 +146,13 @@ impl Hub {
             cwd: dir.clone(),
             ..ClaudeOpts::default()
         };
-        let Ok(spec) = agent::claude_spec(&opts) else {
+        let Ok(mut spec) = agent::claude_spec(&opts) else {
             return Outcome::Failed;
         };
         let limit = super::start_limit().min(LIMIT);
+        // An agent for no chat: its processes are an agent's all the same (o29j8t).
+        let slot = self.tree.slot(None);
+        spec.cgroup = slot.procs.clone();
         let started =
             tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Reject)).await;
         let (agent, mut events) = match started {
@@ -157,9 +160,8 @@ impl Hub {
             Ok(Err(e)) if e.is_auth_required() => return Outcome::SignedOut,
             _ => return Outcome::Failed,
         };
-        // An agent for no chat: its processes are an agent's all the same (o29j8t).
         let agent = Arc::new(agent);
-        self.tree.started(&agent, None);
+        self.tree.started(slot, &agent);
         let session = SessionOpts {
             persist: false,
             ..SessionOpts::default()

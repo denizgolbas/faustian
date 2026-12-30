@@ -5,7 +5,7 @@
 //! ([`faustian_hub_wire::Origin`]): the user's, an agent's (and which chat's), or not known.
 //!
 //! How, by system ([`Tree::mode`], `hub.metrics`' `tree`):
-//! - `chain`: the process's ancestors, from it up to the hub ([`by_chain`]). Under an agent the
+//! - `chain` (Linux when the cgroup way cannot be had): the process's ancestors, from it up to the hub ([`by_chain`]). Under an agent the
 //!   hub started (the same pid and start time) it is that agent's; under the hub but no agent
 //!   (the hub's terminals, its own helpers) the user's. One no longer under the hub (a parent
 //!   that ended left it to init or a subreaper) is an agent's still when it is in an agent's
@@ -13,12 +13,24 @@
 //!   `setsid`; the agents stay in it, the terminals each start one of their own). Only a
 //!   process that both starts a session of its own and is left by its parent gets out; that is
 //!   the known limit of this way (plan/19 §4).
+//! - `cgroup` (Linux, cgroup v2): before it takes any connection or starts any agent, the hub
+//!   moves into a cgroup of its own ([`Tree::take`]: the one it is in when it was delegated to
+//!   it, else a scope systemd's user manager makes for it, asked on its user bus) and into a leaf of
+//!   it, `hub`. Each agent starts in `agent-<n>` beside it: its process writes itself in between
+//!   the fork and the exec, so everything it ever starts is born there, whatever it does to its
+//!   parent, group or session ([`by_cgroup`]). The hub's terminals and helpers stay in `hub`:
+//!   the user's. Where it cannot (`hub.metrics`' `treeReason`: no cgroup v2, no session bus, the
+//!   manager refused, not delegated, an agent's cgroup could not be made), the hub takes the
+//!   chain way, and says so; nothing fails for it. Its known limit: the cgroups are the user's,
+//!   so an agent that writes its own pid into another one of them on purpose is out (plan/19
+//!   §4).
 //! - Not yet on macOS and Windows (o29j8t's next PRs): no origin is said there.
 //!
 //! This PR only says the origin; nothing is refused by it yet.
 
 use faustian_agent::Agent;
 use faustian_hub_wire::Origin;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
 /// How far up a chain is followed: deeper than any real one, so a loop in a bad read ends.
@@ -110,9 +122,30 @@ fn parse_stat(stat: &str) -> Option<ProcInfo> {
     })
 }
 
+/// `peer`'s origin by the cgroup it is in (`/proc/<pid>/cgroup`, as `text`): one under the
+/// hub's `base`, in `agent-<n>` or below, is agent `n`'s (its chat by `chat_of`, none when
+/// unknown); anything else the user's. A text with no cgroup v2 line says unknown.
+pub fn by_cgroup(text: &str, base: &str, chat_of: impl Fn(u64) -> Option<String>) -> Origin {
+    let Some(path) = text.lines().find_map(|l| l.strip_prefix("0::")) else {
+        return Origin::Unknown;
+    };
+    let Some(rest) = path
+        .strip_prefix(base)
+        .and_then(|r| r.strip_prefix("/agent-"))
+    else {
+        return Origin::User;
+    };
+    let n = rest.split('/').next().and_then(|n| n.parse().ok());
+    Origin::Agent {
+        chat: n.and_then(chat_of),
+    }
+}
+
 /// How this hub tells an agent's process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    /// By the cgroup each agent starts in ([`by_cgroup`]).
+    Cgroup,
     /// By the chain of parents ([`by_chain`]).
     Chain,
     /// Not on this system yet: no origin is said.
@@ -123,6 +156,7 @@ impl Mode {
     /// `hub.metrics`' `tree`.
     pub fn as_str(self) -> Option<&'static str> {
         match self {
+            Mode::Cgroup => Some("cgroup"),
             Mode::Chain => Some("chain"),
             Mode::None => None,
         }
@@ -132,68 +166,223 @@ impl Mode {
 /// The agents the hub started, and how their processes are told.
 pub struct Tree {
     hub: u32,
+    state: Mutex<State>,
+}
+
+struct State {
     mode: Mode,
-    agents: Mutex<Vec<Entry>>,
+    /// Why the cgroup way is not used where it could be (`hub.metrics`' `treeReason`).
+    reason: Option<&'static str>,
+    /// The hub's cgroup (cgroup way): its path, as `/proc/<pid>/cgroup` says it, and its
+    /// folder.
+    base: Option<(String, PathBuf)>,
+    next: u64,
+    agents: Vec<Entry>,
 }
 
 struct Entry {
-    agent: Weak<Agent>,
-    known: Known,
+    id: u64,
+    chat: Option<String>,
+    /// Its cgroup's folder (cgroup way), removed once its last process ended.
+    dir: Option<PathBuf>,
+    /// Once started.
+    agent: Option<(Weak<Agent>, Known)>,
+}
+
+impl Entry {
+    fn ended(&self) -> bool {
+        self.agent
+            .as_ref()
+            .is_some_and(|(a, _)| a.upgrade().is_none_or(|a| a.has_exited()))
+    }
+}
+
+/// An agent about to start ([`Tree::slot`]): its cgroup's `cgroup.procs` (cgroup way). Given
+/// up when dropped before [`Tree::started`].
+pub struct Slot<'a> {
+    tree: &'a Tree,
+    id: u64,
+    pub procs: Option<PathBuf>,
+    taken: bool,
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        if !self.taken {
+            let mut st = self.tree.state.lock().unwrap();
+            if let Some(i) = st.agents.iter().position(|e| e.id == self.id) {
+                let e = st.agents.remove(i);
+                if let Some(d) = e.dir {
+                    let _ = std::fs::remove_dir(d);
+                }
+            }
+        }
+    }
 }
 
 impl Tree {
-    /// This hub's: the way its system has.
+    /// The chain way on Linux (no cgroup asked for), none elsewhere: a hub made in a test.
     pub fn new() -> Self {
         let mode = if cfg!(target_os = "linux") {
             Mode::Chain
         } else {
             Mode::None
         };
-        Self::with(std::process::id(), mode)
+        Self::with(mode, None, None)
     }
 
-    fn with(hub: u32, mode: Mode) -> Self {
+    /// This hub's, before it takes any connection or starts any agent: on Linux the hub moves
+    /// into a cgroup of its own ([`cgroup::take`]) and each agent starts in one under it;
+    /// where it cannot, the chain way, with why.
+    pub async fn take() -> Self {
+        #[cfg(target_os = "linux")]
+        return match cgroup::take().await {
+            Ok(base) => Self::with(Mode::Cgroup, None, Some(base)),
+            Err(why) => Self::with(Mode::Chain, Some(why), None),
+        };
+        #[cfg(not(target_os = "linux"))]
+        Self::new()
+    }
+
+    fn with(mode: Mode, reason: Option<&'static str>, base: Option<(String, PathBuf)>) -> Self {
         Self {
-            hub,
-            mode,
-            agents: Mutex::new(Vec::new()),
+            hub: std::process::id(),
+            state: Mutex::new(State {
+                mode,
+                reason,
+                base,
+                next: 0,
+                agents: Vec::new(),
+            }),
         }
     }
 
     pub fn mode(&self) -> Mode {
-        self.mode
+        self.state.lock().unwrap().mode
     }
 
-    /// An agent started for `chat` (none: for no chat). One whose process cannot be read (it
-    /// ended already) is not kept.
-    pub fn started(&self, agent: &Arc<Agent>, chat: Option<&str>) {
-        let Some(pid) = agent.pid() else { return };
-        let Some(info) = read(pid) else { return };
-        self.agents.lock().unwrap().push(Entry {
-            agent: Arc::downgrade(agent),
-            known: Known {
+    /// `hub.metrics`' `tree` and `treeReason`.
+    pub fn says(&self) -> serde_json::Value {
+        let st = self.state.lock().unwrap();
+        serde_json::json!({"tree": st.mode.as_str(), "treeReason": st.reason})
+    }
+
+    /// The chain way from now on, and why (an agent's cgroup could not be made or written).
+    fn fall_back(st: &mut State, why: &'static str) {
+        st.mode = Mode::Chain;
+        st.reason = Some(why);
+    }
+
+    /// A place for an agent about to start for `chat` (none: for no chat). The cgroup way makes
+    /// its cgroup, and checks that it can be written as the agent's process will write it;
+    /// where it cannot, the hub takes the chain way from then on.
+    pub fn slot(&self, chat: Option<&str>) -> Slot<'_> {
+        let mut st = self.state.lock().unwrap();
+        Self::sweep(&mut st);
+        let id = st.next;
+        st.next += 1;
+        let mut dir = None;
+        if st.mode == Mode::Cgroup
+            && let Some((_, base)) = &st.base
+        {
+            let d = base.join(format!("agent-{id}"));
+            let made = std::fs::create_dir(&d).and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(d.join("cgroup.procs"))
+                    .map(drop)
+            });
+            match made {
+                Ok(()) => dir = Some(d),
+                Err(_) => {
+                    let _ = std::fs::remove_dir(&d);
+                    Self::fall_back(&mut st, "pre_exec");
+                }
+            }
+        }
+        let procs = dir.as_ref().map(|d| d.join("cgroup.procs"));
+        st.agents.push(Entry {
+            id,
+            chat: chat.map(str::to_string),
+            dir,
+            agent: None,
+        });
+        Slot {
+            tree: self,
+            id,
+            procs,
+            taken: false,
+        }
+    }
+
+    /// `slot`'s agent started. One whose process cannot be read (it ended already) is known by
+    /// its cgroup only.
+    pub fn started(&self, mut slot: Slot<'_>, agent: &Arc<Agent>) {
+        slot.taken = true;
+        let mut st = self.state.lock().unwrap();
+        let Some(e) = st.agents.iter_mut().find(|e| e.id == slot.id) else {
+            return;
+        };
+        let pid = agent.pid().unwrap_or(0);
+        let start = read(pid).map_or(u64::MAX, |i| i.start);
+        e.agent = Some((
+            Arc::downgrade(agent),
+            Known {
                 pid,
-                start: info.start,
-                chat: chat.map(str::to_string),
+                start,
+                chat: e.chat.clone(),
             },
+        ));
+    }
+
+    /// Agents that ended are let go; a cgroup is removed once nothing is left in it (until
+    /// then what is left in it is still that agent's).
+    fn sweep(st: &mut State) {
+        st.agents.retain(|e| {
+            if !e.ended() {
+                return true;
+            }
+            match &e.dir {
+                Some(d) => std::fs::remove_dir(d)
+                    .is_err_and(|err| err.kind() != std::io::ErrorKind::NotFound),
+                None => false,
+            }
         });
     }
 
     /// Where `peer` (the process the system named for a connection) is; `None` where this
     /// system has no way yet.
     pub fn origin(&self, peer: Option<u32>) -> Option<Origin> {
-        if self.mode == Mode::None {
+        let mut st = self.state.lock().unwrap();
+        if st.mode == Mode::None {
             return None;
         }
         let Some(peer) = peer else {
             return Some(Origin::Unknown);
         };
-        let known: Vec<Known> = {
-            let mut agents = self.agents.lock().unwrap();
-            // An agent that ended is not kept: its pid may be another process's by now.
-            agents.retain(|e| e.agent.upgrade().is_some_and(|a| !a.has_exited()));
-            agents.iter().map(|e| e.known.clone()).collect()
-        };
+        Self::sweep(&mut st);
+        if st.mode == Mode::Cgroup
+            && let Some((base, _)) = &st.base
+        {
+            let Ok(text) = std::fs::read_to_string(format!("/proc/{peer}/cgroup")) else {
+                return Some(Origin::Unknown);
+            };
+            let chat_of = |n: u64| {
+                st.agents
+                    .iter()
+                    .find(|e| e.id == n)
+                    .and_then(|e| e.chat.clone())
+            };
+            return Some(by_cgroup(&text, base, chat_of));
+        }
+        // An agent that ended is not looked for: its pid may be another process's by now.
+        let known: Vec<Known> = st
+            .agents
+            .iter()
+            .filter(|e| !e.ended())
+            .filter_map(|e| e.agent.as_ref().map(|(_, k)| k.clone()))
+            .collect();
+        drop(st);
         Some(by_chain(peer, self.hub, &known, read))
     }
 }
@@ -211,6 +400,156 @@ fn read(pid: u32) -> Option<ProcInfo> {
     {
         let _ = pid;
         None
+    }
+}
+
+/// The hub's own cgroup on Linux (cgroup v2).
+#[cfg(target_os = "linux")]
+mod cgroup {
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    const FS: &str = "/sys/fs/cgroup";
+    const SYSTEMD: &str = "org.freedesktop.systemd1";
+    const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
+    const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+    /// How long systemd may take to answer before the hub goes on the chain way: a bus that
+    /// never answers must not keep the hub from starting.
+    const ANSWER: Duration = Duration::from_secs(10);
+
+    /// The hub's cgroup, its own to make cgroups under: the one it is in when that is so (it was
+    /// delegated to it), else a scope systemd's user manager makes for it (`Delegate=yes`).
+    /// The hub then moves into a leaf of it, `hub` (a cgroup with cgroups under it has no
+    /// processes of its own). Why not, as `hub.metrics` says it: `v1` (no cgroup v2), `no_bus`
+    /// (neither systemd's user bus nor a session bus: no systemd user manager, a sandbox), `refused` (the manager said no or
+    /// did not answer), `not_delegated` (the scope cannot be written), `move` (the hub could not
+    /// move into its leaf).
+    pub async fn take() -> Result<(String, PathBuf), &'static str> {
+        if !Path::new(FS).join("cgroup.controllers").exists() {
+            return Err("v1");
+        }
+        let mut path = own().ok_or("v1")?;
+        if !writable(&folder(&path)) {
+            match tokio::time::timeout(ANSWER, ask_systemd()).await {
+                Ok(r) => r?,
+                Err(_) => return Err("refused"),
+            }
+            path = own().ok_or("v1")?;
+            if !writable(&folder(&path)) {
+                return Err("not_delegated");
+            }
+        }
+        let base = folder(&path);
+        let leaf = base.join("hub");
+        match std::fs::create_dir(&leaf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err("move"),
+        }
+        // "0": the process that writes, all its threads.
+        std::fs::write(leaf.join("cgroup.procs"), "0").map_err(|_| "move")?;
+        Ok((path, base))
+    }
+
+    /// This process's cgroup v2 path (`/proc/self/cgroup`'s `0::` line).
+    fn own() -> Option<String> {
+        let text = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+        text.lines()
+            .find_map(|l| l.strip_prefix("0::"))
+            .map(|p| p.trim_end().to_string())
+    }
+
+    fn folder(path: &str) -> PathBuf {
+        Path::new(FS).join(path.trim_start_matches('/'))
+    }
+
+    /// Whether this process may make cgroups in `dir` and move processes into them.
+    fn writable(dir: &Path) -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        let ok = |p: &Path| {
+            std::ffi::CString::new(p.as_os_str().as_bytes())
+                // SAFETY: access only reads the path it is given.
+                .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
+        };
+        ok(dir) && ok(&dir.join("cgroup.procs"))
+    }
+
+    /// Asks the user's systemd for a scope with this process in it, delegated to it, and waits
+    /// for systemd to say its job is done (`JobRemoved`, listened for before the ask).
+    async fn ask_systemd() -> Result<(), &'static str> {
+        use zbus::message::Type;
+        use zbus::{MatchRule, MessageStream, OwnedObjectPath, Variant};
+        let conn = user_bus().await?;
+        let rule = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(SYSTEMD)
+            .interface(MANAGER)
+            .member("JobRemoved")
+            .path(MANAGER_PATH)
+            .build()
+            .map_err(|_| "refused")?;
+        let mut removed = MessageStream::for_match_rule(rule, &conn, None)
+            .await
+            .map_err(|_| "refused")?;
+        // systemd sends its job signals only to those that subscribed.
+        conn.call_method(Some(SYSTEMD), MANAGER_PATH, Some(MANAGER), "Subscribe", &())
+            .await
+            .map_err(|_| "refused")?;
+        let pid = std::process::id();
+        let unit = format!("faustian-hub-{pid}.scope");
+        let props: Vec<(&str, Variant)> = vec![
+            ("Description", Variant::from("Faustian hub")),
+            ("PIDs", Variant::from(vec![pid])),
+            ("Delegate", Variant::from(true)),
+            ("CollectMode", Variant::from("inactive-or-failed")),
+        ];
+        let aux: Vec<(&str, Vec<(&str, Variant)>)> = Vec::new();
+        let reply = conn
+            .call_method(
+                Some(SYSTEMD),
+                MANAGER_PATH,
+                Some(MANAGER),
+                "StartTransientUnit",
+                &(unit.as_str(), "fail", props, aux),
+            )
+            .await
+            .map_err(|_| "refused")?;
+        let job: OwnedObjectPath = reply.body().deserialize().map_err(|_| "refused")?;
+        loop {
+            let Some(Ok(m)) = next(&mut removed).await else {
+                return Err("refused");
+            };
+            let Ok((_, done, _, result)) = m
+                .body()
+                .deserialize::<(u32, OwnedObjectPath, String, String)>()
+            else {
+                continue;
+            };
+            if done == job {
+                return if result == "done" {
+                    Ok(())
+                } else {
+                    Err("refused")
+                };
+            }
+        }
+    }
+
+    /// systemd's user bus (`$XDG_RUNTIME_DIR/bus`), else the session bus the environment names: a
+    /// session bus of its own (`dbus-run-session`) has no systemd on it.
+    async fn user_bus() -> Result<zbus::Connection, &'static str> {
+        if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR")
+            && let Ok(stream) = std::os::unix::net::UnixStream::connect(Path::new(&dir).join("bus"))
+            && let Ok(conn) = zbus::connection::Builder::unix_stream(stream).build().await
+        {
+            return Ok(conn);
+        }
+        zbus::Connection::session().await.map_err(|_| "no_bus")
+    }
+
+    async fn next(s: &mut zbus::MessageStream) -> Option<zbus::Result<zbus::Message>> {
+        use zbus::export::futures_core::Stream;
+        std::future::poll_fn(|cx| std::pin::Pin::new(&mut *s).poll_next(cx)).await
     }
 }
 
@@ -352,6 +691,48 @@ mod tests {
         ]);
         let read = |p: u32| t.get(&p).copied();
         assert_eq!(by_chain(220, 100, &[], read), Origin::Unknown);
+    }
+
+    #[test]
+    fn a_process_in_an_agents_cgroup_or_below_is_that_agents_and_any_other_the_users() {
+        let base = "/user.slice/user-1000.slice/user@1000.service/app.slice/faustian-hub-9.scope";
+        let chat = |n: u64| (n == 3).then(|| "c3".to_string());
+        let at = |p: &str| format!("0::{base}{p}\n");
+        assert_eq!(by_cgroup(&at("/agent-3"), base, chat), of("c3"));
+        assert_eq!(
+            by_cgroup(&at("/agent-3/inner/deeper"), base, chat),
+            of("c3"),
+            "a cgroup the agent made under its own"
+        );
+        assert_eq!(
+            by_cgroup(&at("/agent-7"), base, chat),
+            Origin::Agent { chat: None },
+            "an agent the hub no longer knows the chat of"
+        );
+        assert_eq!(
+            by_cgroup(&at("/hub"), base, chat),
+            Origin::User,
+            "a terminal, a helper"
+        );
+        assert_eq!(
+            by_cgroup(
+                "0::/user.slice/user-1000.slice/session-2.scope\n",
+                base,
+                chat
+            ),
+            Origin::User,
+            "the user's own terminal"
+        );
+        assert_eq!(
+            by_cgroup(&format!("0::{base}x/agent-3\n"), base, chat),
+            Origin::User,
+            "another scope whose name starts the same"
+        );
+        assert_eq!(
+            by_cgroup("12:pids:/x\n1:name=systemd:/y\n", base, chat),
+            Origin::Unknown,
+            "cgroup v1 only"
+        );
     }
 
     #[test]

@@ -1054,7 +1054,9 @@ async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() 
     let dir = scratch();
     let root = root_in(dir.path());
     let mut o = opts();
-    o.tree = Some("chain");
+    o.tree = Some(Arc::new(
+        || json!({"tree": "chain", "treeReason": "no_bus"}),
+    ));
     let hub = TestHub::start_at(root.address(), o, Arc::new(Says)).await;
     let mut raws = Vec::new();
     for name in ["in-c1", "mine", "untold"] {
@@ -1076,7 +1078,10 @@ async fn a_connections_origin_is_said_once_in_opened_and_shown_in_the_metrics() 
         .call("hub.metrics", json!({}))
         .await
         .unwrap();
-    assert_eq!(m["tree"], "chain");
+    assert_eq!(
+        (&m["tree"], &m["treeReason"]),
+        (&json!("chain"), &json!("no_bus"))
+    );
     let row = |name: &str| {
         m["clients"]
             .as_array()

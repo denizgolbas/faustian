@@ -146,6 +146,9 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         }
     };
     let served = rt.block_on(async {
+        // Where its agents' processes are told from (o29j8t): taken before the hub listens or
+        // starts any agent, so no connection is ever looked up before it.
+        let tree = crate::tree::Tree::take().await;
         let cookie = faustian_link::auth::write_cookie(&root.data_root().cookie())?;
         let listener = Listener::bind(&root.address())?;
         let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -156,6 +159,7 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
             stop_tx,
             test_ops,
             say.clone(),
+            tree,
         );
         let mut serve = ServeOpts::new(faustian_proto::HubInfo {
             version: info.version.clone(),
@@ -170,7 +174,13 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         // Who may be given a fresh window's key ([`verifier`]); a hub with test ops gives none.
         serve.verifier = (!test_ops).then(verifier);
         serve.features = vec!["page".into()];
-        serve.tree = ops.tree_mode().as_str();
+        // Weak: the hub holds the server that holds this.
+        let tree_of = Arc::downgrade(&ops);
+        serve.tree = Some(Arc::new(move || {
+            tree_of
+                .upgrade()
+                .map_or(serde_json::Value::Null, |h| h.tree_says())
+        }));
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
         // The team socket ([`crate::team`]); without it team chats get no tools.

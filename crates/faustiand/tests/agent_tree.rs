@@ -2,7 +2,7 @@
 //! stand-in agent: a CLI started under a chat's agent is that agent's, also when its parent left
 //! it (a double fork); the test's own CLI, outside every agent, is the user's. Said in
 //! `hub.metrics` (`tree`, and each client's `origin` and `agentOf`) and in `whoami`; nothing is
-//! refused by it yet.
+//! refused by it yet. A CLI in the hub's own terminal and the hub's MCP endpoint are the user's.
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
@@ -26,6 +26,7 @@ fn opts(root: &Root) -> HubOpts {
     o.starter.program = Some(
         HubProgram::new(env!("CARGO_BIN_EXE_faustiand"))
             .own_home()
+            .env("FAUSTIAN_TEST_OPS", "1")
             .env("FAUSTIAN_TEST_ACP", env!("CARGO_BIN_EXE_faustian-acp-stub")),
     );
     o
@@ -95,19 +96,66 @@ fn origin(m: &Value, name: &str) -> (Value, Value) {
     (r["origin"].clone(), r["agentOf"].clone())
 }
 
+/// Ends the hub when the test fails before its `hub.stop`, so neither it nor what dialed it is
+/// left running (they end once their connection does).
+struct StopOnPanic(Option<u64>);
+
+impl Drop for StopOnPanic {
+    fn drop(&mut self) {
+        let Some(pid) = self.0.filter(|_| std::thread::panicking()) else {
+            return;
+        };
+        #[cfg(unix)]
+        // SAFETY: kill has no memory preconditions; the pid is the test's own hub's.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
+}
+
+/// `test.origin` of a process that does not dial the hub's socket.
+async fn origin_of(c: &HubClient, pid: u64) -> (Value, Value) {
+    let o = c
+        .call_raw("test.origin", json!({"pid": pid}))
+        .await
+        .unwrap();
+    (o["origin"].clone(), o["agentOf"].clone())
+}
+
+/// The hub's MCP endpoint's pid (`R/run/mcp.json`), once it wrote it.
+async fn mcp_serve_pid(root: &Root) -> u64 {
+    let file = root.path().join("run").join("mcp.json");
+    let mut check = tokio::time::interval(Duration::from_millis(50));
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            check.tick().await;
+            if let Ok(t) = std::fs::read_to_string(&file)
+                && let Ok(v) = serde_json::from_str::<Value>(&t)
+                && let Some(pid) = v["pid"].as_u64()
+            {
+                return pid;
+            }
+        }
+    })
+    .await
+    .expect("the hub's MCP endpoint wrote no mcp.json")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users() {
     let dir = scratch();
     let root = Root::new(dir.path().join("h"));
     let folder = dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
+    let home = root.path().to_string_lossy().into_owned();
     // Where the stand-in's processes dial ("dial-hub").
-    std::fs::write(
-        folder.join("hub-home"),
-        root.path().to_string_lossy().as_bytes(),
-    )
-    .unwrap();
+    std::fs::write(folder.join("hub-home"), &home).unwrap();
     let c = HubClient::connect(opts(&root)).await.unwrap();
+    let _stop = StopOnPanic(c.link().hub().hub.and_then(|h| h.pid));
 
     let r = c
         .call_raw(
@@ -118,13 +166,50 @@ async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users()
         .unwrap();
     let chat = r["chat"].as_str().unwrap().to_string();
     answered(&c, &chat, "dial-hub").await;
-    let m = metrics_with(&c, &["tree-direct", "tree-orphan", "tree-setsid"]).await;
+    // A CLI in a terminal of the hub's own (the app's): opened by a window.
+    let mut w = opts(&root);
+    w.link.role = faustian_proto::Role::Ui;
+    w.link.name = "window".into();
+    let window = HubClient::connect(w).await.unwrap();
+    window
+        .call_raw(
+            "term.open",
+            json!({"cmd": env!("CARGO_BIN_EXE_faustian-acp-stub"),
+                "args": ["--dial", home, "tree-term", "stay"],
+                "cwd": folder.to_string_lossy(), "cols": 80, "rows": 24}),
+        )
+        .await
+        .unwrap();
+    let m = metrics_with(
+        &c,
+        &["tree-direct", "tree-orphan", "tree-setsid", "tree-term"],
+    )
+    .await;
     let me = c.call_raw("whoami", json!({})).await.unwrap();
+    let serve = mcp_serve_pid(&root).await;
+    let agent_pid: u64 = std::fs::read_to_string(folder.join("agent.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
 
     let agents = (json!("agent"), json!(chat));
     let user = (json!("user"), Value::Null);
-    match m["tree"].as_str() {
+    let tree = m["tree"].as_str();
+    // On CI the user's systemd is there (the workflow keeps it, linger): the cgroup way must be
+    // the one taken, not the chain it falls back to.
+    if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+        assert_eq!(tree, Some("cgroup"), "treeReason {}", m["treeReason"]);
+    }
+    match tree {
+        Some("cgroup") => {
+            assert_eq!(m["treeReason"], Value::Null);
+            for n in ["tree-direct", "tree-orphan", "tree-setsid"] {
+                assert_eq!(origin(&m, n), agents, "{n}: born in the agent's cgroup");
+            }
+        }
         Some("chain") => {
+            assert!(m["treeReason"].is_string(), "why not the cgroup way: {m}");
             assert_eq!(origin(&m, "tree-direct"), agents, "right under the agent");
             assert_eq!(
                 origin(&m, "tree-orphan"),
@@ -140,27 +225,32 @@ async fn a_cli_under_a_chats_agent_is_that_agents_and_one_outside_is_the_users()
         }
         None => {
             // No way on this system yet (o29j8t's next PRs): nothing is said.
-            for n in ["tree-direct", "tree-orphan", "tree-setsid", "faustian-cli"] {
+            for n in [
+                "tree-direct",
+                "tree-orphan",
+                "tree-setsid",
+                "tree-term",
+                "faustian-cli",
+            ] {
                 assert_eq!(origin(&m, n), (Value::Null, Value::Null), "{n}");
             }
             assert_eq!(
                 (me["origin"].clone(), me["agentOf"].clone()),
                 (Value::Null, Value::Null)
             );
+            assert_eq!(origin_of(&c, serve).await, (Value::Null, Value::Null));
             c.call_raw("hub.stop", json!({})).await.ok();
             return;
         }
         other => panic!("tree {other:?}"),
     }
-    // The test's own CLI is outside every agent.
+    // A CLI in the hub's own terminal is the user's, and so is the test's own.
+    assert_eq!(origin(&m, "tree-term"), user, "the hub's terminal");
     assert_eq!(origin(&m, "faustian-cli"), user);
     assert_eq!((me["origin"].clone(), me["agentOf"].clone()), user);
-    // The hub's own helpers that dial it (its MCP endpoint, `faustiand mcp serve`) are not an
-    // agent's.
-    for r in m["clients"].as_array().unwrap() {
-        if r["role"] == "mcp" {
-            assert_eq!(r["origin"], "user", "{r}");
-        }
-    }
+    // The hub's own helper (its MCP endpoint, `faustiand mcp serve`) is not an agent's.
+    assert_eq!(origin_of(&c, serve).await, user, "the hub's MCP endpoint");
+    // The agent itself is its chat's.
+    assert_eq!(origin_of(&c, agent_pid).await, agents, "the agent");
     c.call_raw("hub.stop", json!({})).await.ok();
 }

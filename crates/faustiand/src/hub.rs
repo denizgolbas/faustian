@@ -101,6 +101,9 @@
 //! - `test.renewals` → `{accounts: {<id>: {tries, busy, renewed}}}`: each account's key renewals
 //!   since the hub started ([`renew`])
 //! - `test.wakes` → `{wakes}`: how many times the daemon's loop woke (an idle hub sleeps)
+//! - `test.origin {pid}` → `{origin, agentOf}`: where that process is in the hub's process tree,
+//!   as a connection from it would be said ([`crate::tree`]); for a process that does not dial
+//!   the hub's socket (its MCP endpoint)
 //! - a chat named in `chat.subscribe` or `test.emit` that does not exist is made (no agent)
 
 use crate::chats::{Chat, Notice, Sub, TAIL, delta};
@@ -1776,12 +1779,16 @@ fn nickname_taken(nickname: &str) -> HubError {
 }
 
 impl Hub {
+    /// `tree`: made before the hub takes any connection or starts any agent ([`Tree::take`]).
+    ///
+    /// [`Tree::take`]: crate::tree::Tree::take
     pub fn new(
         root: &Path,
         epoch: u64,
         stop: watch::Sender<bool>,
         test_ops: bool,
         say: Say,
+        tree: crate::tree::Tree,
     ) -> Arc<Hub> {
         let (limits, unread) = crate::limits::load(root);
         if let Some(why) = unread {
@@ -1802,7 +1809,7 @@ impl Hub {
             me: me.clone(),
             test_ops,
             say,
-            tree: crate::tree::Tree::new(),
+            tree,
             store: crate::store::Store::new(root),
             server: std::sync::OnceLock::new(),
             team_address: std::sync::OnceLock::new(),
@@ -2412,9 +2419,10 @@ impl Hub {
     }
 
     /// Tells the hub its server (for [`Hub::clients`]).
-    /// How this hub tells an agent's process (`hub.metrics`' `tree`, [`crate::tree`]).
-    pub fn tree_mode(&self) -> crate::tree::Mode {
-        self.tree.mode()
+    /// How this hub tells an agent's process, and why not the cgroup way (`hub.metrics`'
+    /// `tree` and `treeReason`, [`crate::tree`]).
+    pub fn tree_says(&self) -> Value {
+        self.tree.says()
     }
 
     pub fn set_server(&self, server: faustian_hub_wire::Server) {
@@ -3586,7 +3594,7 @@ impl Hub {
             cwd: PathBuf::from(&folder),
             ..ClaudeOpts::default()
         };
-        let spec = match agent::claude_spec(&opts) {
+        let mut spec = match agent::claude_spec(&opts) {
             Ok(spec) => spec,
             Err(e) => {
                 let error = e.to_string();
@@ -3646,6 +3654,9 @@ impl Hub {
         };
         // Every permission question waits for `permission.answer`. A start that takes too long
         // is dropped, and its process with it.
+        // Its place in the hub's tree, its cgroup made first (o29j8t).
+        let slot = self.tree.slot(Some(key.as_str()));
+        spec.cgroup = slot.procs.clone();
         let (agent, mut events) =
             match tokio::time::timeout(limit, Agent::start(spec, PermissionPolicy::Ask)).await {
                 Ok(Ok(started)) => started,
@@ -3673,7 +3684,7 @@ impl Hub {
                 Err(_) => return fail(&self, too_slow("starting", "starting")),
             };
         let agent = Arc::new(agent);
-        self.tree.started(&agent, Some(key.as_str()));
+        self.tree.started(slot, &agent);
         let kept = self.with_chat(&key, |e| {
             let open = Some(e.session.closes) == closes;
             if open {
@@ -5733,6 +5744,14 @@ impl Handler for Hub {
                     all.iter().map(|(id, r)| (id.clone(), r.seen())).collect();
                 Ok(json!({"accounts": rows}))
             }
+            "test.origin" if self.test_ops => {
+                let pid = args.get("pid").and_then(Value::as_u64).map(|p| p as u32);
+                let origin = self.tree.origin(pid);
+                Ok(json!({
+                    "origin": origin.as_ref().map(|o| o.as_str()),
+                    "agentOf": origin.as_ref().and_then(|o| o.chat()),
+                }))
+            }
             "test.wakes" if self.test_ops => {
                 Ok(json!({"wakes": self.wakes.load(Ordering::Relaxed)}))
             }
@@ -7200,7 +7219,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("accounts/claude")).unwrap();
         let (stop, _) = watch::channel(false);
-        let hub = Hub::new(dir.path(), 1, stop, false, Arc::new(|_: &str, _: Value| {}));
+        let hub = Hub::new(
+            dir.path(),
+            1,
+            stop,
+            false,
+            Arc::new(|_: &str, _: Value| {}),
+            crate::tree::Tree::new(),
+        );
         let start = hub.now_ms();
         let chat = Chat::new(
             "hub:1".into(),

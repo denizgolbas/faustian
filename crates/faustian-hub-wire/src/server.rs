@@ -74,9 +74,9 @@ pub struct ServeOpts {
     /// Who may be given a fresh key ([`crate::verify`]): `None` gives none (a hub with test
     /// ops, a test hub).
     pub verifier: Option<Arc<dyn crate::verify::Verifier>>,
-    /// How the hub tells an agent's process (`hub.metrics`' `tree`: `chain`, …); `None` where it
-    /// has no way ([`Conn::origin`]).
-    pub tree: Option<&'static str>,
+    /// How the hub tells an agent's process ([`Conn::origin`]): an object whose keys go into
+    /// `hub.metrics` as they are (`tree`, `treeReason`); `None` says nothing.
+    pub tree: Option<Arc<dyn Fn() -> Value + Send + Sync>>,
     /// The outbound byte cap of a role (plan/05-deep §3.8.1 rule 1).
     pub cap: fn(Role) -> usize,
     /// How long a client may stay over its cap (30 s).
@@ -528,7 +528,11 @@ impl Server {
     /// `hub.metrics`' data.
     pub fn metrics(&self) -> Value {
         let mut m = self.0.registry.snapshot(self.0.opts.clock.now());
-        m["tree"] = self.0.opts.tree.into();
+        if let Some(says) = &self.0.opts.tree
+            && let (Value::Object(tree), Value::Object(top)) = (says(), &mut m)
+        {
+            top.extend(tree);
+        }
         m
     }
 

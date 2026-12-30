@@ -110,7 +110,7 @@
 //! (role `cli`, named `tree-direct`, `tree-orphan`, `tree-setsid`) and stay until it goes: one
 //! right under the stub, one whose parent ends at once (a double fork: it is left to init), and
 //! one of those that starts a session of its own first (on Unix). The hub's root is read from
-//! `hub-home` in its folder.
+//! `hub-home` in its folder; its own pid goes in `agent.pid` there (a scratch folder only).
 //! One containing "make-plan" sends a plan of three steps, then the same plan with the first
 //! done (each turn the same: a turn's plan is one item). One containing "usage?" sends a
 //! `usage_update` (52 000 of 200 000 tokens, by `claude-opus-5-5` in its `_claude/model`). One containing "commands?" sends an
@@ -857,6 +857,11 @@ fn main() {
                     && let Ok(home) = std::fs::read_to_string(here.join("hub-home"))
                     && let Ok(me) = std::env::current_exe()
                 {
+                    write_in_scratch(
+                        &here.to_string_lossy(),
+                        "agent.pid",
+                        &std::process::id().to_string(),
+                    );
                     for (name, how) in [
                         ("tree-direct", "stay"),
                         ("tree-orphan", "orphan"),
@@ -1437,7 +1442,7 @@ fn dial() {
             // SAFETY: setsid is async-signal-safe and touches no memory of the parent.
             unsafe {
                 std::os::unix::process::CommandExt::pre_exec(&mut stays, || {
-                    libc::setsid();
+                    setsid();
                     Ok(())
                 });
             }
@@ -1445,6 +1450,12 @@ fn dial() {
         }
         _ => stay(home, name),
     }
+}
+
+// The C library's own (this file is also faustian-app's stub, which has no `libc` crate).
+#[cfg(unix)]
+unsafe extern "C" {
+    fn setsid() -> i32;
 }
 
 /// Dials the hub at `home` as the CLI does and waits until the hub ends the connection.
