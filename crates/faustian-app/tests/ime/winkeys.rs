@@ -2,7 +2,9 @@
 //! OS (`SendInput`), each the virtual key and scan code the active layout gives a letter, as a
 //! keyboard's; the input method switched as the language bar does (`WM_INPUTLANGCHANGEREQUEST`
 //! to the window with the keyboard, then the IME's own on key); and a RichEdit control
-//! (msftedit, on TSF) in a window of the test's own, the input methods' own kind of client.
+//! (msftedit) in a window of the test's own, the input methods' own kind of client. The control
+//! talks to the input method through IMM32, where TSF's input methods run too: a key the input
+//! method takes comes to it as `VK_PROCESSKEY`, so a Pause taken in a reading is still seen.
 
 use super::plan::{Input, Key};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -10,7 +12,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
-use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmGetOpenStatus, ImmReleaseContext};
+use windows::Win32::UI::Input::Ime::{
+    CPS_CANCEL, ImmGetContext, ImmGetOpenStatus, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, LoadKeyboardLayoutW,
@@ -21,16 +25,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
     GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowTextLengthW,
     GetWindowTextW, GetWindowThreadProcessId, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    SC_KEYMENU, SendMessageW, SetForegroundWindow, SetWindowTextW, TranslateMessage,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN,
-    WM_SETFOCUS, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    SC_KEYMENU, SetForegroundWindow, SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN, WM_SETFOCUS,
+    WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
-
-/// RichEdit's message for its edit style, and the style that makes it a TSF client of its own
-/// rather than one through IMM32 (richedit.h).
-const EM_SETEDITSTYLE: u32 = 0x0400 + 204;
-const SES_USECTF: usize = 0x0001_0000;
 
 fn send(inputs: &[INPUT]) -> Result<(), String> {
     // SAFETY: a slice of initialised INPUTs and their size; SendInput reads them only.
@@ -345,12 +344,6 @@ impl RichEdit {
                         None,
                     )
                     .map_err(|e| format!("the RichEdit control: {e}"))?;
-                    SendMessageW(
-                        edit,
-                        EM_SETEDITSTYLE,
-                        Some(WPARAM(SES_USECTF)),
-                        Some(LPARAM(SES_USECTF as isize)),
-                    );
                     EDIT.store(edit.0 as isize, Ordering::Relaxed);
                     SetFocus(Some(edit)).map_err(|e| format!("the control's focus: {e}"))?;
                     Ok((top, edit))
@@ -376,10 +369,15 @@ impl RichEdit {
                 let eaten = processed && scan == pause_scan;
                 if down && (msg.wParam.0 == VK_PAUSE.0 as usize || eaten) {
                     let text = text_of(edit);
-                    // SAFETY: the control is this thread's; its input context is let go.
+                    // SAFETY: the control is this thread's; its input context is let go. A
+                    // reading the Pause was taken in is dropped, as the page's box drops it
+                    // when it is emptied.
                     let open = unsafe {
                         let himc = ImmGetContext(edit);
                         let open = ImmGetOpenStatus(himc).as_bool();
+                        if eaten {
+                            let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                        }
                         let _ = ImmReleaseContext(edit, himc);
                         open
                     };
