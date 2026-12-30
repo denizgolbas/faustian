@@ -20,7 +20,7 @@
 //! (`CI=true`, `FAUSTIAN_TEST_MAY_ACTIVATE=1`, `FAUSTIAN_TEST_IME=1`: s1-ime.yml); elsewhere
 //! the matrix says so and does nothing. The key plans are checked everywhere.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "ime/clip.rs"]
 mod clip;
 mod common;
@@ -36,6 +36,9 @@ mod field;
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 #[path = "ime/plan.rs"]
 mod plan;
+#[cfg(windows)]
+#[path = "ime/winclip.rs"]
+mod winclip;
 #[cfg(windows)]
 #[path = "ime/winkeys.rs"]
 mod winkeys;
