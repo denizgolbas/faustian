@@ -81,6 +81,9 @@ pub fn asset(path: &str) -> Option<Asset> {
         "/shell/worktree.css" => (CSS, include_bytes!("../assets/shell/worktree.css")),
         // A chat's team ("Ekip"): its header says it is on, and turns it off or stops it.
         "/shell/team.js" => (JS, include_bytes!("../assets/shell/team.js")),
+        // The chat's MCP servers (98k3ly): its head's "MCP N" chip and the panel under it.
+        "/shell/mcp.js" => (JS, include_bytes!("../assets/shell/mcp.js")),
+        "/shell/mcp.css" => (CSS, include_bytes!("../assets/shell/mcp.css")),
         // The projects and their work items beside the rail.
         "/shell/projects.js" => (JS, include_bytes!("../assets/shell/projects.js")),
         "/shell/projects.css" => (CSS, include_bytes!("../assets/shell/projects.css")),

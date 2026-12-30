@@ -1035,8 +1035,8 @@ const HEAD_CHIPS_JS: &str = "const h = document.querySelector('#root .ajan .chea
         : a && a.classList.contains('fa-hc-more') ? '+N' : null, \
       menu: [...document.querySelectorAll('.fa-hc-menu [role=menuitem]')].map((o) => o.textContent.replace(/\\s+/g, ' ').trim()) });";
 
-/// The chips of a chat's head (s928ih: "Bağlam N%", "Konuşabilir: N ajan", "↳ X başlattı") are
-/// said with its name, as its description, whether they are shown or not. Out of room they
+/// The chips of a chat's head (s928ih: "Bağlam N%", "MCP N" (98k3ly), "Konuşabilir: N ajan",
+/// "↳ X başlattı") are said with its name, as its description, whether they are shown or not. Out of room they
 /// first get shorter, then fold into one "+N" button: a Tab stop before the head's buttons, named with what they say,
 /// whose menu lists them; Escape closes it and focus goes back to "+N". The head keeps its
 /// height and nothing is cut, wide and narrow.
@@ -1048,19 +1048,22 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             let v = d.shell(HEAD_CHIPS_JS)?;
             serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
         };
+        // Its own chip: "MCP 1" (Faustian's own server, mcp.js), once the chat's servers are read.
+        d.there("shell", "#root .ajan .chead .fa-hchips > .fa-mcp")?;
         let before = head()?;
-        assert_eq!(before["said"], Value::Null, "{before}");
-        // Three chips put where v2 draws them, under the name (this chat has none of its own;
-        // drive.rs's `a_chip_that_comes_to_a_chats_head_does_not_move_the_chat` has the real
-        // ones): team.js puts them in the head's first row.
+        assert_eq!(before["said"], "MCP 1", "{before}");
+        // Two chips put where v2 draws them, under the name (drive.rs's
+        // `a_chip_that_comes_to_a_chats_head_does_not_move_the_chat` has the real ones): team.js
+        // puts them in the head's first row, "MCP 1" after "Bağlam N%".
         d.shell(
             "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
-             for (const t of ['Bağlam 26%', 'Konuşabilir: 2 ajan', '↳ Yardımcı sohbet başlattı']) { \
-               const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
+             for (const t of ['Bağlam 26%', 'Konuşabilir: 2 ajan']) { \
+               const c = document.createElement('span'); c.className = t.startsWith('Bağlam') ? 'chip fa-ctx fa-hc-whole' : 'chip'; \
+               c.textContent = t; r.append(c); } \
              return true;",
         )?;
-        let said = "Bağlam 26%, Konuşabilir: 2 ajan, Yardımcı sohbet başlattı";
-        d.there("shell", "#root .ajan .chead h1[aria-describedby]")?;
+        let said = "Bağlam 26%, MCP 1, Konuşabilir: 2 ajan";
+        d.there("shell", "#root .ajan .chead .fa-hchips > .fa-ctx + .fa-mcp")?;
         let wide = head()?;
         assert_eq!(wide["said"], said, "{wide}");
         assert_eq!(
@@ -1076,8 +1079,10 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             Vec::<String>::new(),
             "wide, with the chips"
         );
-        // Narrow: first they get shorter (…), all three still shown, nothing cut.
-        narrow(d, 640.0)?;
+        // Narrower: first they get shorter (…), all three still shown, nothing cut. (At 640 the
+        // working chat's head, with its "Durdur", has 183 px for them: "Bağlam" and "MCP" whole
+        // and a third at its shortest need 206, so they fold, as below.)
+        narrow(d, 720.0)?;
         let short = head()?;
         assert!(
             short["shown"].as_array().is_some_and(|s| s.len() == 3) && short["more"].is_null(),
@@ -1086,21 +1091,24 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         assert_eq!(
             misfits(d, "shell")?,
             Vec::<String>::new(),
-            "at 640, shorter"
+            "at 720, shorter"
         );
-        // Then, with more than fit even when short, folded into "+6", said the same.
+        // Then, at 640 with more than fit even when short, folded into "+7", said the same: the
+        // three above (Bağlam, MCP, Konuşabilir) and the four put now (↳ and three more).
+        narrow(d, 640.0)?;
         d.shell(
             "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
-             for (const t of ['Dördüncü çip', 'Beşinci çip', 'Altıncı çip']) { \
+             for (const t of ['↳ Yardımcı sohbet başlattı', 'Dördüncü çip', 'Beşinci çip', 'Altıncı çip']) { \
                const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
              return true;",
         )?;
-        let said = format!("{said}, Dördüncü çip, Beşinci çip, Altıncı çip");
+        let said =
+            format!("{said}, Yardımcı sohbet başlattı, Dördüncü çip, Beşinci çip, Altıncı çip");
         d.there("shell", "#root .ajan .chead .fa-hc-more:not([hidden])")?;
         let folded = head()?;
         assert_eq!(
             folded["more"],
-            format!("+6 Sohbet bilgisi: {said}"),
+            format!("+7 Sohbet bilgisi: {said}"),
             "{folded}"
         );
         assert_eq!(folded["said"], said, "{folded}");
@@ -1119,7 +1127,7 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         );
         let tree = d.shell(AX_JS)?;
         sound(&tree, "the head with its chips folded");
-        let more = node(&tree, "button", &format!("+6 Sohbet bilgisi: {said}"));
+        let more = node(&tree, "button", &format!("+7 Sohbet bilgisi: {said}"));
         assert_eq!(more["focusable"], true, "{more}");
         assert_eq!(more["st"]["haspopup"], "menu", "{more}");
         assert_eq!(more["st"]["expanded"], "false", "{more}");
@@ -1131,6 +1139,8 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             open["menu"],
             json!([
                 "Bağlam 26%",
+                // Its title under it (team.js: a chip's tip is its line's hint).
+                "MCP 1Bu sohbetin MCP sunucuları",
                 "Konuşabilir: 2 ajan",
                 "↳ Yardımcı sohbet başlattı",
                 "Dördüncü çip",
@@ -1143,13 +1153,97 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         let tree = d.shell(AX_JS)?;
         node(&tree, "menu", "Sohbet bilgisi");
         assert_eq!(
-            node(&tree, "button", &format!("+6 Sohbet bilgisi: {said}"))["st"]["expanded"],
+            node(&tree, "button", &format!("+7 Sohbet bilgisi: {said}"))["st"]["expanded"],
             "true"
         );
         assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
         d.there("shell", "body:not(:has(.fa-hc-menu))")?;
         let closed = head()?;
         assert_eq!(closed["on"], "+N", "focus did not go back to +N: {closed}");
+        Ok(())
+    });
+}
+
+/// The shown chat's MCP chip and its panel (98k3ly, mcp.js) from the keyboard: the chip is a
+/// button named with what it says ("MCP 1": Faustian's own server), saying it opens a dialog;
+/// Enter opens the panel, a dialog named "MCP sunucuları", the keyboard on its first switch,
+/// named with its server; nothing in it is unnamed, and Tab goes round inside it. Escape closes it and the keyboard is back on
+/// the chip. Folded into the head's "+N", its line there opens the panel, and Escape goes back
+/// to "+N".
+#[test]
+fn the_chats_mcp_panel_is_reached_and_left_from_the_keyboard() {
+    driven(|d| {
+        d.start_chat()?;
+        d.there("shell", "#root .ajan .chead .fa-hchips > .fa-mcp")?;
+        let tree = d.shell(AX_JS)?;
+        let chip = node(&tree, "button", "MCP 1");
+        assert_eq!(chip["focusable"], true, "{chip}");
+        assert_eq!(chip["st"]["haspopup"], "dialog", "{chip}");
+        assert_eq!(chip["st"]["expanded"], "false", "{chip}");
+        let on = "const a = document.activeElement; \
+            return [a.getAttribute('role'), a.getAttribute('aria-label') || a.textContent.replace(/\\s+/g, ' ').trim()];";
+        d.shell("const b = document.querySelector('#root .ajan .chead .fa-mcp'); b.focus(); b.click(); return true;")?;
+        d.there("shell", ".fa-mcp-panel[role=dialog] .fa-mcp-row")?;
+        assert_eq!(d.shell(on)?, json!(["switch", "faustian: bu sohbete ver"]));
+        let tree = d.shell(AX_JS)?;
+        sound(&tree, "the MCP panel");
+        node(&tree, "dialog", "MCP sunucuları");
+        assert_eq!(node(&tree, "button", "MCP 1")["st"]["expanded"], "true");
+        assert_eq!(misfits(d, "shell")?, Vec::<String>::new(), "the panel open");
+        // Tab goes round inside it: Shift+Tab from the switch is on its ✕, then on its last
+        // button; Tab from there is on the ✕ again.
+        let back = press("Tab", "Tab", "shiftKey: true,");
+        assert_eq!(d.shell(&back)?, true);
+        assert_eq!(d.shell(on)?, json!([Value::Null, "Kapat"]));
+        assert_eq!(d.shell(&back)?, true);
+        assert_eq!(
+            d.shell(on)?,
+            json!([Value::Null, "Ayarlar › MCP sunucuları"]),
+            "Shift+Tab went out of the panel"
+        );
+        assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+        assert_eq!(
+            d.shell(on)?,
+            json!([Value::Null, "Kapat"]),
+            "Tab went out of the panel"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-mcp-panel))")?;
+        assert_eq!(
+            d.shell("return document.activeElement.classList.contains('fa-mcp');")?,
+            true,
+            "the keyboard is not back on the chip"
+        );
+
+        // Folded into "+N" (more chips than a 640 px head holds): from its menu.
+        narrow(d, 640.0)?;
+        d.shell(
+            "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
+             for (const t of ['Konuşabilir: 2 ajan', '↳ Yardımcı sohbet başlattı', 'Dördüncü çip', 'Beşinci çip']) { \
+               const c = document.createElement('span'); c.className = 'chip'; c.textContent = t; r.append(c); } \
+             return true;",
+        )?;
+        d.there("shell", "#root .ajan .chead .fa-hc-more:not([hidden])")?;
+        d.shell("const b = document.querySelector('#root .ajan .chead .fa-hc-more'); b.focus(); b.click(); return true;")?;
+        d.there("shell", ".fa-hc-menu [role=menuitem]")?;
+        d.shell(
+            "const o = [...document.querySelectorAll('.fa-hc-menu [role=menuitem]')] \
+               .find((x) => x.textContent.trim().startsWith('MCP 1')); o.focus(); o.click(); return true;",
+        )?;
+        d.there("shell", ".fa-mcp-panel[role=dialog] .fa-mcp-row")?;
+        assert_eq!(d.shell(on)?, json!(["switch", "faustian: bu sohbete ver"]));
+        assert_eq!(
+            misfits(d, "shell")?,
+            Vec::<String>::new(),
+            "at 640, the panel open"
+        );
+        assert_eq!(d.shell(&press("Escape", "Escape", ""))?, true);
+        d.there("shell", "body:not(:has(.fa-mcp-panel))")?;
+        assert_eq!(
+            d.shell("return document.activeElement.classList.contains('fa-hc-more');")?,
+            true,
+            "the keyboard is not back on +N"
+        );
         Ok(())
     });
 }

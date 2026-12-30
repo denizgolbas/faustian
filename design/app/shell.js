@@ -126,16 +126,17 @@
    *  eylemlerden önce durur; başlık tek satır kalır, çip gelince sohbet aşağı kaymaz. Yer azalınca önce hesap · model yazısı,
    *  sonra çipler kısalır (…); en kısa hâlleri de sığmazsa "+N" düğmesine katlanırlar (fitHeadChips). Ad ve eylemler kırpılmaz.
    *  Söyledikleri her durumda adın açıklamasıdır (aria-describedby); katlıyken "+N" düğmesi klavyeyle ulaşılır, adı ve ipucu
-   *  hepsini sayar. chips: [{ text, title?, button?, popup? }]. Döner: [çipler, adın açıklaması, açıklamanın kimliği]. */
+   *  hepsini sayar. chips: [{ text, title?, button?, popup?, expanded?, cls? }] (cls 'whole': hiç kısalmaz, sığmazsa katlanır). Döner: [çipler, adın açıklaması, açıklamanın kimliği]. */
   function headChips(a, chips) {
     if (!chips || !chips.length) return ['', '', ''];
     const id = `hc-${a.id}`;
     const words = chips.map(c => F.stripTags(c.text));
     const one = c => {
       const tip = c.title || F.stripTags(c.text);
+      const cls = c.cls ? ` ${c.cls}` : '';
       return c.button
-        ? `<button type="button" class="chip link" title="${esc(tip)}"${c.popup ? ` aria-haspopup="${c.popup}"` : ''}><span class="ell">${c.text}</span></button>`
-        : `<span class="chip" title="${esc(tip)}"><span class="ell">${c.text}</span></span>`;
+        ? `<button type="button" class="chip link${cls}" title="${esc(tip)}"${c.popup ? ` aria-haspopup="${c.popup}"` : ''}${c.expanded !== undefined ? ` aria-expanded="${c.expanded}"` : ''}><span class="ell">${c.text}</span></button>`
+        : `<span class="chip${cls}" title="${esc(tip)}"><span class="ell">${c.text}</span></span>`;
     };
     const more = `<button type="button" class="chip link hc-more" aria-haspopup="menu" title="${esc(words.join('\n'))}" hidden>+${chips.length}<span class="sr-only"> ${esc(`${t('sohbet bilgisi', 'chat details')}: ${words.join(', ')}`)}</span></button>`;
     return [`<span class="hchips">${chips.map(one).join('')}${more}</span>`, `<span class="sr-only" id="${id}">${esc(words.join(', '))}</span>`, id];

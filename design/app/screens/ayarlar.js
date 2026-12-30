@@ -59,6 +59,8 @@
   .ms-open .meta { font-size: var(--t-meta); color: var(--tx-2); }
   .ms-open .tgt { font-family: var(--mono); font-size: var(--t-meta); color: var(--tx-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ms-open .miss { color: var(--err); }
+  .ms-row > .seg { flex: none; }
+  .ms-note { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; font-size: var(--t-meta); color: var(--ember-ink); }
   .ms-det { grid-column: 2 / 4; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
   .ms-det .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: var(--t-meta); }
   .ms-det .kv > span:nth-child(odd) { color: var(--tx-2); }
@@ -78,6 +80,7 @@
   .sx.dar .ms-form .two, .sx.dar .ms-pair { grid-template-columns: minmax(0, 1fr); }
   .sx.dar .ms-pair { grid-template-columns: minmax(0, 1fr) auto; }
   .sx.dar .ms-pair > :first-child { grid-column: 1 / 3; }
+  .sx.dar .ms-row > .seg { grid-column: 2 / 4; justify-self: start; }
   `;
 
   const SECT = () => [
@@ -327,7 +330,7 @@
   // formunun değer alanları gizli ve kaydedince boşalır. Kaldırma uygulamanın kendi kartıyla sorulur.
   const MS = () => [
     { key: 'builtin::faustian', name: 'faustian', kind: 'stdio', src: t('Faustian\'ın kendisi', 'Faustian\'s own'), who: t('tüm hesaplar', 'all accounts'), target: '', on: true },
-    { key: 'faustian::takvim', name: 'takvim', kind: 'http', src: t('Faustian\'da eklendi', 'Added in Faustian'), who: t('tüm hesaplar', 'all accounts'), target: 'https://takvim.example/mcp', on: true, own: true, file: '~/.faustian-preview/mcp.json', headers: ['Authorization'], acc: ['kc', 'ic', 'ix', 'gk', 'ds'] },
+    { key: 'faustian::takvim', name: 'takvim', kind: 'http', src: t('Faustian\'da eklendi', 'Added in Faustian'), who: t('tüm hesaplar', 'all accounts'), target: 'https://takvim.example/mcp', on: true, only: true, own: true, file: '~/.faustian-preview/mcp.json', headers: ['Authorization'], acc: ['kc', 'ic', 'ix', 'gk', 'ds'] },
     { key: 'claude::belgeler', name: 'belgeler', kind: 'http', src: t('Claude ayarları', 'Claude settings'), who: t('2/5 hesap', '2 of 5 accounts'), target: 'https://belgeler.example/mcp', on: true, file: '~/.claude.json', acc: ['kc', 'ic'], native: ['kc'] },
     { key: 'codex::arama', name: 'arama', kind: 'stdio', src: 'Codex', who: t('1/5 hesap', '1 of 5 accounts'), target: 'arama-mcp --key ••••', on: true, file: '~/.codex/config.toml', env: ['ARAMA_BOLGE'], acc: ['ix'] },
     { key: 'gemini::eski', name: 'eski', kind: 'sse', src: 'Gemini', who: t('kapalı', 'off'), target: 'https://eski.example/sse', on: false, file: '~/.gemini/settings.json', acc: ['gk'] },
@@ -354,15 +357,21 @@
     </div>`;
   }
 
+  // Kime verilir (98k3ly): kapalı, her sohbete ya da yalnız sohbet panelinden verildiği sohbetlere (onlyChats). v2 bu
+  // seçimi bilmez: v2 penceresi böyle bir sunucuyu her sohbete verir; seçeneğin altında yazılı.
+  const mode = s => (!s.on ? 'off' : s.only ? 'only' : 'all');
+  const modes = () => [['off', t('Kapalı', 'Off')], ['all', t('Tüm sohbetler', 'Every chat')], ['only', t('Yalnız izin verdiklerim', 'Only those I allow')]];
+
   function msRow(s, open) {
-    const meta = `${s.src} · ${s.on ? s.who : t('kapalı', 'off')}${s.miss ? ` · <span class="miss">${t('komut bulunamadı', 'command not found')}</span>` : ''}`;
+    const meta = `${s.src} · ${!s.on ? t('kapalı', 'off') : s.only ? `${s.who}, ${t('yalnız izin verilen sohbetler', 'only the chats it is given to')}` : s.who}${s.miss ? ` · <span class="miss">${t('komut bulunamadı', 'command not found')}</span>` : ''}`;
     return `<div class="ms-row ${s.on ? '' : 'off'}">
       <span class="dot ${s.on ? 'done' : ''}" aria-hidden="true"></span>
       <button type="button" class="ms-open" aria-expanded="${open ? 'true' : 'false'}" aria-controls="ms-d-${s.name}">
         <span class="l1"><span class="nm">${s.name}</span>${F.tag(kindName(s.kind))}</span>
         <span class="meta">${meta}</span>${s.target ? `<span class="tgt">${s.target}</span>` : ''}
       </button>
-      ${F.toggle(t(`${s.name} ajanlara verilsin`, `Give ${s.name} to the agents`), s.on)}
+      ${F.seg(t(`${s.name} hangi sohbetlere verilsin`, `Which chats get ${s.name}`), modes(), mode(s))}
+      ${s.only ? `<span class="ms-note">${ic('alert', 'xs')}${t('v2 penceresi bu ayarı bilmez; orada her sohbete verilir. Bir sohbete o sohbetin MCP panelinden verilir.', 'A v2 window does not know this setting and gives it to every chat. Give it to a chat from that chat\'s MCP panel.')}</span>` : ''}
       ${open ? msDetail(s) : ''}
     </div>`;
   }
@@ -389,7 +398,7 @@
       o.adding ? '' : btn(t('Sunucu ekle', 'Add a server'), { sm: true, kind: 'primary', icon: 'plus' }))
       + (o.adding ? msForm() : '')
       + body
-      + `<p class="t-meta tx-2" style="margin-top:10px">${t('Bir anahtarın değeri burada hiç gösterilmez: adreste ve komutta anahtara benzeyen kısım ••••, değişken ve başlıkların yalnız adı görünür.', 'A key\'s value is never shown here: what looks like a key in an address or command is ••••, and only the names of variables and headers show.')}</p>`;
+      + `<p class="t-meta tx-2" style="margin-top:10px">${t('Bir anahtarın değeri burada hiç gösterilmez: adreste ve komutta anahtara benzeyen kısım ••••, değişken ve başlıkların yalnız adı görünür.', 'A key\'s value is never shown here: what looks like a key in an address or command is ••••, and only the names of variables and headers show.')} ${t('Tek bir sohbete o sohbetin MCP panelinden verilir ya da kapatılır.', 'One chat is given a server or spared it from that chat\'s MCP panel.')}</p>`;
   }
 
   function removeCard() {

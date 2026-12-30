@@ -110,6 +110,15 @@ body .ajanlar.ajan.fa-sxpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-sx-grp { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--tx2); }
 .fa-sx-srv + .fa-sx-srv { border-top: 1px solid var(--line); }
 .fa-sx-srow { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 12px; }
+/* Which chats get a server (98k3ly): Kapalı | Tüm sohbetler | Yalnız izin verdiklerim, and the
+   note under one only the chats it is given to get (the v2 window does not know it). */
+.fa-sx-mode { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--bg3); flex: none; }
+.fa-sx-mode button { all: unset; box-sizing: border-box; height: 24px; padding: 0 9px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--tx2); white-space: nowrap; }
+.fa-sx-mode button[aria-checked="true"] { background: var(--bg1); color: var(--tx); box-shadow: 0 0 0 1px var(--line2); }
+.fa-sx-mode button:disabled { opacity: .6; }
+.fa-sx-mode button:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.fa-sx-snote { display: flex; align-items: flex-start; gap: 6px; margin: -2px 12px 8px 30px; font-size: 11.5px; line-height: 1.4; color: var(--ember-ink); }
+.fa-sx-snote svg { flex: none; margin-top: 2px; }
 .fa-sx-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tx3); }
 .fa-sx-dot.on { background: var(--ok); }
 .fa-sx-sopen { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; border-radius: 6px; }
@@ -150,4 +159,6 @@ body .ajanlar.ajan.fa-sxpage { grid-template-columns: 296px minmax(0, 1fr); }
   .fa-sx-two { grid-template-columns: minmax(0, 1fr); }
   .fa-sx-pair2 { grid-template-columns: minmax(0, 1fr) auto; }
   .fa-sx-pair2 > :first-child { grid-column: 1 / 3; }
+  /* A server's choice goes under its name. */
+  .fa-sx-srow > .fa-sx-mode { grid-column: 2 / 4; justify-self: start; }
 }

@@ -572,7 +572,8 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
             "projects.changed",
             "reach.changed",
             "projects.created",
-            "mcpServers.changed"
+            "mcpServers.changed",
+            "chat.mcpChanged"
         ])
     );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
@@ -7960,6 +7961,12 @@ fn the_settings_turn_add_and_remove_mcp_servers_and_no_value_is_kept() {
             json!({"op": "serversSet", "key": "faustian::a", "enabled": false}),
             Ask::ServersSet(json!({"key": "faustian::a", "enabled": false})),
         ),
+        // "Tüm sohbetler" or "Yalnız izin verdiklerim": on, and whether only the chats it is
+        // given to get it.
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "enabled": true, "onlyChats": true}),
+            Ask::ServersSet(json!({"key": "faustian::a", "enabled": true, "onlyChats": true})),
+        ),
         (
             json!({"op": "serversSet", "key": "faustian::a", "sourceAccounts": true}),
             Ask::ServersSet(json!({"key": "faustian::a", "sourceAccounts": true})),
@@ -8476,4 +8483,189 @@ fn the_projects_view_takes_a_project_off_the_list_or_deletes_its_files() {
     assert_eq!((&pj["pick"], &pj["snap"]), (&Value::Null, &Value::Null));
     assert!(ids(&pj).is_empty());
     assert!(calls(&out).iter().any(|c| c.op == "project.list"));
+}
+
+/// The chat head's MCP panel (98k3ly, `assets/shell/mcp.js`): the shown chat's servers are read
+/// (`chat.mcp`) once it is shown, again when its state changes or the hub says they changed
+/// (`chat.mcpChanged`, `mcpServers.changed`), not otherwise; another chat's answer is dropped.
+/// A switch sends `chat.mcpSet` (one at a time) and the panel says what came of it: when it
+/// applies, or why the hub refused it, `mcp_no_reload` in the user's words. "Araçları yenile"
+/// sends `chat.mcpRefresh`.
+#[test]
+fn the_chats_mcp_panel_reads_its_servers_and_sends_a_choice() {
+    use fa_shell_pane::state::{Lang, chat_mcp_refusal_in};
+    let of = |out: &[Out], op: &str| -> Vec<Call> {
+        calls(out)
+            .into_iter()
+            .filter(|c| c.op == op)
+            .cloned()
+            .collect()
+    };
+    let answer = |pending: bool| {
+        json!({"chat": "hub:3", "agent": true, "reloads": true, "pending": pending,
+            "servers": [{"key": "builtin::faustian", "name": "faustian", "source": "builtin",
+                "type": "stdio", "target": "faustian mcp", "onlyChats": false, "on": true,
+                "status": "given", "running": true, "failed": false}]})
+    };
+    let mut p = ShellPane::new("/w", "/v2/tools/");
+    p.start();
+    p.on_page_ready();
+    p.on_hub(HubIn::List(vec![summary(), summary_of("hub:4")]));
+    assert_eq!(state_of(&p.show("hub:3"))["areaData"]["mcp"], Value::Null);
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].args, json!({"chat": "hub:3"}));
+    // One reading at a time.
+    assert!(of(&p.background(), "chat.mcp").is_empty());
+    let out = p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(false)),
+    });
+    let mcp = state_of(&out)["areaData"]["mcp"].clone();
+    assert_eq!(
+        (
+            &mcp["chat"],
+            &mcp["servers"][0]["key"],
+            &mcp["pending"],
+            &mcp["busy"]
+        ),
+        (
+            &json!("hub:3"),
+            &json!("builtin::faustian"),
+            &json!(false),
+            &Value::Null
+        )
+    );
+    // Its state the same: not read again; another state, or the hub's word, reads it again.
+    assert!(of(&p.background(), "chat.mcp").is_empty());
+    let mut idle = summary();
+    idle["state"] = json!("idle");
+    p.on_hub(HubIn::List(vec![idle.clone(), summary_of("hub:4")]));
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1, "its state changed");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(false)),
+    });
+    assert!(of(&p.background(), "chat.mcp").is_empty());
+    assert!(p.on_hub(HubIn::McpChanged("hub:4".into())).is_empty());
+    assert!(of(&p.background(), "chat.mcp").is_empty(), "another chat's");
+    p.on_hub(HubIn::McpChanged("hub:3".into()));
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1, "the hub said it changed");
+    // Another chat shown meanwhile: the answer is dropped, that one is read.
+    p.show("hub:4");
+    let out = p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(true)),
+    });
+    assert!(posts(&out).is_empty(), "{out:?}");
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read[0].args, json!({"chat": "hub:4"}));
+    p.show("hub:3");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:4", "servers": []})),
+    });
+    let read = of(&p.background(), "chat.mcp");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(false)),
+    });
+
+    // A switch: chat.mcpSet; the panel waits for it, a second one is not sent meanwhile.
+    for (m, want) in [
+        (
+            json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian", "on": false}),
+            Ask::McpSet {
+                chat: "hub:3".into(),
+                key: "builtin::faustian".into(),
+                on: false,
+            },
+        ),
+        (
+            json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian"}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "mcpRefresh", "chat": "hub:3"}),
+            Ask::McpRefresh("hub:3".into()),
+        ),
+    ] {
+        assert_eq!(ask(&area_msg(m)), want);
+    }
+    let out = p.on_page(&area(
+        json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian", "on": false}),
+    ));
+    assert_eq!(
+        state_of(&out)["areaData"]["mcp"]["busy"],
+        json!({"key": "builtin::faustian", "on": false})
+    );
+    let set = of(&out, "chat.mcpSet");
+    assert_eq!(
+        set[0].args,
+        json!({"chat": "hub:3", "key": "builtin::faustian", "on": false})
+    );
+    assert!(
+        of(
+            &p.on_page(&area(json!({"op": "mcpRefresh", "chat": "hub:3"}))),
+            "chat.mcpRefresh"
+        )
+        .is_empty(),
+        "one at a time"
+    );
+    let out = p.on_hub(HubIn::Reply {
+        tag: set[0].tag.unwrap(),
+        result: Ok(
+            json!({"chat": "hub:3", "key": "builtin::faustian", "on": false,
+            "applies": "waits"}),
+        ),
+    });
+    let mcp = state_of(&out)["areaData"]["mcp"].clone();
+    assert_eq!(
+        (&mcp["busy"], &mcp["note"]),
+        (
+            &Value::Null,
+            &json!({"key": "builtin::faustian", "on": false, "applies": "waits"})
+        )
+    );
+    let read = of(&p.background(), "chat.mcp");
+    assert_eq!(read.len(), 1, "read again: it waits now");
+    p.on_hub(HubIn::Reply {
+        tag: read[0].tag.unwrap(),
+        result: Ok(answer(true)),
+    });
+
+    // Refused: an agent that cannot take up its session again, in the user's words.
+    let out = p.on_page(&area(
+        json!({"op": "mcpSet", "chat": "hub:3", "key": "builtin::faustian", "on": true}),
+    ));
+    let set = of(&out, "chat.mcpSet");
+    let detail = json!({"code": "mcp_no_reload", "args": {"chat": "hub:3"}});
+    let out = p.on_hub(HubIn::Refused {
+        tag: set[0].tag.unwrap(),
+        text: "refused".into(),
+        detail: detail.clone(),
+    });
+    let words = chat_mcp_refusal_in(Lang::Tr, &detail).unwrap();
+    assert!(words.starts_with("Bu sohbette değiştirilemez"), "{words}");
+    assert_eq!(chat_mcp_refusal_in(Lang::En, &detail), None);
+    let tr = fa_shell_pane::state::language() == Lang::Tr;
+    assert_eq!(
+        state_of(&out)["areaData"]["mcp"]["note"],
+        json!({"key": "builtin::faustian", "error": if tr { words } else { "refused".to_string() }})
+    );
+
+    // "Araçları yenile": chat.mcpRefresh; queued behind the turn.
+    let out = p.on_page(&area(json!({"op": "mcpRefresh", "chat": "hub:3"})));
+    let again = of(&out, "chat.mcpRefresh");
+    assert_eq!(again[0].args, json!({"chat": "hub:3"}));
+    let out = p.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(json!({"chat": "hub:3", "status": "sent", "queued": true, "text": "/mcp"})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["mcp"]["note"],
+        json!({"refresh": true, "queued": true})
+    );
 }

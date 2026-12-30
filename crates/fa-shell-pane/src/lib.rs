@@ -41,6 +41,9 @@
 //! | `limits.set {key: "ui.fontSize", value}` | Görünüm's slider let go (`fontSizeSet {px}`, 12 to 18) | `areaData.settings.fontSize` now and `App::FontSize`, or `note {error, fontSize}`; `busy` while it is out |
 //! | `reach.unlink {chats: [a, b]}` | a pair's "Kaldır" (`reachUnlink {chats}`) | `areaData.settings`: `note.removed` (the pair), or `note.error`; `busy` while it is out |
 //! | `chat.page {chat, limit: 200, before?}`, page by page to the chat's start | [`ShellPane::background`], which the host calls after each step: a chat just shown, and again once its turn is over and it changed | the right panel's changed files (`areaData.detail.changes`, [`state::changes`]) |
+//! | `chat.mcp {chat}` | [`ShellPane::background`]: the shown chat, again when its state changes, on `chat.mcpChanged {chat}` ([`HubIn::McpChanged`]) and `mcpServers.changed` | the head's "MCP N" chip and its panel (98k3ly, `assets/shell/mcp.js`): `areaData.mcp` (`{chat, servers, agent, reloads, pending, waitsFor, busy, note, error}`) |
+//! | `chat.mcpSet {chat, key, on}` | the panel's switch (`mcpSet {chat, key, on}`) | `areaData.mcp.note`: `{key, on, applies}`, or `{key, error}` (`mcp_no_reload` in the user's words, [`state::chat_mcp_refusal`]); `busy` while it is out; read again |
+//! | `chat.mcpRefresh {chat}` | the panel's "Araçları yenile" (`mcpRefresh {chat}`) | `areaData.mcp.note`: `{refresh, queued}` or `{refresh, error}` |
 
 pub mod pane;
 pub mod plans;

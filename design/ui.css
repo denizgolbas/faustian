@@ -231,6 +231,7 @@ ul, ol { list-style: none; }
 .pane-head .hchips { display: flex; align-items: center; gap: 4px; flex: 0 0.001 auto; min-width: 0; }
 .pane-head .hchips .chip { flex: 0 1 auto; min-width: 52px; height: 20px; padding: 0 7px; }
 .pane-head .hchips .hc-more { flex: none; min-width: 0; font-variant-numeric: tabular-nums; }
+.pane-head .hchips .chip.whole { flex: none; min-width: 0; }
 .pane-head .hchips > [hidden] { display: none; }
 .pane-body { flex: 1; min-height: 0; overflow: hidden; position: relative; display: flex; flex-direction: column; }
 /* sekme grubu */

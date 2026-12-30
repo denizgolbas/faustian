@@ -10900,7 +10900,8 @@ const CONTEXT_CHIP_JS: &str = "const c = document.querySelector('#root .ajan .ch
 const HEAD_CHIP_SAYS_JS: &str = "return [...document.querySelectorAll('#root .ajan .chead .chip')] \
     .some((c) => c.textContent.replace(/\\s+/g, ' ').trim() === want) ? 'there' : null;";
 
-/// What may come to the shown chat's head after it is drawn: whom its agent may write to
+/// What may come to the shown chat's head after it is drawn: its MCP servers ("MCP 1", 98k3ly,
+/// once they are read), whom its agent may write to
 /// ("Konuşabilir: N ajan", once an agent on a team opens), how full its context is (v2's
 /// "Bağlam N%") and who started it ("↳ X başlattı", with the chat itself). Each stands in the
 /// head's first row (s928ih), so the head keeps its height and the chat its place and its
@@ -10935,7 +10936,12 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
         // B as it is drawn first, with no chip.
         let place = round(&slot_back(&r, opened)?);
         let (head0, page0) = (head()?, page()?);
-        assert_eq!(head0["chips"], json!([]), "{head0}");
+        // No chip, or "MCP 1" already (mcp.js: Faustian's own server, once its servers are
+        // read; it may come before the head is read).
+        assert!(
+            head0["chips"] == json!([]) || head0["chips"] == json!(["MCP 1"]),
+            "{head0}"
+        );
         // After a chip came (`after`: before it was asked for): the head, the chat's place and
         // its page are as they were.
         let same = |what: &str, after: u64| -> Result<Value, String> {
@@ -10969,6 +10975,11 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
                 "the name's description does not say {want:?}: {h}"
             );
         };
+
+        // "MCP 1": B's servers, read once it is shown (the last place said since B opened).
+        chip("#root .ajan .chead .fa-mcp", "MCP")?;
+        let h = same("MCP", opened)?;
+        says(&h, "MCP 1");
 
         // "Konuşabilir: 1 ajan": an agent on a team opens (A), and B may write to it.
         let mark = r.seq()?;
@@ -20926,10 +20937,181 @@ fn through_command(home: &std::path::Path, token: &str, name: &str) -> Result<Va
     Ok(last["result"].clone())
 }
 
+/// The chat head's MCP panel (98k3ly, mcp.js) with the app as its own hub: the shown chat's
+/// "MCP N" chip opens it; a server that goes only to the chats it is given to says it is not
+/// given to this one, and its switch gives it. The agent is at rest, so it takes its session up
+/// again at once with it (the panel says so, then has it running and the chip one more); the
+/// draft typed in the chat's box is still there after, and the conversation too. An agent that
+/// cannot take up its session again (the stand-in in a `cannot-load` folder) has a panel that
+/// says it cannot be changed in that chat, its switches off. Pictures go to `FAUSTIAN_LOOK_DIR`
+/// when it is set.
+#[test]
+fn the_chats_mcp_panel_gives_a_server_and_the_draft_stays_through_the_restart() {
+    let s = Scratch::new();
+    // A server added in Faustian, given only to the chats it is given to (its command is this
+    // test's own program: found, never run by the stand-in agent).
+    let program = std::env::current_exe().unwrap().display().to_string();
+    std::fs::create_dir_all(s.home()).unwrap();
+    std::fs::write(
+        s.home().join("mcp.json"),
+        json!({"servers": [{"name": "notlar", "type": "stdio", "command": program}],
+            "choices": {"faustian::notlar": {"onlyChats": true}}})
+        .to_string(),
+    )
+    .unwrap();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let wait = |selector: &str, what: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let panel = r
+                    .call("island.eval", json!({"island": "shell", "js": "const p = document.querySelector('.fa-mcp-panel'); return p ? p.innerText : null;"}))
+                    .unwrap_or_default();
+                format!("{what}: {selector}: {e}; the panel: {panel}")
+            })
+        };
+        let eval = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let look = |name: &str| -> Result<(), String> {
+            if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+                let dir = std::path::PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                r.call(
+                    "island.snapshot",
+                    json!({"island": "shell", "path": dir.join(name)}),
+                )?;
+            }
+            Ok(())
+        };
+        let row = "li[data-server=\"faustian::notlar\"]";
+        chat(&r, "merhaba")?;
+        wait("#root .ajan .chead .fa-mcp", "the chip")?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp", "text": "MCP 1",
+                "timeout_ms": 20000}),
+        )?;
+        let draft = "taslak kalsın ğüşiöç";
+        let typed = r.call("island.type", json!({"selector": "#input", "text": draft}))?;
+        assert_eq!(typed["value"], draft);
+
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp"}),
+        )?;
+        wait(
+            &format!(
+                ".fa-mcp-panel {row} [data-k=\"mcp-on:faustian::notlar\"][aria-checked=\"false\"]"
+            ),
+            "not given yet",
+        )?;
+        assert_eq!(
+            eval(&format!(
+                "return document.querySelector('.fa-mcp-panel {row} .fa-mcp-meta').textContent;"
+            ))?,
+            "Yalnız izin verilen sohbetlere · bu sohbete verilmedi"
+        );
+        look("mcp-panel.png")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": format!(".fa-mcp-panel {row} [data-k=\"mcp-on:faustian::notlar\"]")}),
+        )?;
+        // At rest: it goes now; the agent takes its session up again with it, running.
+        wait(".fa-mcp-panel .fa-mcp-band.ok", "applies now")?;
+        assert_eq!(
+            eval("return document.querySelector('.fa-mcp-panel .fa-mcp-band.ok').textContent;")?,
+            "Ajan oturumunu kaldığı yerden yeniden açıyor. Yazdığın taslak kalır."
+        );
+        wait(
+            &format!(".fa-mcp-panel {row} .fa-mcp-st.on"),
+            "running after the restart",
+        )?;
+        wait(
+            &format!(".fa-mcp-panel {row} [aria-checked=\"true\"]"),
+            "given",
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp", "text": "MCP 2",
+                "timeout_ms": 20000}),
+        )?;
+        look("mcp-panel-given.png")?;
+        // The draft and the conversation are where they were.
+        let input = r.call("island.query", json!({"selector": "#input"}))?;
+        assert_eq!(
+            input[0]["value"], draft,
+            "the draft is gone after the restart"
+        );
+        drawn(&r, "echo: merhaba")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": ".fa-mcp-panel [data-k=\"mcp-close\"]"}),
+        )?;
+        wait("body:not(:has(.fa-mcp-panel))", "closed")?;
+
+        // An agent that cannot take up its session again: the panel says so, its switches off.
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let hub = s.client(&rt);
+        let folder = s.dir.path().join("cannot-load");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let started = rt
+            .block_on(hub.call_raw(
+                "agent.start",
+                json!({"account": account, "folder": folder.display().to_string(),
+                    "prompt": "merhaba"}),
+            ))
+            .map_err(|e| format!("agent.start: {e}"))?;
+        let locked = started["chat"].as_str().unwrap_or_default().to_string();
+        hub_page_until(&rt, &hub, &locked, |p| p["meta"]["state"] == "idle")?;
+        let mark = r.seq()?;
+        eval(&format!(
+            "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+               msg: {{op: 'show', chat: {}}}}}); return true;",
+            json!(locked)
+        ))?;
+        let shown = r.event("chat_ready", mark)?;
+        assert_eq!(shown["chat"], json!(locked), "{shown}");
+        wait("#root .ajan .chead .fa-mcp", "the locked chat's chip")?;
+        r.call(
+            "island.click",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-mcp"}),
+        )?;
+        wait(".fa-mcp-panel .fa-mcp-band.halt", "cannot be changed")?;
+        assert!(
+            eval("return document.querySelector('.fa-mcp-panel .fa-mcp-band.halt').textContent;")?
+                .as_str()
+                .is_some_and(|t| t.starts_with("Bu sohbette değiştirilemez.")),
+        );
+        assert_eq!(
+            eval(
+                "return [...document.querySelectorAll('.fa-mcp-panel .fa-mcp-sw')].every((b) => b.disabled);"
+            )?,
+            true,
+            "a switch can be used"
+        );
+        look("mcp-panel-locked.png")?;
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// The settings' "MCP sunucuları" (98k3ly) with the app as its own hub: "Sunucu ekle" adds a
 /// server with a variable whose value is typed in a password field; saved, the field is empty
 /// and the value is nowhere on the page nor in the pane's state (only in the hub's file). The
-/// row's switch turns it off, the row opens with its variable's name, "Klasörde göster" is
+/// row's choice gives it only to the chats it is given to ("Yalnız izin verdiklerim", with the
+/// note that the v2 window does not know it; the hub's file says so), then turns it off, the
+/// row opens with its variable's name, "Klasörde göster" is
 /// asked of the window (not carried out under the driver: no Finder window in a test), and
 /// "Kaldır", asked on the app's own card, takes it away. Pictures go to `FAUSTIAN_LOOK_DIR`
 /// when it is set.
@@ -21047,9 +21229,39 @@ fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown
         let kept = std::fs::read_to_string(s.home().join("mcp.json")).map_err(|e| e.to_string())?;
         assert!(kept.contains(VALUE), "the hub keeps the value in its file");
 
-        // Off: the switch, as the hub kept it.
-        click("#root [data-k=\"srv-on:faustian::notlar\"]")?;
-        wait("#root [data-k=\"srv-on:faustian::notlar\"][aria-checked=\"false\"]:not(:disabled)")?;
+        // Only to the chats it is given to: the note says the v2 window does not know it.
+        click("#root [data-k=\"srv-mode:faustian::notlar:only\"]")?;
+        wait(
+            "#root [data-k=\"srv-mode:faustian::notlar:only\"][aria-checked=\"true\"]:not(:disabled)",
+        )?;
+        let note = eval(
+            "const p = document.querySelector('#root li[data-server=\"faustian::notlar\"] .fa-sx-snote'); return p ? p.textContent : null;",
+        )?;
+        assert!(
+            note.as_str()
+                .is_some_and(|t| t.starts_with("v2 penceresi bu ayarı bilmez")),
+            "{note}"
+        );
+        let kept = std::fs::read_to_string(s.home().join("mcp.json")).map_err(|e| e.to_string())?;
+        let kept: Value = serde_json::from_str(&kept).map_err(|e| e.to_string())?;
+        assert_eq!(
+            kept["choices"]["faustian::notlar"]["onlyChats"],
+            json!(true),
+            "the hub's file keeps it"
+        );
+        look("settings-mcp-servers-only.png")?;
+        // Off: the choice, as the hub kept it.
+        click("#root [data-k=\"srv-mode:faustian::notlar:off\"]")?;
+        wait(
+            "#root [data-k=\"srv-mode:faustian::notlar:off\"][aria-checked=\"true\"]:not(:disabled)",
+        )?;
+        assert_eq!(
+            eval(
+                "return !!document.querySelector('#root li[data-server=\"faustian::notlar\"] .fa-sx-snote');"
+            )?,
+            false,
+            "the note goes with the choice"
+        );
 
         // Opened: where it is from and its variable's name, never its value.
         click("#root [data-k=\"srv-open:faustian::notlar\"]")?;

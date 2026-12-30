@@ -69,6 +69,10 @@
         sources: { builtin: "Faustian'ın kendisi", faustian: "Faustian'da eklendi", mcpjson: "Projenin .mcp.json'u", claude: 'Claude ayarları', codex: 'Codex ayarları', gemini: 'Gemini ayarları' },
         allAccounts: 'tüm hesaplar', someAccounts: (n, m) => `${n}/${m} hesap`, serverOff: 'kapalı', missing: 'komut bulunamadı',
         giveTo: (n) => `${n} ajanlara verilsin`,
+        modesOf: (n) => `${n} hangi sohbetlere verilsin`,
+        modes: [['off', 'Kapalı'], ['all', 'Tüm sohbetler'], ['only', 'Yalnız izin verdiklerim']],
+        onlyMeta: 'yalnız izin verilen sohbetler',
+        onlyNote: 'v2 penceresi bu ayarı bilmez; orada her sohbete verilir. Bir sohbete o sohbetin MCP panelinden verilir.',
         file: 'Dosya', where: 'Nerede', envNames: 'Ortam değişkenleri', headerNames: 'Başlıklar',
         whoGets: 'Hangi hesaplar alır', readsItself: 'kendisi okuyor',
         nativeNote: (names) => `${names} bunu kendisi okuyor; ona ayrıca verilmez.`,
@@ -142,6 +146,10 @@
         sources: { builtin: "Faustian's own", faustian: 'Added in Faustian', mcpjson: "The project's .mcp.json", claude: 'Claude settings', codex: 'Codex settings', gemini: 'Gemini settings' },
         allAccounts: 'all accounts', someAccounts: (n, m) => `${n} of ${m} accounts`, serverOff: 'off', missing: 'command not found',
         giveTo: (n) => `Give ${n} to the agents`,
+        modesOf: (n) => `Which chats get ${n}`,
+        modes: [['off', 'Off'], ['all', 'All chats'], ['only', 'Only those I allow']],
+        onlyMeta: 'only the chats it is given to',
+        onlyNote: "The v2 window does not know this setting; there every chat gets it. A chat gets it from that chat's MCP panel.",
         file: 'File', where: 'Where', envNames: 'Environment variables', headerNames: 'Headers',
         whoGets: 'Which accounts get it', readsItself: 'reads it itself',
         nativeNote: (names) => `${names} reads it itself; it is not given again.`,
@@ -189,6 +197,8 @@
     plus: [['path', { d: 'M12 5v14M5 12h14' }]],
     x: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
     trash: [['path', { d: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6' }]],
+    // Lucide's triangle-alert (ISC): the note beside "Yalnız izin verdiklerim".
+    alert: [['path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01' }]],
     // Lucide's sliders-horizontal (ISC), design/'s Görünüm.
     sliders: [['path', { d: 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3' }]],
   };
@@ -369,6 +379,9 @@
    * open, with what was typed and ticked in it (kept across redraws); the client whose "Kaldır"
    * asks (its id). */
   let section = 'agents';
+  // Another page opens the settings at a section (the chat's MCP panel: "Ayarlar › MCP
+  // sunucuları").
+  window.addEventListener('faustian-settings', (e) => { const to = e.detail && e.detail.section; if (['appearance', 'agents', 'servers', 'mcp'].includes(to)) { section = to; asking = null; } });
   let adding = false;
   let draft = '';
   let ticked = null;
@@ -716,8 +729,10 @@
   }
 
   /** A server's row: on or off (the dot), its name and how it is reached, where it is from and
-   * which accounts get it, its target (what looks like a key in it is ••••); clicked, it opens;
-   * the switch gives it to the agents or not (`serversSet {key, enabled}`). */
+   * which accounts get it, its target (what looks like a key in it is ••••); clicked, it opens.
+   * Which chats get it (98k3ly): "Kapalı" (`serversSet {key, enabled: false}`), "Tüm sohbetler"
+   * or "Yalnız izin verdiklerim" (`{key, enabled: true, onlyChats}`: only the chats it is given
+   * to in their own MCP panel), with a note that the v2 window does not know the last one. */
   function serverRow(s, n, accounts, busy, post) {
     const li = el('li', `fa-sx-srv${s.enabled ? '' : ' off'}`);
     li.dataset.server = s.key;
@@ -734,23 +749,44 @@
     l1.append(el('span', 'nm ell', s.name), el('span', 'fa-sx-tag', s.type === 'stdio' ? W.kindCommand : W.kindAddress));
     const count = accounts.filter((a) => gets(s, a.id)).length;
     const who = !s.enabled ? W.serverOff : (!accounts.length || count === accounts.length) ? W.allAccounts : W.someAccounts(count, accounts.length);
-    const meta = el('span', 'hl', `${W.sources[s.source] || s.source} · ${who}`);
+    const meta = el('span', 'hl', `${W.sources[s.source] || s.source} · ${who}${s.enabled && s.onlyChats ? `, ${W.onlyMeta}` : ''}`);
     if (s.missing) { meta.append(' · ', el('span', 'fa-sx-miss', W.missing)); }
     b.append(l1, meta);
     if (s.target) { b.append(el('span', 'fa-sx-tgt ell', s.target)); }
     b.addEventListener('click', () => { opened = open ? null : s.key; FS.redraw(); });
-    const sw = el('button', `fa-sx-switch${s.enabled ? ' on' : ''}`);
-    sw.type = 'button';
-    sw.setAttribute('role', 'switch');
-    sw.setAttribute('aria-checked', s.enabled ? 'true' : 'false');
-    sw.setAttribute('aria-label', W.giveTo(s.name));
-    sw.dataset.k = `srv-on:${s.key}`;
-    sw.disabled = !!busy;
-    sw.append(el('i'));
-    sw.addEventListener('click', () => post({ op: 'serversSet', key: s.key, enabled: !s.enabled }));
+    const mode = !s.enabled ? 'off' : s.onlyChats ? 'only' : 'all';
+    const seg = el('div', 'fa-sx-mode');
+    seg.setAttribute('role', 'radiogroup');
+    seg.setAttribute('aria-label', W.modesOf(s.name));
+    const pick = (m) => post(m === 'off' ? { op: 'serversSet', key: s.key, enabled: false } : { op: 'serversSet', key: s.key, enabled: true, onlyChats: m === 'only' });
+    W.modes.forEach(([m, word], i) => {
+      const o = el('button', null, word);
+      o.type = 'button';
+      o.setAttribute('role', 'radio');
+      o.setAttribute('aria-checked', m === mode ? 'true' : 'false');
+      o.tabIndex = m === mode ? 0 : -1;
+      o.dataset.k = `srv-mode:${s.key}:${m}`;
+      o.disabled = !!busy;
+      o.addEventListener('click', () => { if (m !== mode) { pick(m); } });
+      // Arrows go to the next choice and pick it, as a radio group does.
+      o.addEventListener('keydown', (e) => {
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+        if (!step) { return; }
+        e.preventDefault();
+        const to = seg.children[(i + step + W.modes.length) % W.modes.length];
+        to.focus();
+        to.click();
+      });
+      seg.append(o);
+    });
     const row = el('div', 'fa-sx-srow');
-    row.append(dot, b, sw);
+    row.append(dot, b, seg);
     li.append(row);
+    if (mode === 'only') {
+      const note = el('p', 'fa-sx-snote');
+      note.append(icon('alert', 12), el('span', null, W.onlyNote));
+      li.append(note);
+    }
     if (open) { li.append(serverDetail(s, id, accounts, busy, post)); }
     return li;
   }
