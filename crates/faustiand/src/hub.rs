@@ -4592,6 +4592,9 @@ impl Hub {
         let rate_new = std::cell::Cell::new(false);
         // A message the agent did not take into its turn waits again: the turn may be over.
         let put_back_one = std::cell::Cell::new(false);
+        // The ended turn's reply, read while the chat is still held: once it is let go, a
+        // message waiting may start the next turn, and its user item would hide this reply.
+        let ended = std::cell::RefCell::new(None);
         let turn_over = self
             .with_chat(key, |e| {
                 // The agent also sends its subagents' own sessions' updates: their tool calls go in
@@ -4601,7 +4604,7 @@ impl Hub {
                 let from_sub =
                     |s: &SessionId| !s.0.is_empty() && main.as_ref().is_some_and(|m| m != s);
                 sleeper::self_turn(&mut e.session, &ev);
-                match ev {
+                let over = match ev {
                     AgentEvent::Other { update, .. }
                         if update["sessionUpdate"] == "subagent_update" =>
                     {
@@ -5042,7 +5045,11 @@ impl Hub {
                         false
                     }
                     _ => false,
+                };
+                if over {
+                    *ended.borrow_mut() = Some(e.chat.turn_reply());
                 }
+                over
             })
             .unwrap_or(false);
         if rate_new.get() {
@@ -5062,7 +5069,7 @@ impl Hub {
             self.team_answer(key, out);
         }
         if turn_over {
-            self.item_lines(key);
+            self.item_lines(key, ended.take());
             self.next_turn(key);
             self.finished_turn(key);
             // A choice of its MCP servers made during the turn: now, if nothing else waits.
@@ -5367,7 +5374,7 @@ impl Hub {
     fn give_up_turn(self: &Arc<Self>, key: &str, turn: u64) {
         let gave_up = self.with_chat(key, |e| {
             if !e.session.busy || e.session.turn_no != turn {
-                return false;
+                return None;
             }
             if let (Some(agent), Some(sid)) = (&e.session.agent, &e.session.session_id) {
                 agent.let_turn_go(sid);
@@ -5384,16 +5391,17 @@ impl Hub {
             let mut reply = e.chat.last_reply();
             reply.push_str("\n(stopped by the user)");
             team_ops::answer_out(e, reply);
-            end_turn(e)
+            end_turn(e);
+            Some(e.chat.turn_reply())
         });
-        if gave_up != Some(true) {
+        let Some(Some(ended)) = gave_up else {
             return;
-        }
+        };
         (self.say)("chat.stop_forced", json!({"chat": key}));
         if let Some(Some(out)) = self.with_chat(key, |e| e.session.reply_out.take()) {
             self.team_answer(key, out);
         }
-        self.item_lines(key);
+        self.item_lines(key, Some(ended));
         self.next_turn(key);
     }
 

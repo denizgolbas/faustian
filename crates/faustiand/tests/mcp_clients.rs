@@ -1872,3 +1872,68 @@ async fn an_agent_changes_a_limit_with_set_limit_and_an_outside_client_cannot() 
     assert_eq!(value("ui.fontSize").await, 15);
     c.call_raw("hub.stop", json!({})).await.unwrap();
 }
+
+/// v2's workitems-agents, checks 25 and 26: an outside client is never offered
+/// `create_project`, whatever its grants and while agents may make projects; calling it anyway
+/// is refused in v2's words, and nothing is made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_outside_client_with_every_grant_never_makes_a_project() {
+    const EVERY: &str = "9e7c5a3f1d8b6e4c2a0f9d7b5e3c1a8f6d4b2e0c9a7f5d3b1e8c6a4f2d0b9e7c";
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let every = json!({"read": true, "message": true, "autoChats": true, "start": true,
+        "permissions": true, "jobs": true, "jobsAdmin": true});
+    clients_file(
+        &root,
+        &json!([{"id": "e1", "name": "Claude Desktop", "hash": hash(EVERY), "created": 1,
+            "grants": every}]),
+    );
+    let mut first = opts(&root);
+    let key = window::key_for(&mut first);
+    let c = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(
+        as_role(&root, faustian_proto::Role::Ui),
+        &key,
+    ))
+    .await
+    .unwrap();
+    let on = app
+        .call_raw("reach.set", json!({"mayCreateProjects": true}))
+        .await
+        .unwrap();
+    assert_eq!(on["mayCreateProjects"], true);
+    let folder = dir.path().join("w");
+    std::fs::create_dir_all(&folder).unwrap();
+    let r = {
+        let (root, folder) = (root.clone(), folder.to_string_lossy().into_owned());
+        tokio::task::spawn_blocking(move || {
+            outside(
+                &root,
+                &[("FAUSTIAN_MCP_TOKEN", EVERY)],
+                &[
+                    ("tools/list", json!({})),
+                    (
+                        "create_project",
+                        json!({"folder": folder, "title": "Desktop"}),
+                    ),
+                ],
+            )
+        })
+        .await
+        .unwrap()
+    };
+    let listed = names(&r[0]);
+    assert!(listed.contains(&"start_agent".to_string()), "{listed:?}");
+    assert!(
+        !listed.contains(&"create_project".to_string()),
+        "{listed:?}"
+    );
+    assert_eq!(r[1]["isError"], true, "{}", r[1]);
+    assert_eq!(
+        text(&r[1]),
+        "team_not_allowed: not allowed: project.create needs the projects grant"
+    );
+    assert!(!folder.join(".faustian").exists(), "a project was made");
+    app.close().await;
+    c.call_raw("hub.stop", json!({})).await.unwrap();
+}
