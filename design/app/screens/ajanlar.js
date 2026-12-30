@@ -129,6 +129,8 @@
   // Sohbetin sunucuları, chat.mcp'nin söylediği gibi: adı, türü, nereden geldiği ve durumu; değer hiç görünmez. Anahtar bu
   // sohbette verir ya da kapatır (chat.mcpSet). Ajan boştaysa oturumunu kaldığı yerden yeniden açarak hemen geçer; çalışırken
   // tur bitince (bekliyor). Aracın kendi okuduğu sunucu burada kapatılmaz; Ayarlar'da kapalı olan buradan açılmaz.
+  // Giriş kartla: panelde giriş düğmesi yok (hub'da giriş başlatan bir işlem yok); satır giriş durumunu söyler, giriş
+  // sohbetteki kartla yapılır.
   const kind = x => F.tag(x === 'stdio' ? t('Komut', 'Command') : t('Adres', 'Address'));
   const MCP = (o = {}) => [
     { name: 'faustian', kind: 'stdio', dot: 'done', meta: t('Faustian\'ın kendisi · çalışıyor', 'Faustian\'s own · running'), on: true },
