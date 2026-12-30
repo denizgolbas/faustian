@@ -5671,6 +5671,7 @@ impl Handler for Hub {
             "events.unsubscribe" => self.unsubscribe_events(conn, &args),
             op if op.starts_with("mcpClients.") => self.mcp_clients(conn, op, &args),
             "mcpServers.list" => return self.mcp_servers_list(conn, call.id, &args),
+            op if op.starts_with("mcpServers.") => self.mcp_servers_edit(conn, op, &args),
             op if op.starts_with("term.") => return self.terms.call(conn, call.id, op, &args),
             other => Err(HubError::new(
                 ErrorCode::UnknownOp,
@@ -5810,6 +5811,140 @@ impl Hub {
             }
         };
         done.map_err(bad)
+    }
+
+    /// `mcpServers.set | add | remove`: a server's choices (on or off, its accounts), a server
+    /// added in Faustian, or one of those taken away (v2's `choose`, `add`, `remove`). The proven
+    /// window's only (refused `proven_window_only`). Written to the root's `mcp.json`, v2's
+    /// format, for the user only and whole or not at all; while the root has none, v2's is read
+    /// and never written (R1). Then `mcpServers.changed {key}`. The answer, the event and the log
+    /// have the server's key, never a setting of it. A chat's servers change at its next session.
+    fn mcp_servers_edit(
+        &self,
+        conn: &Conn,
+        op: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, HubError> {
+        use crate::mcp::servers;
+        proven_window(conn, op)?;
+        let bad = |code: &'static str, text: &str| {
+            refused(ErrorCode::BadArgs, Notice::new(code, json!({}), text))
+        };
+        let key_arg = || -> Result<String, HubError> {
+            let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+            if servers::is_key(key) {
+                Ok(key.to_string())
+            } else {
+                Err(bad(
+                    "mcp_unknown_key",
+                    "Not an MCP server's key (mcpServers.list's key).",
+                ))
+            }
+        };
+        // One change at a time: each reads the file the one before wrote.
+        static WRITES: Mutex<()> = Mutex::new(());
+        let _one = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+        let home = servers_home(places::home().as_deref(), &self.root);
+        let at = servers::Places {
+            home: home.as_deref(),
+            root: &self.root,
+        };
+        let mut data = servers::for_write(&at, &servers::read_file).map_err(|file| {
+            refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "mcp_file_unreadable",
+                    json!({"file": file.to_string_lossy()}),
+                    format!(
+                        "{} cannot be read as MCP settings, so it is left as it is; mend or move it first.",
+                        file.display()
+                    ),
+                ),
+            )
+        })?;
+        let (key, what) = match op {
+            "mcpServers.set" => {
+                let key = key_arg()?;
+                let enabled = args.get("enabled").and_then(Value::as_bool);
+                // `sourceAccounts`: back to its source's; else the ones picked, when said.
+                let accounts = if args.get("sourceAccounts") == Some(&Value::Bool(true)) {
+                    Some(None)
+                } else {
+                    args.get("accounts").and_then(Value::as_array).map(|a| {
+                        Some(
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect(),
+                        )
+                    })
+                };
+                if enabled.is_none() && accounts.is_none() {
+                    return Err(bad(
+                        "mcp_nothing_set",
+                        "Say enabled, accounts or sourceAccounts.",
+                    ));
+                }
+                servers::choose(&mut data, &key, enabled, accounts);
+                (key, "changed")
+            }
+            "mcpServers.add" => {
+                let server = servers::added(args).map_err(|why| {
+                    let text = match why {
+                        servers::Unfit::Name => {
+                            "A server's name is letters, digits, _, . and - only."
+                        }
+                        servers::Unfit::Command => "Write the command that starts the server.",
+                        servers::Unfit::Url => {
+                            "Write an address starting with http:// or https://."
+                        }
+                        servers::Unfit::Scope => "A project's folder is a whole path.",
+                    };
+                    bad(why.code(), text)
+                })?;
+                (servers::add(&mut data, server), "added")
+            }
+            "mcpServers.remove" => {
+                let key = key_arg()?;
+                if !key.starts_with("faustian:") {
+                    return Err(refused(
+                        ErrorCode::Refused,
+                        Notice::new(
+                            "mcp_not_own",
+                            json!({"key": key}),
+                            "Only a server added in Faustian is taken away here; turn this one off, or take it out of its own file.",
+                        ),
+                    ));
+                }
+                if !servers::remove(&mut data, &key) {
+                    return Ok(json!({"key": key}));
+                }
+                (key, "removed")
+            }
+            other => {
+                return Err(HubError::new(
+                    ErrorCode::UnknownOp,
+                    format!("unknown operation: {other}"),
+                ));
+            }
+        };
+        crate::private_file::write_private(
+            &self.root.join(servers::FILE),
+            &servers::file_text(&data),
+        )
+        .map_err(|e| {
+            refused(
+                ErrorCode::Refused,
+                Notice::new(
+                    "mcp_file_unwritable",
+                    json!({"error": e.to_string()}),
+                    format!("The MCP settings could not be saved: {e}"),
+                ),
+            )
+        })?;
+        crate::errln!("faustiand: mcp server {what}: {key}");
+        self.events.lock().unwrap().mcp_servers(&key);
+        Ok(json!({"key": key}))
     }
 
     /// `mcpServers.list`: the MCP servers the agents may be given ([`crate::mcp::servers`]),

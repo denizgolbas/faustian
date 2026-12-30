@@ -150,6 +150,14 @@ impl Events {
         self.push("reach.changed", now);
     }
 
+    /// An MCP server's choices changed, or it was added or taken away (`mcpServers.set | add |
+    /// remove`): `{key}`, never a setting of it.
+    pub fn mcp_servers(&mut self, key: &str) {
+        let mut data = Map::new();
+        data.insert("key".into(), json!(key));
+        self.push("mcpServers.changed", data);
+    }
+
     /// Chat `key` was deleted.
     pub fn gone(&mut self, key: &str) {
         let mut data = Map::new();
