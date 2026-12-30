@@ -719,12 +719,16 @@ async fn the_hubs_log_says_each_client_that_connects_and_nothing_private() {
         .lines()
         .filter(|l| l.contains("client connected"))
         .collect();
+    // In either order: a client is through once its answer is sent, and the hub says it in
+    // `opened`, after reading where its process is (o29j8t), so the second may be said first.
     assert_eq!(lines.len(), 2, "{log}");
     assert!(
-        lines[0].contains(r#""name":"faustian-cli""#) && lines[0].contains(r#""role":"client""#),
+        lines
+            .iter()
+            .any(|l| l.contains(r#""name":"faustian-cli""#) && l.contains(r#""role":"client""#)),
         "{log}"
     );
-    assert!(lines[1].contains(r#""role":"ui""#), "{log}");
+    assert!(lines.iter().any(|l| l.contains(r#""role":"ui""#)), "{log}");
     let hex: String = cookie.iter().map(|b| format!("{b:02x}")).collect();
     assert!(
         !log.contains(&hex) && !log.as_bytes().windows(cookie.len()).any(|w| w == cookie),
