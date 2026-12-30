@@ -55,23 +55,6 @@ struct Red {
 const EXPECTED_RED: &[Red] = &[
     Red {
         place: "dialog",
-        cell: "undo",
-        lang: "*",
-        kind: "app",
-        why: "Ctrl+Z reaches the page untaken, but WebKitGTK (GTK 3) binds no undo to it; the \
-              page's own undo command brings the cut back, so the page can bind it",
-        by: "v00xf5",
-    },
-    Red {
-        place: "composer",
-        cell: "undo",
-        lang: "*",
-        kind: "app",
-        why: "Ctrl+Z reaches the page untaken and does not bring the cut back, as in the dialog",
-        by: "v00xf5",
-    },
-    Red {
-        place: "dialog",
         cell: "menu",
         lang: "tr",
         kind: "app",
