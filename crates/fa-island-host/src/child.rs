@@ -326,15 +326,14 @@ impl Island {
         }
     }
 
-    /// The page's `clip.readFiles` refused at once, as on Linux with no paste key
-    /// ([`crate::NO_PASTE_KEY`]): WebView2 gives the page the pasted picture itself, so the host
-    /// reads no clipboard for it. The request is still answered, not left to the page's timeout.
+    /// The page's `clip.readFiles` refused at once ([`crate::no_clipboard_read`]): WebView2
+    /// gives the page the pasted picture itself, so the host reads no clipboard for it.
     #[cfg(windows)]
     pub fn pasted_image(
         &self,
         done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
     ) {
-        done(Err(crate::NO_PASTE_KEY));
+        crate::no_clipboard_read(done);
     }
 
     /// Loads another URL of the island's origin (the navigation rule still applies).

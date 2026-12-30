@@ -407,6 +407,14 @@ pub fn take(inbox: &Reports) -> Vec<Incoming> {
 /// clipboard be read ([`PasteKey`]).
 pub const NO_PASTE_KEY: &str = "clip_no_paste_key";
 
+/// The page's `clip.readFiles` where the host reads no clipboard for it (macOS, Windows: the
+/// engine gives the page the pasted picture itself): refused at once, as on Linux with no paste
+/// key ([`NO_PASTE_KEY`]), so the request is answered, not left to the page's timeout.
+#[cfg(any(target_os = "macos", windows, test))]
+pub(crate) fn no_clipboard_read(done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>)) {
+    done(Err(NO_PASTE_KEY));
+}
+
 /// How long after the user's paste key the page may have the clipboard read: the page's paste
 /// event and its `clip.readFiles` come back through the bridge, a slow machine takes a while.
 #[cfg(any(target_os = "linux", test))]
@@ -580,6 +588,15 @@ mod tests {
         // Read before the key's time (an earlier clock): still that key's one read.
         key.pressed(at + Duration::from_secs(1));
         assert!(key.take(at));
+    }
+
+    /// Where the host reads no clipboard (macOS, Windows), the page's `clip.readFiles` is
+    /// refused before the call returns, with Linux's code for a read no paste key allowed.
+    #[test]
+    fn a_clipboard_read_where_the_host_reads_none_is_refused_at_once() {
+        let mut got = None;
+        no_clipboard_read(|r| got = Some(r));
+        assert_eq!(got, Some(Err(NO_PASTE_KEY)));
     }
 
     #[test]
