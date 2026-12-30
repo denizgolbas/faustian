@@ -1,12 +1,14 @@
 //! The IME and clipboard matrix at depth 0 (y78ybh, UI-S1.8; plan/03-ui-stack-deep.md §4.6):
 //! real input methods typing into the app's web islands, each island's document the web view's
-//! main frame. Linux here (X11 under Xvfb, IBus: Mozc, libpinyin, Hangul, and the Turkish Q and
-//! F layouts); Windows (TSF) and the clipboard cells come next.
+//! main frame. Linux (X11 under Xvfb, IBus: Mozc, libpinyin, Hangul, and the Turkish Q and F
+//! layouts) and Windows (TSF: Microsoft IME, Microsoft Pinyin, the Microsoft Korean IME, and the
+//! Turkish Q and F layouts); the clipboard's cells are `ime/clip.rs`.
 //!
-//! Each cell's keys go through the X server on the active layout's keys, so the input method
-//! composes them as a user's. The same keys go first to a GTK text view (`ci/ime/reference.py`),
-//! the input method's own kind of client and many lines like the islands' boxes: a cell passes
-//! when the island's box holds what the view held. A Pause key after them marks the end (no
+//! Each cell's keys go through the OS on the active layout's keys (XTest, `SendInput`), so the
+//! input method composes them as a user's. The same keys go first to the input method's own kind
+//! of client with many lines like the islands' boxes, the reference: a GTK text view on Linux
+//! (`ci/ime/reference.py`), a RichEdit control on Windows (`ime/winkeys.rs`). A cell passes
+//! when the island's box holds what the reference held. A Pause key after them marks the end (no
 //! input method takes it), and the box says what it holds then. Apart from matching the view:
 //! a cancelled reading (Mozc, Pinyin) leaves nothing, and Return in an open reading commits it
 //! without sending the message or closing the dialog. Hangul commits its syllable on Return
@@ -27,9 +29,12 @@ mod corpus;
 #[allow(dead_code)]
 #[path = "keys/driven.rs"]
 mod driven;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 #[path = "ime/plan.rs"]
 mod plan;
+#[cfg(windows)]
+#[path = "ime/winkeys.rs"]
+mod winkeys;
 #[cfg(target_os = "linux")]
 #[path = "ime/xkeys.rs"]
 mod xkeys;
@@ -99,7 +104,7 @@ fn every_cell_of_the_matrix_has_its_keys() {
 }
 
 /// One cell of the matrix: what is typed, and what the box must say then.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Debug, Clone)]
 struct Cell {
     input: Input,
@@ -111,7 +116,7 @@ struct Cell {
     corpus: Option<String>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn cells(input: Input) -> Vec<Cell> {
     let mut cells: Vec<Cell> = input
         .sentences()
@@ -172,6 +177,99 @@ fn switch(input: Input) -> Result<(), String> {
     run("setxkbmap", layout)
 }
 
+/// The OS's keyboard as the matrix uses it: an input method switched to, and keys typed on it.
+#[cfg(target_os = "linux")]
+struct Os;
+
+#[cfg(target_os = "linux")]
+impl Os {
+    fn new() -> Result<Self, String> {
+        Ok(Os)
+    }
+
+    fn switch(&self, input: Input) -> Result<(), String> {
+        switch(input)
+    }
+
+    /// IBus's engine is set before `ibus engine` returns: nothing to wait for.
+    fn settle(
+        &self,
+        _input: Input,
+        _mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// IBus has no on key here: nothing to do again.
+    fn on_again(
+        &self,
+        _input: Input,
+        _mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
+        xkeys::Keyboard::new()?.type_keys(keys)
+    }
+}
+
+#[cfg(windows)]
+struct Os {
+    layouts: winkeys::Layouts,
+    input: std::cell::Cell<Input>,
+}
+
+#[cfg(windows)]
+impl Os {
+    fn new() -> Result<Self, String> {
+        Ok(Os {
+            layouts: winkeys::Layouts::load()?,
+            input: std::cell::Cell::new(Input::TurkishQ),
+        })
+    }
+
+    fn switch(&self, input: Input) -> Result<(), String> {
+        winkeys::Keyboard::switch(&self.layouts, input)?;
+        self.input.set(input);
+        Ok(())
+    }
+
+    /// The switch done before any key of a cell: a Pause and its `mark` (every key before it
+    /// taken), then the input method's on key and another Pause. The new input method starts
+    /// behind the posted request, and a key typed before it is up was seen lost or taken by it.
+    fn settle(
+        &self,
+        input: Input,
+        mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.type_keys(&[Key::Pause])?;
+        mark()?;
+        if input.composes() {
+            winkeys::Keyboard::on(&self.layouts, input).ime_on()?;
+            self.type_keys(&[Key::Pause])?;
+            mark()?;
+        }
+        Ok(())
+    }
+
+    /// The input method put in its mode again (`ime_again`), then a Pause and its `mark`.
+    fn on_again(
+        &self,
+        input: Input,
+        mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        winkeys::Keyboard::on(&self.layouts, input).ime_again()?;
+        self.type_keys(&[Key::Pause])?;
+        mark()?;
+        Ok(true)
+    }
+
+    fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
+        winkeys::Keyboard::on(&self.layouts, self.input.get()).type_keys(keys)
+    }
+}
+
 /// What the GTK text view holds after each cell's keys, in order; a cell whose input method could
 /// not be switched to, why.
 #[cfg(target_os = "linux")]
@@ -222,15 +320,82 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     Ok(held)
 }
 
+/// What the RichEdit control holds after each cell's keys, in order; a cell whose input method
+/// could not be switched to, why.
+#[cfg(windows)]
+fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
+    let os = Os::new()?;
+    println!("the user's input methods: {}", winkeys::Layouts::listed());
+    let view = winkeys::RichEdit::start()?;
+    view.to_the_front()?;
+    let mut held = Vec::new();
+    let mut last = None;
+    let mut switched = Ok(());
+    for c in cells {
+        let first = last != Some(c.input);
+        if first {
+            switched = view.to_the_front().and_then(|()| {
+                os.switch(c.input)
+                    .and_then(|()| os.settle(c.input, &mut || view.held().map(drop)))
+            });
+            last = Some(c.input);
+        }
+        if let Err(e) = &switched {
+            held.push(Err(e.clone()));
+            continue;
+        }
+        let mut tries = 0;
+        let h = loop {
+            view.to_the_front()?;
+            os.type_keys(&c.keys)?;
+            let h = view
+                .held()
+                .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
+            // As in the page: the first cell after the switch with no key taken by an input
+            // method that composes, its on key again (seen with Microsoft's Korean IME).
+            if first
+                && c.input.composes()
+                && h.ime_took == 0
+                && tries < 2
+                && os.on_again(c.input, &mut || view.held().map(drop))?
+            {
+                tries += 1;
+                println!(
+                    "the RichEdit control, {} {}: no key taken by the input method, its on key again ({:?} emptied)",
+                    c.input.name(),
+                    c.what,
+                    h.text
+                );
+                continue;
+            }
+            break h;
+        };
+        println!(
+            "the RichEdit control, {} {} (layout {}, input method {}, it took {} keys{}): {:?}",
+            c.input.name(),
+            c.what,
+            winkeys::Keyboard::active(),
+            if h.open { "on" } else { "off" },
+            h.ime_took,
+            if h.eaten { " and the Pause" } else { "" },
+            h.text
+        );
+        held.push(Ok(h.text));
+    }
+    Ok(held)
+}
+
 /// The island's page notes what the focused box holds at each Pause key, then empties it (as
 /// the reference view does): how many items the chat's log has then, whether the dialog is
 /// open, and what the box held when a Return no input method took last reached the page (the
 /// message a Return there sends), before the page's own handlers; and the events the page got
 /// for the cell's keys (key downs, composition, input), as the report's account of them.
-#[cfg(target_os = "linux")]
-const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; \
+#[cfg(any(target_os = "linux", windows))]
+const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
-    document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
+    const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
+    document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
+      got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
     document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
@@ -238,17 +403,17 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
       const box = document.activeElement; window.__enter = box && 'value' in box ? box.value : ''; \
     }, true); \
-    document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
+    document.addEventListener('keydown', (e) => { if (!pause(e)) return; \
       const box = document.activeElement; const log = document.querySelector('#log'); \
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
-        dialog: !!document.querySelector('.na-modal') }); \
-      window.__enter = null; window.__got = []; \
+        dialog: !!document.querySelector('.na-modal'), eaten: e.key !== 'Pause', took: window.__took }); \
+      window.__enter = null; window.__got = []; window.__took = 0; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
     }, true); } return window.__ime.length;";
 
 /// What one island's box held after each of `cells`, typed in order.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn typed_into(
     d: &driven::Driven,
     island: &str,
@@ -259,28 +424,88 @@ fn typed_into(
         "shell" => d.shell(js),
         _ => d.chat(js),
     };
+    let os = Os::new()?;
     let mut seen = eval(MARK)?.as_u64().unwrap_or(0);
+    let wait = |n: u64| {
+        d.call(
+            "island.wait_for",
+            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                "until": format!("return (window.__ime || []).length >= {n} || null;")}),
+        )
+        .map(drop)
+    };
     let mut marks = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
+    // An input method's cell with no mark: its later cells are not typed (its reading may be
+    // anywhere); the next input method's switch starts clean.
+    let mut broken: Option<(Input, String)> = None;
     for c in cells {
-        if last != Some(c.input) {
-            switched = switch(c.input);
+        if let Some((input, why)) = &broken
+            && *input == c.input
+        {
+            marks.push(json!({"text": null, "error": format!("not typed after {why}")}));
+            continue;
+        }
+        let first = last != Some(c.input);
+        if first {
+            switched = os.switch(c.input).and_then(|()| {
+                os.settle(c.input, &mut || {
+                    seen += 1;
+                    wait(seen).map_err(|e| format!("no mark from the page after the switch: {e}"))
+                })
+            });
             last = Some(c.input);
         }
         if let Err(e) = &switched {
             marks.push(json!({"text": null, "error": e}));
             continue;
         }
-        xkeys::Keyboard::new()?.type_keys(&c.keys)?;
-        seen += 1;
-        d.call(
-            "island.wait_for",
-            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
-                "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
-        )
-        .map_err(|e| format!("{} {}: no mark from the page: {e}", c.input.name(), c.what))?;
-        let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
+        let mut tries = 0;
+        let mark = loop {
+            os.type_keys(&c.keys)?;
+            seen += 1;
+            // A cell with no mark is a red cell; the count goes on from the marks the page has.
+            if let Err(e) = wait(seen) {
+                seen = eval("return window.__ime.length;")?
+                    .as_u64()
+                    .unwrap_or(seen);
+                break Err(format!("no mark from the page: {e}"));
+            }
+            let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
+            // The first cell after the switch with no key taken by an input method that
+            // composes: its on key came before it was up. The keys went in as plain letters
+            // and were emptied with the mark.
+            if first
+                && c.input.composes()
+                && mark["took"] == 0
+                && tries < 2
+                && os.on_again(c.input, &mut || {
+                    seen += 1;
+                    wait(seen).map_err(|e| format!("no mark from the page after the on key: {e}"))
+                })?
+            {
+                tries += 1;
+                println!(
+                    "{island}: {} {}: no key taken by the input method, its on key again",
+                    c.input.name(),
+                    c.what
+                );
+                continue;
+            }
+            break Ok(mark);
+        };
+        let mark = match mark {
+            Ok(m) => m,
+            Err(e) => {
+                marks.push(json!({"text": null, "error": e}));
+                broken = Some((
+                    c.input,
+                    format!("{} {} had no mark", c.input.name(), c.what),
+                ));
+                continue;
+            }
+        };
         let closed = island == "shell" && mark["dialog"] == false;
         marks.push(mark);
         if closed && marks.len() < cells.len() {
@@ -295,7 +520,7 @@ fn typed_into(
 }
 
 /// A cell's verdict: what the box held against the entry, and the cell's own rules.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn verdict(
     place: &str,
     c: &Cell,
@@ -337,7 +562,7 @@ fn verdict(
         }
         _ => {
             if text != Some(entry) {
-                wrong.push(format!("held {text:?}, the GTK text view {entry:?}"));
+                wrong.push(format!("held {text:?}, the reference {entry:?}"));
             }
             if held["dialog"] == false && held["log"].is_null() {
                 wrong.push("the dialog closed".into());
@@ -373,10 +598,14 @@ fn verdict(
 
 /// The app's window made the active one and given the input focus, then the new agent dialog
 /// opened as a user does: Tab through the OS to the list's first stop (the new agent button),
-/// Return; its box has the keyboard. `except`: a window of the test's own that is not the app's.
-#[cfg(target_os = "linux")]
+/// Return; its box has the keyboard. `except`: a window of the test's own that is not the app's
+/// (Linux: no window manager says which one is the active one).
+#[cfg(any(target_os = "linux", windows))]
 fn to_the_dialog(d: &driven::Driven, except: &[u32]) -> Result<(), String> {
     use serde_json::json;
+    let os = Os::new()?;
+    #[cfg(windows)]
+    let _ = except;
     d.event("ready", 0)?;
     // The shell page has named its parts, the list among them (Tab before that enters the
     // page as a whole), as in `tests/focus_other.rs`.
@@ -399,12 +628,15 @@ fn to_the_dialog(d: &driven::Driven, except: &[u32]) -> Result<(), String> {
     let t = d.last_seq()?;
     d.call("window.activate", json!({}))?;
     // No window manager under Xvfb: the test gives the window the input focus.
-    let kb = xkeys::Keyboard::new()?;
-    kb.focus(kb.child_window(except)?)?;
+    #[cfg(target_os = "linux")]
+    {
+        let kb = xkeys::Keyboard::new()?;
+        kb.focus(kb.child_window(except)?)?;
+    }
     d.event("accounts_read", t)?;
     // The new agent dialog, reached as a user does: Tab through the OS to the list's first
     // stop (the new agent button), Return.
-    switch(Input::TurkishQ)?;
+    os.switch(Input::TurkishQ)?;
     // The keyboard is the title's where the window starts (no focus event says so), or a
     // click gives it.
     let now = d
@@ -428,7 +660,7 @@ fn to_the_dialog(d: &driven::Driven, except: &[u32]) -> Result<(), String> {
         if bar.len() > 8 {
             return Err(format!("Tab did not reach the shell's list: {bar:?}"));
         }
-        xkeys::Keyboard::new()?.press(Key::Tab)?;
+        os.type_keys(&[Key::Tab])?;
         let (owner, seq) = driven::next_owner(d, t)?;
         t = seq;
         if owner == "shell:inbox" {
@@ -444,7 +676,7 @@ fn to_the_dialog(d: &driven::Driven, except: &[u32]) -> Result<(), String> {
             "until": "return document.hasFocus() && document.activeElement.matches('.fa-new') || null;"}),
     )
     .map_err(|e| format!("the list's first stop without the OS focus: {e}"))?;
-    xkeys::Keyboard::new()?.press(Key::Return)?;
+    os.type_keys(&[Key::Return])?;
     d.event("new_agent_dialog", t)?;
     d.call(
         "island.wait_for",
@@ -457,11 +689,12 @@ fn to_the_dialog(d: &driven::Driven, except: &[u32]) -> Result<(), String> {
 
 /// Out of the dialog (no input method takes Escape on a layout), into a new chat: its composer
 /// has the keyboard.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn to_the_composer(d: &driven::Driven) -> Result<(), String> {
     use serde_json::json;
-    switch(Input::TurkishQ)?;
-    xkeys::Keyboard::new()?.press(Key::Escape)?;
+    let os = Os::new()?;
+    os.switch(Input::TurkishQ)?;
+    os.type_keys(&[Key::Escape])?;
     d.start_chat()?;
     d.call(
         "island.wait_for",
@@ -472,18 +705,45 @@ fn to_the_composer(d: &driven::Driven) -> Result<(), String> {
     Ok(())
 }
 
-/// Real input methods type into both islands as into a GTK text view (y78ybh, UI-S1.8, Linux X11):
-/// the Turkish Q and F layouts, Japanese (Mozc), Chinese (libpinyin) and Korean (Hangul), five
-/// sentences each, and for the three that compose, Return and Escape in an open reading (Mozc and
-/// Pinyin: committed and not sent, cancelled and nothing left; Hangul: the syllable committed,
-/// then the key's own work). The new agent dialog's box in the shell
-/// island first (Tab reaches it through the OS, as in `tests/focus_other.rs`), then a chat's
-/// composer. Every cell is typed before any verdict, so one run gives the whole matrix
-/// (written to `FAUSTIAN_IME_OUT` when set).
+/// A cell known to be red, and why. A test fails on a red cell that is not in its list, and on
+/// a listed cell that turned green, so a fixed fault leaves the list with its fix.
+#[cfg(any(target_os = "linux", windows))]
+pub struct Red {
+    /// `dialog` or `composer`, or `*` for both.
+    pub place: &'static str,
+    /// The cell, or `*` for every one.
+    pub cell: &'static str,
+    /// The sentence's language (clipboard) or the input method (IME), or `*` for every one.
+    pub lang: &'static str,
+    /// `app`: the app's own fault, to be fixed; `platform`: the engine or the OS allows no
+    /// other; `test`: the test's own setup cannot do it on this runner.
+    pub kind: &'static str,
+    pub why: &'static str,
+    /// Who fixes it: an item's id, or a later PR of y78ybh.
+    pub by: &'static str,
+}
+
+/// The IME matrix's red cells on Linux (WebKitGTK under Xvfb, IBus).
 #[cfg(target_os = "linux")]
-#[test]
-fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
-    use serde_json::{Value, json};
+const EXPECTED_RED: &[Red] = &[];
+
+/// The IME matrix's red cells on Windows (WebView2, TSF).
+#[cfg(windows)]
+const EXPECTED_RED: &[Red] = &[Red {
+    place: "*",
+    cell: "*",
+    lang: "zh",
+    kind: "test",
+    why: "Microsoft Pinyin takes keys behind their order (its text comes after a later key) and \
+          takes the Pause in its reading: the Pause is no mark of a cell's end for it, in the \
+          RichEdit control or in the page; its cells need a wait on the text itself",
+    by: "y78ybh C: to be given out",
+}];
+
+/// Whether the matrix runs here: only on a CI runner that lets the window come to the front and
+/// has the input methods.
+#[cfg(any(target_os = "linux", windows))]
+fn runs_here() -> bool {
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
     let allowed = std::env::var("FAUSTIAN_TEST_MAY_ACTIVATE").is_ok_and(|v| v == "1");
     let ime = std::env::var("FAUSTIAN_TEST_IME").is_ok_and(|v| v == "1");
@@ -492,10 +752,19 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
             "not run: only on a CI runner that lets the window come to the front and has the \
              input methods (CI=true, FAUSTIAN_TEST_MAY_ACTIVATE=1, FAUSTIAN_TEST_IME=1)"
         );
-        return;
     }
+    ci && allowed && ime
+}
+
+/// The matrix: every cell typed into the reference, then into the new agent dialog's box in the
+/// shell island (Tab reaches it through the OS, as in `tests/focus_other.rs`), then into a chat's
+/// composer; every cell is typed before any verdict, so one run gives the whole matrix (written
+/// to `FAUSTIAN_IME_OUT` when set).
+#[cfg(any(target_os = "linux", windows))]
+fn matrix() {
+    use serde_json::{Value, json};
     let cells: Vec<Cell> = Input::ALL.iter().flat_map(|&i| cells(i)).collect();
-    let entry = reference(&cells).unwrap_or_else(|e| panic!("the GTK text view: {e}"));
+    let entry = reference(&cells).unwrap_or_else(|e| panic!("the reference: {e}"));
     let mut dialog = Vec::new();
     let mut composer = Vec::new();
     driven::driven(|d| {
@@ -508,37 +777,93 @@ fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
+    let (mut green, mut app_red, mut platform_red, mut test_red) = (0, 0, 0, 0);
     for (place, held) in [("dialog", &dialog), ("composer", &composer)] {
         let mut log_before = held.first().map_or(Value::Null, |h| h["log"].clone());
         for ((c, h), e) in cells.iter().zip(held.iter()).zip(entry.iter()) {
             let wrong = verdict(place, c, h, e, &log_before);
             log_before = h["log"].clone();
+            let known = EXPECTED_RED.iter().find(|r| {
+                (r.place == "*" || r.place == place)
+                    && (r.cell == "*" || r.cell == c.what)
+                    && (r.lang == "*" || r.lang == c.input.name())
+            });
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
                 "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
                 "got": if c.corpus.is_none() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
-                "pass": wrong.is_empty(), "wrong": wrong});
+                "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
+                "pass": wrong.is_empty(), "wrong": wrong,
+                "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
-            if !wrong.is_empty() {
-                failed.push(format!(
+            match (wrong.is_empty(), known) {
+                (true, None) => green += 1,
+                (false, Some(r)) if r.kind == "platform" => platform_red += 1,
+                (false, Some(r)) if r.kind == "test" => test_red += 1,
+                (false, Some(_)) => app_red += 1,
+                (false, None) => failed.push(format!(
                     "{place} {} {}: {}",
                     c.input.name(),
                     c.what,
                     wrong.join("; ")
-                ));
+                )),
+                (true, Some(r)) => failed.push(format!(
+                    "{place} {} {}: green, but listed as red ({}); take it out of EXPECTED_RED",
+                    c.input.name(),
+                    c.what,
+                    r.why
+                )),
             }
             table.push(row);
+        }
+        if held.len() < cells.len() {
+            failed.push(format!(
+                "{place}: {} cells not typed after the one with no mark",
+                cells.len() - held.len()
+            ));
         }
     }
     if let Ok(out) = std::env::var("FAUSTIAN_IME_OUT") {
         std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
             .unwrap_or_else(|e| panic!("{out}: {e}"));
     }
+    println!(
+        "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
+         the platform, {test_red} red by the test's setup",
+        table.len()
+    );
     assert!(
         failed.is_empty(),
-        "{} of {} cells failed:\n{}",
+        "{} of {} cells not as expected:\n{}",
         failed.len(),
         table.len(),
         failed.join("\n")
     );
+}
+
+/// Real input methods type into both islands as into a GTK text view (y78ybh, UI-S1.8, Linux X11):
+/// the Turkish Q and F layouts, Japanese (Mozc), Chinese (libpinyin) and Korean (Hangul), five
+/// sentences each, and for the three that compose, Return and Escape in an open reading (Mozc and
+/// Pinyin: committed and not sent, cancelled and nothing left; Hangul: the syllable committed,
+/// then the key's own work), in the dialog's box and then a chat's composer ([`matrix`]).
+#[cfg(target_os = "linux")]
+#[test]
+fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {
+    if runs_here() {
+        matrix();
+    }
+}
+
+/// Real input methods type into both islands as into a RichEdit control (y78ybh, UI-S1.8,
+/// Windows TSF): the Turkish Q and F layouts, Microsoft IME (Japanese), Microsoft Pinyin and the
+/// Microsoft Korean IME, five sentences each, and for the three that compose, Return and Escape
+/// in an open reading, in the dialog's box and then a chat's composer ([`matrix`]). Here the page
+/// gets the composition's events, so Return and Escape in a reading also show the page's guard:
+/// a Return that is the input method's must not send, a cancelled reading must leave nothing.
+#[cfg(windows)]
+#[test]
+fn real_input_methods_type_into_both_islands_as_into_a_rich_edit() {
+    if runs_here() {
+        matrix();
+    }
 }

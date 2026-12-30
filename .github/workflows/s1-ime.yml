@@ -4,11 +4,13 @@ name: s1-ime
 # real input methods type into the app's web islands as into a GTK text view, and text goes
 # through the clipboard in and out of them as in that view (tests/ime/clip.rs: copy, cut,
 # paste, undo, Shift+Insert, the context menu, rich text, a picture, a file, the chat's log).
-# Linux here: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean)
-# and the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
-# (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on
-# this ephemeral runner only. The input methods come from Ubuntu's own archive; their versions
-# are in the log. out/matrix.json and out/clip.json, every cell's result, are the run's artifact.
+# Linux: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean) and
+# the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
+# (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on this
+# ephemeral runner only. The input methods come from Ubuntu's own archive; their versions are in
+# the log. out/matrix.json and out/clip.json, every cell's result, are the run's artifact. The
+# Windows matrix (TSF) is faustian-app.yml's `ime-windows` job: Windows runs on v3, in the run
+# v3-heavy starts there, never on a pull request.
 on:
   pull_request:
     paths:
@@ -75,3 +77,4 @@ jobs:
           name: s1-ime-linux
           path: out/
           if-no-files-found: warn
+

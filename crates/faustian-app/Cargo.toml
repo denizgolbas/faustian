@@ -113,9 +113,19 @@ t01-driver = { path = "../t01-driver", features = ["runner"] }
 sha2 = "0.11"
 tempfile = "3"
 
-# `tests/focus_other.rs`: keys typed through the OS (`SendInput`) on a CI runner (UI-S1.7).
+# `tests/focus_other.rs`: keys typed through the OS (`SendInput`) on a CI runner (UI-S1.7);
+# `tests/ime.rs`: the same keys on each input method's layout, and a RichEdit control in a window
+# of the test's own as the IME matrix's reference (UI-S1.8).
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Input_Ime",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
 
 # `tests/hub.rs` asks the hub's own check whether an install counts as signed.
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dev-dependencies]
