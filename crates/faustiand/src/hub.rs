@@ -113,6 +113,7 @@ use crate::places;
 use crate::subagents;
 use crate::tools;
 
+mod chat_mcp;
 mod finished;
 mod lines;
 mod renew;
@@ -198,6 +199,14 @@ struct Session {
     self_turn_started_at: Option<i64>,
     /// The MCP servers its session was given (ACP `mcpServers`): they may run under its agent.
     mcp_given: Vec<Value>,
+    /// The chat's own MCP choices they were picked with, and what its agent connects to: a
+    /// choice made since waits for the agent to be at rest ([`Hub::mcp_due`]).
+    mcp_chosen: Option<crate::mcp::servers::Chosen>,
+    mcp_caps: Option<crate::mcp::servers::Caps>,
+    /// The servers of this session its agent said did not start, and those that wait for a
+    /// sign-in (their names; the chat's MCP line keeps them for good).
+    mcp_failed: Vec<String>,
+    mcp_auth: Vec<String>,
     /// Messages being steered into the running turn ([`Hub::steer_in`]), by their tag, with
     /// their place in the queue: the agent's answer ([`AgentEvent::Steered`]) shows one or puts
     /// it back.
@@ -403,6 +412,10 @@ impl Session {
             self_turn_at: None,
             self_turn_started_at: None,
             mcp_given: Vec::new(),
+            mcp_chosen: None,
+            mcp_caps: None,
+            mcp_failed: Vec::new(),
+            mcp_auth: Vec::new(),
             steering: HashMap::new(),
         }
     }
@@ -1553,20 +1566,22 @@ fn servers_account(
     (a, n)
 }
 
-/// The MCP servers a new chat of `account` in `folder` is given ([`crate::mcp::servers::pick`]):
-/// every server found for its folder and the folders above it up to the home, as the choices
-/// say, less those its tool reads by itself and those whose command is not found. It opens
-/// files: called off the hub's own threads.
-fn chat_servers(
-    root: &Path,
-    account: &str,
-    folder: &str,
-    caps: crate::mcp::servers::Caps,
-) -> crate::mcp::servers::Given {
+/// What the servers of a chat of `account` in `folder` are picked from: every server found for
+/// its folder and the folders above it up to the home, with the choices; its account, the
+/// sources its tool reads by itself, the program folders and the home. It opens files: called
+/// off the hub's own threads.
+struct Found {
+    list: Vec<crate::mcp::servers::Server>,
+    account: crate::mcp::servers::Account,
+    native: Vec<&'static str>,
+    dirs: Vec<PathBuf>,
+    home: Option<PathBuf>,
+}
+
+fn chat_found(root: &Path, account: &str, folder: &str) -> Found {
     use crate::mcp::servers;
     let home = servers_home(places::home().as_deref(), root);
-    let cwd = Path::new(folder);
-    let looked = servers::folders_up(cwd, home.as_deref());
+    let looked = servers::folders_up(Path::new(folder), home.as_deref());
     let places = servers::Places {
         home: home.as_deref(),
         root,
@@ -1579,7 +1594,36 @@ fn chat_servers(
     let dirs: Vec<PathBuf> = agent::program_path()
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
-    servers::pick(&list, &a, cwd, caps, &native, &dirs)
+    Found {
+        list,
+        account: a,
+        native,
+        dirs,
+        home,
+    }
+}
+
+/// The MCP servers a new chat of `account` in `folder` is given ([`crate::mcp::servers::pick`]):
+/// every server found ([`chat_found`]), as the choices and the chat's own (`chosen`) say, less
+/// those its tool reads by itself and those whose command is not found. It opens files: called
+/// off the hub's own threads.
+fn chat_servers(
+    root: &Path,
+    account: &str,
+    folder: &str,
+    caps: crate::mcp::servers::Caps,
+    chosen: &crate::mcp::servers::Chosen,
+) -> crate::mcp::servers::Given {
+    let f = chat_found(root, account, folder);
+    crate::mcp::servers::pick(
+        &f.list,
+        &f.account,
+        Path::new(folder),
+        caps,
+        &f.native,
+        &f.dirs,
+        chosen,
+    )
 }
 
 /// The hub's log line for what a chat is given ([`Hub::session_servers`]): its key, the servers'
@@ -3466,7 +3510,11 @@ impl Hub {
             sse: can["sse"] == true,
         };
         let (root, a, f) = (self.root.clone(), account.to_string(), folder.to_string());
-        let given = tokio::task::spawn_blocking(move || chat_servers(&root, &a, &f, caps))
+        let chosen = self
+            .with_chat(key, |e| e.chat.mcp.clone())
+            .unwrap_or_default();
+        let picked_with = chosen.clone();
+        let given = tokio::task::spawn_blocking(move || chat_servers(&root, &a, &f, caps, &chosen))
             .await
             .unwrap_or_default();
         let mut list = Vec::new();
@@ -3485,7 +3533,14 @@ impl Hub {
             self.with_chat(key, |e| e.session.team_token = None);
         }
         crate::errln!("{}", given_line(key, &given));
-        self.with_chat(key, |e| e.session.mcp_given = list.clone());
+        self.with_chat(key, |e| {
+            let s = &mut e.session;
+            s.mcp_given = list.clone();
+            s.mcp_chosen = Some(picked_with);
+            s.mcp_caps = Some(caps);
+            s.mcp_failed.clear();
+            s.mcp_auth.clear();
+        });
         list
     }
 
@@ -3869,6 +3924,8 @@ impl Hub {
             e.session.saved_session = None;
             e.chat.set_state("idle");
         });
+        // A choice of its MCP servers made while it started: now, if nothing else waits.
+        self.mcp_due(key);
         // An item's chat: its runtime row gets the session id (v2 takes the chat up by it).
         // After the chat has it: one bound meanwhile writes it itself ([`Hub::bind_item_chat`]).
         let bound = self.item_chats.lock().unwrap().get(key).cloned();
@@ -4957,6 +5014,16 @@ impl Hub {
                         if let Some((names, auth)) = Notice::mcp_servers(&update) {
                             e.chat.close_open();
                             e.chat.mcp_line(&names, auth);
+                            let seen = if auth {
+                                &mut e.session.mcp_auth
+                            } else {
+                                &mut e.session.mcp_failed
+                            };
+                            for n in names {
+                                if !seen.contains(&n) {
+                                    seen.push(n);
+                                }
+                            }
                         } else if let Some(n) = Notice::from_agent(&update) {
                             e.chat.close_open();
                             e.chat.notice(&n);
@@ -4998,6 +5065,8 @@ impl Hub {
             self.item_lines(key);
             self.next_turn(key);
             self.finished_turn(key);
+            // A choice of its MCP servers made during the turn: now, if nothing else waits.
+            self.mcp_due(key);
         } else if put_back_one.get() {
             self.next_turn(key);
         }
@@ -5611,6 +5680,8 @@ impl Handler for Hub {
             "chat.setOption" => return me.chat_set_option(conn, call.id, &args),
             "chat.steer" => return me.steer_queued(conn, call.id, &args),
             "chat.mcpRefresh" => me.mcp_refresh(&args),
+            "chat.mcp" => return self.chat_mcp(conn, call.id, &args),
+            "chat.mcpSet" => me.chat_mcp_set(conn, &args),
             "chat.signin" => self.answer_sign_in(conn, &args),
             "chat.forget" => self.forget_chat(&args),
             "chat.team" => self.set_team(&args),
@@ -5866,6 +5937,7 @@ impl Hub {
             "mcpServers.set" => {
                 let key = key_arg()?;
                 let enabled = args.get("enabled").and_then(Value::as_bool);
+                let only_chats = args.get("onlyChats").and_then(Value::as_bool);
                 // `sourceAccounts`: back to its source's; else the ones picked, when said.
                 let accounts = if args.get("sourceAccounts") == Some(&Value::Bool(true)) {
                     Some(None)
@@ -5879,13 +5951,13 @@ impl Hub {
                         )
                     })
                 };
-                if enabled.is_none() && accounts.is_none() {
+                if enabled.is_none() && accounts.is_none() && only_chats.is_none() {
                     return Err(bad(
                         "mcp_nothing_set",
-                        "Say enabled, accounts or sourceAccounts.",
+                        "Say enabled, accounts, sourceAccounts or onlyChats.",
                     ));
                 }
-                servers::choose(&mut data, &key, enabled, accounts);
+                servers::choose(&mut data, &key, enabled, accounts, only_chats);
                 (key, "changed")
             }
             "mcpServers.add" => {
