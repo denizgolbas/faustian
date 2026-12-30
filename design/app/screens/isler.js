@@ -28,7 +28,7 @@
 
   const JOBS = () => [
     { id: 'gece', name: t('Gece testleri', 'Nightly tests'), sched: t('Her gün 02:00', 'Every day 02:00'), who: 'ic', next: t('Yarın 02:00', 'Tomorrow 02:00'), last: ['done', t('Başarılı · 6 dk', 'Succeeded · 6 min')], on: true },
-    { id: 'tarama', name: t('Bağımlılık taraması', 'Dependency audit'), sched: t('Pazartesi 09:00', 'Mondays 09:00'), who: 'ix', next: t('19:50 (kuyrukta)', '19:50 (queued)'), last: ['limit', t('Kuyrukta · limit doldu', 'Queued · limit reached')], on: true },
+    { id: 'tarama', name: t('Bağımlılık taraması', 'Dependency audit'), sched: t('Pazartesi 09:00', 'Mondays 09:00'), who: 'ix', next: t('19:50 (kuyrukta)', '19:50 (queued)'), last: ['limit', t('Limit doldu', 'Limit reached')], on: true },
     { id: 'ozet', name: t('Sabah özeti', 'Morning summary'), sched: t('Hafta içi 08:30', 'Weekdays 08:30'), who: 'ds', next: t('Pzt 08:30', 'Mon 08:30'), last: ['done', t('Başarılı · 1 dk', 'Succeeded · 1 min')], on: true },
     { id: 'pr', name: t('PR inceleme turu', 'PR review round'), sched: t('Her saat başı', 'Every hour'), who: 'kc', next: t('15:00', '15:00'), last: ['run', t('Çalışıyor · 3 dk', 'Running · 3 min')], on: true },
     { id: 'dal', name: t('Eski dalları temizle', 'Prune stale branches'), sched: t('Ayın 1\'i 10:00', '1st of month 10:00'), who: 'kc', next: t('Kapalı', 'Off'), last: ['idle', t('Hiç çalışmadı', 'Never ran')], on: false },
