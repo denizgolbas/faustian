@@ -385,7 +385,16 @@ fn typed_into(
     let mut marks = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
+    // An input method's cell with no mark: its later cells are not typed (its reading may be
+    // anywhere); the next input method's switch starts clean.
+    let mut broken: Option<(Input, String)> = None;
     for c in cells {
+        if let Some((input, why)) = &broken
+            && *input == c.input
+        {
+            marks.push(json!({"text": null, "error": format!("not typed after {why}")}));
+            continue;
+        }
         if last != Some(c.input) {
             let mut mark = || -> Result<(), String> {
                 seen += 1;
@@ -408,15 +417,21 @@ fn typed_into(
         }
         os.type_keys(&c.keys)?;
         seen += 1;
-        // A cell with no mark is a red cell; the box's later cells are not typed, as its page
-        // may be anywhere (the matrix counts them).
+        // A cell with no mark is a red cell; the count goes on from the marks the page has.
         if let Err(e) = d.call(
             "island.wait_for",
             json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
                 "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
         ) {
             marks.push(json!({"text": null, "error": format!("no mark from the page: {e}")}));
-            break;
+            broken = Some((
+                c.input,
+                format!("{} {} had no mark", c.input.name(), c.what),
+            ));
+            seen = eval("return window.__ime.length;")?
+                .as_u64()
+                .unwrap_or(seen);
+            continue;
         }
         let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
         let closed = island == "shell" && mark["dialog"] == false;
@@ -622,8 +637,9 @@ fn to_the_composer(d: &driven::Driven) -> Result<(), String> {
 /// a listed cell that turned green, so a fixed fault leaves the list with its fix.
 #[cfg(any(target_os = "linux", windows))]
 pub struct Red {
-    /// `dialog` or `composer`.
+    /// `dialog` or `composer`, or `*` for both.
     pub place: &'static str,
+    /// The cell, or `*` for every one.
     pub cell: &'static str,
     /// The sentence's language (clipboard) or the input method (IME), or `*` for every one.
     pub lang: &'static str,
@@ -641,7 +657,16 @@ const EXPECTED_RED: &[Red] = &[];
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[Red {
+    place: "*",
+    cell: "*",
+    lang: "zh",
+    kind: "test",
+    why: "Microsoft Pinyin takes keys behind their order (its text comes after a later key) and \
+          takes the Pause in its reading: the Pause is no mark of a cell's end for it, in the \
+          RichEdit control or in the page; its cells need a wait on the text itself",
+    by: "y78ybh C: to be given out",
+}];
 
 /// Whether the matrix runs here: only on a CI runner that lets the window come to the front and
 /// has the input methods.
@@ -687,7 +712,9 @@ fn matrix() {
             let wrong = verdict(place, c, h, e, &log_before);
             log_before = h["log"].clone();
             let known = EXPECTED_RED.iter().find(|r| {
-                r.place == place && r.cell == c.what && (r.lang == "*" || r.lang == c.input.name())
+                (r.place == "*" || r.place == place)
+                    && (r.cell == "*" || r.cell == c.what)
+                    && (r.lang == "*" || r.lang == c.input.name())
             });
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
                 "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
