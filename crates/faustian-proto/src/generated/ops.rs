@@ -4919,7 +4919,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["chats"]),
-        description: "The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat's key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died, Faustian quit), limit (the account's usage limit; resetsAt), done, ready; working and waiting while a turn runs.",
+        description: "The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat's key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died in it, Faustian quit), error (the agent died after its turn had finished, or before any), limit (the account's usage limit; resetsAt), done, ready; working and waiting while a turn runs.",
         args: &[
             ArgInfo { name: "window", kind: "string", required: false, cli: false, description: "Only the chats of this window." },
             ArgInfo { name: "state", kind: "string", required: false, cli: false, description: "Only chats in this state: starting, idle, running, permission, failed or ended." },

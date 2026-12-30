@@ -331,8 +331,6 @@
         "done",
         false
       ],
-      "diverges": "the hub says interrupted (\"Yarım kaldı\") where v2 says error (\"Hata\") for a chat whose agent died after its turn had finished; which is right is decided in its own item",
-      "hub": "interrupted",
       "v2": "error"
     },
     {
@@ -343,8 +341,6 @@
         null,
         false
       ],
-      "diverges": "the hub says interrupted (\"Yarım kaldı\") where v2 says error (\"Hata\") for a chat whose agent died before any turn; which is right is decided in its own item",
-      "hub": "interrupted",
       "v2": "error"
     },
     {
@@ -368,6 +364,28 @@
         "en"
       ],
       "v2": "Interrupted"
+    },
+    {
+      "name": "Hata",
+      "fn": "words",
+      "in": [
+        "error",
+        null,
+        1798794000000,
+        "tr"
+      ],
+      "v2": "Hata"
+    },
+    {
+      "name": "Hata in English",
+      "fn": "words",
+      "in": [
+        "error",
+        null,
+        1798794000000,
+        "en"
+      ],
+      "v2": "Error"
     },
     {
       "name": "the limit with no time",

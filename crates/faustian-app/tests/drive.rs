@@ -2918,6 +2918,86 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
     r.end(steps, "quit");
 }
 
+/// How a chat whose turn is over stands in the list and the chat's head, as v2's `outcomeOf`
+/// says it (2mwct1): one the user stopped mid-turn is "Yarım kaldı" with its "Devam et"; one
+/// whose agent died after its turn had finished is "Hata", with no "Devam et" (there is nothing
+/// to go on with), in its row and in the head's badge.
+#[test]
+fn a_chat_that_ended_in_an_error_says_hata_and_a_stopped_one_yarim_kaldi() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // A row's status line, and whether it offers "Devam et".
+        let row = |name: &str| -> Result<Value, String> {
+            let v = shell(&format!(
+                "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}); \
+                 if (!r) return 'null'; \
+                 return JSON.stringify({{ line: (r.querySelector('.l3') || {{}}).textContent || '', \
+                   go: [...r.querySelectorAll('.onward')].some((b) => b.textContent.trim() === 'Devam et') }});",
+                json!(name)
+            ))?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let row_until = |name: &str, start: &str| -> Result<Value, String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .list",
+                    "until": format!("const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                        .find((r) => r.querySelector('.nm').textContent === {}); \
+                        const l = r && r.querySelector('.l3'); \
+                        return l && l.textContent.startsWith({}) ? true : null;", json!(name), json!(start)),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{name} {start:?}: {e}; the row: {:?}", row(name)))?;
+            row(name)
+        };
+
+        // Sohbet 1: the user stops its turn. "Yarım kaldı", with "Devam et".
+        open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        const STOP: &str = "#go[data-act=\"cancel\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        turn_over(&r)?;
+        let stopped = row_until("Sohbet 1", "Yarım kaldı")?;
+        assert_eq!(stopped["go"], true, "{stopped}");
+
+        // Sohbet 2: its turn ends as it should, then its agent dies while it waits.
+        chat(&r, "merhaba")?;
+        turn_over(&r)?;
+        row_until("Sohbet 2", "✓ Bitti")?;
+        let agent = s.stub_pid().ok_or("no agent")?;
+        assert!(Scratch::kill(agent), "the agent {agent} was not ended");
+        let failed = row_until("Sohbet 2", "Hata")?;
+        assert_eq!(failed["go"], false, "no Devam et: {failed}");
+        let head = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-st", "text": "Hata",
+                "timeout_ms": 20000}),
+        )?;
+        assert_eq!(head["text"].as_str().map(str::trim), Some("Hata"), "{head}");
+        // Sohbet 1 stays as it was.
+        let stopped = row("Sohbet 1")?;
+        assert!(
+            stopped["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("Yarım kaldı")
+                && stopped["go"] == true,
+            "{stopped}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A message waiting behind the running turn is taken back with its ✕ (faustiand's
 /// `chat.unqueue`, #331): it leaves the queue and is never sent; the one after it still goes
 /// once the turn is over.

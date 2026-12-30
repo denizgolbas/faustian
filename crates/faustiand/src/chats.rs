@@ -934,16 +934,19 @@ impl Chat {
         Some(format!("{}…", cut.trim_end()))
     }
 
-    /// Where its work stands, in v2's words: working and waiting while a turn runs (waiting: for
-    /// a permission answer), not_started when its agent failed to start, interrupted when the
-    /// chat failed otherwise, done after an answer, ready before one.
+    /// Where its work stands, in v2's words (`chatoutcome.js` `outcomeOf`): working and waiting
+    /// while a turn runs (waiting: for a permission answer), not_started when its agent failed to
+    /// start; a failed chat is interrupted when its agent died in a turn (the hub then set its
+    /// stop so), else error ("Hata": its last turn had finished, or none ran, so there is nothing
+    /// to go on with); done after an answer, ready before one.
     pub fn outcome(&self) -> &'static str {
         match (self.state.as_str(), self.stop) {
             ("running" | "starting", _) => "working",
             ("permission", _) => "waiting",
             ("failed", _) if self.not_started.is_some() => "not_started",
             (_, Some("limit")) => "limit",
-            ("failed", _) => "interrupted",
+            ("failed", Some("interrupted")) => "interrupted",
+            ("failed", _) => "error",
             (_, Some(stop)) => stop,
             _ if self.items.iter().any(|i| i["kind"] == "agent") => "done",
             _ => "ready",
@@ -1920,7 +1923,11 @@ mod tests {
         c.state = "idle".into();
         c.add("agent", "hi");
         assert_eq!(row(&c), (json!("done"), json!(false)));
+        // Its agent died after the turn had finished: an error, as v2's outcomeOf says; in a
+        // turn (the hub set its stop so): cut short.
         c.state = "failed".into();
+        assert_eq!(row(&c), (json!("error"), json!(false)));
+        c.set_stop("interrupted", None);
         assert_eq!(row(&c), (json!("interrupted"), json!(false)));
         let typed: faustian_proto::generated::types::ChatSummary =
             serde_json::from_value(c.summary()).unwrap();
@@ -2163,9 +2170,9 @@ mod tests {
         c.set_state("starting");
         assert_eq!(c.summary()["outcome"], "working");
         assert!(c.summary().get("notStarted").is_none());
-        // Failing otherwise (the agent exited): cut short.
+        // Failing otherwise (the agent exited before any turn): an error.
         c.set_state("failed");
-        assert_eq!(c.summary()["outcome"], "interrupted");
+        assert_eq!(c.summary()["outcome"], "error");
         assert!(c.meta().get("notStarted").is_none());
         // Not saved: back from disk it is idle, as any.
         c.fail_start("agent_too_slow");

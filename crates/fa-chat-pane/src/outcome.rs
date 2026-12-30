@@ -31,7 +31,8 @@ pub fn language() -> Lang {
 
 /// The words for where a chat's work stands, when it is not simply working or waiting: the shell
 /// list's line under its tag and the chat page's last line (v2's `OUTCOME_TAG` and its `tail
-/// outcome`), in v2's words (`chatoutcome.js` `words`): "Yarım kaldı"; "Limit doldu · 07:00'de
+/// outcome`), in v2's words (`chatoutcome.js` `words`): "Yarım kaldı"; "Hata" (v2's list and
+/// tag say it from the chat's failed state); "Limit doldu · 07:00'de
 /// açılır" when the hub says when the limit opens (`resetsAt`, ms), "Limit doldu" when it does
 /// not. Empty for the others: v2 draws their line from the state. In the user's language
 /// ([`set_language`]).
@@ -39,7 +40,8 @@ pub fn words(outcome: &str, resets_at: Option<i64>, now: Timestamp, tz: &TimeZon
     words_in(language(), outcome, resets_at, now, tz)
 }
 
-/// [`words`] in `lang`. English: "Interrupted", "Limit reached · opens 07:00", "Limit reached".
+/// [`words`] in `lang`. English: "Interrupted", "Error", "Limit reached · opens 07:00", "Limit
+/// reached".
 pub fn words_in(
     lang: Lang,
     outcome: &str,
@@ -51,6 +53,8 @@ pub fn words_in(
     match (outcome, lang, opens) {
         ("interrupted", Lang::Tr, _) => "Yarım kaldı".into(),
         ("interrupted", Lang::En, _) => "Interrupted".into(),
+        ("error", Lang::Tr, _) => "Hata".into(),
+        ("error", Lang::En, _) => "Error".into(),
         ("limit", Lang::Tr, Some(at)) => {
             format!("Limit doldu · {}'de açılır", opens_at(lang, at, now, tz))
         }
@@ -103,6 +107,8 @@ mod tests {
         let say = |lang, outcome: &str, at| words_in(lang, outcome, at, now, &tz);
         assert_eq!(say(Lang::Tr, "interrupted", None), "Yarım kaldı");
         assert_eq!(say(Lang::En, "interrupted", None), "Interrupted");
+        assert_eq!(say(Lang::Tr, "error", None), "Hata");
+        assert_eq!(say(Lang::En, "error", None), "Error");
         assert_eq!(say(Lang::Tr, "limit", None), "Limit doldu");
         assert_eq!(say(Lang::En, "limit", None), "Limit reached");
         let today = at("2027-01-01T19:00:00Z");

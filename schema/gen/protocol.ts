@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = '16b842f8c0cd283d8c2702040a50b05010df7a4cdc344426d4bb69521663f1d5';
+export const SCHEMA_HASH = '74a4496a538341c9e77b188752c8b0155023e0725aa88b19098f6e542cec234f';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"V3_OWNS":{"word":"v3-owns","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};
@@ -393,7 +393,7 @@ export interface ChatMeta {
     /** The model that answered the session's last turn, as its id (Claude's adapter's _claude/model, such as claude-opus-5-5), which may not be the model chosen (the service fell back to another one); kept until another one answers; absent until the agent says. */
     model?: string;
   };
-  /** Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready. */
+  /** Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, error, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready. */
   outcome?: string;
   /** With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say. */
   resetsAt?: number;
@@ -723,7 +723,7 @@ export interface ChatSummary {
   /** Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, a process other than its agent and its MCP servers runs under its agent, or its agent's processes used more than chats.sleepCpuLimit percent of one core (2 by default) over the last 50 s. Its next message starts an agent that takes the session up (session/load). */
   sleeping?: boolean;
   lastActivity?: number;
-  /** Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet). */
+  /** Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited during it), error (its agent exited after its last turn had finished, or before any), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet). */
   outcome?: string;
   /** With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say. */
   resetsAt?: number;

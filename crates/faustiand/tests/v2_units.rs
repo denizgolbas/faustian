@@ -127,8 +127,11 @@ fn a_chats_outcome_is_v2s() {
                 chat.items.push(json!({"kind": "agent", "text": "ok"}));
                 chat.set_stop(stop, None);
             }
-            // v2's `turnWasOpen` (args[2]) has no counterpart: the hub says a failed chat is
-            // interrupted whether its turn was open or not (the listed divergences).
+            // v2's `turnWasOpen` (args[2]): an agent that exits in an open turn has the hub set
+            // the turn's stop (`stopped_by` in hub.rs, on `AgentEvent::Exited`).
+            if args[2] == true {
+                chat.set_stop("interrupted", None);
+            }
             json!(chat.outcome())
         }
         _ => panic!("{f}"),

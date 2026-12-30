@@ -68,7 +68,7 @@
         },
         "outcome": {
           "type": "string",
-          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet)."
+          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited during it), error (its agent exited after its last turn had finished, or before any), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet)."
         },
         "resetsAt": {
           "type": "integer",
@@ -341,7 +341,7 @@
           "chats"
         ]
       },
-      "description": "The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat's key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died, Faustian quit), limit (the account's usage limit; resetsAt), done, ready; working and waiting while a turn runs.",
+      "description": "The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat's key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died in it, Faustian quit), error (the agent died after its turn had finished, or before any), limit (the account's usage limit; resetsAt), done, ready; working and waiting while a turn runs.",
       "args": {
         "type": "object",
         "properties": {
