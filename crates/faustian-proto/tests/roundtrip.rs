@@ -770,6 +770,32 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
     let meta = serde_json::json!({"nickname": "New", "state": "failed",
         "outcome": "not_started", "notStarted": "sign_in_needed"});
     same::<ChatMeta>(&meta, "a meta that did not start");
+    // A chat whose agent died after its turn had finished is an error, as v2's (not "interrupted"),
+    // and where the row and the meta are described, error is one of the outcomes.
+    let died = serde_json::json!({"key": "hub:3", "nickname": "Notes", "state": "failed",
+        "outcome": "error"});
+    same::<ChatSummary>(&died, "a row whose agent died after its turn");
+    same::<ChatMeta>(
+        &serde_json::json!({"nickname": "Notes", "state": "failed", "outcome": "error"}),
+        "a meta whose agent died after its turn",
+    );
+    let items: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schema/chat-items.json")).unwrap();
+    for (what, outcome, names) in [
+        (
+            "ChatSummary",
+            &chats["$defs"]["ChatSummary"]["properties"]["outcome"],
+            "error (its agent exited after its last turn had finished",
+        ),
+        (
+            "ChatMeta",
+            &items["$defs"]["ChatMeta"]["properties"]["outcome"],
+            "interrupted, error, limit",
+        ),
+    ] {
+        let said = outcome["description"].as_str().unwrap_or_default();
+        assert!(said.contains(names), "{what} outcome: {said}");
+    }
     // A chat that slept, its agent starting again for its next message, says it wakes.
     let waking = serde_json::json!({"nickname": "Notes", "state": "starting", "waking": true});
     same::<ChatMeta>(&waking, "a meta that wakes");
