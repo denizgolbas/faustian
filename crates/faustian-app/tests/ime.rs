@@ -449,18 +449,42 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// open, and what the box held when a Return no input method took last reached the page (the
 /// message a Return there sends), before the page's own handlers; and the events the page got
 /// for the cell's keys (key downs, composition, input), as the report's account of them.
+///
+/// A commit still owed is waited for, by its event, not a time (lc6y6p): Microsoft IME in
+/// WebView2 at times ends a reading at its Return with no text (`compositionend ""`) and puts the
+/// text in after, as an `insertText` of its own. A Pause typed right after that Return (2 ms in
+/// run 52802828512) came before the text; the box emptied then had the text put back in the next
+/// cell ("きます。" in 52776273157), or lost. So a mark taken while a commit is owed is noted
+/// (`owed`) and the box kept; the text's `input` puts it in the mark (`text`, `late_ms`: how
+/// long after the reading ended) and empties the box then. Its limit is the next key: one that
+/// comes first finds the commit never came (`never`, `waited_ms`), and the box is emptied for
+/// the next cell. A late text within a cell is noted in its mark as well (`late_ms`).
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
     window.__downs = 0; window.__composing = false; window.__ended = 0; window.__changes = 0; \
+    window.__enterIn = false; window.__owed = null; window.__deferred = null; window.__late = null; \
+    const empty = (box) => { if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } }; \
     for (const t of ['keydown', 'compositionstart', 'compositionupdate', 'compositionend', 'input']) \
       document.addEventListener(t, (e) => { if (!(t === 'keydown' && pause(e))) window.__changes++; }, true); \
     const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
     document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
       if (!/^(Shift|Control|Alt|Meta)/.test(e.code)) window.__downs++; \
-      got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
-    document.addEventListener('compositionstart', () => { window.__composing = true; }, true); \
-    document.addEventListener('compositionend', () => { window.__composing = false; window.__ended++; }, true); \
+      got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); \
+      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) window.__enterIn = true; \
+      const m = window.__deferred; \
+      if (m) { window.__deferred = null; window.__owed = null; m.never = true; m.waited_ms = Math.round(performance.now() - m.owed_at); empty(document.activeElement); } }, true); \
+    document.addEventListener('compositionstart', () => { window.__composing = true; window.__enterIn = false; }, true); \
+    document.addEventListener('compositionend', (e) => { window.__composing = false; window.__ended++; \
+      if (e.data === '' && window.__enterIn) window.__owed = { at: performance.now() }; window.__enterIn = false; }, true); \
+    document.addEventListener('input', (e) => { \
+      if (!window.__owed || !e.isTrusted || e.inputType === 'insertCompositionText') return; \
+      const late = Math.round(performance.now() - window.__owed.at); window.__owed = null; \
+      const m = window.__deferred; \
+      if (!m) { window.__late = late; return; } \
+      window.__deferred = null; const box = document.activeElement; \
+      m.text = box && 'value' in box ? box.value : null; m.owed = false; m.late_ms = late; empty(box); \
+    }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
     document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
@@ -470,11 +494,12 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
     }, true); \
     window.__take = (eaten) => { \
       const box = document.activeElement; const log = document.querySelector('#log'); \
-      window.__ime.push({ text: box && 'value' in box ? box.value : null, \
+      const m = { text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
-        dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took }); \
-      window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; window.__ended = 0; \
-      if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
+        dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took, late_ms: window.__late }; \
+      window.__ime.push(m); \
+      window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; window.__ended = 0; window.__late = null; \
+      if (window.__owed) { m.owed = true; m.owed_at = window.__owed.at; window.__deferred = m; } else empty(box); \
     }; \
     document.addEventListener('keydown', (e) => { if (pause(e)) window.__take(e.key !== 'Pause'); }, true); \
     } return window.__ime.length;";
@@ -560,6 +585,8 @@ fn typed_into(
         Ok(())
     };
     let mut marks = Vec::new();
+    // Which mark of the page each of `marks` is (the switch's marks are between them).
+    let mut taken: Vec<(usize, u64)> = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
     // An input method's cell with no mark: its later cells are not typed (its reading may be
@@ -632,10 +659,13 @@ fn typed_into(
                 );
                 continue;
             }
-            break Ok(mark);
+            break Ok((seen - 1, mark));
         };
         let mark = match mark {
-            Ok(m) => m,
+            Ok((at, m)) => {
+                taken.push((marks.len(), at));
+                m
+            }
             Err(e) => {
                 marks.push(json!({"text": null, "error": e}));
                 broken = Some((
@@ -655,7 +685,100 @@ fn typed_into(
             ));
         }
     }
+    // A mark taken while a commit was owed is filled in by the page later: by the text, or by
+    // the next key finding it never came (`MARK`). Each is read again once every cell is typed.
+    let all = eval("return window.__ime;")?;
+    for (i, at) in taken {
+        if let Some(m) = all.get(at as usize) {
+            marks[i] = m.clone();
+        }
+    }
     Ok(marks)
+}
+
+/// A commit the input method owed at the cell's end (see `MARK`) that never came, or had not
+/// come when the cells ended: the text is lost, whatever the box held.
+#[cfg(any(target_os = "linux", windows))]
+fn owed(held: &serde_json::Value) -> Vec<String> {
+    if held["never"] == true {
+        vec![format!(
+            "the input method's commit never came: its Return ended the reading with no text, \
+             and none came in the {} ms before the next key",
+            held["waited_ms"]
+        )]
+    } else if held["owed"] == true {
+        vec![
+            "the input method's commit had not come when the cells ended: its Return ended \
+              the reading with no text"
+                .into(),
+        ]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Japanese sent from the composer (lc6y6p): a sentence committed, Return sends it, then a
+/// reading committed. The message is the whole sentence (none sent with its end missing), and
+/// the box holds the reading alone: nothing of the message comes back into it.
+#[cfg(any(target_os = "linux", windows))]
+fn sent_verdict(
+    held: &serde_json::Value,
+    sentence: &Result<String, String>,
+    reading: &Result<String, String>,
+    log_before: &serde_json::Value,
+) -> Vec<String> {
+    let (sentence, reading) = match (sentence, reading) {
+        (Ok(s), Ok(r)) => (s.as_str(), r.as_str()),
+        (Err(e), _) | (_, Err(e)) => return vec![format!("not typed: {e}")],
+    };
+    if let Some(e) = held["error"].as_str() {
+        return vec![format!("not typed: {e}")];
+    }
+    let mut wrong = owed(held);
+    let enter = held["enter"].as_str();
+    if enter != Some(sentence) {
+        wrong.push(format!(
+            "Return sent {enter:?}, the sentence committed is {sentence:?}"
+        ));
+    }
+    let text = held["text"].as_str();
+    if text != Some(reading) {
+        wrong.push(format!(
+            "after the message was sent the box held {text:?}, the reading typed then {reading:?}"
+        ));
+    }
+    if held["log"].as_u64() <= log_before.as_u64() {
+        wrong.push(format!(
+            "Return sent no message (log {log_before} → {})",
+            held["log"]
+        ));
+    }
+    wrong
+}
+
+/// The composer's Japanese send cells, one for each sentence: its keys (the sentence committed),
+/// Return, the open reading and its Return, Pause.
+#[cfg(any(target_os = "linux", windows))]
+fn send_cells() -> Vec<Cell> {
+    let ja = Input::Japanese;
+    ja.sentences()
+        .iter()
+        .enumerate()
+        .map(|(n, s)| {
+            let mut keys = sentence_keys(ja, s);
+            keys.push(Key::Return);
+            keys.extend(ja.open_reading());
+            keys.extend([Key::Return, Key::Pause]);
+            Cell {
+                input: ja,
+                what: format!("send {}", n + 1),
+                keys,
+                corpus: None,
+                ends: None,
+                at_once: false,
+            }
+        })
+        .collect()
 }
 
 /// A cell's verdict: what the box held against the entry, and the cell's own rules.
@@ -674,7 +797,7 @@ fn verdict(
     if let Some(e) = held["error"].as_str() {
         return vec![format!("not typed: {e}")];
     }
-    let mut wrong = Vec::new();
+    let mut wrong = owed(held);
     let text = held["text"].as_str();
     let enter = held["enter"].as_str();
     let goes_on = c.input.keys_go_on_after_commit();
@@ -1133,13 +1256,16 @@ fn matrix() {
     use serde_json::{Value, json};
     let cells: Vec<Cell> = Input::ALL.iter().flat_map(|&i| cells(i)).collect();
     let entry = reference(&cells).unwrap_or_else(|e| panic!("the reference: {e}"));
+    let sends = send_cells();
     let mut dialog = Vec::new();
     let mut composer = Vec::new();
+    let mut sent = Vec::new();
     driven::driven(|d| {
         to_the_dialog(d, &[])?;
         dialog = typed_into(d, "shell", &cells)?;
         to_the_composer(d)?;
         composer = typed_into(d, "chat", &cells)?;
+        sent = typed_into(d, "chat", &sends)?;
         Ok(())
     });
     // GPUI's own field, after the app is closed (y78ybh D).
@@ -1168,6 +1294,7 @@ fn matrix() {
                 "got": if c.corpus.is_none() || c.ends.is_some() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
+                "late_ms": h["late_ms"], "waited_ms": h["waited_ms"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
@@ -1197,6 +1324,43 @@ fn matrix() {
                 cells.len() - held.len()
             ));
         }
+    }
+    // The composer's send cells: each sentence's entry is its own cell's, the reading's the
+    // Japanese Return cell's.
+    let entry_of = |what: &str| {
+        cells
+            .iter()
+            .zip(entry.iter())
+            .find(|(c, _)| c.input == Input::Japanese && c.what == what)
+            .map_or_else(
+                || Err(format!("no Japanese {what} cell")),
+                |(_, e)| e.clone(),
+            )
+    };
+    let reading = entry_of("return");
+    let mut log_before = composer.last().map_or(Value::Null, |h| h["log"].clone());
+    for (n, (c, h)) in sends.iter().zip(sent.iter()).enumerate() {
+        let sentence = entry_of(&format!("sentence {}", n + 1));
+        let wrong = sent_verdict(h, &sentence, &reading, &log_before);
+        log_before = h["log"].clone();
+        let row = json!({"place": "composer send", "input": c.input.name(), "cell": c.what,
+            "held": h["text"], "sent": h["enter"], "entry": sentence.as_ref().ok(),
+            "error": h["error"], "late_ms": h["late_ms"], "waited_ms": h["waited_ms"],
+            "got": if wrong.is_empty() { Value::Null } else { h["got"].clone() },
+            "pass": wrong.is_empty(), "wrong": wrong});
+        println!("{row}");
+        if wrong.is_empty() {
+            green += 1;
+        } else {
+            failed.push(format!("composer send ja {}: {}", c.what, wrong.join("; ")));
+        }
+        table.push(row);
+    }
+    if sent.len() < sends.len() {
+        failed.push(format!(
+            "composer: {} send cells not typed after the one with no mark",
+            sends.len() - sent.len()
+        ));
     }
     let out = std::env::var("FAUSTIAN_IME_OUT").ok();
     if let Some(out) = &out {
