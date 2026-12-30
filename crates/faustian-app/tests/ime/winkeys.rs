@@ -21,9 +21,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
     GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowTextLengthW,
     GetWindowTextW, GetWindowThreadProcessId, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    SendMessageW, SetForegroundWindow, SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN, WM_SETFOCUS,
-    WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    SC_KEYMENU, SendMessageW, SetForegroundWindow, SetWindowTextW, TranslateMessage,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN,
+    WM_SETFOCUS, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -113,6 +113,21 @@ impl Layouts {
             .map(|h| format!("{:08x}", h.0 as usize))
             .collect::<Vec<_>>()
             .join(" ")
+    }
+}
+
+/// The foreground window, as words: its title and process.
+fn foreground() -> String {
+    // SAFETY: plain queries of the foreground window.
+    unsafe {
+        let top = GetForegroundWindow();
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(top, Some(&mut pid));
+        format!(
+            "{:?} of process {pid} (this one {})",
+            text_of(top),
+            std::process::id()
+        )
     }
 }
 
@@ -249,6 +264,11 @@ unsafe extern "system" fn top_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
     if msg == WM_SETFOCUS && edit != 0 {
         // SAFETY: on the window's own thread, to its own control.
         let _ = unsafe { SetFocus(Some(HWND(edit as *mut _))) };
+        return LRESULT(0);
+    }
+    // No keyboard menu: the Alt that brings the window to the front may reach it, and a menu
+    // loop would take every key after it.
+    if msg == WM_SYSCOMMAND && (wp.0 & 0xfff0) as u32 == SC_KEYMENU {
         return LRESULT(0);
     }
     if msg == WM_DESTROY {
@@ -396,9 +416,14 @@ impl RichEdit {
     }
 
     /// The window made the foreground one, as the app's own `window.activate` does it: a key
-    /// pressed first (Windows lets the process that typed last take the foreground).
+    /// pressed first (Windows lets the process that typed last take the foreground). Nothing
+    /// when it is already.
     pub fn to_the_front(&self) -> Result<(), String> {
         let top = HWND(self.top as *mut _);
+        // SAFETY: a plain query.
+        if unsafe { GetForegroundWindow() } == top {
+            return Ok(());
+        }
         let any = HKL::default();
         chord(VK_MENU, &[], any)?;
         // SAFETY: a window of this process.
@@ -418,10 +443,12 @@ impl RichEdit {
             .recv_timeout(Duration::from_millis(super::driven::WAIT_MS))
             .map_err(|_| {
                 format!(
-                    "the reference said nothing in {} ms (the keyboard's layout {}; it holds {:?})",
+                    "the reference said nothing in {} ms (the keyboard's layout {}; it holds \
+                     {:?}; the foreground window {})",
                     super::driven::WAIT_MS,
                     Keyboard::active(),
-                    text_of(HWND(EDIT.load(Ordering::Relaxed) as *mut _))
+                    text_of(HWND(EDIT.load(Ordering::Relaxed) as *mut _)),
+                    foreground()
                 )
             })?
     }

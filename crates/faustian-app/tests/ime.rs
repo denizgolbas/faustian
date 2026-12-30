@@ -312,15 +312,17 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     let mut switched = Ok(());
     for c in cells {
         if last != Some(c.input) {
-            switched = os
-                .switch(c.input)
-                .and_then(|()| os.settle(c.input, &mut || view.held().map(drop)));
+            switched = view.to_the_front().and_then(|()| {
+                os.switch(c.input)
+                    .and_then(|()| os.settle(c.input, &mut || view.held().map(drop)))
+            });
             last = Some(c.input);
         }
         if let Err(e) = &switched {
             held.push(Err(e.clone()));
             continue;
         }
+        view.to_the_front()?;
         os.type_keys(&c.keys)?;
         let h = view
             .held()
@@ -691,7 +693,7 @@ fn matrix() {
                 "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
                 "got": if c.corpus.is_none() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
-                "pause_taken_by_the_input_method": h["eaten"],
+                "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
