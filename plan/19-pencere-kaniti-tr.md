@@ -96,7 +96,11 @@ Kapı tektir (`proven_window` in `hub.rs`): bağlantı `ui` rolünde ve kanıtl�
   - `reach.set`, `reach.unlink`, `mcpClients.list/add/update/remove`, `accounts.signIn`, `project.commit`. `cli` de reddedilir.
   - `limits.set`, `limits.reset` ve `limits.undo`, koruyucu (K) ya da güvenlik (G) satırını gevşettiğinde; örneğin `agents.nestedStart`'ı "no"dan "ask"e almak, `cli.unattendedAutoApprove`'u açmak. Nötr bir satır ve daha sıkı bir değer, işi yapabilen herkese hemen açık kalır. Terminalden gelen gevşetme için sahibe sorulacak kart sonraki PR'dır; o gelene kadar terminal reddedilir.
   - Eski kodlar (`reach_ui_only`, `mcp_clients_ui_only`, `project_commit_ui_only`, `accounts.signIn`'in kodsuz reddi) `proven_window_only` oldu. Ajanın `project_commit_user_only` reddi değişmedi.
-- **3d:** `term.*`, `editor.claim/release` ve izni `ui` olan her işin kapıdan geçtiğini tarayan test.
+- **Madde kararları (vcr45a):**
+  - `item.accept`, `item.reopen`, `item.drop` ve durumu `accepted`, `reopened` ya da `dropped` yapan `item.setStatus` sahibin kararıdır. `cli`, kanıtsız ui, dış istemci ve MCP bağlantısı `proven_window_only` alır.
+  - Karar olmayan durumlar (`done`, `toReview`, `running`, `todo`) terminale açık kalır. Ajanın kendi yolları (ekip araçları, `ITEM:` satırları) kendi kurallarıyla çalışır.
+  - CLI yolu z0a793'te: o29j8t gelince terminalden gelen karar kanıtlı pencerede onay kartıyla yapılır. O gelene kadar terminal reddedilir.
+- **3d:** `term.*`, `editor.claim/release` ve izni `ui` olan her işin kapıdan geçtiğini tarayan test. Madde kararlarının izni `projects`/`items` olduğu için bu tarama onları ayrıca saymalı.
 
 ## 4. Bilinen sınırlar (şimdilik çözülmüyor)
 

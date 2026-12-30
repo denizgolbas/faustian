@@ -1478,6 +1478,21 @@ fn proven_window(conn: &Conn, op: &str) -> Result<(), HubError> {
     Err(refused(ErrorCode::Refused, proven_window_only(op)))
 }
 
+/// An item's decision, the owner's (vcr45a, plan/19-pencere-kaniti-tr.md §3): accepting,
+/// reopening and dropping it, by its own op or by `item.setStatus` to that status. Any other
+/// status (done, toReview, running, todo) decides nothing and stays open to the CLI. An agent's
+/// own ways (its team tools, its `ITEM:` lines) keep their own rules.
+fn owner_decision(op: &str, args: &Map<String, Value>) -> bool {
+    match op {
+        "item.accept" | "item.reopen" | "item.drop" => true,
+        "item.setStatus" => matches!(
+            args.get("status").and_then(Value::as_str),
+            Some("accepted" | "reopened" | "dropped")
+        ),
+        _ => false,
+    }
+}
+
 /// The home whose MCP settings the hub reads ([`crate::mcp::servers`]): the user's, when the
 /// root is one of its Faustian folders (`~/.faustian-preview`, `~/.faustian`), or a home inside
 /// the root (a test's hub, [`faustian_hub_client::HubProgram::own_home`]). Any other root reads
@@ -5644,6 +5659,12 @@ impl Handler for Hub {
             "item.set" => me.item_set(conn, &args),
             "item.continue" => me.item_continue(conn, &args),
             op @ ("plan.start" | "review.start") => me.helper_start(conn, op, &args),
+            // An item's decisions are the owner's: the proven window's only (vcr45a).
+            op if owner_decision(op, &args)
+                && let Err(e) = proven_window(conn, op) =>
+            {
+                Err(e)
+            }
             // A reopened item's comment goes to its agent too.
             op @ ("item.reopen" | "item.setStatus") => self
                 .projects_op(conn, op, &args)

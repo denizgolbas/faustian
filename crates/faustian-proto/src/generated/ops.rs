@@ -6465,7 +6465,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::None("agents' work-item tools and the app in v2"),
-        description: "Set an item's status: todo, running, done, toReview, accepted, reopened or dropped, as the caller may. An agent never accepts.",
+        description: "Set an item's status: todo, running, done, toReview, accepted, reopened or dropped, as the caller may. An agent never accepts. Accepted, reopened and dropped are the user's decisions: only the window that started the hub (its proven window, plan/19) sets them; another connection, the CLI too, is refused proven_window_only. The other statuses stay open to the CLI.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: false, cli: false, description: "The item (your own by default)." },
@@ -6868,7 +6868,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "accept"]),
-        description: "Accept an item (the user, or a reviewer the user let accept).",
+        description: "Accept an item (the user, or a reviewer the user let accept). Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
@@ -6892,7 +6892,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "reopen"]),
-        description: "Send an item back with a comment; the comment goes to its agent's chat.",
+        description: "Send an item back with a comment; the comment goes to its agent's chat. Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
@@ -6916,7 +6916,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v2",
         feature: None,
         cli: Cli::Path(&["item", "drop"]),
-        description: "Drop an item: it will not be done and leaves progress. An agent only proposes it.",
+        description: "Drop an item: it will not be done and leaves progress. An agent only proposes it. Only the window that started the hub (its proven window, plan/19): another connection, the CLI too, is refused proven_window_only.",
         args: &[
             ArgInfo { name: "project", kind: "string", required: false, cli: false, description: "The project." },
             ArgInfo { name: "item", kind: "string", required: true, cli: false, description: "The item." },
