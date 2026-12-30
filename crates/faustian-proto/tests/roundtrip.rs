@@ -2133,3 +2133,56 @@ fn mcp_clients_ops_are_the_apps_alone_and_typed() {
         "the list says it gives no token"
     );
 }
+
+#[test]
+fn mcp_servers_list_reads_only_and_says_no_key() {
+    let o = op("mcpServers.list").expect("mcpServers.list in the table");
+    assert_eq!((o.area, o.grant, o.since), ("hub", "read", "v3"));
+    assert!(!o.agents && o.tool.is_none(), "no agent, no MCP tool yet");
+    assert!(o.read_only, "it changes nothing");
+    let args = serde_json::json!({"folders": ["/w"]});
+    same::<McpServersListArgs>(&args, "mcpServers.list args");
+    assert_eq!(check_args("mcpServers.list", Some(&args)), "");
+    assert_eq!(
+        check_args("mcpServers.list", Some(&serde_json::json!({}))),
+        ""
+    );
+    assert_ne!(
+        check_args(
+            "mcpServers.list",
+            Some(&serde_json::json!({"folders": "/w"}))
+        ),
+        "",
+        "folders is a list"
+    );
+    let row = serde_json::json!({"key": "mcpjson:/w:proj", "name": "proj", "source": "mcpjson",
+        "scope": "/w", "type": "stdio", "target": "proj-mcp --token ••••", "envKeys": ["K"],
+        "headerKeys": [], "enabled": true, "accounts": ["claude-a"], "allowed": ["claude-a"],
+        "native": [], "missing": true, "file": "/w/.mcp.json"});
+    let list = serde_json::json!({"servers": [row]});
+    same::<McpServersListData>(&list, "mcpServers.list data");
+    assert_eq!(check_data("mcpServers.list", Some(&list)), "");
+    // As the hub says a server for every folder and with no accounts picked.
+    let builtin = serde_json::json!({"servers": [{"key": "builtin::faustian", "name": "faustian",
+        "source": "builtin", "scope": null, "type": "stdio", "target": "", "envKeys": [],
+        "headerKeys": [], "enabled": true, "accounts": null, "allowed": [], "native": [],
+        "missing": false, "file": ""}]});
+    assert_eq!(check_data("mcpServers.list", Some(&builtin)), "");
+    let mut bad = row.clone();
+    bad["source"] = serde_json::json!("elsewhere");
+    assert_ne!(
+        check_data(
+            "mcpServers.list",
+            Some(&serde_json::json!({"servers": [bad]}))
+        ),
+        "",
+        "a source is one of v2's"
+    );
+    assert!(
+        op("mcpServers.list")
+            .unwrap()
+            .description
+            .contains("Never a key"),
+        "the list says it gives no key"
+    );
+}

@@ -847,6 +847,103 @@ pub struct McpClientsRemoveArgs {
 /// `mcpClients.remove` data.
 pub type McpClientsRemoveData = serde_json::Map<String, serde_json::Value>;
 
+/// `mcpServers.list` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersListArgs {
+    /// Folders to look for a .mcp.json in, besides the open chats' (absolute paths).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<String>>,
+}
+
+/// `mcpServers.list` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersListData {
+    pub servers: Vec<McpServersListDataServers>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServersListDataServersSource {
+    #[serde(rename = "builtin")]
+    Builtin,
+    #[serde(rename = "faustian")]
+    Faustian,
+    #[serde(rename = "mcpjson")]
+    Mcpjson,
+    #[serde(rename = "claude")]
+    Claude,
+    #[serde(rename = "codex")]
+    Codex,
+    #[serde(rename = "gemini")]
+    Gemini,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl McpServersListDataServersSource {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McpServersListDataServersSource::Builtin => "builtin",
+            McpServersListDataServersSource::Faustian => "faustian",
+            McpServersListDataServersSource::Mcpjson => "mcpjson",
+            McpServersListDataServersSource::Claude => "claude",
+            McpServersListDataServersSource::Codex => "codex",
+            McpServersListDataServersSource::Gemini => "gemini",
+            McpServersListDataServersSource::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServersListDataServersType {
+    #[serde(rename = "stdio")]
+    Stdio,
+    #[serde(rename = "http")]
+    Http,
+    #[serde(rename = "sse")]
+    Sse,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl McpServersListDataServersType {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McpServersListDataServersType::Stdio => "stdio",
+            McpServersListDataServersType::Http => "http",
+            McpServersListDataServersType::Sse => "sse",
+            McpServersListDataServersType::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersListDataServers {
+    pub key: String,
+    pub name: String,
+    pub source: McpServersListDataServersSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    pub r#type: McpServersListDataServersType,
+    pub target: String,
+    #[serde(rename = "envKeys")]
+    pub env_keys: Vec<String>,
+    #[serde(rename = "headerKeys")]
+    pub header_keys: Vec<String>,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<String>>,
+    pub allowed: Vec<String>,
+    pub native: Vec<String>,
+    pub missing: bool,
+    pub file: String,
+}
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -4783,6 +4880,27 @@ pub const OPS: &[OpInfo] = &[
         description: "Removes an MCP client outside Faustian: its token opens nothing from now on, and its open connections are cut at once. Only the window that started the hub (its proven window, plan/19); any other connection is refused proven_window_only.",
         args: &[
             ArgInfo { name: "client", kind: "string", required: true, cli: false, description: "Its id (mcpClients.list)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.list",
+        area: "hub",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
+        args: &[
+            ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look for a .mcp.json in, besides the open chats' (absolute paths)." },
         ],
         has_data: true,
     },

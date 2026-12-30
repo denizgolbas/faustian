@@ -1,12 +1,14 @@
 name: s1-ime
 
 # The IME and clipboard matrix at depth 0 (y78ybh, UI-S1.8; plan/03-ui-stack-deep.md §4.6):
-# real input methods type into the app's web islands as into a GTK text view.
+# real input methods type into the app's web islands as into a GTK text view, and text goes
+# through the clipboard in and out of them as in that view (tests/ime/clip.rs: copy, cut,
+# paste, undo, Shift+Insert, the context menu, rich text, a picture, a file, the chat's log).
 # Linux here: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean)
 # and the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
 # (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on
 # this ephemeral runner only. The input methods come from Ubuntu's own archive; their versions
-# are in the log. out/matrix.json, every cell's result, is the run's artifact.
+# are in the log. out/matrix.json and out/clip.json, every cell's result, are the run's artifact.
 on:
   pull_request:
     paths:

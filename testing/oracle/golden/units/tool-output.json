@@ -1,0 +1,191 @@
+{
+  "about": "v2's test/tool-output.test.js as data: a step's output as the chat shows it, each content block without the Markdown fence around all of it, joined by a line. v2: session.js unfenced and mergeTool; the hub: faustiand tools::merge. The v2 column is filled by testing/oracle/units-golden.js.",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "v2_files": {
+    "session.js": "2e24533581851ece9ef0e0ec4ff063b04ced09b3aa5e7aead75f2cba75fa55dd"
+  },
+  "cases": [
+    {
+      "name": "a console fence is taken off",
+      "fn": "output",
+      "in": [
+        [
+          "```console\n [OK] No errors\nline two\n```"
+        ]
+      ],
+      "v2": " [OK] No errors\nline two"
+    },
+    {
+      "name": "a fence without a language too",
+      "fn": "output",
+      "in": [
+        [
+          "```\nout\n```\n"
+        ]
+      ],
+      "v2": "out"
+    },
+    {
+      "name": "a tilde fence too",
+      "fn": "output",
+      "in": [
+        [
+          "~~~\nout\n~~~"
+        ]
+      ],
+      "v2": "out"
+    },
+    {
+      "name": "a longer fence keeps the fence lines inside it",
+      "fn": "output",
+      "in": [
+        [
+          "````\n```js\nx\n```\n````"
+        ]
+      ],
+      "v2": "```js\nx\n```"
+    },
+    {
+      "name": "an empty fenced output is empty",
+      "fn": "output",
+      "in": [
+        [
+          "```console\n```"
+        ]
+      ],
+      "v2": ""
+    },
+    {
+      "name": "plain output is left alone",
+      "fn": "output",
+      "in": [
+        [
+          "total 3\nfile.txt"
+        ]
+      ],
+      "v2": "total 3\nfile.txt"
+    },
+    {
+      "name": "empty output is left alone",
+      "fn": "output",
+      "in": [
+        [
+          ""
+        ]
+      ],
+      "v2": ""
+    },
+    {
+      "name": "a fence that never closes is left alone",
+      "fn": "output",
+      "in": [
+        [
+          "```console\ncut off"
+        ]
+      ],
+      "v2": "```console\ncut off"
+    },
+    {
+      "name": "a fence around only a part is left alone (text after)",
+      "fn": "output",
+      "in": [
+        [
+          "```js\nx\n```\nand more"
+        ]
+      ],
+      "v2": "```js\nx\n```\nand more"
+    },
+    {
+      "name": "a fence around only a part is left alone (text before)",
+      "fn": "output",
+      "in": [
+        [
+          "before\n```\nx\n```"
+        ]
+      ],
+      "v2": "before\n```\nx\n```"
+    },
+    {
+      "name": "two backticks open no fence",
+      "fn": "output",
+      "in": [
+        [
+          "``\nx\n``"
+        ]
+      ],
+      "v2": "``\nx\n``"
+    },
+    {
+      "name": "a shorter closing fence does not close",
+      "fn": "output",
+      "in": [
+        [
+          "````\nx\n```"
+        ]
+      ],
+      "v2": "````\nx\n```"
+    },
+    {
+      "name": "a line of text that starts like a fence does not open one",
+      "fn": "output",
+      "in": [
+        [
+          "```not a fence`\nx\n```"
+        ]
+      ],
+      "v2": "```not a fence`\nx\n```"
+    },
+    {
+      "name": "a tilde fence is not closed by backticks",
+      "fn": "output",
+      "in": [
+        [
+          "~~~\nx\n```"
+        ]
+      ],
+      "v2": "~~~\nx\n```"
+    },
+    {
+      "name": "a fence with a space before its language does not open",
+      "fn": "output",
+      "in": [
+        [
+          "``` console\nx\n```"
+        ]
+      ],
+      "v2": "``` console\nx\n```"
+    },
+    {
+      "name": "trailing blank lines after the close are not part of it",
+      "fn": "output",
+      "in": [
+        [
+          "```\nout\n```\n\n  \n"
+        ]
+      ],
+      "v2": "out"
+    },
+    {
+      "name": "a step keeps its output without the fence",
+      "fn": "output",
+      "in": [
+        [
+          "```console\na.txt\nb.txt\n```"
+        ]
+      ],
+      "v2": "a.txt\nb.txt"
+    },
+    {
+      "name": "several blocks are each unwrapped, then joined",
+      "fn": "output",
+      "in": [
+        [
+          "```console\none\n```",
+          "two",
+          "```\nthree\n```"
+        ]
+      ],
+      "v2": "one\ntwo\nthree"
+    }
+  ]
+}

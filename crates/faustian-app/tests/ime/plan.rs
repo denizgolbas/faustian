@@ -9,6 +9,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Char(char),
+    /// A letter with Ctrl held (the clipboard's keys: Ctrl+A, C, X, V, Z).
+    Ctrl(char),
+    /// Shift+Insert, the old PC paste.
+    ShiftInsert,
+    /// Shift+F10, the context menu from the keyboard.
+    ShiftF10,
     Tab,
     Return,
     Escape,

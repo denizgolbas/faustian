@@ -57,7 +57,5 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-    # Follow-up: AccessKit/accesskit#881 and #927, odilia-app/atspi#391; decision: plan/13-sahip-kararlari.md.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0, yalnız Linux, accesskit_unix üzerinden; 5.x'te düzeltme yok; etki: aynı kullanıcının oturum veriyolundaki yerel bir program Linux'ta erişilebilirlik bağlantısını kesebilir, uygulama düşmez; 6.x kopyası 6.9.0'da (#675)" },
-]
+# RUSTSEC-2026-0724 was ignored here from 27 Dec (plan/13); zbus 5.19.2 fixes it, and 0740 too.
+ignore = []

@@ -1,0 +1,752 @@
+{
+  "about": "v2's test/sleep.test.js, the process rules as data: whether a process is one of the MCP servers a chat was given (isServer), a process's name for the user (shownName), and whether two listings show the same process (sameProcess; start times in ms, whole seconds as a listing gives them). v2: sleep.js, those functions cut out; the hub: faustiand sleep::is_server, shown_name and same_process. The chat rules (chatReason, scheduledWork), the trees, the CPU window and the Sleeper need a chat or processes: they are checked through the hub (PR B). The v2 column is filled by testing/oracle/units-golden.js.",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "v2_files": {
+    "sleep.js": "9ad068509408c29660bfdd61708efb0685c496eda5a58893dc56cd485d9520cb"
+  },
+  "cases": [
+    {
+      "name": "npm names an npx server npm exec",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "npm exec @playwright/mcp@latest"
+        },
+        {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@playwright/mcp@latest"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "npx as a script of node",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "node /usr/local/bin/npx -y @playwright/mcp@latest"
+        },
+        {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@playwright/mcp@latest"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "npx-cli as a script of node",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "node /usr/lib/node_modules/npm/bin/npx-cli.js -y @playwright/mcp@latest"
+        },
+        {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@playwright/mcp@latest"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "the editor's Node with a path with spaces",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "/Applications/Faustian.app/Contents/Frameworks/Faustian Helper (Plugin).app/Contents/MacOS/Faustian Helper (Plugin)",
+          "command": "/Applications/Faustian.app/Contents/Frameworks/Faustian Helper (Plugin).app/Contents/MacOS/Faustian Helper (Plugin) /Applications/Faustian.app/x/mcp-server/server.js"
+        },
+        {
+          "command": "/Applications/Faustian.app/Contents/Frameworks/Faustian Helper (Plugin).app/Contents/MacOS/Faustian Helper (Plugin)",
+          "args": [
+            "/Applications/Faustian.app/x/mcp-server/server.js"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a server with no arguments is known by its program",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "/usr/local/bin/github-mcp"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "vim is not github-mcp",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "/usr/bin/vim"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "vite is not the playwright server",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "node node_modules/.bin/vite"
+        },
+        {
+          "command": "npx",
+          "args": [
+            "-y",
+            "@playwright/mcp@latest"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "pytest is not faustian-mcp",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "pytest -x"
+        },
+        {
+          "command": "/Applications/Faustian.app/Contents/MacOS/Faustian",
+          "args": [
+            "/Applications/Faustian.app/x/mcp-server/server.js"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "python manage.py runserver is not python -m server",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "python",
+          "command": "python manage.py runserver"
+        },
+        {
+          "name": "srv",
+          "command": "python",
+          "args": [
+            "-m",
+            "server"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "python -m server is",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "/usr/bin/python",
+          "command": "python -m server"
+        },
+        {
+          "name": "srv",
+          "command": "python",
+          "args": [
+            "-m",
+            "server"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "one argument more is not it",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "python -m server --port 9"
+        },
+        {
+          "name": "srv",
+          "command": "python",
+          "args": [
+            "-m",
+            "server"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "one argument less is not it",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "python -m"
+        },
+        {
+          "name": "srv",
+          "command": "python",
+          "args": [
+            "-m",
+            "server"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "a shell running a server's words is not it",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "/bin/sh",
+          "command": "sh -c npm run dev && python server.py"
+        },
+        {
+          "name": "uvs",
+          "command": "uv",
+          "args": [
+            "run",
+            "server.py"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "python server.py is not uv run server.py",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "python server.py"
+        },
+        {
+          "name": "uvs",
+          "command": "uv",
+          "args": [
+            "run",
+            "server.py"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "uv run server.py is",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "uv run server.py"
+        },
+        {
+          "name": "uvs",
+          "command": "uv",
+          "args": [
+            "run",
+            "server.py"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a command that holds the name is not it",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "vim /x/github-mcp"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "grep of the name is not it",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "grep github-mcp log"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "a shell configured as the server is not one",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "bash -c run-server"
+        },
+        {
+          "command": "bash",
+          "args": [
+            "-c",
+            "run-server"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "cmd.exe configured as the server is not one",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "C:\\Windows\\System32\\cmd.exe",
+          "command": "cmd.exe /c npx x"
+        },
+        {
+          "command": "cmd",
+          "args": [
+            "/c",
+            "npx",
+            "x"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "bunx's package folder",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "node",
+          "command": "node /var/folders/9_/T/bunx-501-@playwright/mcp@latest/node_modules/.bin/playwright-mcp --browser chromium"
+        },
+        {
+          "name": "playwright",
+          "command": "bunx",
+          "args": [
+            "@playwright/mcp@latest",
+            "--browser",
+            "chromium"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "bunx's package folder with other arguments",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "node",
+          "command": "node /var/folders/9_/T/bunx-501-@playwright/mcp@latest/node_modules/.bin/playwright-mcp --browser firefox"
+        },
+        {
+          "name": "playwright",
+          "command": "bunx",
+          "args": [
+            "@playwright/mcp@latest",
+            "--browser",
+            "chromium"
+          ]
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "a Windows command line with quotes and backslashes",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "C:\\Program Files\\nodejs\\node.exe",
+          "command": "\"C:\\Program Files\\nodejs\\node.exe\" \"C:\\x\\server.js\""
+        },
+        {
+          "command": "C:\\Program Files\\nodejs\\node.exe",
+          "args": [
+            "C:\\x\\server.js"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a server with no command is never one",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "node x"
+        },
+        {
+          "command": "",
+          "args": []
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "npm exec with npx's own options gone",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "npm exec @scope/srv --port 1"
+        },
+        {
+          "command": "npx",
+          "args": [
+            "--yes",
+            "-q",
+            "@scope/srv",
+            "--port",
+            "1"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "npm exec as the server itself",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "npm exec srv"
+        },
+        {
+          "command": "npm",
+          "args": [
+            "exec",
+            "srv"
+          ]
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a .cmd program on Windows",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "C:\\npm\\github-mcp.cmd"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a script server run by its interpreter",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "node /opt/mcp/github-mcp"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a -cli script run by its interpreter",
+      "fn": "isServer",
+      "in": [
+        {
+          "comm": "",
+          "command": "python3 /opt/bin/github-mcp-cli"
+        },
+        {
+          "command": "github-mcp",
+          "args": []
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a program is its name",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "/usr/bin/vim",
+          "command": "vim x"
+        }
+      ],
+      "v2": "vim"
+    },
+    {
+      "name": "node with its script",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "node",
+          "command": "node /x/node_modules/.bin/vite --port 3"
+        }
+      ],
+      "v2": "node vite"
+    },
+    {
+      "name": "npm exec with its package",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "npm",
+          "command": "npm exec @playwright/mcp@latest"
+        }
+      ],
+      "v2": "npm mcp@latest"
+    },
+    {
+      "name": "uv run with its script",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "uv",
+          "command": "uv run server.py"
+        }
+      ],
+      "v2": "uv server.py"
+    },
+    {
+      "name": "a launcher with nothing to run",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "node",
+          "command": "node"
+        }
+      ],
+      "v2": "node"
+    },
+    {
+      "name": "a Windows .exe",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "C:\\Program Files\\nodejs\\node.exe",
+          "command": "node.exe C:\\x\\server.js"
+        }
+      ],
+      "v2": "node server"
+    },
+    {
+      "name": "no program is a question mark",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "",
+          "command": ""
+        }
+      ],
+      "v2": "?"
+    },
+    {
+      "name": "docker with its subcommand",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "docker",
+          "command": "docker compose up"
+        }
+      ],
+      "v2": "docker compose"
+    },
+    {
+      "name": "ruby with its script",
+      "fn": "shownName",
+      "in": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "comm": "ruby",
+          "command": "ruby /x/bin/rails server"
+        }
+      ],
+      "v2": "ruby rails"
+    },
+    {
+      "name": "the same id, program and start time",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        },
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a start time read a second later is the same",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 2000
+        },
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        }
+      ],
+      "v2": true
+    },
+    {
+      "name": "a later process with the same id and program is not it",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 9000
+        },
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "another program with the same id is not it",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 7,
+          "comm": "python",
+          "started": 1000
+        },
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "another id is not it",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 8,
+          "comm": "node",
+          "started": 1000
+        },
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "an unknown start time is never the same",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 7,
+          "comm": "node"
+        },
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "...on either side",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 7,
+          "comm": "node",
+          "started": 1000
+        },
+        {
+          "pid": 7,
+          "comm": "node"
+        }
+      ],
+      "v2": false
+    },
+    {
+      "name": "start times two seconds apart",
+      "fn": "sameProcess",
+      "in": [
+        {
+          "pid": 3,
+          "comm": "x",
+          "started": 1000
+        },
+        {
+          "pid": 3,
+          "comm": "x",
+          "started": 3000
+        }
+      ],
+      "v2": true
+    }
+  ]
+}

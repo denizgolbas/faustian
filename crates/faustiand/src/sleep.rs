@@ -350,7 +350,7 @@ const SHELLS: [&str; 9] = [
     "pwsh",
 ];
 /// Programs that start another's program: their name alone says nothing.
-const LAUNCHERS: [&str; 21] = [
+const LAUNCHERS: [&str; 22] = [
     "node",
     "npx",
     "npm",
@@ -372,6 +372,7 @@ const LAUNCHERS: [&str; 21] = [
     "powershell",
     "java",
     "go",
+    "ruby",
 ];
 
 fn slashes(s: &str) -> String {
@@ -501,13 +502,13 @@ pub fn shown_name(p: &Proc) -> String {
     }
 }
 
-/// Whether two listings show the same process: the same id, program and start time (within a
-/// second, as a listing may round it). A process whose start time is not known is never taken
-/// for the same: its id may have been given to another since.
+/// Whether two listings show the same process: the same id, program and start time (within two
+/// seconds, as v2's `sameProcess` takes it: a listing may round it). A process whose start time
+/// is not known is never taken for the same: its id may have been given to another since.
 pub fn same_process(a: &Proc, b: &Proc) -> bool {
     a.pid == b.pid
         && a.comm == b.comm
-        && matches!((a.started, b.started), (Some(x), Some(y)) if x.abs_diff(y) <= 1)
+        && matches!((a.started, b.started), (Some(x), Some(y)) if x.abs_diff(y) <= 2)
 }
 
 /// How long the agent's CPU use is watched before it may sleep: 50 s of a minute (v2's
@@ -1207,9 +1208,9 @@ mod tests {
         now.ppid = 1;
         now.cpu_ms = Some(5);
         assert!(same_process(&was, &now), "the same, whatever else changed");
-        now.started = Some(1_001);
-        assert!(same_process(&was, &now), "a second's rounding");
         now.started = Some(1_002);
+        assert!(same_process(&was, &now), "two seconds' rounding, as v2");
+        now.started = Some(1_003);
         assert!(!same_process(&was, &now), "its id given to another since");
         now.started = Some(1_000);
         now.comm = "/bin/other".into();

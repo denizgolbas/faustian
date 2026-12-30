@@ -1,0 +1,2987 @@
+{
+  "about": "v2's test/workitems.test.js, the pure half as data: order keys (between, spread), outline numbers, roll-up and its progress text, dependencies (blockers, makesCycle), the permission table (may), the ITEM: lines and the faustian-items block a reply ends with. Trees are written as v2's test writes them (treeOf: [id, parent, status, extra], ordered as listed). v2: workitems/model.js and workitems/protocol.js, each run on its own; the hub: faustiand projects::model and projects::lines. The front matter, the service, the watcher, git and the worker's context are checked against v2's own answers on files by crates/faustiand/tests/projects.rs. The v2 column is filled by testing/oracle/units-golden.js.",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "v2_files": {
+    "workitems/model.js": "4ee5a751f58a49acba94bb316658aa22f21fc0b7dbb6e107e2949af9740ea102",
+    "workitems/protocol.js": "4b6b35ca3c29b9198f9832230f78eb54290a3601bc6dcf559beb9187bc118dcc"
+  },
+  "trees": {
+    "rollup": [
+      [
+        "root",
+        null,
+        "todo"
+      ],
+      [
+        "a",
+        "root",
+        "todo"
+      ],
+      [
+        "a1",
+        "a",
+        "accepted"
+      ],
+      [
+        "a2",
+        "a",
+        "accepted"
+      ],
+      [
+        "a3",
+        "a",
+        "dropped"
+      ],
+      [
+        "b",
+        "root",
+        "todo"
+      ],
+      [
+        "b1",
+        "b",
+        "accepted"
+      ],
+      [
+        "b2",
+        "b",
+        "accepted"
+      ],
+      [
+        "b3",
+        "b",
+        "accepted"
+      ],
+      [
+        "b4",
+        "b",
+        "done"
+      ],
+      [
+        "b5",
+        "b",
+        "running"
+      ],
+      [
+        "c",
+        "root",
+        "running"
+      ],
+      [
+        "c1",
+        "c",
+        "accepted"
+      ],
+      [
+        "c2",
+        "c",
+        "todo",
+        {
+          "draft": true
+        }
+      ],
+      [
+        "d",
+        "root",
+        "toReview"
+      ]
+    ],
+    "rollupLater": [
+      [
+        "root",
+        null,
+        "todo"
+      ],
+      [
+        "a",
+        "root",
+        "todo"
+      ],
+      [
+        "a1",
+        "a",
+        "accepted"
+      ],
+      [
+        "a2",
+        "a",
+        "accepted"
+      ],
+      [
+        "a3",
+        "a",
+        "dropped"
+      ],
+      [
+        "b",
+        "root",
+        "todo"
+      ],
+      [
+        "b1",
+        "b",
+        "accepted"
+      ],
+      [
+        "b2",
+        "b",
+        "accepted"
+      ],
+      [
+        "b3",
+        "b",
+        "accepted"
+      ],
+      [
+        "b4",
+        "b",
+        "accepted"
+      ],
+      [
+        "b5",
+        "b",
+        "dropped"
+      ],
+      [
+        "c",
+        "root",
+        "accepted"
+      ],
+      [
+        "c1",
+        "c",
+        "accepted"
+      ],
+      [
+        "c2",
+        "c",
+        "todo",
+        {
+          "draft": true
+        }
+      ],
+      [
+        "d",
+        "root",
+        "accepted"
+      ]
+    ],
+    "empty": [
+      [
+        "root",
+        null,
+        "todo"
+      ]
+    ],
+    "deps": [
+      [
+        "root",
+        null,
+        "todo"
+      ],
+      [
+        "x",
+        "root",
+        "done"
+      ],
+      [
+        "y",
+        "root",
+        "todo",
+        {
+          "blockedBy": [
+            "x"
+          ]
+        }
+      ],
+      [
+        "z",
+        "root",
+        "todo",
+        {
+          "blockedBy": [
+            "y"
+          ]
+        }
+      ],
+      [
+        "w",
+        "root",
+        "todo",
+        {
+          "blockedBy": [
+            "gone",
+            "x"
+          ]
+        }
+      ]
+    ],
+    "perms": [
+      [
+        "root",
+        null,
+        "todo"
+      ],
+      [
+        "w",
+        "root",
+        "running"
+      ],
+      [
+        "wc",
+        "w",
+        "todo"
+      ],
+      [
+        "wd",
+        "w",
+        "todo",
+        {
+          "draft": true
+        }
+      ],
+      [
+        "wcr",
+        "w",
+        "running"
+      ],
+      [
+        "o",
+        "root",
+        "todo"
+      ],
+      [
+        "od",
+        "o",
+        "todo",
+        {
+          "draft": true
+        }
+      ]
+    ]
+  },
+  "cases": [
+    {
+      "name": "between \"\" and \"\"",
+      "fn": "between",
+      "in": [
+        "",
+        ""
+      ],
+      "v2": "n"
+    },
+    {
+      "name": "between \"\" and \"n\"",
+      "fn": "between",
+      "in": [
+        "",
+        "n"
+      ],
+      "v2": "g"
+    },
+    {
+      "name": "between \"n\" and \"\"",
+      "fn": "between",
+      "in": [
+        "n",
+        ""
+      ],
+      "v2": "t"
+    },
+    {
+      "name": "between \"m\" and \"n\"",
+      "fn": "between",
+      "in": [
+        "m",
+        "n"
+      ],
+      "v2": "mn"
+    },
+    {
+      "name": "between \"a\" and \"b\"",
+      "fn": "between",
+      "in": [
+        "a",
+        "b"
+      ],
+      "v2": "an"
+    },
+    {
+      "name": "between \"a\" and \"c\"",
+      "fn": "between",
+      "in": [
+        "a",
+        "c"
+      ],
+      "v2": "b"
+    },
+    {
+      "name": "between \"a\" and \"a\"",
+      "fn": "between",
+      "in": [
+        "a",
+        "a"
+      ],
+      "v2": null
+    },
+    {
+      "name": "between \"m\" and \"ma\"",
+      "fn": "between",
+      "in": [
+        "m",
+        "ma"
+      ],
+      "v2": null
+    },
+    {
+      "name": "between \"m\" and \"m0\"",
+      "fn": "between",
+      "in": [
+        "m",
+        "m0"
+      ],
+      "v2": "man"
+    },
+    {
+      "name": "between \"mz\" and \"n\"",
+      "fn": "between",
+      "in": [
+        "mz",
+        "n"
+      ],
+      "v2": "mzn"
+    },
+    {
+      "name": "between \"y\" and \"z\"",
+      "fn": "between",
+      "in": [
+        "y",
+        "z"
+      ],
+      "v2": "yn"
+    },
+    {
+      "name": "between \"\" and \"0\"",
+      "fn": "between",
+      "in": [
+        "",
+        "0"
+      ],
+      "v2": "an"
+    },
+    {
+      "name": "between \"zz\" and \"\"",
+      "fn": "between",
+      "in": [
+        "zz",
+        ""
+      ],
+      "v2": "zzn"
+    },
+    {
+      "name": "between \"a\" and \"az\"",
+      "fn": "between",
+      "in": [
+        "a",
+        "az"
+      ],
+      "v2": "am"
+    },
+    {
+      "name": "spread 0",
+      "fn": "spread",
+      "in": [
+        0
+      ],
+      "v2": []
+    },
+    {
+      "name": "spread 1",
+      "fn": "spread",
+      "in": [
+        1
+      ],
+      "v2": [
+        "nb"
+      ]
+    },
+    {
+      "name": "spread 2",
+      "fn": "spread",
+      "in": [
+        2
+      ],
+      "v2": [
+        "ir",
+        "ri"
+      ]
+    },
+    {
+      "name": "spread 5",
+      "fn": "spread",
+      "in": [
+        5
+      ],
+      "v2": [
+        "ei",
+        "iq",
+        "my",
+        "rg",
+        "vo"
+      ]
+    },
+    {
+      "name": "spread 30",
+      "fn": "spread",
+      "in": [
+        30
+      ],
+      "v2": [
+        "av",
+        "bq",
+        "cl",
+        "dg",
+        "eb",
+        "ew",
+        "fr",
+        "gm",
+        "hh",
+        "ic",
+        "ix",
+        "js",
+        "kn",
+        "li",
+        "md",
+        "my",
+        "nt",
+        "oo",
+        "pj",
+        "qe",
+        "qz",
+        "ru",
+        "sp",
+        "tk",
+        "uf",
+        "vb",
+        "vv",
+        "wq",
+        "xl",
+        "yg"
+      ]
+    },
+    {
+      "name": "spread 100",
+      "fn": "spread",
+      "in": [
+        100
+      ],
+      "v2": [
+        "ag",
+        "am",
+        "as",
+        "ay",
+        "be",
+        "bk",
+        "bq",
+        "bw",
+        "cc",
+        "ci",
+        "co",
+        "cu",
+        "db",
+        "dg",
+        "dm",
+        "ds",
+        "dy",
+        "ee",
+        "ek",
+        "eq",
+        "ew",
+        "fc",
+        "fi",
+        "fo",
+        "fu",
+        "gb",
+        "gg",
+        "gm",
+        "gs",
+        "gy",
+        "he",
+        "hk",
+        "hq",
+        "hw",
+        "ic",
+        "ii",
+        "io",
+        "iu",
+        "jb",
+        "jg",
+        "jm",
+        "js",
+        "jy",
+        "ke",
+        "kk",
+        "kq",
+        "kw",
+        "lc",
+        "li",
+        "lo",
+        "lu",
+        "mb",
+        "mg",
+        "mm",
+        "ms",
+        "my",
+        "ne",
+        "nk",
+        "nq",
+        "nw",
+        "oc",
+        "oi",
+        "oo",
+        "ou",
+        "pb",
+        "pg",
+        "pm",
+        "ps",
+        "py",
+        "qe",
+        "qk",
+        "qq",
+        "qw",
+        "rc",
+        "ri",
+        "ro",
+        "ru",
+        "sb",
+        "sg",
+        "sm",
+        "ss",
+        "sy",
+        "te",
+        "tk",
+        "tq",
+        "tw",
+        "uc",
+        "ui",
+        "uo",
+        "uu",
+        "vb",
+        "vg",
+        "vm",
+        "vs",
+        "vy",
+        "we",
+        "wk",
+        "wq",
+        "ww",
+        "xc"
+      ]
+    },
+    {
+      "name": "outline numbers from the order",
+      "fn": "numbers",
+      "in": [
+        "rollup",
+        "root"
+      ],
+      "v2": {
+        "a": "1",
+        "a1": "1.1",
+        "a2": "1.2",
+        "a3": "1.3",
+        "b": "2",
+        "b1": "2.1",
+        "b2": "2.2",
+        "b3": "2.3",
+        "b4": "2.4",
+        "b5": "2.5",
+        "c": "3",
+        "c1": "3.1",
+        "c2": "3.2",
+        "d": "4"
+      }
+    },
+    {
+      "name": "roll-up of a tree with drafts, dropped, own work and needs-you",
+      "fn": "rollup",
+      "in": [
+        "rollup",
+        "root",
+        [
+          "c"
+        ],
+        [
+          "b5"
+        ]
+      ],
+      "v2": {
+        "a": {
+          "complete": true,
+          "done": 2,
+          "total": 2,
+          "bar": {
+            "accepted": 2,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 2,
+          "needYou": 0,
+          "toReview": 0,
+          "text": "2/2 ▰▰▰▰▰"
+        },
+        "a1": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "a2": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "a3": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 0,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b": {
+          "complete": false,
+          "done": 3,
+          "total": 5,
+          "bar": {
+            "accepted": 3,
+            "review": 1,
+            "running": 1,
+            "todo": 0
+          },
+          "leaves": 5,
+          "needYou": 1,
+          "toReview": 1,
+          "text": "3/5 ▰▰▰▱▱"
+        },
+        "b1": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b2": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b3": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b4": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 1,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b5": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 1,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "c": {
+          "complete": false,
+          "done": 1,
+          "total": 1,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": "1/1 ▰▰▰▰▰"
+        },
+        "c1": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "c2": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 0,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "d": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 1,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "root": {
+          "complete": false,
+          "done": 1,
+          "total": 4,
+          "bar": {
+            "accepted": 6,
+            "review": 2,
+            "running": 1,
+            "todo": 0
+          },
+          "leaves": 9,
+          "needYou": 1,
+          "toReview": 2,
+          "text": "1/4 ▰▱▱▱▱"
+        }
+      }
+    },
+    {
+      "name": "roll-up once the last child is accepted",
+      "fn": "rollup",
+      "in": [
+        "rollupLater",
+        "root",
+        [
+          "c"
+        ],
+        []
+      ],
+      "v2": {
+        "a": {
+          "complete": true,
+          "done": 2,
+          "total": 2,
+          "bar": {
+            "accepted": 2,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 2,
+          "needYou": 0,
+          "toReview": 0,
+          "text": "2/2 ▰▰▰▰▰"
+        },
+        "a1": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "a2": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "a3": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 0,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b": {
+          "complete": true,
+          "done": 4,
+          "total": 4,
+          "bar": {
+            "accepted": 4,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 4,
+          "needYou": 0,
+          "toReview": 0,
+          "text": "4/4 ▰▰▰▰▰"
+        },
+        "b1": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b2": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b3": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b4": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "b5": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 0,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "c": {
+          "complete": true,
+          "done": 1,
+          "total": 1,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": "1/1 ▰▰▰▰▰"
+        },
+        "c1": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "c2": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 0,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "d": {
+          "complete": true,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 1,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 1,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        },
+        "root": {
+          "complete": true,
+          "done": 4,
+          "total": 4,
+          "bar": {
+            "accepted": 8,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 8,
+          "needYou": 0,
+          "toReview": 0,
+          "text": "4/4 ▰▰▰▰▰"
+        }
+      }
+    },
+    {
+      "name": "a goal with no items yet is not complete",
+      "fn": "rollup",
+      "in": [
+        "empty",
+        "root",
+        [],
+        []
+      ],
+      "v2": {
+        "root": {
+          "complete": false,
+          "done": 0,
+          "total": 0,
+          "bar": {
+            "accepted": 0,
+            "review": 0,
+            "running": 0,
+            "todo": 0
+          },
+          "leaves": 0,
+          "needYou": 0,
+          "toReview": 0,
+          "text": ""
+        }
+      }
+    },
+    {
+      "name": "blocked until accepted",
+      "fn": "blockers",
+      "in": [
+        "deps",
+        "y",
+        "accepted"
+      ],
+      "v2": [
+        "x"
+      ]
+    },
+    {
+      "name": "depsNeed done counts done",
+      "fn": "blockers",
+      "in": [
+        "deps",
+        "y",
+        "done"
+      ],
+      "v2": []
+    },
+    {
+      "name": "an id of no item is not counted",
+      "fn": "blockers",
+      "in": [
+        "deps",
+        "w",
+        "accepted"
+      ],
+      "v2": [
+        "x"
+      ]
+    },
+    {
+      "name": "a cycle is found",
+      "fn": "makesCycle",
+      "in": [
+        "deps",
+        "x",
+        [
+          "z"
+        ]
+      ],
+      "v2": true
+    },
+    {
+      "name": "a blocker that is the root makes no cycle",
+      "fn": "makesCycle",
+      "in": [
+        "deps",
+        "x",
+        [
+          "root"
+        ]
+      ],
+      "v2": false
+    },
+    {
+      "name": "blocked by itself",
+      "fn": "makesCycle",
+      "in": [
+        "deps",
+        "x",
+        [
+          "x"
+        ]
+      ],
+      "v2": true
+    },
+    {
+      "name": "blocked by an unknown id",
+      "fn": "makesCycle",
+      "in": [
+        "deps",
+        "x",
+        [
+          "nope"
+        ]
+      ],
+      "v2": false
+    },
+    {
+      "name": "may user create o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "create",
+        "o",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker create w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "create",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker create wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "create",
+        "wc",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker create o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "create",
+        "o",
+        {}
+      ],
+      "v2": "an agent creates items only under its own item"
+    },
+    {
+      "name": "may other create w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "create",
+        "w",
+        {}
+      ],
+      "v2": "an agent creates items only under its own item"
+    },
+    {
+      "name": "may reviewer create w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "create",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not create here"
+    },
+    {
+      "name": "may planner create o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "create",
+        "o",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may planner create od",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "create",
+        "od",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may planner create w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "create",
+        "w",
+        {}
+      ],
+      "v2": "a planner creates items only under the item it plans"
+    },
+    {
+      "name": "may user edit w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "edit",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker edit w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "edit",
+        "w",
+        {}
+      ],
+      "v2": "an agent may only add to its own item's description"
+    },
+    {
+      "name": "may worker editAppend w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "editAppend",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker editAppend wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "editAppend",
+        "wc",
+        {}
+      ],
+      "v2": "an agent adds only to its own item's description"
+    },
+    {
+      "name": "may other edit w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "edit",
+        "w",
+        {}
+      ],
+      "v2": "an agent may only add to its own item's description"
+    },
+    {
+      "name": "may planner edit od",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "edit",
+        "od",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may planner edit o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "edit",
+        "o",
+        {}
+      ],
+      "v2": "a planner changes only its own drafts"
+    },
+    {
+      "name": "may user criteria w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "criteria",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker criteria w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "criteria",
+        "w",
+        {}
+      ],
+      "v2": "an agent may only propose acceptance criteria"
+    },
+    {
+      "name": "may reviewer criteria w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "criteria",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not criteria here"
+    },
+    {
+      "name": "may planner criteria od",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "criteria",
+        "od",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may user move w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "move",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker move wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "move",
+        "wc",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker move wcr",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "move",
+        "wcr",
+        {}
+      ],
+      "v2": "an agent moves or deletes only its own children while they are todo"
+    },
+    {
+      "name": "may worker delete wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "delete",
+        "wc",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker delete w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "delete",
+        "w",
+        {}
+      ],
+      "v2": "an agent moves or deletes only its own children while they are todo"
+    },
+    {
+      "name": "may other move wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "move",
+        "wc",
+        {}
+      ],
+      "v2": "an agent moves or deletes only its own children while they are todo"
+    },
+    {
+      "name": "may reviewer move wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "move",
+        "wc",
+        {}
+      ],
+      "v2": "a reviewer acts only on the item it reviews"
+    },
+    {
+      "name": "may user claim o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "claim",
+        "o",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker claim w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "claim",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker claim o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "claim",
+        "o",
+        {}
+      ],
+      "v2": "agents may not claim items (faustian.projects.agentsMayClaim is off)"
+    },
+    {
+      "name": "may other claim o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "claim",
+        "o",
+        {}
+      ],
+      "v2": "agents may not claim items (faustian.projects.agentsMayClaim is off)"
+    },
+    {
+      "name": "may reviewer claim w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "claim",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not claim here"
+    },
+    {
+      "name": "may worker status.done w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.done",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.toReview w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.toReview",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.running w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.running",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.done o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.done",
+        "o",
+        {}
+      ],
+      "v2": "an agent sets the status of its own item only"
+    },
+    {
+      "name": "may other status.done w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "status.done",
+        "w",
+        {}
+      ],
+      "v2": "an agent sets the status of its own item only"
+    },
+    {
+      "name": "may reviewer status.done w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "status.done",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not set status done here"
+    },
+    {
+      "name": "may user status.accepted w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "status.accepted",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.accepted w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.accepted",
+        "w",
+        {}
+      ],
+      "v2": "an agent can never accept an item"
+    },
+    {
+      "name": "may other status.accepted w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "status.accepted",
+        "w",
+        {}
+      ],
+      "v2": "an agent can never accept an item"
+    },
+    {
+      "name": "may reviewer status.accepted w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "status.accepted",
+        "w",
+        {}
+      ],
+      "v2": "this reviewer may not accept or reopen; its verdict is a recommendation"
+    },
+    {
+      "name": "may trusted status.accepted w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": true
+        },
+        "status.accepted",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may planner status.accepted o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "status.accepted",
+        "o",
+        {}
+      ],
+      "v2": "an agent may not set status accepted here"
+    },
+    {
+      "name": "may user status.reopened w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "status.reopened",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.reopened w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.reopened",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not set status reopened here"
+    },
+    {
+      "name": "may reviewer status.reopened w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "status.reopened",
+        "w",
+        {}
+      ],
+      "v2": "this reviewer may not accept or reopen; its verdict is a recommendation"
+    },
+    {
+      "name": "may trusted status.reopened w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": true
+        },
+        "status.reopened",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.todo w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.todo",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not set status todo here"
+    },
+    {
+      "name": "may user status.dropped w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "status.dropped",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker status.dropped w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.dropped",
+        "w",
+        {}
+      ],
+      "v2": "an agent may only propose dropping an item"
+    },
+    {
+      "name": "may reviewer status.dropped w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "status.dropped",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not set status dropped here"
+    },
+    {
+      "name": "may user flags o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "flags",
+        "o",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker flags w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "flags",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker flags wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "flags",
+        "wc",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker flags o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "flags",
+        "o",
+        {}
+      ],
+      "v2": "an agent sets flags on its own item and its children only"
+    },
+    {
+      "name": "may other flags w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "flags",
+        "w",
+        {}
+      ],
+      "v2": "an agent sets flags on its own item and its children only"
+    },
+    {
+      "name": "may reviewer flags w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "flags",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may reviewer flags wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "flags",
+        "wc",
+        {}
+      ],
+      "v2": "a reviewer acts only on the item it reviews"
+    },
+    {
+      "name": "may user attach w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "attach",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker attach w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "attach",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may other attach w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "attach",
+        "w",
+        {}
+      ],
+      "v2": "an agent attaches results to its own item only"
+    },
+    {
+      "name": "may reviewer attach w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "attach",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker attach o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "attach",
+        "o",
+        {}
+      ],
+      "v2": "an agent attaches results to its own item only"
+    },
+    {
+      "name": "may worker attach wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "attach",
+        "wc",
+        {}
+      ],
+      "v2": "an agent attaches results to its own item only"
+    },
+    {
+      "name": "may reviewer review w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "review",
+        "w",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may user start o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "start",
+        "o",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker start wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "start",
+        "wc",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may worker start w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "start",
+        "w",
+        {}
+      ],
+      "v2": "an agent starts only its own children"
+    },
+    {
+      "name": "may worker start o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "start",
+        "o",
+        {}
+      ],
+      "v2": "an agent starts only its own children"
+    },
+    {
+      "name": "may other start o",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "start",
+        "o",
+        {}
+      ],
+      "v2": "an agent starts only its own children"
+    },
+    {
+      "name": "may reviewer start wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "start",
+        "wc",
+        {}
+      ],
+      "v2": "a reviewer acts only on the item it reviews"
+    },
+    {
+      "name": "may planner start od",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "start",
+        "od",
+        {}
+      ],
+      "v2": "an agent may not start here"
+    },
+    {
+      "name": "may noRole flags wc",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w"
+        },
+        "flags",
+        "wc",
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "may stranger edit w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "window"
+        },
+        "edit",
+        "w",
+        {}
+      ],
+      "v2": "unknown caller"
+    },
+    {
+      "name": "may worker nonsense w",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "nonsense",
+        "w",
+        {}
+      ],
+      "v2": "an agent may not nonsense here"
+    },
+    {
+      "name": "agentsMayClaim lets an agent claim",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "claim",
+        "o",
+        {
+          "agentsMayClaim": true
+        }
+      ],
+      "v2": ""
+    },
+    {
+      "name": "an agent can never accept, whatever the setting",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "status.accepted",
+        "w",
+        {
+          "agentsMayClaim": true
+        }
+      ],
+      "v2": "an agent can never accept an item"
+    },
+    {
+      "name": "the user creates projects",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "user"
+        },
+        "createProject",
+        null,
+        {}
+      ],
+      "v2": ""
+    },
+    {
+      "name": "worker creates no project while agentsMayCreate is off",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "createProject",
+        null,
+        {}
+      ],
+      "v2": "agents may not create projects (faustian.projects.agentsMayCreate is off)"
+    },
+    {
+      "name": "worker creates a project with agentsMayCreate",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "worker"
+        },
+        "createProject",
+        null,
+        {
+          "agentsMayCreate": true
+        }
+      ],
+      "v2": ""
+    },
+    {
+      "name": "other creates no project while agentsMayCreate is off",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "createProject",
+        null,
+        {}
+      ],
+      "v2": "agents may not create projects (faustian.projects.agentsMayCreate is off)"
+    },
+    {
+      "name": "other creates a project with agentsMayCreate",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent"
+        },
+        "createProject",
+        null,
+        {
+          "agentsMayCreate": true
+        }
+      ],
+      "v2": ""
+    },
+    {
+      "name": "planner creates no project while agentsMayCreate is off",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "createProject",
+        null,
+        {}
+      ],
+      "v2": "agents may not create projects (faustian.projects.agentsMayCreate is off)"
+    },
+    {
+      "name": "planner creates a project with agentsMayCreate",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "o",
+          "role": "planner"
+        },
+        "createProject",
+        null,
+        {
+          "agentsMayCreate": true
+        }
+      ],
+      "v2": ""
+    },
+    {
+      "name": "reviewer creates no project while agentsMayCreate is off",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "createProject",
+        null,
+        {}
+      ],
+      "v2": "agents may not create projects (faustian.projects.agentsMayCreate is off)"
+    },
+    {
+      "name": "reviewer creates a project with agentsMayCreate",
+      "fn": "may",
+      "in": [
+        "perms",
+        "root",
+        {
+          "kind": "agent",
+          "item": "w",
+          "role": "reviewer",
+          "mayAccept": false
+        },
+        "createProject",
+        null,
+        {
+          "agentsMayCreate": true
+        }
+      ],
+      "v2": ""
+    },
+    {
+      "name": "ITEM: lines read at the end",
+      "fn": "itemLines",
+      "in": [
+        "I finished.\nITEM: flag: +risky -needs-design\nITEM: done: Added the page and 14 tests.\n"
+      ],
+      "v2": {
+        "actions": [
+          {
+            "kind": "flag",
+            "add": [
+              "risky"
+            ],
+            "remove": [
+              "needs-design"
+            ]
+          },
+          {
+            "kind": "done",
+            "text": "Added the page and 14 tests."
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "ITEM: lines in the middle of a reply are not read",
+      "fn": "itemLines",
+      "in": [
+        "Use ITEM: done: x to report.\nThen I stopped."
+      ],
+      "v2": {
+        "actions": [],
+        "problems": []
+      }
+    },
+    {
+      "name": "ITEM: findings and verdicts; malformed ones are problems",
+      "fn": "itemLines",
+      "in": [
+        "Review.\nITEM: finding: high src/a.js:42 Shown as a toast.\nITEM: verdict: reopen: Show it under the field.\nITEM: nonsense\nITEM: done:"
+      ],
+      "v2": {
+        "actions": [
+          {
+            "kind": "finding",
+            "severity": "high",
+            "file": "src/a.js",
+            "line": 42,
+            "text": "Shown as a toast."
+          },
+          {
+            "kind": "verdict",
+            "verdict": "reopen",
+            "comment": "Show it under the field."
+          }
+        ],
+        "problems": [
+          "not understood: ITEM: nonsense",
+          "ITEM: done: needs text"
+        ]
+      }
+    },
+    {
+      "name": "ITEM: a finding with no line",
+      "fn": "itemLines",
+      "in": [
+        "ITEM: finding: LOW README.md Typo in the title."
+      ],
+      "v2": {
+        "actions": [
+          {
+            "kind": "finding",
+            "severity": "low",
+            "file": "README.md",
+            "line": null,
+            "text": "Typo in the title."
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "ITEM: a finding with no file is a problem",
+      "fn": "itemLines",
+      "in": [
+        "ITEM: finding: high"
+      ],
+      "v2": {
+        "actions": [],
+        "problems": [
+          "ITEM: finding: needs a severity, a file and text: high"
+        ]
+      }
+    },
+    {
+      "name": "ITEM: a verdict of accept with no comment",
+      "fn": "itemLines",
+      "in": [
+        "Looks good.\nITEM: verdict: accept"
+      ],
+      "v2": {
+        "actions": [
+          {
+            "kind": "verdict",
+            "verdict": "accept",
+            "comment": ""
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "ITEM: a verdict of neither",
+      "fn": "itemLines",
+      "in": [
+        "ITEM: verdict: maybe: hm"
+      ],
+      "v2": {
+        "actions": [],
+        "problems": [
+          "ITEM: verdict: must be accept or reopen: maybe: hm"
+        ]
+      }
+    },
+    {
+      "name": "ITEM: a flag with no flags",
+      "fn": "itemLines",
+      "in": [
+        "ITEM: flag:"
+      ],
+      "v2": {
+        "actions": [],
+        "problems": [
+          "ITEM: flag: without flags"
+        ]
+      }
+    },
+    {
+      "name": "ITEM: review and ask",
+      "fn": "itemLines",
+      "in": [
+        "Done.\nITEM: review: Please check the form.\nITEM: ask: Which colour?"
+      ],
+      "v2": {
+        "actions": [
+          {
+            "kind": "review",
+            "text": "Please check the form."
+          },
+          {
+            "kind": "ask",
+            "text": "Which colour?"
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "ITEM: lines with blank lines after them",
+      "fn": "itemLines",
+      "in": [
+        "Text.\nITEM: done: ok\n\n   \n"
+      ],
+      "v2": {
+        "actions": [
+          {
+            "kind": "done",
+            "text": "ok"
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "no ITEM: lines",
+      "fn": "itemLines",
+      "in": [
+        "Just an answer."
+      ],
+      "v2": {
+        "actions": [],
+        "problems": []
+      }
+    },
+    {
+      "name": "faustian-items: items, descriptions, criteria, after, children",
+      "fn": "itemsBlock",
+      "in": [
+        "Here is the plan.\n```faustian-items\n- Login page\n  Email and password sign-in.\n  More words.\n  - [ ] Lands on the dashboard.\n  - [ ] Error under the field.\n  after: Auth API\n  - Form validation\n    - [ ] Empty fields are refused.\n- Auth API\n  - [ ] Returns a token.\nstray: text\n```"
+      ],
+      "v2": {
+        "items": [
+          {
+            "title": "Login page",
+            "description": "Email and password sign-in.\nMore words.",
+            "criteria": [
+              "Lands on the dashboard.",
+              "Error under the field."
+            ],
+            "after": [
+              "Auth API"
+            ],
+            "children": [
+              {
+                "title": "Form validation",
+                "description": "",
+                "criteria": [
+                  "Empty fields are refused."
+                ],
+                "after": [],
+                "children": []
+              }
+            ]
+          },
+          {
+            "title": "Auth API",
+            "description": "",
+            "criteria": [
+              "Returns a token."
+            ],
+            "after": [],
+            "children": []
+          }
+        ],
+        "problems": [
+          "line 11: text outside an item"
+        ]
+      }
+    },
+    {
+      "name": "faustian-items: no block is null",
+      "fn": "itemsBlock",
+      "in": [
+        "nothing here"
+      ],
+      "v2": null
+    },
+    {
+      "name": "faustian-items: malformed lines are left out with a notice",
+      "fn": "itemsBlock",
+      "in": [
+        "```faustian-items\n  - [ ] orphan\nwords\n- Ok\n```"
+      ],
+      "v2": {
+        "items": [
+          {
+            "title": "Ok",
+            "description": "",
+            "criteria": [],
+            "after": [],
+            "children": []
+          }
+        ],
+        "problems": [
+          "line 1: a criterion outside an item",
+          "line 2: text outside an item"
+        ]
+      }
+    },
+    {
+      "name": "faustian-items: sizes",
+      "fn": "itemsBlock",
+      "in": [
+        "```faustian-items\n- Big one\n  size: L\n- Small\n  size: s\n- Odd\n  size: XXL\n```"
+      ],
+      "v2": {
+        "items": [
+          {
+            "title": "Big one",
+            "description": "",
+            "criteria": [],
+            "after": [],
+            "children": [],
+            "size": "L"
+          },
+          {
+            "title": "Small",
+            "description": "",
+            "criteria": [],
+            "after": [],
+            "children": [],
+            "size": "S"
+          },
+          {
+            "title": "Odd",
+            "description": "size: XXL",
+            "criteria": [],
+            "after": [],
+            "children": []
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "faustian-items: the last block counts",
+      "fn": "itemsBlock",
+      "in": [
+        "```faustian-items\n- First\n```\nthen\n```faustian-items\n- Second\n```"
+      ],
+      "v2": {
+        "items": [
+          {
+            "title": "Second",
+            "description": "",
+            "criteria": [],
+            "after": [],
+            "children": []
+          }
+        ],
+        "problems": []
+      }
+    },
+    {
+      "name": "faustian-items: an after outside an item",
+      "fn": "itemsBlock",
+      "in": [
+        "```faustian-items\nafter: x\n- Ok\n```"
+      ],
+      "v2": {
+        "items": [
+          {
+            "title": "Ok",
+            "description": "",
+            "criteria": [],
+            "after": [],
+            "children": []
+          }
+        ],
+        "problems": [
+          "line 1: after: outside an item"
+        ]
+      }
+    }
+  ]
+}
