@@ -75,6 +75,11 @@ const MEMORY_ENVELOPES: u32 = 4000;
 const MEMORY_BATCH: u32 = 200;
 #[cfg(any(target_os = "linux", windows))]
 const MEMORY_PAD: usize = 12_000;
+/// `--memory`: how many rounds of [`MEMORY_ENVELOPES`] on one page.
+#[cfg(target_os = "linux")]
+const MEMORY_ROUNDS: u32 = 1;
+#[cfg(windows)]
+const MEMORY_ROUNDS: u32 = 2;
 const HIDDEN: bool = cfg!(target_os = "macos");
 // Ready as the app's pages say it: after the first animation frame, or on the next task when
 // the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
@@ -895,99 +900,128 @@ fn main() {
                 let mut answered = window
                     .update(cx, |smoke, _, _| smoke.pongs.len())
                     .unwrap_or_else(|_| fail("the window is gone"));
-                for batch in 0..MEMORY_ENVELOPES / MEMORY_BATCH {
-                    let posted = window.update(cx, |smoke, _, _| {
-                        let page = &mut smoke.pages[smoke.shown];
-                        for k in 0..MEMORY_BATCH {
-                            let script = big_envelope(batch * MEMORY_BATCH + k);
-                            // The old path: a script that is no envelope's goes to wry as an
-                            // envelope did before, one script text per envelope.
-                            let script = if path == "old" {
-                                format!("void 0;{script}")
-                            } else {
-                                script
-                            };
-                            page.island.post(&script);
+                // Windows: a second round on the same page, so that a growth that goes on is
+                // told from one that stops.
+                for round in 1..=MEMORY_ROUNDS {
+                    let label = if round == 1 {
+                        path.clone()
+                    } else {
+                        format!("{path}, round {round}")
+                    };
+                    for batch in 0..MEMORY_ENVELOPES / MEMORY_BATCH {
+                        let posted = window.update(cx, |smoke, _, _| {
+                            let page = &mut smoke.pages[smoke.shown];
+                            for k in 0..MEMORY_BATCH {
+                                let script = big_envelope(
+                                    (round - 1) * MEMORY_ENVELOPES + batch * MEMORY_BATCH + k,
+                                );
+                                // The old path: a script that is no envelope's goes to wry as an
+                                // envelope did before, one script text per envelope.
+                                let script = if path == "old" {
+                                    format!("void 0;{script}")
+                                } else {
+                                    script
+                                };
+                                page.island.post(&script);
+                            }
+                            // The page answers it after the batch: the batch was run.
+                            page.island
+                                .post(&page.session.ping(Instant::now()).to_page_script());
+                        });
+                        if posted.is_err() {
+                            fail("the window is gone");
                         }
-                        // The page answers it after the batch: the batch was run.
-                        page.island
-                            .post(&page.session.ping(Instant::now()).to_page_script());
+                        answered += 1;
+                        let since = Instant::now();
+                        loop {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(16))
+                                .await;
+                            match window.update(cx, |smoke, _, _| {
+                                smoke.drain();
+                                smoke.pongs.len()
+                            }) {
+                                Ok(n) if n >= answered => break,
+                                Ok(_) if since.elapsed() > Duration::from_secs(20) => {
+                                    fail(format!(
+                                        "batch {batch} of {MEMORY_BATCH} envelopes not run in time"
+                                    ))
+                                }
+                                Ok(_) => {}
+                                Err(_) => fail("the window is gone"),
+                            }
+                        }
+                    }
+                    // A moment for the page to give back what it no longer holds.
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let Some(after) = web_memory(pid) else {
+                        fail(format!("the {PAGE_PROCESS} is gone"))
+                    };
+                    let said: Vec<String> = before
+                        .iter()
+                        .zip(&after)
+                        .map(|((name, b), (_, a))| {
+                            format!(
+                                "{name} {b} KB before, {a} KB after, {:+} KB",
+                                *a as i64 - *b as i64
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "memory {label}: {MEMORY_ENVELOPES} envelopes of {} KB, {PAGE_PROCESS} {}",
+                        MEMORY_PAD / 1000,
+                        said.join("; ")
+                    );
+                    // How many came as web messages (WebView2's way for an envelope; none
+                    // elsewhere), as the page's bridge counted them.
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let asked = window.update(cx, |smoke, _, _| {
+                        smoke.pages[smoke.shown]
+                            .island
+                            .read("window.__faustian.got()", move |n| drop(tx.send(n)));
                     });
-                    if posted.is_err() {
+                    if asked.is_err() {
                         fail("the window is gone");
                     }
-                    answered += 1;
                     let since = Instant::now();
-                    loop {
+                    let got = loop {
                         cx.background_executor()
                             .timer(Duration::from_millis(16))
                             .await;
-                        match window.update(cx, |smoke, _, _| {
-                            smoke.drain();
-                            smoke.pongs.len()
-                        }) {
-                            Ok(n) if n >= answered => break,
-                            Ok(_) if since.elapsed() > Duration::from_secs(20) => fail(format!(
-                                "batch {batch} of {MEMORY_BATCH} envelopes not run in time"
-                            )),
-                            Ok(_) => {}
-                            Err(_) => fail("the window is gone"),
+                        match rx.try_recv() {
+                            Ok(n) => break n,
+                            Err(_) if since.elapsed() > Duration::from_secs(10) => {
+                                fail("the page's count was not read in time")
+                            }
+                            Err(_) => {}
                         }
-                    }
-                }
-                // A moment for the page to give back what it no longer holds.
-                cx.background_executor().timer(Duration::from_secs(2)).await;
-                let Some(after) = web_memory(pid) else {
-                    fail(format!("the {PAGE_PROCESS} is gone"))
-                };
-                let said: Vec<String> = before
-                    .iter()
-                    .zip(&after)
-                    .map(|((name, b), (_, a))| {
-                        format!(
-                            "{name} {b} KB before, {a} KB after, {:+} KB",
-                            *a as i64 - *b as i64
-                        )
-                    })
-                    .collect();
-                println!(
-                    "memory {path}: {MEMORY_ENVELOPES} envelopes of {} KB, {PAGE_PROCESS} {}",
-                    MEMORY_PAD / 1000,
-                    said.join("; ")
-                );
-                // How many came as web messages (WebView2's way for an envelope; none
-                // elsewhere), as the page's bridge counted them.
-                let (tx, rx) = std::sync::mpsc::channel();
-                let asked = window.update(cx, |smoke, _, _| {
-                    smoke.pages[smoke.shown]
-                        .island
-                        .read("window.__faustian.got()", move |n| drop(tx.send(n)));
-                });
-                if asked.is_err() {
-                    fail("the window is gone");
-                }
-                let since = Instant::now();
-                let got = loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(16))
-                        .await;
-                    match rx.try_recv() {
-                        Ok(n) => break n,
-                        Err(_) if since.elapsed() > Duration::from_secs(10) => {
-                            fail("the page's count was not read in time")
-                        }
-                        Err(_) => {}
-                    }
-                };
-                println!("memory {path}: the page had {got} web messages");
-                #[cfg(windows)]
-                {
-                    let heap_after = heap_kb(&window, cx).await;
-                    println!(
-                        "memory {path}: script heap after a full collection {heap_before} KB \
+                    };
+                    println!("memory {label}: the page had {got} web messages");
+                    #[cfg(windows)]
+                    {
+                        let heap_after = heap_kb(&window, cx).await;
+                        println!(
+                            "memory {label}: script heap after a full collection {heap_before} KB \
                          before, {heap_after} KB after, {:+} KB",
-                        heap_after as i64 - heap_before as i64
-                    );
+                            heap_after as i64 - heap_before as i64
+                        );
+                        // What the renderer still holds once the page's garbage is collected.
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
+                        let Some(collected) = web_memory(pid) else {
+                            fail(format!("the {PAGE_PROCESS} is gone"))
+                        };
+                        let said: Vec<String> = before
+                            .iter()
+                            .zip(&collected)
+                            .map(|((name, b), (_, c))| {
+                                format!("{name} {c} KB, {:+} KB", *c as i64 - *b as i64)
+                            })
+                            .collect();
+                        println!(
+                            "memory {label}: after a full collection, {PAGE_PROCESS} {}",
+                            said.join("; ")
+                        );
+                    }
                 }
             }
             if std::env::args().any(|a| a == "--picture") {
