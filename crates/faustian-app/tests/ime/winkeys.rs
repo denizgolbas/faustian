@@ -7,13 +7,14 @@
 //! method takes comes to it as `VK_PROCESSKEY`, so a Pause taken in a reading is still seen.
 
 use super::plan::{Input, Key};
-use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
 use windows::Win32::UI::Input::Ime::{
-    CPS_CANCEL, ImmGetContext, ImmGetOpenStatus, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
+    CPS_CANCEL, GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmGetOpenStatus,
+    ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
@@ -25,10 +26,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
     GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    SC_KEYMENU, SetForegroundWindow, SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN, WM_SETFOCUS,
-    WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    GetWindowTextW, GetWindowThreadProcessId, KillTimer, MSG, PostMessageW, PostQuitMessage,
+    RegisterClassW, SC_KEYMENU, SetForegroundWindow, SetTimer, SetWindowTextW, TranslateMessage,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST,
+    WM_KEYDOWN, WM_SETFOCUS, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -259,10 +260,22 @@ pub struct Held {
 
 /// The reference: a RichEdit control in a window of the test's own, on a thread of its own that
 /// runs its messages. Each Pause key it gets is answered with what it holds then (no input
-/// method composes with Pause, so it comes after every key before it), and empties it.
+/// method composes with Pause, so it comes after every key before it), and empties it; a cell
+/// with no Pause, once its text has come (`settled`).
 pub struct RichEdit {
     top: isize,
     said: Receiver<Result<Held, String>>,
+    /// A cell that ends on its text (`settled`): how many keys, and the text's end.
+    wants: Sender<(u32, String)>,
+}
+
+/// The control's key downs since its last answer, for a wait's account of itself.
+static DOWNS: AtomicU32 = AtomicU32::new(0);
+
+/// A key down that is a modifier's, by its scan code (Shift, Ctrl, Alt, the Windows keys): not
+/// one of a cell's keys.
+fn modifier(scan: u32) -> bool {
+    matches!(scan, 0x2a | 0x36 | 0x1d | 0x38 | 0x5b | 0x5c)
 }
 
 /// The control, for its window to hand the keyboard on to it.
@@ -307,6 +320,7 @@ impl RichEdit {
     pub fn start() -> Result<Self, String> {
         let (tell, said) = channel();
         let (shown, top) = channel();
+        let (wants, wanted) = channel::<(u32, String)>();
         std::thread::spawn(move || {
             let made = (|| -> Result<(HWND, HWND), String> {
                 // SAFETY: the window, its class and its control made on this thread, which
@@ -372,9 +386,18 @@ impl RichEdit {
             // SAFETY: a lookup in the active layout's table.
             let pause_scan = unsafe { MapVirtualKeyExW(VK_PAUSE.0 as u32, MAPVK_VK_TO_VSC, None) };
             let mut ime_took = 0;
+            let mut downs = 0;
+            let mut want: Option<(u32, String)> = None;
             let mut msg = MSG::default();
             // SAFETY: this thread's own message queue.
             while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                // A wait asked for: looked at after every message, and at a timer's at the
+                // least, as the input method's text may come with none of this thread's own.
+                if msg.message == WM_APP {
+                    want = wanted.try_iter().last().or(want);
+                    // SAFETY: a timer of this thread's own window.
+                    unsafe { SetTimer(Some(top), 1, 50, None) };
+                }
                 let scan = ((msg.lParam.0 as usize >> 16) & 0xff) as u32;
                 let down = msg.message == WM_KEYDOWN;
                 let processed = down && msg.wParam.0 == VK_PROCESSKEY.0 as usize;
@@ -406,23 +429,64 @@ impl RichEdit {
                             .map_err(|e| e.to_string()),
                     );
                     ime_took = 0;
+                    downs = 0;
                     if !eaten {
                         continue;
                     }
-                } else if processed {
-                    ime_took += 1;
+                } else {
+                    if processed {
+                        ime_took += 1;
+                    }
+                    if down && !modifier(scan) {
+                        downs += 1;
+                    }
                 }
+                DOWNS.store(downs, Ordering::Relaxed);
                 // SAFETY: a message of this thread's queue, passed on as a message loop does.
                 unsafe {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+                let Some((keys, ends)) = &want else { continue };
+                if downs < *keys {
+                    continue;
+                }
+                let text = text_of(edit);
+                // SAFETY: the control is this thread's; its input context is let go.
+                let (open, reading) = unsafe {
+                    let himc = ImmGetContext(edit);
+                    let open = ImmGetOpenStatus(himc).as_bool();
+                    let reading = ImmGetCompositionStringW(himc, GCS_COMPSTR, None, 0);
+                    let _ = ImmReleaseContext(edit, himc);
+                    (open, reading > 0)
+                };
+                if reading || !text.ends_with(ends.as_str()) {
+                    continue;
+                }
+                // SAFETY: the control and the timer are this thread's.
+                let emptied = unsafe {
+                    let _ = KillTimer(Some(top), 1);
+                    SetWindowTextW(edit, w!(""))
+                };
+                let _ = tell.send(
+                    emptied
+                        .map(|()| Held {
+                            text,
+                            eaten: false,
+                            ime_took,
+                            open,
+                        })
+                        .map_err(|e| e.to_string()),
+                );
+                ime_took = 0;
+                downs = 0;
+                want = None;
             }
         });
         let top = top
             .recv_timeout(Duration::from_millis(super::driven::WAIT_MS))
             .map_err(|_| "the reference window was not made in time".to_string())??;
-        Ok(RichEdit { top, said })
+        Ok(RichEdit { top, said, wants })
     }
 
     /// The window made the foreground one, as the app's own `window.activate` does it: a key
@@ -445,6 +509,21 @@ impl RichEdit {
             return Err("the reference window did not come to the front".into());
         }
         Ok(())
+    }
+
+    /// What the control holds once `keys` keys have come since its last answer, no reading is
+    /// open and its text ends with `ends`: a cell typed with no Pause.
+    pub fn settled(&self, keys: usize, ends: &str) -> Result<Held, String> {
+        let _ = self.wants.send((keys as u32, ends.to_string()));
+        // SAFETY: a message posted to the window's thread, which takes the wait from it.
+        unsafe { PostMessageW(Some(HWND(self.top as *mut _)), WM_APP, WPARAM(0), LPARAM(0)) }
+            .map_err(|e| format!("the reference window: {e}"))?;
+        self.held().map_err(|e| {
+            format!(
+                "{e}; {} key downs came, it waited for {keys} and {ends:?}",
+                DOWNS.load(Ordering::Relaxed)
+            )
+        })
     }
 
     /// What the control held at the next Pause key; with none, what it holds now.
