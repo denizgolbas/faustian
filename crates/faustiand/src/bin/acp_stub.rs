@@ -22,8 +22,9 @@
 //! (as a broken adapter install does); in one containing "no-answer",
 //! `session/new` is never answered (an agent that hangs).
 //! A prompt containing "slow" streams a long answer, one numbered line every 50 ms for at most
-//! 30 s (or the n seconds that "slow <n>s" says, 1 to 30), until a `session/cancel` comes; it
-//! then ends its turn with `stopReason` "cancelled".
+//! 30 s (or the n seconds that "slow <n>s" says, 1 to 30; or until the n lines that
+//! "slow <n> lines" says are out, 1 to 600, however long that takes), until a `session/cancel`
+//! comes; it then ends its turn with `stopReason` "cancelled".
 //! One containing "no-balance" fails its turn with a provider's "402 Insufficient Balance",
 //! unless the model is "zen-free": a free model that a folder whose name contains "with-free"
 //! adds to the models.
@@ -989,7 +990,7 @@ fn main() {
                     if compacting {
                         compaction("in_progress");
                     }
-                    let stop = slow(&sid, &lines, &mut held, slow_for(cue));
+                    let stop = slow(&sid, &lines, &mut held, slow_length(cue));
                     if compacting {
                         compaction(if stop == "cancelled" {
                             "cancelled"
@@ -1144,33 +1145,54 @@ fn write_in_scratch(dir: &str, name: &str, body: &str) {
     }
 }
 
-/// How long a slow answer runs: "slow <n>s" in the prompt, 1 to 30 s; else 30 s (a test's
-/// answer that should end by itself well within a driver call says how short).
-fn slow_for(cue: &str) -> Duration {
-    let secs = cue
-        .match_indices("slow ")
+/// How long a slow answer runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Length {
+    /// So long, by the clock.
+    For(Duration),
+    /// Until so many lines are out, however long that takes: a test that waits for a line while
+    /// the turn still runs asks this way, as a busy runner writes fewer lines a second (a macOS
+    /// runner was seen at 56 to 59 lines in 10 s, drive.rs:254).
+    Lines(u32),
+}
+
+/// How long a slow answer runs: "slow <n>s" in the prompt, 1 to 30 s; "slow <n> lines", 1 to
+/// 600 lines; else 30 s (a test's answer that should end by itself well within a driver call
+/// says how short).
+fn slow_length(cue: &str) -> Length {
+    cue.match_indices("slow ")
         .find_map(|(at, w)| {
             let rest = &cue[at + w.len()..];
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            let n: u64 = digits.parse().ok()?;
-            rest[digits.len()..].starts_with('s').then_some(n)
+            let n: u32 = digits.parse().ok()?;
+            let after = &rest[digits.len()..];
+            if after.starts_with(" lines") {
+                (1..=600).contains(&n).then_some(Length::Lines(n))
+            } else if after.starts_with('s') {
+                (1..=30)
+                    .contains(&n)
+                    .then(|| Length::For(Duration::from_secs(n.into())))
+            } else {
+                None
+            }
         })
-        .filter(|n| (1..=30).contains(n))
-        .unwrap_or(30);
-    Duration::from_secs(secs)
+        .unwrap_or(Length::For(Duration::from_secs(30)))
 }
 
 /// A long answer: a numbered line every 50 ms until `session/cancel` for `sid` (then
-/// "cancelled") or `long` has passed (then "end_turn"). Other lines are kept for the main loop.
+/// "cancelled") or it is `long` (then "end_turn"). Other lines are kept for the main loop.
 fn slow(
     sid: &Value,
     lines: &mpsc::Receiver<String>,
     held: &mut std::collections::VecDeque<String>,
-    long: Duration,
+    long: Length,
 ) -> &'static str {
-    let until = Instant::now() + long;
+    let began = Instant::now();
     let mut n = 0u32;
-    while Instant::now() < until {
+    while match long {
+        Length::For(d) => began.elapsed() < d,
+        Length::Lines(last) => n < last,
+    } {
         n += 1;
         send(
             &json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid,
@@ -1365,11 +1387,11 @@ mod tests {
 
     #[test]
     fn a_slow_answer_runs_as_long_as_its_prompt_says_else_30_s() {
-        assert_eq!(slow_for("slow 3s"), Duration::from_secs(3));
-        assert_eq!(
-            slow_for("please be slow 12s, thanks"),
-            Duration::from_secs(12)
-        );
+        let secs = |n| Length::For(Duration::from_secs(n));
+        assert_eq!(slow_length("slow 3s"), secs(3));
+        assert_eq!(slow_length("please be slow 12s, thanks"), secs(12));
+        assert_eq!(slow_length("slow 200 lines"), Length::Lines(200));
+        assert_eq!(slow_length("slow 1 lines report"), Length::Lines(1));
         for long in [
             "slow",
             "slow please",
@@ -1377,9 +1399,12 @@ mod tests {
             "slow 31s",
             "slow 3",
             "slow xs",
+            "slow 0 lines",
+            "slow 601 lines",
+            "slow 20 line",
             "compact-slow",
         ] {
-            assert_eq!(slow_for(long), Duration::from_secs(30), "{long}");
+            assert_eq!(slow_length(long), secs(30), "{long}");
         }
     }
 }

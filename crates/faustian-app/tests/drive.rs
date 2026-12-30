@@ -555,15 +555,20 @@ fn drawn(r: &Run, text: &str) -> Result<String, String> {
             json!({"selector": "#log", "text": text, "timeout_ms": 20000}),
         )
         .map_err(|e| {
+            // What the page had then, and whether its turn was still running (the button is
+            // "cancel" while it runs): a line that never came in a turn that ended is the
+            // answer's, one behind in a turn still running is the page's.
             let now = r
                 .raw(
                     "island.eval",
                     json!({"js": "const l = document.getElementById('log'); \
-                        return l ? l.textContent.slice(-300) : null;", "timeout_ms": 5000}),
+                        const go = document.getElementById('go'); \
+                        return JSON.stringify({ turn: go ? (go.dataset.act === 'cancel' ? 'running' : 'over') : null, \
+                          ends: l ? l.textContent.slice(-300) : null });", "timeout_ms": 5000}),
                 )
                 .map_or_else(
                     |e| format!("the page then: {e}"),
-                    |v| format!("the log ends: {v}"),
+                    |v| format!("the page then: {}", v.as_str().unwrap_or_default()),
                 );
             format!("#log {text:?}: {e}; {now}")
         })?;
@@ -3120,7 +3125,10 @@ fn the_working_mark_keeps_its_animations_through_a_turns_updates() {
     let r = Run::start(&s, &drv);
     let steps = (|| {
         chat(&r, "merhaba")?;
-        send(&r, "slow 10s")?;
+        // An answer of 200 lines, however long they take: line 60 comes while the turn still
+        // runs on a busy runner too (one that wrote 56 to 59 lines in a turn of 10 s failed
+        // here, drive.rs:254).
+        send(&r, "slow 200 lines")?;
         drawn(&r, "slow line 2")?;
         let marks = |keep: bool| -> Result<Value, String> {
             let js = format!(
@@ -13080,9 +13088,10 @@ fn a_streamed_answer_is_drawn_at_most_every_100_ms_and_leaves_the_bar_as_it_was(
             json!({"js": "window.faGot = []; window.addEventListener('message', (e) => { \
                 if (e.data && e.data.type === 'update') window.faGot.push(performance.now()); }); return true;"}),
         )?;
-        // Five seconds of answer (the stand-in's plain "slow" runs 30 s, as long as one driver
-        // call may wait: on Windows its end came after it, run 52300296578), ended by itself.
-        send(&r, "slow 5s")?;
+        // An answer of 60 lines, ended by itself (the stand-in's plain "slow" runs 30 s, as long
+        // as one driver call may wait: on Windows its end came after it, run 52300296578); by
+        // lines, not seconds, so line 12 comes before its end on a busy runner too.
+        send(&r, "slow 60 lines")?;
         drawn(&r, "slow line 3")?;
         // The bar as drawn now, marked; still the same elements some pieces later.
         r.call(
