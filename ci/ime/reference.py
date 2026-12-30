@@ -4,9 +4,9 @@ own kind of client and many lines like the islands' boxes (Return there is a new
 window of its own on the test's X server; and the clipboard's other end for the pasting cells.
 
 It prints {"xid": N} (its window) once on the screen; each key it gets goes to standard error.
-Then each Pause key it gets prints {"text": "..."}, what the view holds after every key before
-it, and empties it: no input method takes Pause, so with IBUS_ENABLE_SYNC_MODE=1 it comes
-after those keys. It ends when its standard input closes. Standard library and PyGObject only.
+Then each Pause key it gets prints {"text": "...", "ibus": bool}, what the view holds after every
+key before it and whether IBus had the Pause, and empties it: no input method takes Pause, so
+with IBUS_ENABLE_SYNC_MODE=1 it comes after those keys. It ends when its standard input closes. Standard library and PyGObject only.
 
 Each line on its standard input is an order, each answered by one line:
   {"keep": true}             a Pause no longer empties the view            -> {"keep": true}
@@ -56,7 +56,9 @@ def main():
         if event.keyval != Gdk.KEY_Pause:
             return False
         held = text.get_text(text.get_start_iter(), text.get_end_iter(), True)
-        say({"text": held})
+        # Whether IBus had the key (it hands its keys back marked IBUS_FORWARD_MASK): before it
+        # has the window, a key comes without it, and a paste raced the Pause after it.
+        say({"text": held, "ibus": bool(event.state & (1 << 25))})
         if not state["keep"]:
             text.set_text("")
         return True

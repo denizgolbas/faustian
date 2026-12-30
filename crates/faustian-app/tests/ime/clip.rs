@@ -138,6 +138,19 @@ impl Gtk {
         serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
     }
 
+    /// Pause keys until IBus has the view's keys (its answer says the Pause came through IBus),
+    /// a few at most: before, a key comes to the view without IBus, and a paste raced the Pause
+    /// after it (run 52748646674: the first paste left the view empty).
+    fn through_ibus(&mut self, kb: &Keyboard) -> Result<(), String> {
+        for _ in 0..5 {
+            kb.press(Key::Pause)?;
+            if self.line()?["ibus"] == true {
+                return Ok(());
+            }
+        }
+        Err("IBus did not take the GTK view's keys after five Pause keys".into())
+    }
+
     /// An order, and its answer.
     fn ask(&mut self, order: Value) -> Result<Value, String> {
         let stdin = self.child.stdin.as_mut().ok_or("no stdin")?;
@@ -659,6 +672,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     let view: Vec<Value> = (|| -> Result<Vec<Value>, String> {
         let kb = Keyboard::new()?;
         kb.focus(g.xid)?;
+        g.through_ibus(&kb)?;
         let mut p = Place {
             island: None,
             page: None,
@@ -787,6 +801,8 @@ pub(super) fn in_pages(modes: &[&'static str]) -> Result<Vec<Value>, String> {
     let mut g = Gtk::start()?;
     let all = cells(false);
     let kb = Keyboard::new()?;
+    kb.focus(g.xid)?;
+    g.through_ibus(&kb)?;
     let mut view = Vec::new();
     let mut p = Place {
         island: None,
