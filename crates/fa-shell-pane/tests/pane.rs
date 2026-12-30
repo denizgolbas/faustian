@@ -131,6 +131,26 @@ fn a_chat_row_has_what_v2s_list_reads() {
     );
 }
 
+/// How full the chat's context is (the hub's `ctx`), for v2's "Bağlam N%" chip in its header
+/// (`ajanlar.js` draws it for a row whose `ctx` is not null).
+#[test]
+fn a_chat_row_says_how_full_its_context_is_as_the_hub_says_it() {
+    assert_eq!(
+        chat_row(&summary())["ctx"],
+        Value::Null,
+        "none before its agent says it"
+    );
+    let mut c = summary();
+    c["ctx"] = json!(26);
+    assert_eq!(chat_row(&c)["ctx"], 26);
+    c["ctx"] = json!(0);
+    assert_eq!(
+        chat_row(&c)["ctx"],
+        0,
+        "an empty context is said, not hidden"
+    );
+}
+
 #[test]
 fn a_rows_second_line_is_the_title_its_agent_gave_once_it_gave_one() {
     let mut c = summary();

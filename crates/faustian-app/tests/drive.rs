@@ -10881,11 +10881,15 @@ const HEAD_JS: &str = "const h = document.querySelector('#root .ajan .chead'); i
         .map((c) => c.textContent.replace(/\\s+/g, ' ').trim()), \
       said: said ? said.textContent : null });";
 
-/// v2's "Bağlam 26%" chip, put where v2 draws it (`.row.chips`, under the name) as v2 would.
-const PUT_CONTEXT_CHIP_JS: &str = "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
-    if (!r) return false; const c = document.createElement('span'); \
-    c.className = 'chip fa-test-ctx'; const b = document.createElement('b'); \
-    b.textContent = '26%'; c.append('Bağlam ', b); r.append(c); return true;";
+/// How the shown chat's "Bağlam N%" is: "whole", "cut" (its words past its box), "folded"
+/// (under the head's "+N") or "none".
+const CONTEXT_CHIP_JS: &str = "const c = document.querySelector('#root .ajan .chead .chip.fa-ctx'); \
+    if (!c) return 'none'; if (c.hidden || c.offsetHeight === 0) return 'folded'; \
+    return c.scrollWidth > c.clientWidth + 1 ? 'cut' : 'whole';";
+
+/// Whether the shown chat's head has a chip saying `want` (shown, or folded under its "+N").
+const HEAD_CHIP_SAYS_JS: &str = "return [...document.querySelectorAll('#root .ajan .chead .chip')] \
+    .some((c) => c.textContent.replace(/\\s+/g, ' ').trim() === want) ? 'there' : null;";
 
 /// What may come to the shown chat's head after it is drawn: whom its agent may write to
 /// ("Konuşabilir: N ajan", once an agent on a team opens), how full its context is (v2's
@@ -10964,18 +10968,57 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
         let h = same("Konuşabilir", mark)?;
         says(&h, "Konuşabilir: 1 ajan");
 
-        // v2's "Bağlam N%", where v2 draws it (`.row.chips`, under the name). v3's rows say no
-        // context yet (`fa-shell-pane` gives no `ctx`), so it is put there as v2 would draw it.
-        // The real chip is item nxo1ms; this test must pass with it then too.
-        println!("Bağlam çipi testte v2 biçiminde kondu; v3 henüz çizmiyor, nxo1ms");
-        let mark = r.seq()?;
-        r.call(
-            "island.eval",
-            json!({"island": "shell", "js": PUT_CONTEXT_CHIP_JS}),
-        )?;
-        chip("#root .ajan .chead .fa-test-ctx", "Bağlam")?;
-        let h = same("Bağlam", mark)?;
-        says(&h, "Bağlam 26%");
+        // v2's "Bağlam N%" (drawn from the row's `ctx`): B's agent says it used 52 000 of
+        // 200 000 tokens ("usage?"), then 1 000 ("spend"). The chip says what B's bar has (its
+        // `.ctx`, which the app's skin hides as v2's does: the chip says it), and a new value
+        // takes the old one's place.
+        let context = |chat: &str, cue: &str, pct: u64| -> Result<(), String> {
+            rt.block_on(hub.call_raw("chat.send", json!({"chat": chat, "text": cue})))
+                .map_err(|e| format!("chat.send: {e}"))?;
+            hub_turn_answer(&rt, &hub, chat, cue)?;
+            let want = format!("Bağlam {pct}%");
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": format!("const want = {}; {HEAD_CHIP_SAYS_JS}", json!(want)),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{cue}: no {want:?} in the head: {e}; {:?}", head()))?;
+            Ok(())
+        };
+        // Its number is not cut: it is shown whole, or folded under "+N" with the others.
+        let whole = |what: &str| -> Result<(), String> {
+            let v = r.call(
+                "island.eval",
+                json!({"island": "shell", "js": CONTEXT_CHIP_JS}),
+            )?;
+            assert!(
+                v == "whole" || v == "folded",
+                "{what}: Bağlam is {v}; {:?}",
+                head()
+            );
+            Ok(())
+        };
+        for (cue, pct, old) in [("usage?", 26, None), ("spend", 1, Some(26))] {
+            let mark = r.seq()?;
+            context(&b, cue, pct)?;
+            r.call(
+                "island.wait_for",
+                json!({"selector": "#bar .ctx", "text": format!("Bağlam %{pct}"),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{cue}: the bar does not say {pct}%: {e}"))?;
+            let h = same(&format!("Bağlam {pct}%"), mark)?;
+            says(&h, &format!("Bağlam {pct}%"));
+            whole(cue)?;
+            if let Some(old) = old {
+                let old = format!("Bağlam {old}%");
+                assert!(
+                    !h["said"].as_str().unwrap_or("").contains(&old),
+                    "the old value stays: {h}"
+                );
+            }
+        }
 
         // "↳ <A> başlattı": a chat A starts, shown.
         let mark = r.seq()?;
@@ -11015,11 +11058,8 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
         // head with its three chips.
         if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            r.call(
-                "island.eval",
-                json!({"island": "shell", "js": PUT_CONTEXT_CHIP_JS}),
-            )?;
-            chip("#root .ajan .chead .fa-test-ctx", "Bağlam")?;
+            context(&helper, "usage?", 26)?;
+            whole("wide")?;
             r.call(
                 "island.snapshot",
                 json!({"island": "shell", "path": dir.join("head-chips-wide.png")}),
@@ -11030,6 +11070,7 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
                 json!({"island": "shell", "selector": "#root .ajan .chead",
                     "until": "return innerWidth <= 641 ? true : null;", "timeout_ms": 20000}),
             )?;
+            whole("narrow")?;
             r.call(
                 "island.snapshot",
                 json!({"island": "shell", "path": dir.join("head-chips-narrow.png")}),
@@ -13747,6 +13788,26 @@ fn two_chats_are_shown_side_by_side() {
             at = got["event"]["seq"].as_u64().ok_or("no seq")?;
         }
         assert!(place("side", "f").is_err(), "focus: the other not drawn");
+        // Its head has v2's "Bağlam N%" here too once its agent says it (52 000 of 200 000
+        // tokens), as the chat's bar has it, its number not cut.
+        send(&r, "usage?")?;
+        drawn(&r, "echo: usage?")?;
+        r.call(
+            "island.wait_for",
+            json!({"selector": "#bar .ctx", "text": "Bağlam %26", "timeout_ms": 20000}),
+        )?;
+        r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan.fa-panes .fa-pn[data-layout=\"focus\"] .chead .chip.fa-ctx",
+                "text": "Bağlam 26%", "timeout_ms": 20000}),
+        )
+        .map_err(|e| format!("focus: no \"Bağlam 26%\" in the head: {e}"))?;
+        let ctx = r.call(
+            "island.eval",
+            json!({"island": "shell", "js": CONTEXT_CHIP_JS}),
+        )?;
+        assert!(ctx == "whole" || ctx == "folded", "focus: Bağlam is {ctx}");
+        turn_over(&r)?;
         let after = r.seq()?;
         r.call(
             "key",
