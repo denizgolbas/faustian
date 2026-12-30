@@ -70,7 +70,7 @@ fn the_keys_of_a_sentence_are_what_a_user_presses() {
                 Key::Ctrl(_) | Key::ShiftInsert | Key::ShiftF10 => '^',
                 Key::Return => '⏎',
                 Key::Escape => '⎋',
-                Key::Pause => '‖',
+                Key::Pause | Key::ShiftPause => '‖',
             })
             .collect()
     };
@@ -1021,7 +1021,7 @@ fn matrix() {
                     && (r.lang == "*" || r.lang == c.input.name())
             });
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
-                "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
+                "held": h["text"], "marked": h["marked"], "sent": h["enter"], "dialog_open": h["dialog"],
                 "got": if c.corpus.is_none() || c.ends.is_some() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],

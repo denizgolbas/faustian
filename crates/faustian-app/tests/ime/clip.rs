@@ -517,8 +517,9 @@ impl Place for Island<'_> {
     }
 }
 
-/// GPUI's own text field alone in a window ([`Field`]): it says what it holds at a Pause key and
-/// empties itself then, so a Pause and its line are its clearing too.
+/// GPUI's own text field alone in a window ([`Field`]): it says what it holds at Shift+Pause and
+/// keeps it (a copy and a cut take what the paste before them left); at a Pause it empties
+/// itself too, so a Pause and its line are its clearing.
 #[cfg(target_os = "linux")]
 struct Gpui<'a> {
     field: &'a mut Field,
@@ -537,7 +538,7 @@ impl Place for Gpui<'_> {
         self.field.mark(&self.kb).map(drop)
     }
     fn held(&mut self, _end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
-        kb.press(Key::Pause)?;
+        kb.press(Key::ShiftPause)?;
         self.field.line()
     }
 }

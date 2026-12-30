@@ -10,6 +10,8 @@
 //! * at each Pause key: `{"text": .., "marked": .., "enter": ..}`: what the field holds, the
 //!   composition still open in it (or null), and what Return submitted since the last Pause (or
 //!   null). Then the field is emptied, as the islands' boxes are at their mark.
+//! * at each Shift+Pause, the same line with nothing emptied or taken: the clipboard's cells
+//!   copy and cut out of what a paste left (`peek`).
 //!
 //! The mark is the Pause key, as for the islands and the reference views: no input method
 //! takes it, and GPUI gives it to the window as the key `pause` (X11: its keysym's name).
@@ -25,7 +27,7 @@ use gpui::{
 };
 use s11_ime::field::{TextField, bind_keys};
 
-actions!(ime_field, [Mark, Copy, Cut, Paste]);
+actions!(ime_field, [Mark, Peek, Copy, Cut, Paste]);
 
 #[cfg(target_os = "macos")]
 const CLIPBOARD_KEYS: [(&str, Clip); 3] = [
@@ -52,7 +54,10 @@ enum Clip {
 /// The field's keys, the mark's and the clipboard's.
 fn bind(cx: &mut App) {
     bind_keys(cx);
-    cx.bind_keys([KeyBinding::new("pause", Mark, Some("ImeField"))]);
+    cx.bind_keys([
+        KeyBinding::new("pause", Mark, Some("ImeField")),
+        KeyBinding::new("shift-pause", Peek, Some("ImeField")),
+    ]);
     for (key, what) in CLIPBOARD_KEYS {
         cx.bind_keys([match what {
             Clip::Copy => KeyBinding::new(key, Copy, Some("ImeField")),
@@ -93,20 +98,26 @@ impl FieldWindow {
     /// The mark's line: what the field holds, its open composition, what Return submitted;
     /// the field emptied.
     fn take_mark(&mut self, window: &mut Window, cx: &mut Context<Self>) -> serde_json::Value {
-        let (text, marked) = {
-            let f = self.field.read(cx);
-            (
-                f.text().to_string(),
-                f.model.marked_text().map(str::to_string),
-            )
-        };
+        let line = self.peeked(cx);
+        self.enter = None;
         self.edit(window, cx, |f| f.model.clear());
-        serde_json::json!({"text": text, "marked": marked, "enter": self.enter.take()})
+        line
+    }
+
+    /// The mark's line with the field and `enter` left as they are.
+    fn peeked(&self, cx: &App) -> serde_json::Value {
+        let f = self.field.read(cx);
+        serde_json::json!({"text": f.text(), "marked": f.model.marked_text(),
+            "enter": self.enter})
     }
 
     fn mark(&mut self, _: &Mark, window: &mut Window, cx: &mut Context<Self>) {
         let line = self.take_mark(window, cx);
         println!("{line}");
+    }
+
+    fn peek(&mut self, _: &Peek, _: &mut Window, cx: &mut Context<Self>) {
+        println!("{}", self.peeked(cx));
     }
 
     /// The field's selection, none while a composition is open (the input method owns the
@@ -162,6 +173,7 @@ impl Render for FieldWindow {
         div()
             .key_context("ImeField")
             .on_action(cx.listener(Self::mark))
+            .on_action(cx.listener(Self::peek))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))
@@ -225,6 +237,16 @@ mod tests {
         cx.simulate_input("merhaba");
         cx.simulate_keystrokes("enter");
         cx.simulate_input("dünya");
+        let peek = view.read_with(cx, |w, cx| w.peeked(cx));
+        assert_eq!(
+            peek,
+            serde_json::json!({"text": "dünya", "marked": null, "enter": "merhaba"})
+        );
+        assert_eq!(
+            field.read_with(cx, |f, _| f.text().to_string()),
+            "dünya",
+            "a peek empties nothing"
+        );
         assert_eq!(
             mark(&view, cx),
             serde_json::json!({"text": "dünya", "marked": null, "enter": "merhaba"})
