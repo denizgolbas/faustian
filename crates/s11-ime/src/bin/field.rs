@@ -267,6 +267,22 @@ mod tests {
         );
     }
 
+    /// A reading cancelled, as an input method says it (an empty preedit), leaves the field
+    /// empty and nothing marked: the matrix's ja and zh `cancel` cells, red on X11, are not the
+    /// field's.
+    #[gpui::test]
+    fn an_empty_preedit_takes_the_cancelled_reading_out(cx: &mut TestAppContext) {
+        let (view, cx) = window(cx);
+        let field = view.read_with(cx, |w, _| w.field.clone());
+        let mut sink = s11_ime::field::FieldSink { field, cx };
+        sink.apply(&ImeEvent::Mark("にほんご".into(), None));
+        sink.apply(&ImeEvent::Mark(String::new(), None));
+        assert_eq!(
+            mark(&view, sink.cx),
+            serde_json::json!({"text": "", "marked": null, "enter": null})
+        );
+    }
+
     /// Copy, cut and paste through GPUI's own clipboard: the selection out, the clipboard's
     /// text in its place; nothing while a composition is open.
     #[gpui::test]

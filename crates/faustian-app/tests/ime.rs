@@ -882,7 +882,7 @@ fn to_the_composer(d: &driven::Driven) -> Result<(), String> {
 /// a listed cell that turned green, so a fixed fault leaves the list with its fix.
 #[cfg(any(target_os = "linux", windows))]
 pub struct Red {
-    /// `dialog` or `composer`, or `*` for both.
+    /// `dialog`, `composer` or `gpui` (GPUI's own field), or `*` for every one.
     pub place: &'static str,
     /// The cell, or `*` for every one.
     pub cell: &'static str,
@@ -898,7 +898,36 @@ pub struct Red {
 
 /// The IME matrix's red cells on Linux (WebKitGTK under Xvfb, IBus).
 #[cfg(target_os = "linux")]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[
+    Red {
+        place: "gpui",
+        cell: "cancel",
+        lang: "ja",
+        kind: "platform",
+        why: GPUI_X11_CANCEL,
+        by: GPUI_X11_CANCEL_BY,
+    },
+    Red {
+        place: "gpui",
+        cell: "cancel",
+        lang: "zh",
+        kind: "platform",
+        why: GPUI_X11_CANCEL,
+        by: GPUI_X11_CANCEL_BY,
+    },
+];
+
+/// Escape cancels the reading in IBus: the GTK view and both islands end empty. GPUI's field is
+/// not told so through GPUI's X11 input method client (XIM): the reading stays in it, marked.
+/// The field empties at an empty preedit (`faustian-ime-field`'s own test), so the cancel is
+/// lost on GPUI's side. Hangul commits its syllable at Escape, so ko is green.
+#[cfg(target_os = "linux")]
+const GPUI_X11_CANCEL: &str = "Escape cancels the reading in IBus (the GTK view and both islands \
+     end empty), but GPUI 0.3.0's XIM client never tells the field: the reading stays marked. \
+     The field empties at an empty preedit (its own test); run 52760230536";
+#[cfg(target_os = "linux")]
+const GPUI_X11_CANCEL_BY: &str =
+    "the platform (GPUI's X11 XIM client); a green cell here means it changed";
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
