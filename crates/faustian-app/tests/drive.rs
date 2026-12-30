@@ -10824,6 +10824,8 @@ fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
 
         // v2's "Bağlam N%", where v2 draws it (`.row.chips`, under the name). v3's rows say no
         // context yet (`fa-shell-pane` gives no `ctx`), so it is put there as v2 would draw it.
+        // The real chip is item nxo1ms; this test must pass with it then too.
+        println!("Bağlam çipi testte v2 biçiminde kondu; v3 henüz çizmiyor, nxo1ms");
         let mark = r.seq()?;
         r.call(
             "island.eval",

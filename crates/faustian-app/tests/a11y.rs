@@ -1052,6 +1052,7 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
         assert_eq!(before["said"], Value::Null, "{before}");
         // Chips where v2 draws them, under the name (v3's rows give v2 none of its own yet):
         // team.js puts them in the head's first row.
+        println!("Bağlam çipi testte v2 biçiminde kondu; v3 henüz çizmiyor, nxo1ms");
         d.shell(
             "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
              for (const t of ['Bağlam 26%', 'Konuşabilir: 2 ajan', '↳ Yardımcı sohbet başlattı']) { \
