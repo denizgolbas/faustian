@@ -910,6 +910,56 @@ fn main() {
                     MEMORY_PAD / 1000,
                     said.join("; ")
                 );
+                // How many came as web messages (WebView2's way for an envelope; none
+                // elsewhere), as the page's bridge counted them.
+                let (tx, rx) = std::sync::mpsc::channel();
+                let asked = window.update(cx, |smoke, _, _| {
+                    smoke.pages[smoke.shown]
+                        .island
+                        .read("window.__faustian.got()", move |n| drop(tx.send(n)));
+                });
+                if asked.is_err() {
+                    fail("the window is gone");
+                }
+                let since = Instant::now();
+                let got = loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    match rx.try_recv() {
+                        Ok(n) => break n,
+                        Err(_) if since.elapsed() > Duration::from_secs(10) => {
+                            fail("the page's count was not read in time")
+                        }
+                        Err(_) => {}
+                    }
+                };
+                println!("memory {path}: the page had {got} web messages");
+                // Where the engine has a memory level (WebView2): low, so that the renderer
+                // gives back what it can (its script heap's garbage first); what stays is
+                // held.
+                let low = window
+                    .update(cx, |smoke, _, _| {
+                        smoke.pages[smoke.shown].island.set_memory_low(true)
+                    })
+                    .unwrap_or_else(|_| fail("the window is gone"));
+                if low {
+                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                    let Some(trimmed) = web_memory(pid) else {
+                        fail(format!("the {PAGE_PROCESS} is gone"))
+                    };
+                    let said: Vec<String> = before
+                        .iter()
+                        .zip(&trimmed)
+                        .map(|((name, b), (_, t))| {
+                            format!("{name} {t} KB, {:+} KB", *t as i64 - *b as i64)
+                        })
+                        .collect();
+                    println!(
+                        "memory {path}, memory level low: {PAGE_PROCESS} {}",
+                        said.join("; ")
+                    );
+                }
             }
             if std::env::args().any(|a| a == "--picture") {
                 let (tx, rx) = std::sync::mpsc::channel();
