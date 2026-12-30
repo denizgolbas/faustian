@@ -68,6 +68,8 @@ faustian-app:
 - crates/s1-bridge/**
 - crates/t01-driver/**
 - crates/fa-island-host/**
+- crates/s11-ime/src/corpus.rs
+- ci/ime/**
 - ".github/workflows/faustian-app.yml"
 faustian-hub-client:
 - crates/faustian-hub-client/**
@@ -141,15 +143,6 @@ s1-hello:
 - rust-toolchain.toml
 - crates/s1-hello/**
 - ".github/workflows/s1-hello.yml"
-s1-ime:
-- Cargo.toml
-- Cargo.lock
-- rust-toolchain.toml
-- crates/faustian-app/**
-- crates/fa-island-host/**
-- crates/s11-ime/src/corpus.rs
-- ci/ime/**
-- ".github/workflows/s1-ime.yml"
 s1-island-win:
 - Cargo.toml
 - Cargo.lock

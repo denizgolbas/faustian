@@ -38,6 +38,12 @@ on:
         type: choice
         options: [macos-15, macos-15-intel]
         default: macos-15
+      # A run by hand on a branch may run the Windows IME matrix alone.
+      jobs:
+        description: "the jobs to run"
+        type: choice
+        options: [all, ime-windows]
+        default: all
 
 permissions:
   contents: read
@@ -60,7 +66,7 @@ defaults:
 jobs:
   macos:
     name: faustian-app ${{ inputs.macos-runner || 'macos-15' }}
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' && inputs.jobs != 'ime-windows' }}
     runs-on: ${{ inputs.macos-runner || 'macos-15' }}
     timeout-minutes: 45
     steps:
@@ -156,6 +162,7 @@ jobs:
 
   linux:
     name: faustian-app window, ubuntu-24.04 (Xvfb)
+    if: ${{ inputs.jobs != 'ime-windows' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -242,7 +249,7 @@ jobs:
 
   windows:
     name: faustian-app window, windows-2025
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.jobs != 'ime-windows'
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -354,5 +361,52 @@ jobs:
         if: always()
         with:
           name: faustian-app-window-windows
+          path: out/
+          if-no-files-found: warn
+
+  # The IME matrix on Windows (y78ybh, UI-S1.8; crates/faustian-app/tests/ime.rs): TSF, with
+  # Microsoft IME, Microsoft Pinyin, the Microsoft Korean IME and the Turkish Q and F layouts,
+  # typed through the OS into the new agent dialog's box and a chat's composer as into a RichEdit
+  # control (tests/ime/winkeys.rs). The runner user's language list is set by
+  # ci/ime/setup-windows.ps1, nothing downloaded; what the runner has is in out/engines.txt, and
+  # every cell's result in out/matrix.json. Its own job, in this run (v3-heavy starts no other for
+  # it); never on a pull request. The Linux matrix and the clipboard's cells are s1-ime.yml.
+  ime-windows:
+    name: IME matrix, windows-2025 (TSF)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: faustian-app-ime-windows
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
+      - name: build the test
+        run: cargo test --locked -p faustian-app --all-features --test ime --no-run
+      - name: the key plans
+        run: cargo test --locked -p faustian-app --all-features --test ime
+      - name: the input methods (this runner's user only)
+        shell: pwsh
+        run: ci/ime/setup-windows.ps1 out
+      - name: the matrix (TSF, a RichEdit control, the app's islands)
+        env:
+          FAUSTIAN_TEST_MAY_ACTIVATE: "1"
+          FAUSTIAN_TEST_IME: "1"
+          # A Windows path: the test writes it, not bash.
+          FAUSTIAN_IME_OUT: ${{ github.workspace }}\out\matrix.json
+        run: |
+          cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \
+            real_input_methods_type_into_both_islands_as_into_a_rich_edit 2>&1 | tee out/ime.txt
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: faustian-app-ime-windows
           path: out/
           if-no-files-found: warn
