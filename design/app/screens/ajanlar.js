@@ -314,11 +314,13 @@
 
   // MCP paneli Odak düzeninde: çipler (Bağlam, MCP, …) ve "+N" katlanması uygulamada yalnız tek sohbet ve odak başlığında
   // durur (v2 gibi; ızgara ve yığın bölmelerinin başlığında çip yok). Bir sohbet, tuvalin tamamında.
+  // Odak başlığının eylemleri (odak.js gibi): çalışan sohbette "Durdur", odaktan çık, menü.
+  const focusActs = `${btn(t('Durdur', 'Stop'), { sm: true, kind: 'ghost', icon: 'stop', kbd: '⌘.' })}${ib('collapse', t('Odaktan çık', 'Leave focus'), { sm: true, kbd: '⌘⇧↵' })}${ib('more', t('Sohbet menüsü', 'Chat menu'), { sm: true, popup: 'menu' })}`;
   const focusOf = (a, o) => F.win({
     rail: { active: 'ajanlar', current: a.id }, railSide: o.railSide, titlebar: { bell: 2 },
     bar: bar({ tpl: 'focus', meta: t('4 açık · odakta 1', '4 open · 1 in focus') }),
     body: `<div class="panes" style="grid-template-columns: ${o.cols || 'minmax(0, 1fr)'};${o.dar ? 'justify-content: start;' : ''}">
-        ${F.chatPane(a, { focused: true, showModel: !o.dar, wt: !o.dar, body: o.body, chips: o.chips })}
+        ${F.chatPane(a, { focused: true, showModel: !o.dar, wt: !o.dar, body: o.body, chips: o.chips, actions: focusActs })}
       </div>`,
   });
 
@@ -329,11 +331,12 @@
     return focusOf(a, { body: mcpBody(a) + mcpPanel(a, { pending: true, style: 'left: 582px; right: auto' }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
   }
 
-  // Dar (480 px'lik bir odak bölmesi, dar pencerede olduğu gibi; Ayarlar'ın dar durumu gibi tuvalin kalanı boş): Bağlam ve MCP hiç kısalmaz, sığmayınca öbürüyle birlikte
-  // "+N"e katlanır; panel o düğmeden açılır ve bölmenin genişliğine iner.
+  // Dar: 640 px'lik pencerede çalışan sohbetin başlığı (uygulamada 528 px; Ayarlar'ın dar durumu gibi tuvalin kalanı boş).
+  // "Durdur" da başlıkta; Bağlam ve MCP hiç kısalmaz, sığmayınca Konuşabilir ile birlikte "+N"e katlanır; panel o düğmeden
+  // açılır ve bölmenin genişliğine iner.
   function mcpNarrow() {
     const a = A('odeme');
-    return focusOf(a, { dar: true, cols: '480px', body: mcpBody(a) + mcpPanel(a, { pending: true }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
+    return focusOf(a, { dar: true, cols: '528px', body: mcpBody(a) + mcpPanel(a, { pending: true }), chips: [whole(chips.ctx(41)), chips.mcp(4, { warn: true, open: true }), chips.talks(2)] });
   }
 
   // Oturumunu yeniden açamayan ajan (session/load yok): değişiklik reddedilir (mcp_no_reload); panel nedenini söyler.
