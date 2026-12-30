@@ -114,6 +114,9 @@ struct Cell {
     /// The corpus's text for a sentence: an input method that picks another candidate is no
     /// failure, only noted.
     corpus: Option<String>,
+    /// A cell with no Pause: it ends when every key of it has come, no reading is open and the
+    /// text ends so (see [`cells`]).
+    ends: Option<String>,
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -127,6 +130,7 @@ fn cells(input: Input) -> Vec<Cell> {
             what: format!("sentence {}", n + 1),
             keys: sentence_keys(input, s),
             corpus: Some(s.text.clone()),
+            ends: None,
         })
         .collect();
     if input.composes() {
@@ -139,11 +143,33 @@ fn cells(input: Input) -> Vec<Cell> {
                 what: what.into(),
                 keys,
                 corpus: None,
+                ends: None,
             });
         }
     }
+    // Microsoft Pinyin puts a key's text in after later keys have come, and takes a Pause typed
+    // in a reading into it: the Pause marks no cell's end for it. Its cells end on their text:
+    // a sentence on its last character (its full stop), Return on the reading committed as it
+    // was typed, Escape on nothing.
+    let on_text = cfg!(windows) && input == Input::Chinese;
+    let reading: String = input
+        .open_reading()
+        .iter()
+        .filter_map(|k| match k {
+            Key::Char(c) => Some(*c),
+            _ => None,
+        })
+        .collect();
     for c in &mut cells {
-        c.keys.push(Key::Pause);
+        if on_text {
+            c.ends = Some(match (&c.corpus, c.what.as_str()) {
+                (Some(t), _) => t.chars().last().map(String::from).unwrap_or_default(),
+                (None, "return") => reading.clone(),
+                _ => String::new(),
+            });
+        } else {
+            c.keys.push(Key::Pause);
+        }
     }
     cells
 }
@@ -348,9 +374,11 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
         let h = loop {
             view.to_the_front()?;
             os.type_keys(&c.keys)?;
-            let h = view
-                .held()
-                .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
+            let h = match &c.ends {
+                None => view.held(),
+                Some(ends) => view.settled(c.keys.len(), ends),
+            }
+            .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
             // As in the page: the first cell after the switch with no key taken by an input
             // method that composes, its on key again (seen with Microsoft's Korean IME).
             if first
@@ -360,6 +388,7 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
                 && os.on_again(c.input, &mut || view.held().map(drop))?
             {
                 tries += 1;
+                AGAIN_REFERENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 println!(
                     "the RichEdit control, {} {}: no key taken by the input method, its on key again ({:?} emptied)",
                     c.input.name(),
@@ -385,17 +414,22 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     Ok(held)
 }
 
-/// The island's page notes what the focused box holds at each Pause key, then empties it (as
-/// the reference view does): how many items the chat's log has then, whether the dialog is
+/// The island's page notes what the focused box holds at each Pause key (or when the test takes
+/// it, `__take`, for a cell that ends on its text, with the key downs since and whether a reading
+/// is open), then empties it (as the reference view does): how many items the chat's log has then, whether the dialog is
 /// open, and what the box held when a Return no input method took last reached the page (the
 /// message a Return there sends), before the page's own handlers; and the events the page got
 /// for the cell's keys (key downs, composition, input), as the report's account of them.
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
+    window.__downs = 0; window.__composing = false; \
     const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
     document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
+      if (!/^(Shift|Control|Alt|Meta)/.test(e.code)) window.__downs++; \
       got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
+    document.addEventListener('compositionstart', () => { window.__composing = true; }, true); \
+    document.addEventListener('compositionend', () => { window.__composing = false; }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
     document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
@@ -403,14 +437,16 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
       const box = document.activeElement; window.__enter = box && 'value' in box ? box.value : ''; \
     }, true); \
-    document.addEventListener('keydown', (e) => { if (!pause(e)) return; \
+    window.__take = (eaten) => { \
       const box = document.activeElement; const log = document.querySelector('#log'); \
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
-        dialog: !!document.querySelector('.na-modal'), eaten: e.key !== 'Pause', took: window.__took }); \
-      window.__enter = null; window.__got = []; window.__took = 0; \
+        dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took }); \
+      window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
-    }, true); } return window.__ime.length;";
+    }; \
+    document.addEventListener('keydown', (e) => { if (pause(e)) window.__take(e.key !== 'Pause'); }, true); \
+    } return window.__ime.length;";
 
 /// What one island's box held after each of `cells`, typed in order.
 #[cfg(any(target_os = "linux", windows))]
@@ -433,6 +469,28 @@ fn typed_into(
                 "until": format!("return (window.__ime || []).length >= {n} || null;")}),
         )
         .map(drop)
+    };
+    // A cell that ends on its text (`Cell::ends`): its mark taken once every key of it has come,
+    // no reading is open and the box's text ends so.
+    let on_text = |keys: usize, ends: &str| -> Result<(), String> {
+        let until = format!(
+            "const b = document.activeElement; return (window.__downs >= {keys} && \
+             !window.__composing && b && 'value' in b && b.value.endsWith({})) || null;",
+            serde_json::to_string(ends).map_err(|e| e.to_string())?
+        );
+        d.call(
+            "island.wait_for",
+            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                "until": until}),
+        )
+        .map_err(|e| {
+            let now = eval(
+                "const b = document.activeElement; return [window.__downs, window.__composing, \
+                 b && 'value' in b ? b.value : null];",
+            );
+            format!("{e} (key downs, a reading open, the box: {now:?}; it waited for {keys} and {ends:?})")
+        })?;
+        eval("window.__take(false); return window.__ime.length;").map(drop)
     };
     let mut marks = Vec::new();
     let mut last = None;
@@ -465,8 +523,12 @@ fn typed_into(
         let mark = loop {
             os.type_keys(&c.keys)?;
             seen += 1;
+            let marked = match &c.ends {
+                None => wait(seen).map_err(|e| e.to_string()),
+                Some(ends) => on_text(c.keys.len(), ends),
+            };
             // A cell with no mark is a red cell; the count goes on from the marks the page has.
-            if let Err(e) = wait(seen) {
+            if let Err(e) = marked {
                 seen = eval("return window.__ime.length;")?
                     .as_u64()
                     .unwrap_or(seen);
@@ -486,6 +548,7 @@ fn typed_into(
                 })?
             {
                 tries += 1;
+                AGAIN_APP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 println!(
                     "{island}: {} {}: no key taken by the input method, its on key again",
                     c.input.name(),
@@ -729,16 +792,14 @@ const EXPECTED_RED: &[Red] = &[];
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[Red {
-    place: "*",
-    cell: "*",
-    lang: "zh",
-    kind: "test",
-    why: "Microsoft Pinyin takes keys behind their order (its text comes after a later key) and \
-          takes the Pause in its reading: the Pause is no mark of a cell's end for it, in the \
-          RichEdit control or in the page; its cells need a wait on the text itself",
-    by: "y78ybh C: to be given out",
-}];
+const EXPECTED_RED: &[Red] = &[];
+
+/// How often an input method's on key was pressed again (`Os::on_again`), in the reference and
+/// in the islands' pages.
+#[cfg(any(target_os = "linux", windows))]
+static AGAIN_REFERENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(any(target_os = "linux", windows))]
+static AGAIN_APP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Whether the matrix runs here: only on a CI runner that lets the window come to the front and
 /// has the input methods.
@@ -831,6 +892,11 @@ fn matrix() {
         "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
          the platform, {test_red} red by the test's setup",
         table.len()
+    );
+    println!(
+        "the input method's on key again: {} in the reference, {} in the app",
+        AGAIN_REFERENCE.load(std::sync::atomic::Ordering::Relaxed),
+        AGAIN_APP.load(std::sync::atomic::Ordering::Relaxed)
     );
     assert!(
         failed.is_empty(),
