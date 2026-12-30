@@ -12911,7 +12911,7 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
 }
 
 /// The names of the app's events after seq `after`, in order.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
     Ok(r.call("events", json!({}))?
         .as_array()
@@ -12923,11 +12923,12 @@ fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
 }
 
 /// The shell's page never asks for its first file (a web view that loads nothing, seen on
-/// macOS): the host gives it up and the window makes the island anew, once, which is said
+/// macOS; on Windows a build that holds its island thread, as a WebView2 controller that never
+/// came did on a runner): the host gives it up and the window makes the island anew, once, which is said
 /// (`island_remade`); that one is given up too. The window does not keep saying "yükleniyor"
 /// over an empty pane: it says the page did not open, under the top bar, and its "Yeniden
 /// dene" makes the island again, which starts.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_never_starts_is_said_and_tried_again() {
     let s = Scratch::new();
@@ -12979,7 +12980,7 @@ fn a_shell_page_that_never_starts_is_said_and_tried_again() {
 
 /// The shell's first web view never asks for its page, and the one the window makes in its
 /// place does: the user is told nothing, the page is ready and works as any other.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
     let s = Scratch::new();
@@ -13025,7 +13026,7 @@ fn a_shell_page_that_did_not_start_is_made_anew_by_the_window() {
 /// The same for a chat's page: the chat opens, its page never starts, not in the island the
 /// window makes anew either, and the window says so; "Yeniden dene" makes the chat's island
 /// again, bound to the same chat, and it is ready.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_never_starts_is_said_and_tried_again() {
     let s = Scratch::new();
@@ -13075,7 +13076,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
 
 /// A chat's first web view never asks for its page, and the one the window makes in its
 /// place does: it is bound to the same chat and ready, and the user is told nothing.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
     let s = Scratch::new();
