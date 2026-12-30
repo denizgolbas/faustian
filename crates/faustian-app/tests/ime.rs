@@ -117,6 +117,8 @@ struct Cell {
     /// A cell with no Pause: it ends when every key of it has come, no reading is open and the
     /// text ends so (see [`cells`]).
     ends: Option<String>,
+    /// Typed into the page all at once, not a key at a time (see `typed_into`).
+    at_once: bool,
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -131,6 +133,7 @@ fn cells(input: Input) -> Vec<Cell> {
             keys: sentence_keys(input, s),
             corpus: Some(s.text.clone()),
             ends: None,
+            at_once: false,
         })
         .collect();
     if input.composes() {
@@ -144,6 +147,7 @@ fn cells(input: Input) -> Vec<Cell> {
                 keys,
                 corpus: None,
                 ends: None,
+                at_once: false,
             });
         }
     }
@@ -170,6 +174,20 @@ fn cells(input: Input) -> Vec<Cell> {
         } else {
             c.keys.push(Key::Pause);
         }
+    }
+    // The five sentences typed at once, last: WebView2 with Microsoft Pinyin drops keys that
+    // come at once through SendInput, where the RichEdit control drops none (run 52734369159).
+    // A known platform red (`EXPECTED_RED`), kept to see the day it turns green.
+    if on_text {
+        let all = input.sentences();
+        cells.push(Cell {
+            input,
+            what: "at once".into(),
+            keys: all.iter().flat_map(|s| sentence_keys(input, s)).collect(),
+            corpus: Some(all.iter().map(|s| s.text.as_str()).collect()),
+            ends: all.last().map(|s| s.text.clone()),
+            at_once: true,
+        });
     }
     cells
 }
@@ -476,7 +494,7 @@ fn typed_into(
     // the box's text ends so; an empty end (a cancelled reading), once a reading has closed. The
     // page's key downs are not counted: WebView2 was seen to give one key of Pinyin's no
     // keydown, its text all there.
-    let on_text = |keys: usize, ends: &str| -> Result<(), String> {
+    let on_text = |keys: usize, ends: &str, timeout_ms: u64| -> Result<(), String> {
         let until = format!(
             "const b = document.activeElement, end = {}; return (!window.__composing && b && \
              'value' in b && b.value.endsWith(end) && (end !== '' || window.__ended > 0)) || null;",
@@ -484,7 +502,7 @@ fn typed_into(
         );
         d.call(
             "island.wait_for",
-            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+            json!({"island": island, "selector": "body", "timeout_ms": timeout_ms,
                 "until": until}),
         )
         .map_err(|e| {
@@ -492,6 +510,19 @@ fn typed_into(
                 "const b = document.activeElement; return [window.__downs, window.__composing, \
                  b && 'value' in b ? b.value : null, window.__got];",
             );
+            // A reading left open is cancelled and the box emptied, for the cells after it.
+            let _ = (|| -> Result<(), String> {
+                if eval("return window.__composing;")? == true {
+                    os.type_keys(&[Key::Escape])?;
+                    d.call(
+                        "island.wait_for",
+                        json!({"island": island, "selector": "body",
+                            "timeout_ms": driven::WAIT_MS,
+                            "until": "return !window.__composing || null;"}),
+                    )?;
+                }
+                eval("window.__take(false); return 0;").map(drop)
+            })();
             format!(
                 "{e} (key downs, a reading open, the box, the events: {now:?}; it typed {keys} \
                  keys, to end with {ends:?})"
@@ -500,8 +531,10 @@ fn typed_into(
         eval("window.__take(false); return window.__ime.length;").map(drop)
     };
     // A cell that ends on its text is typed a key at a time, each after the page has had an
-    // event of the one before: WebView2 was seen to lose Microsoft Pinyin's keys typed at once
-    // ("niao" for "nihao"), where the RichEdit control lost none.
+    // event of the one before. No timing trick: WebView2 with Microsoft Pinyin drops keys that
+    // come at once through SendInput ("niao" for "nihao", in both islands), where the RichEdit
+    // control drops none (run 52734369159); a person does not type so fast. The "at once" cell
+    // keeps that platform red in the matrix.
     let paced = |keys: &[Key]| -> Result<(), String> {
         for k in keys {
             let before = eval("return window.__changes;")?.as_u64().unwrap_or(0);
@@ -550,7 +583,14 @@ fn typed_into(
                     os.type_keys(&c.keys)?;
                     wait(seen).map_err(|e| e.to_string())
                 }
-                Some(ends) => paced(&c.keys).and_then(|()| on_text(c.keys.len(), ends)),
+                // Lost keys leave its end unreached: no full wait for it.
+                Some(ends) if c.at_once => {
+                    os.type_keys(&c.keys)?;
+                    on_text(c.keys.len(), ends, AT_ONCE_MS)
+                }
+                Some(ends) => {
+                    paced(&c.keys).and_then(|()| on_text(c.keys.len(), ends, driven::WAIT_MS))
+                }
             };
             // A cell with no mark is a red cell; the count goes on from the marks the page has.
             if let Err(e) = marked {
@@ -817,7 +857,19 @@ const EXPECTED_RED: &[Red] = &[];
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[Red {
+    place: "*",
+    cell: "at once",
+    lang: "zh",
+    kind: "platform",
+    why: "WebView2 with Microsoft Pinyin drops keys that come at once through SendInput; the \
+          RichEdit control drops none; run 52734369159. A person does not type so fast",
+    by: "the platform (WebView2); a green cell here means it changed",
+}];
+
+/// How long the page is given for the "at once" cell's text: lost keys leave it unreached.
+#[cfg(any(target_os = "linux", windows))]
+const AT_ONCE_MS: u64 = 15_000;
 
 /// How often an input method's on key was pressed again (`Os::on_again`), in the reference and
 /// in the islands' pages.
