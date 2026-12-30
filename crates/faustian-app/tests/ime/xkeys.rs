@@ -207,6 +207,48 @@ impl Keyboard {
         format!("class {class:?}, type {kind:?}")
     }
 
+    /// The screen while menu `w` is open, written as a PNG to `to`: what the menu offers, for the
+    /// run's artifact; and where `w` is (`x,y wxh` on the root). The whole screen, as the window
+    /// told shown is not always on it (GetImage on it gave Match in s1-ime 52726834496). Taken
+    /// once; a screen of one colour is an error, not waited out.
+    pub fn picture(&self, w: Window, to: &std::path::Path) -> Result<String, String> {
+        use x11rb::protocol::xproto::ImageFormat;
+        let screen = &self.x.setup().roots[0];
+        let (root, width, height) = (screen.root, screen.width_in_pixels, screen.height_in_pixels);
+        let geo = self.x.get_geometry(w).map_err(err)?.reply().map_err(err)?;
+        let at = self
+            .x
+            .translate_coordinates(w, root, 0, 0)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?;
+        let place = format!("{},{} {}x{}", at.dst_x, at.dst_y, geo.width, geo.height);
+        let data = self
+            .x
+            .get_image(ImageFormat::Z_PIXMAP, root, 0, 0, width, height, !0)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?
+            .data;
+        // A 24 bit screen: four bytes a pixel, blue, green, red, unused.
+        if data.len() < usize::from(width) * usize::from(height) * 4 {
+            return Err(format!(
+                "{} bytes for {width}x{height}; menu at {place}",
+                data.len()
+            ));
+        }
+        let (px, _) = data.as_chunks::<4>();
+        if px.iter().all(|p| p[..3] == data[..3]) {
+            return Err(format!("the screen was one colour; menu at {place}"));
+        }
+        let rgb: Vec<u8> = px.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
+        image::RgbImage::from_raw(u32::from(width), u32::from(height), rgb)
+            .ok_or_else(|| "picture size".to_string())?
+            .save(to)
+            .map_err(|e| format!("{}: {e}; menu at {place}", to.display()))?;
+        Ok(place)
+    }
+
     /// The one shown top-level window of a process this test started (GPUI and GTK set
     /// `_NET_WM_PID`), but for `except`: the app's, not the input method's panel's (nor the
     /// reference view's, when it is still open).
