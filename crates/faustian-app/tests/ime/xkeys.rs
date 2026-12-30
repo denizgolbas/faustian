@@ -207,6 +207,35 @@ impl Keyboard {
         format!("class {class:?}, type {kind:?}")
     }
 
+    /// A picture of window `w` (a menu) as the X server shows it, written as a PNG to `to`: what
+    /// the menu offers, for the run's artifact. Taken once; a picture of one colour (the menu
+    /// not drawn yet) is an error, not waited out.
+    pub fn picture(&self, w: Window, to: &std::path::Path) -> Result<(), String> {
+        use x11rb::protocol::xproto::ImageFormat;
+        let geo = self.x.get_geometry(w).map_err(err)?.reply().map_err(err)?;
+        let (width, height) = (geo.width, geo.height);
+        let data = self
+            .x
+            .get_image(ImageFormat::Z_PIXMAP, w, 0, 0, width, height, !0)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?
+            .data;
+        // 24 and 32 bit visuals: four bytes a pixel, blue, green, red, unused.
+        if data.len() < usize::from(width) * usize::from(height) * 4 {
+            return Err(format!("{} bytes for {width}x{height}", data.len()));
+        }
+        let px = data.chunks_exact(4);
+        if px.clone().all(|p| p[..3] == data[..3]) {
+            return Err(format!("the menu {w} was one colour (not drawn yet)"));
+        }
+        let rgb: Vec<u8> = px.flat_map(|p| [p[2], p[1], p[0]]).collect();
+        image::RgbImage::from_raw(u32::from(width), u32::from(height), rgb)
+            .ok_or_else(|| "picture size".to_string())?
+            .save(to)
+            .map_err(|e| format!("{}: {e}", to.display()))
+    }
+
     /// The one shown top-level window of a process this test started (GPUI and GTK set
     /// `_NET_WM_PID`), but for `except`: the app's, not the input method's panel's (nor the
     /// reference view's, when it is still open).
