@@ -1168,3 +1168,19 @@ async fn a_hellos_token_is_the_connections_and_shown_nowhere() {
     without.close().await;
     hub.stop();
 }
+
+/// What the hub adds to `hub.metrics` (`Server::note`) is said beside the wire's, as it is each
+/// time it is asked.
+#[test]
+fn a_note_of_the_hubs_is_in_the_metrics_as_it_is_now() {
+    use faustian_hub_wire::{Note, Server};
+    let server = Server::new(opts(), std::sync::Arc::new(TestOps));
+    assert!(server.metrics().get("sessionEnd").is_none(), "none before");
+    let note: Note = std::sync::Arc::new(std::sync::Mutex::new(json!("window")));
+    server.note("sessionEnd", note.clone());
+    assert_eq!(server.metrics()["sessionEnd"], "window");
+    *note.lock().unwrap() = json!("no window: its thread ended");
+    let m = server.metrics();
+    assert_eq!(m["sessionEnd"], "no window: its thread ended");
+    assert_eq!(m["v"], 1, "the wire's own keys stay: {m}");
+}

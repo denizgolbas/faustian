@@ -136,6 +136,14 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         }
     });
     say("start", json!({"pid": std::process::id()}));
+    // The end of the user's session, on Windows (yhlmru): told by a hidden window, which answers
+    // Windows once `_session_finished` is dropped, at this function's end, the hub stopped.
+    #[cfg(windows)]
+    let crate::session_end::SessionEnd {
+        ended: session_ended,
+        note: session_note,
+        finished: _session_finished,
+    } = crate::session_end::listen();
     // The command MCP clients outside Faustian run (HUB-31): this build, written at each start.
     if let Ok(exe) = std::env::current_exe()
         && let Err(e) = crate::mcp::launcher::write(root.path(), &exe)
@@ -179,6 +187,9 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         serve.features = vec!["page".into()];
         let server = Server::new(serve, ops.clone());
         ops.set_server(server.clone());
+        // Whether the end of the session reaches the hub: `"window"`, else why not.
+        #[cfg(windows)]
+        server.note("sessionEnd", session_note.clone());
         // The team socket ([`crate::team`]); without it team chats get no tools.
         let team_at = crate::team::address(root.path(), &root.address());
         if let faustian_link::discover::Address::Socket(p) = &team_at {
@@ -284,7 +295,11 @@ pub fn run_keyed(root: &Root, opts: &Opts, ui_key: Option<faustian_link::auth::U
         hub.ready()?;
         let srv = server.clone();
         let serving = tokio::spawn(async move { srv.serve(listener).await });
-        let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle).await;
+        #[cfg(unix)]
+        let terminated = Terminated::new();
+        #[cfg(windows)]
+        let terminated = Terminated::new(session_ended);
+        let why = wait_for_stop(&server, &ops, &mut stop_rx, opts.idle, terminated).await;
         // From here on no new connection, and hub.json says so: a client that comes now finds
         // no hub and starts the next one (it waits for this one's lock), instead of reaching
         // this one as it goes. The connections there are stay until the end.
@@ -346,6 +361,7 @@ async fn wait_for_stop(
     ops: &Arc<Hub>,
     stop: &mut watch::Receiver<bool>,
     idle: Duration,
+    mut terminated: Terminated,
 ) -> &'static str {
     use tokio::time::{Instant, sleep_until};
     // Nothing here wakes on its own while nothing happens: each step is due some time after
@@ -365,7 +381,6 @@ async fn wait_for_stop(
     // Since when no client is connected and no agent is at work (the window closed, say):
     // idle chats do not keep the hub; their agents end with it.
     let mut quiet_since: Option<Instant> = None;
-    let mut terminated = Terminated::new();
     loop {
         let now = Instant::now();
         if setup_due.is_none()
@@ -384,7 +399,7 @@ async fn wait_for_stop(
         let idle_due = quiet_since.filter(|_| !idle.is_zero()).map(|q| q + idle);
         tokio::select! {
             _ = stop.changed() => return "hub.stop",
-            _ = terminated.recv() => return "signal",
+            why = terminated.recv() => return why,
             _ = ops.changed() => {
                 let now = Instant::now();
                 list_due.get_or_insert(now.max(list_last + list_after));
@@ -440,42 +455,64 @@ impl Terminated {
         )
     }
 
-    async fn recv(&mut self) {
+    /// Once one comes: why the hub stops.
+    async fn recv(&mut self) -> &'static str {
         match &mut self.0 {
             Some((t, i)) => {
                 tokio::select! { _ = t.recv() => {}, _ = i.recv() => {} }
+                "signal"
             }
             None => std::future::pending().await,
         }
     }
 }
 
-/// As on Unix, for a hub that runs with a console: one it was started without (as Faustian starts
-/// it) gets no console event at all (yhlmru).
+/// As on Unix, for a hub that runs with a console (Ctrl+C, its console closed); and the end of
+/// the user's session, which reaches the hub Faustian starts with no console only through its
+/// hidden window ([`crate::session_end`], yhlmru).
 #[cfg(windows)]
-struct Terminated(
-    Option<(
+struct Terminated {
+    console: Option<(
         tokio::signal::windows::CtrlC,
         tokio::signal::windows::CtrlClose,
     )>,
-);
+    session: Option<tokio::sync::mpsc::UnboundedReceiver<()>>,
+}
 
 #[cfg(windows)]
 impl Terminated {
-    fn new() -> Self {
+    fn new(session: Option<tokio::sync::mpsc::UnboundedReceiver<()>>) -> Self {
         use tokio::signal::windows::{ctrl_c, ctrl_close};
-        Terminated(match (ctrl_c(), ctrl_close()) {
-            (Ok(c), Ok(x)) => Some((c, x)),
-            _ => None,
-        })
+        Terminated {
+            console: match (ctrl_c(), ctrl_close()) {
+                (Ok(c), Ok(x)) => Some((c, x)),
+                _ => None,
+            },
+            session,
+        }
     }
 
-    async fn recv(&mut self) {
-        match &mut self.0 {
-            Some((c, x)) => {
-                tokio::select! { _ = c.recv() => {}, _ = x.recv() => {} }
+    /// Once one comes: why the hub stops.
+    async fn recv(&mut self) -> &'static str {
+        let Terminated { console, session } = self;
+        let console = async {
+            match console {
+                Some((c, x)) => tokio::select! { _ = c.recv() => {}, _ = x.recv() => {} },
+                None => std::future::pending().await,
             }
-            None => std::future::pending().await,
+        };
+        let session = async {
+            // None from it: its window's thread is gone; nothing more comes.
+            if let Some(s) = session
+                && s.recv().await.is_some()
+            {
+                return;
+            }
+            std::future::pending::<()>().await
+        };
+        tokio::select! {
+            _ = console => "signal",
+            _ = session => "session end",
         }
     }
 }
