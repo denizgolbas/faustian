@@ -20327,7 +20327,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 json!({"island": "shell", "path": l.join("fifty-shell.png"), "timeout_ms": 20000}),
             )?;
         }
-        // The bound (decided 30 Dec 2026, from the runs read in this change's PR, #PR_NUMBER:
+        // The bound (decided 30 Dec 2026, from the runs read in this change's PR, #1257:
         // its table of Linux CI's tries since #1206): the least of the five tries is held to a
         // frame (16.7 ms, plan/09) times the runner's speed against its usual, between 1 and 2:
         // `min of 5 < 16.7 × clamp(speed / usual, 1, 2)`. The median and each try are only said.
