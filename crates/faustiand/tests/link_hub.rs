@@ -710,6 +710,9 @@ async fn the_hubs_log_says_each_client_that_connects_and_nothing_private() {
     let mut o = opts(&root);
     o.link.role = faustian_proto::Role::Ui;
     let app = HubClient::connect(o).await.unwrap();
+    // An answer means the hub let it in and said it (`opened` comes before its first call);
+    // being through its own side of the hello does not.
+    app.call_raw("whoami", json!({})).await.unwrap();
     let cookie = std::fs::read(root.remote_dir().join("local.cookie")).unwrap();
     app.close().await;
     stop(c, &root).await;
