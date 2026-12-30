@@ -10,9 +10,10 @@ const here = new URL(".", import.meta.url);
 const BRIDGE = readFileSync(new URL("../assets/bridge.js", here), "utf8");
 const GOLDEN = JSON.parse(readFileSync(new URL("../testdata/golden.json", here), "utf8"));
 
-function page() {
+function page(extra = {}) {
   const sent = [];
   const ctx = {
+    ...extra,
     ipc: { postMessage: (text) => sent.push(text) },
     setTimeout,
     clearTimeout,
@@ -106,4 +107,24 @@ test("the entry points cannot be replaced by page code", () => {
   const p = page();
   assert.throws(() => p.run('"use strict"; globalThis.__faustian = {};'));
   assert.throws(() => p.run('"use strict"; globalThis.faustianBridge.send = null;'));
+});
+
+test("WebView2: an envelope comes as a web message, in order, and the page counts them", async () => {
+  const listeners = [];
+  const webview = { addEventListener: (type, fn) => listeners.push([type, fn]) };
+  const p = page({ chrome: { webview } });
+  assert.deepEqual(listeners.map(([type]) => type), ["message"], "one listener, from the start");
+  const message = (data) => listeners[0][1]({ data });
+  assert.equal(p.run("window.__faustian.got()"), 0);
+  for (const n of [1, 2, 3]) message({ v: 1, t: "sys.ping", b: { n } });
+  // Not an envelope: let go, and counted all the same (the host counts what it posted).
+  message("nonsense");
+  await tick();
+  assert.deepEqual(p.sent, [1, 2, 3].map((n) => `{"v":1,"t":"sys.pong","b":{"n":${n}}}`));
+  assert.equal(p.run("window.__faustian.got()"), 4);
+});
+
+test("without WebView2 nothing listens and the count stays at nought", () => {
+  const p = page();
+  assert.equal(p.run("window.__faustian.got()"), 0);
 });

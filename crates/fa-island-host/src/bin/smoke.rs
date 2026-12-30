@@ -45,9 +45,8 @@
 //! in batches the page must have run before the next goes, and says the memory of the engine's
 //! page process before and after: the WebKitWebProcess's resident memory on Linux, the
 //! WebView2 renderer's working set and private bytes on Windows. `new` posts them as the host
-//! posts an envelope; `old` as a script that is no envelope's, the path every envelope took
-//! before (one script text per envelope, which the engine keeps). On Windows the two are the
-//! same path still: the host posts every script there as a script of its own.
+//! posts an envelope (WebView2: a web message); `old` as a script that is no envelope's, the
+//! path every envelope took before (one script text per envelope, which the engine keeps).
 
 use std::time::{Duration, Instant};
 

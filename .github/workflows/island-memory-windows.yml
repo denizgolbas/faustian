@@ -1,9 +1,11 @@
 # The WebView2 renderer's memory while a page is given 4000 envelopes of 12 KB, each unlike the
 # others (`fa-island-host-smoke --memory`, the measure the Linux window smoke takes of
 # WebKitGTK): its working set and private bytes before and after, by the path every envelope
-# took before (old) and by the host's envelope path (new). Until the Windows host posts an
-# envelope another way, the two are the same path. The renderer is found among the try's own
-# descendant processes; nothing is ended by name. A measure: it fails only when the try does.
+# took before (old, a script per envelope) and by the host's envelope path (new, a web message).
+# The renderer is found among the try's own descendant processes; nothing is ended by name. A
+# measure: it fails only when the try does. Before it, the order step of the window smoke
+# (`host-order`): 400 pings posted at once, every third as a script that is no envelope's, must
+# be answered in their order (the two ways to the page keep no order between them on their own).
 # Started by hand only, on the free windows-2025 runner, with no secret. The pull_request trigger
 # (this file alone) is there so that GitHub knows the workflow and it can be started by hand from
 # a branch; on a pull request the job is skipped and no runner is taken.
@@ -48,6 +50,13 @@ jobs:
           save-if: false
       - name: build
         run: cargo build --locked -p fa-island-host --features smoke
+      - name: host-order, 400 pings answered in their order
+        run: |
+          set -o pipefail
+          mkdir -p out
+          /usr/bin/timeout --signal=KILL 120 target/debug/fa-island-host-smoke.exe --order \
+            2>out/order-stderr.txt | tee out/order.txt
+          grep -q "400 pings answered in their order" out/order.txt
       - name: old path, then new path
         run: |
           set -o pipefail
@@ -61,6 +70,8 @@ jobs:
             echo "### WebView2 renderer memory, 4000 envelopes of 12 KB"
             echo
             grep -h "^memory " out/old.txt out/new.txt | sed 's/^/- /'
+            echo
+            echo "host-order: $(grep "pings answered" out/order.txt)"
           } >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

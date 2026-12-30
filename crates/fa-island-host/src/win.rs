@@ -38,7 +38,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
@@ -47,7 +47,7 @@ use raw_window_handle::{
 };
 use s1_bridge::origin::SCHEME;
 use webview2_com::{
-    CapturePreviewCompletedHandler,
+    CapturePreviewCompletedHandler, ExecuteScriptCompletedHandler,
     Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
 };
 use windows::Win32::{
@@ -64,6 +64,7 @@ use windows::Win32::{
         TranslateMessage, WM_APP,
     },
 };
+use windows::core::HSTRING;
 use wry::{
     MemoryUsageLevel, NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder,
     WebViewBuilderExtWindows, WebViewExtWindows,
@@ -73,12 +74,99 @@ use wry::{
 use crate::{
     PhysRect, Reports, Spec,
     child::{Change, Slot},
-    message, navigation, new_window, respond,
+    message, navigation, new_window,
+    order::{Call, Order, PROBE, Step},
+    respond,
 };
 
 thread_local! {
     /// The web views, on the island thread only.
     static VIEWS: RefCell<HashMap<usize, Rc<WebView>>> = RefCell::new(HashMap::new());
+    /// What waits to reach each island's page, and in which way it goes ([`crate::order`]),
+    /// on the island thread only.
+    static ORDERS: RefCell<HashMap<usize, Order>> = RefCell::new(HashMap::new());
+}
+
+/// Runs `f` on island `id`'s [`Order`], made if it has none.
+fn with_order<T>(id: usize, f: impl FnOnce(&mut Order) -> T) -> T {
+    ORDERS.with(|o| f(o.borrow_mut().entry(id).or_default()))
+}
+
+/// Runs `f` on island `id`'s [`Order`] if it still has one (WebView2 may answer after the
+/// island is gone).
+fn if_order<T>(id: usize, f: impl FnOnce(&mut Order) -> T) -> Option<T> {
+    ORDERS.with(|o| o.borrow_mut().get_mut(&id).map(f))
+}
+
+/// Queues `call` for island `id`'s page and hands over what may go now. On the island thread.
+fn send(id: usize, call: Call) {
+    with_order(id, |o| o.push(call));
+    pump(id);
+}
+
+/// Hands island `id`'s page what may go now: web messages until a script, then that script
+/// (or the probe it waits behind), and then waits for WebView2 to say it has finished, which
+/// calls this again. Neither the order nor the views are kept borrowed across WebView2's calls.
+fn pump(id: usize) {
+    loop {
+        let Some(view) = VIEWS.with(|v| v.borrow().get(&id).cloned()) else {
+            return;
+        };
+        let Some(step) = if_order(id, |o| o.next(Instant::now())).flatten() else {
+            return;
+        };
+        let core = view.webview();
+        match step {
+            Step::Message(json) => {
+                // SAFETY: a call on the island's own web view, on its thread.
+                if unsafe { core.PostWebMessageAsJson(&HSTRING::from(json)) }.is_err() {
+                    errln!("fa-island-host: island call failed");
+                    if_order(id, Order::lost);
+                }
+            }
+            Step::Probe(generation) => {
+                execute(&view, PROBE, move |answer| {
+                    if_order(id, |o| o.probed(generation, &answer));
+                    pump(id);
+                });
+                return;
+            }
+            Step::Run(call) => {
+                let done = call.done;
+                execute(&view, &call.script, move |result| {
+                    if_order(id, Order::finished);
+                    if let Some(done) = done {
+                        done(result);
+                    }
+                    pump(id);
+                });
+                return;
+            }
+        }
+    }
+}
+
+/// Runs `js` in the page with WebView2's `ExecuteScript`, and `done` with its result (JSON)
+/// when it has finished, or with "" when it could not run. `done` is called once whatever
+/// happened, which wry's `evaluate_script_with_callback` does not promise (it drops a failed
+/// run's callback), and the order waits for it.
+fn execute(view: &WebView, js: &str, done: impl FnOnce(String) + 'static) {
+    let done = Rc::new(Cell::new(Some(Box::new(done) as Box<dyn FnOnce(String)>)));
+    let in_handler = done.clone();
+    let handler = ExecuteScriptCompletedHandler::create(Box::new(move |_, result| {
+        if let Some(done) = in_handler.take() {
+            done(result);
+        }
+        Ok(())
+    }));
+    // SAFETY: a call on the island's own web view, on its thread, with a handler WebView2
+    // holds until it is called.
+    if unsafe { view.webview().ExecuteScript(&HSTRING::from(js), &handler) }.is_err() {
+        errln!("fa-island-host: island call failed");
+        if let Some(done) = done.take() {
+            done(String::new());
+        }
+    }
 }
 
 static NEXT: AtomicUsize = AtomicUsize::new(1);
@@ -231,13 +319,22 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: NonZeroIsize) -> Result<
         .with_custom_protocol(SCHEME.into(), move |_id, request| {
             respond(&files, &request.uri().to_string())
         })
-        .with_navigation_handler(move |url| navigation(&rule, &nav, url))
+        .with_navigation_handler(move |url| {
+            let allowed = navigation(&rule, &nav, url);
+            // A new document: its bridge has had no message and has not spoken yet.
+            if allowed {
+                if_order(id, Order::restart);
+            }
+            allowed
+        })
         .with_new_window_req_handler(move |url, _| {
             new_window(&popups, url);
             NewWindowResponse::Deny
         })
         .with_download_started_handler(|_, _| false)
         .with_ipc_handler(move |request| {
+            // The page's bridge is there and listens for web messages ([`crate::order`]).
+            with_order(id, Order::spoke);
             let from = request.uri().to_string();
             message(&messages, from, request.into_body());
         })
@@ -378,23 +475,29 @@ impl Web {
     }
 
     /// Hands the page one script; a refusal is written to stderr.
+    ///
+    /// Once the page's bridge has spoken, an envelope ([`s1_bridge::envelope::page_json`])
+    /// goes as a web message (`PostWebMessageAsJson`), which the bridge listens for: WebView2
+    /// keeps each script it ran by its text, and a script per envelope kept one more each
+    /// time. Any other script, and an envelope before that, goes as a script. The page gets
+    /// them in the order they were posted, reads among them ([`crate::order`]).
     pub fn post(&self, script: &str) {
-        let script = script.to_string();
-        on_view(self.id, move |view| {
-            if view.evaluate_script(&script).is_err() {
-                errln!("fa-island-host: island call failed");
-            }
-        });
+        let (id, script) = (self.id, script.to_string());
+        on_view(id, move |_| send(id, Call { script, done: None }));
     }
 
     /// Runs `js` in the page and hands its result, as JSON, to `done` (called on the island
-    /// thread).
+    /// thread), after what was posted before it.
     pub fn read(&self, js: &str, done: impl Fn(String) + Send + 'static) {
-        let js = js.to_string();
-        on_view(self.id, move |view| {
-            if view.evaluate_script_with_callback(&js, done).is_err() {
-                errln!("fa-island-host: island read failed");
-            }
+        let (id, script) = (self.id, js.to_string());
+        on_view(id, move |_| {
+            send(
+                id,
+                Call {
+                    script,
+                    done: Some(Box::new(done)),
+                },
+            )
         });
     }
 
@@ -526,6 +629,7 @@ impl Drop for Web {
         let id = self.id;
         queue(move || {
             let view = VIEWS.with(|v| v.borrow_mut().remove(&id));
+            ORDERS.with(|o| o.borrow_mut().remove(&id));
             let last = VIEWS.with(|v| v.borrow().is_empty());
             // Outside the borrow: destroying a web view sends window messages.
             drop(view);

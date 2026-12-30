@@ -3,7 +3,10 @@
 // /bridge.js on the island's own origin; one file for all three engines.
 //
 // Envelope: {v, t, id?, re?, ok?, err?, b?}. Page → host goes through wry's window.ipc on
-// every engine; host → page arrives as window.__faustian.receive(<envelope>).
+// every engine; host → page arrives as window.__faustian.receive(<envelope>), and on WebView2
+// also as a web message (chrome.webview's "message" event, the envelope as its data), which
+// this file listens for from its start. window.__faustian.got() is how many such messages came
+// in this document: the host asks it to keep its scripts in order with the messages.
 //
 // Page code uses window.faustianBridge:
 //   hello({kind, page, caps})      → Promise<init body>; rejects if the host refuses
@@ -113,7 +116,21 @@
     );
   }
 
-  Object.defineProperty(g, "__faustian", { value: Object.freeze({ receive }) });
+  // WebView2: an envelope as a web message (no script per envelope, which WebView2 would keep).
+  // Only the host posts to chrome.webview.
+  let got = 0;
+  const webview = g.chrome && g.chrome.webview;
+  if (webview && typeof webview.addEventListener === "function") {
+    webview.addEventListener("message", (e) => {
+      try {
+        receive(e.data);
+      } finally {
+        got += 1;
+      }
+    });
+  }
+
+  Object.defineProperty(g, "__faustian", { value: Object.freeze({ receive, got: () => got }) });
   Object.defineProperty(g, "faustianBridge", {
     value: Object.freeze({ hello, ready, send, request, on }),
   });
