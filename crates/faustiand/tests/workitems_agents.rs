@@ -181,10 +181,10 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
         "the terminal still creates a project anywhere, as the user",
         Waits(
             "o29j8t",
-            "the hub tells an agent's own shell from the user's terminal by its process tree \
-             (plan/13 decision 3); till then only the app makes a project and the terminal is \
-             refused (project_create_ui_only, crates/faustiand/tests/projects.rs \
-             projects_are_made_as_v2_makes_them)",
+            "refused until o29j8t (the hub tells an agent's own shell from the user's \
+             terminal by its process tree, plan/13 decision 3), then the terminal makes it as \
+             the user; the refusal now: project_create_ui_only, crates/faustiand/tests/projects.rs \
+             projects_are_made_as_v2_makes_them",
         ),
     ),
     (

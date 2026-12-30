@@ -208,7 +208,7 @@
     {
       "path": "test/workitems-agents.test.js",
       "hub": "rust",
-      "why": "its fake window speaks v2's window protocol (role window, the chats it holds, its agents' chat tokens on the hub's own link), which v3's hub does not serve: v3 keeps the chats itself and an agent reaches it only through its team tools (faustian-hub-wire server.rs, role window gets bye PROTOCOL); the terminal's project.create as the user waits for o29j8t (plan/13 decision 3: the hub tells an agent's own shell by its process tree; till then the terminal is refused, crates/faustiand/tests/projects.rs projects_are_made_as_v2_makes_them); the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_agents.rs"
+      "why": "its fake window speaks v2's window protocol (role window, the chats it holds, its agents' chat tokens on the hub's own link), which v3's hub does not serve: v3 keeps the chats itself and an agent reaches it only through its team tools (faustian-hub-wire server.rs, role window gets bye PROTOCOL); the terminal's project.create is refused until o29j8t (plan/13 decision 3: the hub tells an agent's own shell by its process tree), then the terminal makes it as the user (the refusal now: crates/faustiand/tests/projects.rs projects_are_made_as_v2_makes_them); the v3 counterpart of each of its checks: crates/faustiand/tests/workitems_agents.rs"
     },
     {
       "path": "test/workitems-close.test.js",
