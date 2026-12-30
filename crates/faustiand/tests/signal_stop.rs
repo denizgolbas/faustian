@@ -10,7 +10,9 @@ use faustian_hub_life::liveness::pid_alive;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-fn scratch() -> tempfile::TempDir {
+mod guard;
+
+fn scratch_dir() -> tempfile::TempDir {
     // A short path: a Unix socket path has a length limit.
     tempfile::Builder::new()
         .prefix("fs")
@@ -18,16 +20,9 @@ fn scratch() -> tempfile::TempDir {
         .unwrap()
 }
 
-/// Kills the hub (and so its agents) should the test fail with it running.
-struct KillOnDrop(u32);
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        if pid_alive(self.0) {
-            // SAFETY: a signal to the hub this test started.
-            unsafe { libc::kill(self.0 as libc::pid_t, libc::SIGKILL) };
-        }
-    }
+/// Ends the hub and its agents should the test fail with them running.
+fn scratch() -> guard::Scratch {
+    guard::Scratch::new(scratch_dir())
 }
 
 async fn lines_said(c: &HubClient, chat: &str) -> usize {
@@ -57,7 +52,6 @@ async fn one_sigterm_ends_a_hub_whose_agents_are_at_work() {
             .unwrap()
             .expect("hub.json")
             .pid;
-        let _kill = KillOnDrop(hub);
         let mut chats = Vec::new();
         let mut agents = Vec::new();
         for n in 0..3 {
