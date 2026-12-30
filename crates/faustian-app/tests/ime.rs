@@ -191,6 +191,15 @@ impl Os {
         switch(input)
     }
 
+    /// IBus's engine is set before `ibus engine` returns: nothing to wait for.
+    fn settle(
+        &self,
+        _input: Input,
+        _mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
         xkeys::Keyboard::new()?.type_keys(keys)
     }
@@ -214,6 +223,24 @@ impl Os {
     fn switch(&self, input: Input) -> Result<(), String> {
         winkeys::Keyboard::switch(&self.layouts, input)?;
         self.input.set(input);
+        Ok(())
+    }
+
+    /// The switch done before any key of a cell: a Pause and its `mark` (every key before it
+    /// taken), then the input method's on key and another Pause. The new input method starts
+    /// behind the posted request, and a key typed before it is up was seen lost or taken by it.
+    fn settle(
+        &self,
+        input: Input,
+        mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.type_keys(&[Key::Pause])?;
+        mark()?;
+        if input.composes() {
+            winkeys::Keyboard::on(&self.layouts, input).ime_on()?;
+            self.type_keys(&[Key::Pause])?;
+            mark()?;
+        }
         Ok(())
     }
 
@@ -285,7 +312,9 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     let mut switched = Ok(());
     for c in cells {
         if last != Some(c.input) {
-            switched = os.switch(c.input);
+            switched = os
+                .switch(c.input)
+                .and_then(|()| os.settle(c.input, &mut || view.held().map(drop)));
             last = Some(c.input);
         }
         if let Err(e) = &switched {
@@ -297,10 +326,11 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
             .held()
             .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
         println!(
-            "the RichEdit control, {} {} (layout {}, the input method took {} keys{}): {:?}",
+            "the RichEdit control, {} {} (layout {}, input method {}, it took {} keys{}): {:?}",
             c.input.name(),
             c.what,
             winkeys::Keyboard::active(),
+            if h.open { "on" } else { "off" },
             h.ime_took,
             if h.eaten { " and the Pause" } else { "" },
             h.text
@@ -355,7 +385,19 @@ fn typed_into(
     let mut switched = Ok(());
     for c in cells {
         if last != Some(c.input) {
-            switched = os.switch(c.input);
+            let mut mark = || -> Result<(), String> {
+                seen += 1;
+                d.call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                        "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
+                )
+                .map(drop)
+                .map_err(|e| format!("no mark from the page after the switch: {e}"))
+            };
+            switched = os
+                .switch(c.input)
+                .and_then(|()| os.settle(c.input, &mut mark));
             last = Some(c.input);
         }
         if let Err(e) = &switched {

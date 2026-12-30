@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmGetOpenStatus, ImmReleaseContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, LoadKeyboardLayoutW,
@@ -144,9 +145,9 @@ impl<'a> Keyboard<'a> {
         Keyboard { layouts, input }
     }
 
-    /// `input` made the active one for the window with the keyboard, as the language bar does,
-    /// and an input method's on key pressed (its kana, pinyin or Hangul mode). The request is a
-    /// posted message, which the window's thread takes before the keys typed after it.
+    /// `input` made the active one for the window with the keyboard, as the language bar does.
+    /// The request is a posted message; the input method it starts may not take keys at once
+    /// (the caller waits for a mark after it, then presses [`Keyboard::ime_on`]).
     pub fn switch(layouts: &'a Layouts, input: Input) -> Result<Self, String> {
         let hkl = layouts.hkl(input);
         // SAFETY: a message posted to a window; the HKL goes in its lParam as the docs say.
@@ -159,11 +160,12 @@ impl<'a> Keyboard<'a> {
             )
         }
         .map_err(|e| format!("{}: the language request: {e}", input.name()))?;
-        let kb = Keyboard { layouts, input };
-        if input.composes() {
-            chord(VK_IME_ON, &[], hkl)?;
-        }
-        Ok(kb)
+        Ok(Keyboard { layouts, input })
+    }
+
+    /// The input method's on key: its kana, pinyin or Hangul mode.
+    pub fn ime_on(&self) -> Result<(), String> {
+        chord(VK_IME_ON, &[], self.layouts.hkl(self.input))
     }
 
     /// The layout the window with the keyboard has now, as its id (for the run's log).
@@ -225,6 +227,8 @@ pub struct Held {
     pub eaten: bool,
     /// How many keys since the last Pause the input method took (`VK_PROCESSKEY`).
     pub ime_took: u32,
+    /// Whether the control's input method was on (IMM32's open status, which TSF keeps).
+    pub open: bool,
 }
 
 /// The reference: a RichEdit control in a window of the test's own, on a thread of its own that
@@ -352,6 +356,13 @@ impl RichEdit {
                 let eaten = processed && scan == pause_scan;
                 if down && (msg.wParam.0 == VK_PAUSE.0 as usize || eaten) {
                     let text = text_of(edit);
+                    // SAFETY: the control is this thread's; its input context is let go.
+                    let open = unsafe {
+                        let himc = ImmGetContext(edit);
+                        let open = ImmGetOpenStatus(himc).as_bool();
+                        let _ = ImmReleaseContext(edit, himc);
+                        open
+                    };
                     // SAFETY: the control is this thread's.
                     let emptied = unsafe { SetWindowTextW(edit, w!("")) };
                     let _ = tell.send(
@@ -360,6 +371,7 @@ impl RichEdit {
                                 text,
                                 eaten,
                                 ime_took,
+                                open,
                             })
                             .map_err(|e| e.to_string()),
                     );
