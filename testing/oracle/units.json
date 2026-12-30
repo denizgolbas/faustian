@@ -284,7 +284,7 @@
       "rust": [
         "crates/faustiand/tests/v2_units.rs"
       ],
-      "note": "the process rules (isServer, shownName, sameProcess), with two listed divergences (ruby is no launcher in the hub; one second of start time, not two, is the same process). chatReason, scheduledWork, the trees, the CPU window and the Sleeper: next, through the hub"
+      "note": "the process rules (isServer, shownName, sameProcess), all as v2's (ruby a launcher, two seconds of start time the same process: 2mwct1's sleep PR). chatReason, scheduledWork, the trees, the CPU window and the Sleeper: next, through the hub"
     },
     {
       "file": "test/tool-output.test.js",
