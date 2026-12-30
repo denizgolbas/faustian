@@ -6614,3 +6614,69 @@ async fn a_finished_items_chat_waits_for_its_turn_and_stays_open_while_it_is_the
     }
     stop(c, &root).await;
 }
+
+/// v2's workitems test, its progress through the service ("progress: API shows 3/5", green once
+/// the last child is accepted): an item's progress is its accepted children of the counted ones
+/// (a draft is not counted), read again after each change. Accepting a child moves its parent
+/// on; sent back by the review, it moves back; complete once its children and its own work are
+/// accepted.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_accepted_or_reopened_item_moves_its_parents_progress() {
+    let dir = scratch();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    lay_out(&base);
+    let repo = base.join("repo");
+    let root = Root::from_flag(base.join("data"));
+    let c = HubClient::connect(ui(opts(&root, &base.join("home"))))
+        .await
+        .unwrap();
+    let folders = json!([repo.to_string_lossy()]);
+    let parent = || {
+        let c = &c;
+        let folders = folders.clone();
+        async move {
+            let snap = c
+                .call_raw(
+                    "project.snapshot",
+                    json!({"project": "fixt01", "folders": folders}),
+                )
+                .await
+                .unwrap();
+            let it = snap["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["id"] == "d4e5f6")
+                .unwrap()
+                .clone();
+            let p = &it["progress"];
+            (p["done"].clone(), p["total"].clone(), p["complete"].clone())
+        }
+    };
+    let status = |item: &str, to: &str| {
+        c.call_raw(
+            "item.setStatus",
+            json!({"item": item, "status": to, "folders": folders}),
+        )
+    };
+    // Its children m0n1p2 (done) and t6v7w8 (to review); h7j8k9 is a draft.
+    let now = |done: u64, complete: bool| (json!(done), json!(2), json!(complete));
+    assert_eq!(parent().await, now(0, false));
+    status("m0n1p2", "accepted").await.unwrap();
+    assert_eq!(parent().await, now(1, false));
+    // The last child accepted: all its children are, but it has work of its own, still running.
+    status("t6v7w8", "accepted").await.unwrap();
+    assert_eq!(parent().await, now(2, false));
+    c.call_raw(
+        "item.reopen",
+        json!({"item": "t6v7w8", "comment": "Once more.", "folders": folders}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(parent().await, now(1, false));
+    // Itself accepted once its children are: complete.
+    status("t6v7w8", "accepted").await.unwrap();
+    status("d4e5f6", "accepted").await.unwrap();
+    assert_eq!(parent().await, now(2, true));
+    stop(c, &root).await;
+}
