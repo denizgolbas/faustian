@@ -4,11 +4,15 @@ name: s1-ime
 # real input methods type into the app's web islands as into a GTK text view, and text goes
 # through the clipboard in and out of them as in that view (tests/ime/clip.rs: copy, cut,
 # paste, undo, Shift+Insert, the context menu, rich text, a picture, a file, the chat's log).
-# Linux here: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean)
-# and the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
-# (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on
-# this ephemeral runner only. The input methods come from Ubuntu's own archive; their versions
-# are in the log. out/matrix.json and out/clip.json, every cell's result, are the run's artifact.
+# Linux: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean) and
+# the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
+# (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). Windows: TSF, with Microsoft IME,
+# Microsoft Pinyin, the Microsoft Korean IME and the Turkish Q and F layouts, against a RichEdit
+# control (tests/ime/winkeys.rs, ci/ime/setup-windows.ps1); IME cells only, the clipboard's come
+# in a later PR. The window comes to the front on these ephemeral runners only, and only there
+# is the user's language list changed. The input methods come from Ubuntu's own archive and
+# Windows' own languages; what each runner has is in out/engines.txt. out/matrix.json and
+# out/clip.json, every cell's result, are each run's artifact.
 on:
   pull_request:
     paths:
@@ -73,5 +77,46 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: s1-ime-linux
+          path: out/
+          if-no-files-found: warn
+
+  # Not on pull requests (Windows runs on v3, where v3-heavy starts it, or by hand on a branch).
+  windows:
+    name: IME matrix, windows-2025 (TSF)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: s1-ime-windows
+          save-if: ${{ github.ref == 'refs/heads/v3' }}
+          cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
+      - name: build the test
+        run: cargo test --locked -p faustian-app --all-features --test ime --no-run
+      - name: the key plans
+        run: cargo test --locked -p faustian-app --all-features --test ime
+      - name: the input methods (this runner's user only)
+        shell: pwsh
+        run: ci/ime/setup-windows.ps1 out
+      - name: the matrix (TSF, a RichEdit control, the app's islands)
+        env:
+          FAUSTIAN_TEST_MAY_ACTIVATE: "1"
+          FAUSTIAN_TEST_IME: "1"
+          # A Windows path: the test writes it, not bash.
+          FAUSTIAN_IME_OUT: ${{ github.workspace }}\out\matrix.json
+        run: |
+          cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \
+            real_input_methods_type_into_both_islands_as_into_a_rich_edit 2>&1 | tee out/ime.txt
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: s1-ime-windows
           path: out/
           if-no-files-found: warn

@@ -1,0 +1,399 @@
+//! The IME matrix's keys and its reference on Windows (y78ybh, UI-S1.8): keys typed through the
+//! OS (`SendInput`), each the virtual key and scan code the active layout gives a letter, as a
+//! keyboard's; the input method switched as the language bar does (`WM_INPUTLANGCHANGEREQUEST`
+//! to the window with the keyboard, then the IME's own on key); and a RichEdit control
+//! (msftedit, on TSF) in a window of the test's own, the input methods' own kind of client.
+
+use super::plan::{Input, Key};
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
+    INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, LoadKeyboardLayoutW,
+    MAPVK_VK_TO_VSC, MapVirtualKeyExW, SendInput, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
+    VK_IME_ON, VK_MENU, VK_PAUSE, VK_RETURN, VK_SHIFT, VK_TAB, VkKeyScanExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
+    GetClientRect, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+    SendMessageW, SetForegroundWindow, SetWindowTextW, TranslateMessage, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_INPUTLANGCHANGEREQUEST, WM_KEYDOWN, WM_SETFOCUS,
+    WNDCLASSW, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+};
+use windows::core::{PCWSTR, w};
+
+/// RichEdit's message for its edit style, and the style that makes it a TSF client of its own
+/// rather than one through IMM32 (richedit.h).
+const EM_SETEDITSTYLE: u32 = 0x0400 + 204;
+const SES_USECTF: usize = 0x0001_0000;
+
+fn send(inputs: &[INPUT]) -> Result<(), String> {
+    // SAFETY: a slice of initialised INPUTs and their size; SendInput reads them only.
+    let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() {
+        Ok(())
+    } else {
+        Err(format!("SendInput took {sent} of {} inputs", inputs.len()))
+    }
+}
+
+fn input(vk: VIRTUAL_KEY, hkl: HKL, up: bool) -> INPUT {
+    // SAFETY: a lookup in the layout's table.
+    let scan = unsafe { MapVirtualKeyExW(vk.0 as u32, MAPVK_VK_TO_VSC, Some(hkl)) } as u16;
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                ..Default::default()
+            },
+        },
+    }
+}
+
+/// Key `vk` pressed and let go with `mods` held (pressed before it, let go after it).
+fn chord(vk: VIRTUAL_KEY, mods: &[VIRTUAL_KEY], hkl: HKL) -> Result<(), String> {
+    let mut all: Vec<INPUT> = mods.iter().map(|&m| input(m, hkl, false)).collect();
+    all.push(input(vk, hkl, false));
+    all.push(input(vk, hkl, true));
+    all.extend(mods.iter().rev().map(|&m| input(m, hkl, true)));
+    send(&all)
+}
+
+/// The layouts and input methods of the matrix, by their keyboard layout ids.
+pub struct Layouts {
+    loaded: Vec<(Input, HKL)>,
+}
+
+impl Layouts {
+    /// Each one's handle, as the user's language list has it (s1-ime.yml sets the list).
+    pub fn load() -> Result<Self, String> {
+        let mut loaded = Vec::new();
+        for (input, id) in [
+            (Input::TurkishQ, w!("0000041F")),
+            (Input::TurkishF, w!("0001041F")),
+            (Input::Japanese, w!("00000411")),
+            (Input::Chinese, w!("00000804")),
+            (Input::Korean, w!("00000412")),
+        ] {
+            // SAFETY: a layout id string; the handle is the system's, the same in every process.
+            let hkl = unsafe { LoadKeyboardLayoutW(id, ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0)) }
+                .map_err(|e| format!("{}: no layout: {e}", input.name()))?;
+            loaded.push((input, hkl));
+        }
+        Ok(Layouts { loaded })
+    }
+
+    fn hkl(&self, input: Input) -> HKL {
+        self.loaded
+            .iter()
+            .find(|(i, _)| *i == input)
+            .map(|(_, h)| *h)
+            .expect("every input is loaded")
+    }
+
+    /// The input methods this user has, as words (for the run's log).
+    pub fn listed() -> String {
+        let mut all = [HKL::default(); 32];
+        // SAFETY: a buffer of HKLs and its length.
+        let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) }.max(0) as usize;
+        all[..n]
+            .iter()
+            .map(|h| format!("{:08x}", h.0 as usize))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// The window with the keyboard: the foreground window's focus, or the foreground window.
+fn keyboard_window() -> HWND {
+    // SAFETY: plain queries of the foreground window and its thread.
+    unsafe {
+        let top = GetForegroundWindow();
+        let thread = GetWindowThreadProcessId(top, None);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        match GetGUIThreadInfo(thread, &mut info) {
+            Ok(()) if !info.hwndFocus.is_invalid() => info.hwndFocus,
+            _ => top,
+        }
+    }
+}
+
+/// The keyboard of the window with the keyboard, on `input`'s layout and input method.
+pub struct Keyboard<'a> {
+    layouts: &'a Layouts,
+    input: Input,
+}
+
+impl<'a> Keyboard<'a> {
+    /// The keys of `input`'s layout, with no switch.
+    pub fn on(layouts: &'a Layouts, input: Input) -> Self {
+        Keyboard { layouts, input }
+    }
+
+    /// `input` made the active one for the window with the keyboard, as the language bar does,
+    /// and an input method's on key pressed (its kana, pinyin or Hangul mode). The request is a
+    /// posted message, which the window's thread takes before the keys typed after it.
+    pub fn switch(layouts: &'a Layouts, input: Input) -> Result<Self, String> {
+        let hkl = layouts.hkl(input);
+        // SAFETY: a message posted to a window; the HKL goes in its lParam as the docs say.
+        unsafe {
+            PostMessageW(
+                Some(keyboard_window()),
+                WM_INPUTLANGCHANGEREQUEST,
+                WPARAM(0),
+                LPARAM(hkl.0 as isize),
+            )
+        }
+        .map_err(|e| format!("{}: the language request: {e}", input.name()))?;
+        let kb = Keyboard { layouts, input };
+        if input.composes() {
+            chord(VK_IME_ON, &[], hkl)?;
+        }
+        Ok(kb)
+    }
+
+    /// The layout the window with the keyboard has now, as its id (for the run's log).
+    pub fn active() -> String {
+        // SAFETY: plain queries of a window's thread and its layout.
+        let hkl = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(keyboard_window(), None)) };
+        format!("{:08x}", hkl.0 as usize)
+    }
+
+    /// Key `k` pressed and let go: a letter as the virtual key and the modifiers the layout
+    /// gives it.
+    pub fn press(&self, k: Key) -> Result<(), String> {
+        let hkl = self.layouts.hkl(self.input);
+        match k {
+            Key::Char(c) => {
+                let mut units = [0u16; 2];
+                let units = c.encode_utf16(&mut units);
+                if units.len() != 1 {
+                    return Err(format!("{c:?} is no key"));
+                }
+                // SAFETY: a lookup in the layout's table.
+                let scan = unsafe { VkKeyScanExW(units[0], hkl) };
+                if scan == -1 {
+                    return Err(format!("{c:?}: no key on {}", self.input.name()));
+                }
+                let vk = VIRTUAL_KEY((scan & 0xff) as u16);
+                let shift = (scan >> 8) & 0xff;
+                let mut mods = Vec::new();
+                if shift & 1 != 0 {
+                    mods.push(VK_SHIFT);
+                }
+                if shift & 2 != 0 {
+                    mods.push(VK_CONTROL);
+                }
+                if shift & 4 != 0 {
+                    mods.push(VK_MENU);
+                }
+                chord(vk, &mods, hkl)
+            }
+            Key::Tab => chord(VK_TAB, &[], hkl),
+            Key::Return => chord(VK_RETURN, &[], hkl),
+            Key::Escape => chord(VK_ESCAPE, &[], hkl),
+            Key::Pause => chord(VK_PAUSE, &[], hkl),
+            other => Err(format!("{other:?} is not a key of the IME matrix")),
+        }
+    }
+
+    /// Each of `keys` pressed, in order.
+    pub fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
+        keys.iter().try_for_each(|&k| self.press(k))
+    }
+}
+
+/// The reference: a RichEdit control in a window of the test's own, on a thread of its own that
+/// runs its messages. Each Pause key it gets is answered with what it holds then (no input
+/// method takes Pause, so it comes after every key before it), and empties it.
+pub struct RichEdit {
+    top: isize,
+    said: Receiver<Result<String, String>>,
+}
+
+/// The control, for its window to hand the keyboard on to it.
+static EDIT: AtomicIsize = AtomicIsize::new(0);
+
+unsafe extern "system" fn top_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // The window brought to the front gets the keyboard itself: the control is given it, as a
+    // dialog gives its last focused control.
+    let edit = EDIT.load(Ordering::Relaxed);
+    if msg == WM_SETFOCUS && edit != 0 {
+        // SAFETY: on the window's own thread, to its own control.
+        let _ = unsafe { SetFocus(Some(HWND(edit as *mut _))) };
+        return LRESULT(0);
+    }
+    if msg == WM_DESTROY {
+        // SAFETY: on the window's own thread.
+        unsafe { PostQuitMessage(0) };
+        return LRESULT(0);
+    }
+    // SAFETY: the window's own message, passed on.
+    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+}
+
+fn text_of(edit: HWND) -> String {
+    // SAFETY: a buffer one longer than the text, as GetWindowTextW wants.
+    let text = unsafe {
+        let n = GetWindowTextLengthW(edit).max(0) as usize;
+        let mut buf = vec![0u16; n + 1];
+        let got = GetWindowTextW(edit, &mut buf).max(0) as usize;
+        String::from_utf16_lossy(&buf[..got])
+    };
+    // RichEdit's paragraphs end in CR: a line break as the islands' boxes have it.
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+impl RichEdit {
+    pub fn start() -> Result<Self, String> {
+        let (tell, said) = channel();
+        let (shown, top) = channel();
+        std::thread::spawn(move || {
+            let made = (|| -> Result<(HWND, HWND), String> {
+                // SAFETY: the window, its class and its control made on this thread, which
+                // runs their messages below and nothing else.
+                unsafe {
+                    LoadLibraryW(w!("Msftedit.dll")).map_err(|e| format!("Msftedit.dll: {e}"))?;
+                    let instance = GetModuleHandleW(PCWSTR::null()).map_err(|e| e.to_string())?;
+                    let class = w!("ime-reference");
+                    let wc = WNDCLASSW {
+                        lpfnWndProc: Some(top_proc),
+                        hInstance: instance.into(),
+                        lpszClassName: class,
+                        ..Default::default()
+                    };
+                    if RegisterClassW(&wc) == 0 {
+                        return Err("the window's class was not registered".into());
+                    }
+                    let top = CreateWindowExW(
+                        WINDOW_EX_STYLE(0),
+                        class,
+                        w!("ime-reference"),
+                        WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                        0,
+                        0,
+                        640,
+                        240,
+                        None,
+                        None,
+                        Some(instance.into()),
+                        None,
+                    )
+                    .map_err(|e| format!("the window: {e}"))?;
+                    let mut r = RECT::default();
+                    GetClientRect(top, &mut r).map_err(|e| e.to_string())?;
+                    let edit = CreateWindowExW(
+                        WINDOW_EX_STYLE(0),
+                        w!("RICHEDIT50W"),
+                        PCWSTR::null(),
+                        WS_CHILD | WS_VISIBLE | WINDOW_STYLE((ES_MULTILINE | ES_WANTRETURN) as u32),
+                        0,
+                        0,
+                        r.right - r.left,
+                        r.bottom - r.top,
+                        Some(top),
+                        None,
+                        Some(instance.into()),
+                        None,
+                    )
+                    .map_err(|e| format!("the RichEdit control: {e}"))?;
+                    SendMessageW(
+                        edit,
+                        EM_SETEDITSTYLE,
+                        Some(WPARAM(SES_USECTF)),
+                        Some(LPARAM(SES_USECTF as isize)),
+                    );
+                    EDIT.store(edit.0 as isize, Ordering::Relaxed);
+                    SetFocus(Some(edit)).map_err(|e| format!("the control's focus: {e}"))?;
+                    Ok((top, edit))
+                }
+            })();
+            let (top, edit) = match made {
+                Ok(m) => m,
+                Err(e) => {
+                    let _ = shown.send(Err(e));
+                    return;
+                }
+            };
+            let _ = shown.send(Ok(top.0 as isize));
+            let mut msg = MSG::default();
+            // SAFETY: this thread's own message queue.
+            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_PAUSE.0 as usize {
+                    let held = text_of(edit);
+                    // SAFETY: the control is this thread's.
+                    let emptied = unsafe { SetWindowTextW(edit, w!("")) };
+                    let _ = tell.send(emptied.map(|()| held).map_err(|e| e.to_string()));
+                    continue;
+                }
+                // SAFETY: a message of this thread's queue, passed on as a message loop does.
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        });
+        let top = top
+            .recv_timeout(Duration::from_millis(super::driven::WAIT_MS))
+            .map_err(|_| "the reference window was not made in time".to_string())??;
+        Ok(RichEdit { top, said })
+    }
+
+    /// The window made the foreground one, as the app's own `window.activate` does it: a key
+    /// pressed first (Windows lets the process that typed last take the foreground).
+    pub fn to_the_front(&self) -> Result<(), String> {
+        let top = HWND(self.top as *mut _);
+        let any = HKL::default();
+        chord(VK_MENU, &[], any)?;
+        // SAFETY: a window of this process.
+        unsafe {
+            let _ = SetForegroundWindow(top);
+        }
+        // SAFETY: a plain query.
+        if unsafe { GetForegroundWindow() } != top {
+            return Err("the reference window did not come to the front".into());
+        }
+        Ok(())
+    }
+
+    /// What the control held at the next Pause key.
+    pub fn held(&self) -> Result<String, String> {
+        self.said
+            .recv_timeout(Duration::from_millis(super::driven::WAIT_MS))
+            .map_err(|_| {
+                format!(
+                    "the reference said nothing in {} ms (the keyboard's layout {})",
+                    super::driven::WAIT_MS,
+                    Keyboard::active()
+                )
+            })?
+    }
+}
+
+impl Drop for RichEdit {
+    fn drop(&mut self) {
+        // SAFETY: a message posted to the window; its thread ends when it is gone.
+        unsafe {
+            let _ = PostMessageW(
+                Some(HWND(self.top as *mut _)),
+                WM_CLOSE,
+                WPARAM(0),
+                LPARAM(0),
+            );
+        }
+    }
+}

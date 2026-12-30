@@ -11,6 +11,7 @@
 //!
 //! Only on the runner's own X server, under the same guards as the input method cells.
 
+use super::Red;
 use super::driven::{self, Driven};
 use super::plan::Key;
 use super::xkeys::{self, Keyboard, Popup};
@@ -36,22 +37,7 @@ struct Cell {
     text: String,
 }
 
-/// A cell known to be red, and why. The test fails on a red cell that is not here, and on a
-/// cell here that turned green, so a fixed fault leaves the list with its fix.
-struct Red {
-    /// `dialog` or `composer`.
-    place: &'static str,
-    cell: &'static str,
-    /// The sentence's language, or `*` for every one.
-    lang: &'static str,
-    /// `app`: the app's own fault, to be fixed; `platform`: the engine allows no other.
-    kind: &'static str,
-    why: &'static str,
-    /// Who fixes it: an item's id or a later PR of y78ybh.
-    by: &'static str,
-}
-
-/// The red cells of this matrix on Linux (WebKitGTK under Xvfb, IBus).
+/// The red cells of the clipboard matrix on Linux (WebKitGTK under Xvfb, IBus), as [`Red`].
 const EXPECTED_RED: &[Red] = &[
     Red {
         place: "dialog",

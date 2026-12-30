@@ -10,10 +10,13 @@
 pub enum Key {
     Char(char),
     /// A letter with Ctrl held (the clipboard's keys: Ctrl+A, C, X, V, Z).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Ctrl(char),
     /// Shift+Insert, the old PC paste.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     ShiftInsert,
     /// Shift+F10, the context menu from the keyboard.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     ShiftF10,
     Tab,
     Return,
