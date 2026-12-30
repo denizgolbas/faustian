@@ -3,10 +3,13 @@
 //! written there, beside sign-in files that must never be read, and nothing of the home of who
 //! runs the test is looked at.
 
+mod window;
+
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
 use faustian_hub_life::Root;
 use faustian_hub_life::liveness::pid_alive;
-use serde_json::json;
+use faustian_link::{EventStream, StreamItem, Subscription};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::time::Duration;
 
@@ -366,4 +369,254 @@ async fn stop(app: HubClient, root: &Root) {
     })
     .await
     .expect("the hub ends within 10 s");
+}
+
+/// The next `mcpServers.changed`'s data.
+async fn changed(events: &mut EventStream) -> Value {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let StreamItem::Event(ev) = events.next().await.expect("the stream goes on")
+                && ev.event == "mcpServers.changed"
+            {
+                return Value::Object(ev.data);
+            }
+        }
+    })
+    .await
+    .expect("mcpServers.changed in time")
+}
+
+/// The refusal's code a call gets.
+async fn refusal(c: &HubClient, op: &str, args: Value) -> String {
+    match c.call_raw(op, args).await {
+        Err(faustian_link::LinkError::Hub {
+            detail: Some(d), ..
+        }) => d["code"].as_str().unwrap_or_default().to_string(),
+        other => panic!("{op}: {other:?}"),
+    }
+}
+
+/// The servers mcpServers.list gives, by key.
+async fn listed(c: &HubClient) -> Value {
+    c.call_raw("mcpServers.list", json!({})).await.unwrap()
+}
+
+fn row<'a>(list: &'a Value, key: &str) -> Option<&'a Value> {
+    list["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_window_alone_turns_adds_and_removes_servers_and_no_key_comes_back() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let home = root.path().join("home");
+    let work = dir.path().join("w");
+    std::fs::create_dir_all(&work).unwrap();
+    // v2's file, read while the root has none of its own, never written (R1).
+    let v2 = home.join(".faustian").join("mcp.json");
+    write(
+        &v2,
+        &json!({"servers": [{"name": "old", "type": "http", "scope": null, "command": "",
+            "args": [], "env": {}, "url": "https://old.example/mcp",
+            "headers": {"Authorization": KEYS[1]}}],
+            "choices": {"claude::cl": {"enabled": false}}})
+        .to_string(),
+    );
+    let v2_was = std::fs::read(&v2).unwrap();
+    write(
+        &home.join(".claude.json"),
+        &json!({"mcpServers": {"cl": {"command": "cl-mcp"}}}).to_string(),
+    );
+    let mut first = opts(&root, faustian_proto::Role::Cli);
+    let key = window::key_for(&mut first);
+    let cli = HubClient::connect(first).await.unwrap();
+    let app = HubClient::connect(window::window(opts(&root, faustian_proto::Role::Ui), &key))
+        .await
+        .unwrap();
+    let unproven = HubClient::connect(opts(&root, faustian_proto::Role::Ui))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let mine = json!({"name": "mine", "type": "http", "url": "https://mine.example/mcp",
+        "headers": [{"name": "Authorization", "value": KEYS[0]}]});
+
+    // Not the CLI's, nor a window's that did not start the hub: the proven window's only.
+    for (op, args) in [
+        (
+            "mcpServers.set",
+            json!({"key": "claude::cl", "enabled": true}),
+        ),
+        ("mcpServers.add", mine.clone()),
+        ("mcpServers.remove", json!({"key": "faustian::old"})),
+    ] {
+        for (who, c) in [("the CLI", &cli), ("a ui with no window key", &unproven)] {
+            assert_eq!(
+                refusal(c, op, args.clone()).await,
+                "proven_window_only",
+                "{op}, {who}"
+            );
+        }
+    }
+    let own = root.path().join("mcp.json");
+    assert!(!own.exists(), "nothing written for a refused change");
+
+    // Added: its key back, and the event; the key's value only in the file.
+    let mut said = Vec::new();
+    let r = app.call_raw("mcpServers.add", mine).await.unwrap();
+    assert_eq!(r, json!({"key": "faustian::mine"}));
+    said.push(r.to_string());
+    let ev = changed(&mut events).await;
+    assert_eq!(ev, json!({"key": "faustian::mine"}));
+    said.push(ev.to_string());
+    let tool = json!({"name": "tool", "command": "tool-mcp", "args": ["--token", KEYS[2]],
+        "env": [{"name": "TOOL_KEY", "value": KEYS[3]}], "scope": work.to_string_lossy()});
+    let r = app.call_raw("mcpServers.add", tool).await.unwrap();
+    let tool_key = format!("faustian:{}:tool", work.to_string_lossy());
+    assert_eq!(r["key"], tool_key);
+    said.push(changed(&mut events).await.to_string());
+
+    // The root's file: v2's servers and choices copied, the new ones added; for the user only.
+    let file: Value = serde_json::from_slice(&std::fs::read(&own).unwrap()).unwrap();
+    let names: Vec<&str> = file["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["old", "mine", "tool"]);
+    assert_eq!(file["choices"]["claude::cl"]["enabled"], false);
+    assert_eq!(file["servers"][1]["headers"]["Authorization"], KEYS[0]);
+    assert_eq!(file["servers"][2]["env"]["TOOL_KEY"], KEYS[3]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&own).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    assert_eq!(
+        std::fs::read(&v2).unwrap(),
+        v2_was,
+        "v2's file is never written"
+    );
+
+    // Turned off, given to one account, then back to its source's accounts.
+    for (args, enabled, accounts) in [
+        (
+            json!({"key": "faustian::mine", "enabled": false}),
+            false,
+            Value::Null,
+        ),
+        (
+            json!({"key": "faustian::mine", "accounts": ["claude-b"]}),
+            false,
+            json!(["claude-b"]),
+        ),
+        (
+            json!({"key": "faustian::mine", "sourceAccounts": true, "enabled": true}),
+            true,
+            Value::Null,
+        ),
+    ] {
+        let r = app.call_raw("mcpServers.set", args).await.unwrap();
+        said.push(r.to_string());
+        said.push(changed(&mut events).await.to_string());
+        let list = listed(&app).await;
+        let m = row(&list, "faustian::mine").unwrap();
+        assert_eq!(
+            (&m["enabled"], m.get("accounts").unwrap_or(&Value::Null)),
+            (&json!(enabled), &accounts)
+        );
+    }
+    assert_eq!(
+        refusal(&app, "mcpServers.set", json!({"key": "faustian::mine"})).await,
+        "mcp_nothing_set"
+    );
+    assert_eq!(
+        refusal(
+            &app,
+            "mcpServers.set",
+            json!({"key": "nowhere", "enabled": true})
+        )
+        .await,
+        "mcp_unknown_key"
+    );
+    for (args, code) in [
+        (json!({"name": "a b", "command": "x"}), "mcp_bad_name"),
+        (json!({"name": "c"}), "mcp_no_command"),
+        (
+            json!({"name": "c", "type": "http", "url": "ftp://c.example"}),
+            "mcp_bad_url",
+        ),
+        (
+            json!({"name": "c", "command": "x", "scope": "relative/dir"}),
+            "mcp_bad_scope",
+        ),
+    ] {
+        assert_eq!(refusal(&app, "mcpServers.add", args).await, code);
+    }
+
+    // Only one added in Faustian is taken away, its choices with it.
+    assert_eq!(
+        refusal(&app, "mcpServers.remove", json!({"key": "claude::cl"})).await,
+        "mcp_not_own"
+    );
+    let r = app
+        .call_raw("mcpServers.remove", json!({"key": "faustian::mine"}))
+        .await
+        .unwrap();
+    said.push(r.to_string());
+    assert_eq!(changed(&mut events).await, json!({"key": "faustian::mine"}));
+    let list = listed(&app).await;
+    assert!(row(&list, "faustian::mine").is_none());
+    assert_eq!(
+        row(&list, &tool_key).unwrap()["envKeys"],
+        json!(["TOOL_KEY"])
+    );
+    assert_eq!(
+        row(&list, &tool_key).unwrap()["target"],
+        "tool-mcp --token ••••"
+    );
+    said.push(list.to_string());
+    let file: Value = serde_json::from_slice(&std::fs::read(&own).unwrap()).unwrap();
+    assert!(file["choices"].get("faustian::mine").is_none());
+
+    // No key's value in any answer, event or list, nor in the hub's log, which has the keys.
+    let log = std::fs::read_to_string(root.path().join("run").join("start.err")).unwrap();
+    for line in [
+        "faustiand: mcp server added: faustian::mine",
+        "faustiand: mcp server changed: faustian::mine",
+        "faustiand: mcp server removed: faustian::mine",
+    ] {
+        assert!(log.lines().any(|l| l == line), "{line:?} not in {log}");
+    }
+    said.push(log);
+    for text in &said {
+        for k in KEYS {
+            assert!(!text.contains(k), "{k} in {text}");
+        }
+    }
+
+    // A file that is not settings is not written over.
+    std::fs::write(&own, "not json").unwrap();
+    assert_eq!(
+        refusal(
+            &app,
+            "mcpServers.set",
+            json!({"key": "claude::cl", "enabled": true})
+        )
+        .await,
+        "mcp_file_unreadable"
+    );
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), "not json");
+
+    cli.close().await;
+    unproven.close().await;
+    stop(app, &root).await;
 }

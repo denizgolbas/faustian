@@ -1369,6 +1369,14 @@ impl ReachChangedReach {
     }
 }
 
+/// Event `mcpServers.changed`.
+/// event mcpServers.changed: an MCP server's choices changed (on or off, its accounts), or a server was added in Faustian or taken away (mcpServers.set, add, remove). Its key only, never a setting of it: mcpServers.list gives the rest. A chat's servers change at its next session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersChanged {
+    /// The server's key, as mcpServers.list gives it: <source>:<scope>:<name>.
+    pub key: String,
+}
+
 /// Event `term.list`.
 /// event term.list (events.subscribe): the hub's terminals changed: one was opened, renamed (term.rename, to a name it did not have), started again (term.rerun) or closed, or its program ended; terms is what term.list gives now. Sent to the app's own connection (role ui) only: no agent and no other client learns of a terminal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2506,6 +2514,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("projects.created", "ProjectsCreated"),
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
+    ("mcpServers.changed", "McpServersChanged"),
     ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),

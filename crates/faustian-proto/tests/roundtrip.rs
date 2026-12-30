@@ -2186,3 +2186,51 @@ fn mcp_servers_list_reads_only_and_says_no_key() {
         "the list says it gives no key"
     );
 }
+
+#[test]
+fn mcp_servers_set_add_remove_are_the_windows_and_answer_a_key_only() {
+    for name in ["mcpServers.set", "mcpServers.add", "mcpServers.remove"] {
+        let o = op(name).expect("in the table");
+        assert_eq!((o.area, o.grant, o.since), ("hub", "ui", "v3"), "{name}");
+        assert!(!o.agents && o.tool.is_none() && !o.read_only, "{name}");
+        assert!(
+            o.description.contains("proven_window_only"),
+            "{name} says who may"
+        );
+        let data = serde_json::json!({"key": "faustian::s"});
+        assert_eq!(check_data(name, Some(&data)), "", "{name}");
+    }
+    assert!(op("mcpServers.remove").unwrap().destructive);
+    let set = serde_json::json!({"key": "claude::cl", "enabled": false, "accounts": ["a"]});
+    same::<McpServersSetArgs>(&set, "mcpServers.set args");
+    assert_eq!(check_args("mcpServers.set", Some(&set)), "");
+    let back = serde_json::json!({"key": "claude::cl", "sourceAccounts": true});
+    same::<McpServersSetArgs>(&back, "mcpServers.set args, back to its source's");
+    assert_ne!(
+        check_args(
+            "mcpServers.set",
+            Some(&serde_json::json!({"enabled": true}))
+        ),
+        "",
+        "a key is needed"
+    );
+    let add = serde_json::json!({"name": "s", "type": "http", "url": "https://s.example",
+        "headers": [{"name": "Authorization", "value": "v"}], "scope": "/p"});
+    same::<McpServersAddArgs>(&add, "mcpServers.add args");
+    assert_eq!(check_args("mcpServers.add", Some(&add)), "");
+    let stdio = serde_json::json!({"name": "s", "command": "run", "args": ["-v"],
+        "env": [{"name": "K", "value": "v"}]});
+    same::<McpServersAddArgs>(&stdio, "mcpServers.add args, a command");
+    assert_ne!(
+        check_args(
+            "mcpServers.add",
+            Some(&serde_json::json!({"name": "s", "env": {"K": "v"}}))
+        ),
+        "",
+        "env is a list of name and value pairs"
+    );
+    let remove = serde_json::json!({"key": "faustian::s"});
+    same::<McpServersRemoveArgs>(&remove, "mcpServers.remove args");
+    let ev = serde_json::json!({"key": "faustian::s"});
+    same::<faustian_proto::generated::types::McpServersChanged>(&ev, "mcpServers.changed");
+}

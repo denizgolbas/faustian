@@ -882,6 +882,198 @@ pub fn row(
     Value::Object(r)
 }
 
+/// The choices' file as a write starts from it (v2's `load` before its `save`): the root's, or
+/// v2's while the root has none (R1: its content is then written to the root's, and v2's is
+/// left as it is). Err: the file that is there cannot be read as settings, so it is not written
+/// over.
+pub fn for_write(
+    places: &Places,
+    read: &dyn Fn(&Path) -> Option<Vec<u8>>,
+) -> Result<Value, PathBuf> {
+    let files = places.choices_files();
+    let Some((bytes, file)) = files.iter().find_map(|f| read(f).map(|b| (b, f.clone()))) else {
+        return Ok(json!({"servers": [], "choices": {}}));
+    };
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Object(_)) => Ok(load(places, read).0),
+        _ => Err(file),
+    }
+}
+
+/// The choices' file's text as written (v2's `JSON.stringify(data, null, 2)`).
+pub fn file_text(data: &Value) -> Vec<u8> {
+    let mut text = serde_json::to_vec_pretty(data).unwrap_or_default();
+    text.push(b'\n');
+    text
+}
+
+/// Whether `key` is a server's key ([`key_of`]): a known source, a scope (or none) and a name.
+pub fn is_key(key: &str) -> bool {
+    let Some((source, rest)) = key.split_once(':') else {
+        return false;
+    };
+    let Some((_, name)) = rest.rsplit_once(':') else {
+        return false;
+    };
+    SOURCES.contains(&source) && !name.is_empty()
+}
+
+/// Keeps a choice about a server (v2's `choose`): on or off, and the accounts that get it
+/// (`Some(None)`: back to its source's tools). What is not given stays as it was.
+pub fn choose(
+    data: &mut Value,
+    key: &str,
+    enabled: Option<bool>,
+    accounts: Option<Option<Vec<String>>>,
+) {
+    if !data["choices"].is_object() {
+        data["choices"] = json!({});
+    }
+    let choice = &mut data["choices"][key];
+    if !choice.is_object() {
+        *choice = json!({});
+    }
+    if let Some(on) = enabled {
+        choice["enabled"] = json!(on);
+    }
+    if let Some(ids) = accounts {
+        choice["accounts"] = json!(ids);
+    }
+}
+
+/// Why a server cannot be added ([`added`]): a refusal's code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfit {
+    /// Its name is not letters, digits, `_`, `.` and `-` (v2's `/^[\w.-]+$/`).
+    Name,
+    /// A command server with no command.
+    Command,
+    /// An address server whose address is not http(s).
+    Url,
+    /// A folder that is not a whole path.
+    Scope,
+}
+
+impl Unfit {
+    pub fn code(self) -> &'static str {
+        match self {
+            Unfit::Name => "mcp_bad_name",
+            Unfit::Command => "mcp_no_command",
+            Unfit::Url => "mcp_bad_url",
+            Unfit::Scope => "mcp_bad_scope",
+        }
+    }
+}
+
+/// A server to add, as v2 keeps it (`{name, type, scope, command, args, env, url, headers}`),
+/// from what was asked: a command's settings or an address's, never both.
+pub fn added(server: &Map<String, Value>) -> Result<Value, Unfit> {
+    let text = |k: &str| {
+        server
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let name = text("name");
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+    {
+        return Err(Unfit::Name);
+    }
+    let scope = match server
+        .get("scope")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        Some(s) if !Path::new(s).is_absolute() => return Err(Unfit::Scope),
+        s => s.map(str::to_string),
+    };
+    let kind = server
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("stdio");
+    // `[{name, value}]` as asked (ACP's shape), kept as v2 keeps them: name to value.
+    let pairs = |k: &str| -> Value {
+        Value::Object(
+            server
+                .get(k)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|p| {
+                    let name = p["name"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|n| !n.is_empty())?;
+                    Some((name.to_string(), json!(p["value"].as_str()?)))
+                })
+                .collect(),
+        )
+    };
+    if kind == "stdio" {
+        let command = text("command");
+        if command.is_empty() {
+            return Err(Unfit::Command);
+        }
+        let args: Vec<&str> = server
+            .get("args")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        return Ok(
+            json!({"name": name, "type": "stdio", "scope": scope, "command": command,
+            "args": args, "env": pairs("env"), "url": "", "headers": {}}),
+        );
+    }
+    let url = text("url");
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(Unfit::Url);
+    }
+    Ok(
+        json!({"name": name, "type": kind, "scope": scope, "command": "", "args": [], "env": {},
+        "url": url, "headers": pairs("headers")}),
+    )
+}
+
+/// The key of a server added in Faustian ([`added`]'s shape).
+fn own_key(s: &Value) -> String {
+    key_of(
+        "faustian",
+        s["scope"].as_str().filter(|x| !x.is_empty()),
+        s["name"].as_str().unwrap_or(""),
+    )
+}
+
+/// Adds a server ([`added`]), in place of one of the same name and folder (v2's `add`): its key.
+pub fn add(data: &mut Value, server: Value) -> String {
+    let key = own_key(&server);
+    let mut list: Vec<Value> = data["servers"].as_array().cloned().unwrap_or_default();
+    list.retain(|s| own_key(s) != key);
+    list.push(server);
+    data["servers"] = Value::Array(list);
+    key
+}
+
+/// Takes away a server added in Faustian and the choices made about it (v2's `remove`). False:
+/// there was none of that key.
+pub fn remove(data: &mut Value, key: &str) -> bool {
+    let mut list: Vec<Value> = data["servers"].as_array().cloned().unwrap_or_default();
+    let had = list.len();
+    list.retain(|s| own_key(s) != key);
+    let gone = list.len() != had;
+    data["servers"] = Value::Array(list);
+    if let Some(c) = data["choices"].as_object_mut() {
+        c.remove(key);
+    }
+    gone
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1401,5 +1593,106 @@ mod tests {
         assert_eq!(got, [PathBuf::from("/h/a/b"), PathBuf::from("/h/a")]);
         let outside = folders_up(Path::new("/x/y"), Some(Path::new("/h")));
         assert_eq!(outside, [PathBuf::from("/x/y"), PathBuf::from("/x")]);
+    }
+
+    #[test]
+    fn a_write_starts_from_the_roots_file_or_v2s_and_never_over_one_it_cannot_read() {
+        let home = Path::new("/h");
+        let root = Path::new("/h/.faustian-preview");
+        let places = Places {
+            home: Some(home),
+            root,
+        };
+        let v2 = home.join(".faustian").join(FILE);
+        let files: RefCell<HashMap<PathBuf, Vec<u8>>> = RefCell::new(HashMap::new());
+        let read = |p: &Path| files.borrow().get(p).cloned();
+        assert_eq!(
+            for_write(&places, &read),
+            Ok(json!({"servers": [], "choices": {}}))
+        );
+        files.borrow_mut().insert(
+            v2.clone(),
+            br#"{"servers": [{"name": "a"}], "x": 1}"#.to_vec(),
+        );
+        assert_eq!(
+            for_write(&places, &read),
+            Ok(json!({"servers": [{"name": "a"}], "choices": {}}))
+        );
+        files
+            .borrow_mut()
+            .insert(root.join(FILE), b"[1, 2]".to_vec());
+        assert_eq!(for_write(&places, &read), Err(root.join(FILE)));
+    }
+
+    #[test]
+    fn a_server_is_added_in_place_of_its_name_and_folder_and_removed_with_its_choices() {
+        let ask = |v: Value| v.as_object().unwrap().clone();
+        let mut data = json!({"servers": [], "choices": {}});
+        let one = added(&ask(json!({"name": "s", "command": "run", "args": ["-v"],
+            "env": [{"name": "K", "value": "v1"}, {"name": " ", "value": "x"}],
+            "url": "https://ignored.example"})))
+        .unwrap();
+        assert_eq!(
+            one,
+            json!({"name": "s", "type": "stdio", "scope": null, "command": "run", "args": ["-v"],
+                "env": {"K": "v1"}, "url": "", "headers": {}})
+        );
+        assert_eq!(add(&mut data, one), "faustian::s");
+        let web = added(&ask(
+            json!({"name": "s", "type": "http", "url": "https://s.example",
+            "headers": [{"name": "H", "value": "v2"}], "scope": "/p"}),
+        ))
+        .unwrap();
+        assert_eq!(add(&mut data, web), "faustian:/p:s");
+        let again = added(&ask(json!({"name": "s", "command": "other"}))).unwrap();
+        add(&mut data, again);
+        let commands: Vec<&str> = data["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["command"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            commands,
+            ["", "other"],
+            "the same name and folder is replaced"
+        );
+        choose(&mut data, "faustian::s", Some(false), None);
+        choose(&mut data, "faustian::s", None, Some(Some(vec!["a".into()])));
+        assert_eq!(
+            data["choices"]["faustian::s"],
+            json!({"enabled": false, "accounts": ["a"]})
+        );
+        choose(&mut data, "faustian::s", None, Some(None));
+        assert_eq!(data["choices"]["faustian::s"]["accounts"], Value::Null);
+        assert!(remove(&mut data, "faustian::s"));
+        assert!(!remove(&mut data, "faustian::s"));
+        assert_eq!(data["servers"].as_array().unwrap().len(), 1);
+        assert!(data["choices"].get("faustian::s").is_none());
+        for (asked, why) in [
+            (json!({"name": "a/b", "command": "x"}), Unfit::Name),
+            (json!({"name": "", "command": "x"}), Unfit::Name),
+            (json!({"name": "a", "command": "  "}), Unfit::Command),
+            (
+                json!({"name": "a", "type": "sse", "url": "file:///x"}),
+                Unfit::Url,
+            ),
+            (
+                json!({"name": "a", "command": "x", "scope": "p"}),
+                Unfit::Scope,
+            ),
+        ] {
+            assert_eq!(added(&ask(asked.clone())), Err(why), "{asked}");
+        }
+        for (key, ok) in [
+            ("faustian::s", true),
+            ("mcpjson:/p:s", true),
+            ("builtin::faustian", true),
+            ("other::s", false),
+            ("claude::", false),
+            ("s", false),
+        ] {
+            assert_eq!(is_key(key), ok, "{key}");
+        }
     }
 }

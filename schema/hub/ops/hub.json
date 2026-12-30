@@ -1571,6 +1571,207 @@
           "servers"
         ]
       }
+    },
+    {
+      "name": "mcpServers.set",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": false,
+      "cli": {
+        "none": "the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"
+      },
+      "description": "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), and to which accounts (accounts, or sourceAccounts: as its source says). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "The server's key (mcpServers.list's key): <source>:<scope>:<name>."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Given to the agents, or not."
+          },
+          "accounts": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "The accounts that get it."
+          },
+          "sourceAccounts": {
+            "type": "boolean",
+            "description": "true: back to the accounts its source gives it to (a tool's own servers to that tool's accounts, the others to every account), as when none were picked."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "mcpServers.add",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": false,
+      "cli": {
+        "none": "the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"
+      },
+      "description": "Adds an MCP server in Faustian, in place of one of the same name and folder (v2's add): a command (stdio: command, args, env) or an address (http or sse: url, headers), for every folder or a project's (scope). A name that is not letters, digits, _, . and - is mcp_bad_name; a command server with no command, mcp_no_command; an address that is not http(s), mcp_bad_url; a scope that is not a whole path, mcp_bad_scope. Its key is the answer. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Letters, digits, _, . and -."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http",
+              "sse"
+            ],
+            "description": "stdio: a command it starts; http or sse: an address. stdio when not said."
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "args": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "maxLength": 100000
+            }
+          },
+          "env": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 100000
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The command's environment variables, each {name, value}."
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "headers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 100000
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The address's headers, each {name, value}."
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "A project's folder (a whole path) it is for; none or empty: every folder."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "mcpServers.remove",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": true,
+      "cli": {
+        "none": "the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"
+      },
+      "description": "Takes away an MCP server added in Faustian and the choices made about it (v2's remove). One from elsewhere (a project's .mcp.json, Claude's, Codex's or Gemini's settings, Faustian's own) is refused mcp_not_own {key}: it can be turned off (mcpServers.set). A key that is not there is no change. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "The server's key (mcpServers.list's key): <source>:<scope>:<name>."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      }
     }
   ]
 }

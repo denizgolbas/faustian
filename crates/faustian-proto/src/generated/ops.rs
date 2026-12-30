@@ -944,6 +944,111 @@ pub struct McpServersListDataServers {
     pub file: String,
 }
 
+/// `mcpServers.set` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersSetArgs {
+    /// The server's key (mcpServers.list's key): <source>:<scope>:<name>.
+    pub key: String,
+    /// Given to the agents, or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// The accounts that get it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<Vec<String>>,
+    /// true: back to the accounts its source gives it to (a tool's own servers to that tool's accounts, the others to every account), as when none were picked.
+    #[serde(rename = "sourceAccounts")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_accounts: Option<bool>,
+}
+
+/// `mcpServers.set` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersSetData {
+    pub key: String,
+}
+
+/// `mcpServers.add` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddArgs {
+    /// Letters, digits, _, . and -.
+    pub name: String,
+    /// stdio: a command it starts; http or sse: an address. stdio when not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<McpServersAddArgsType>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
+    /// The command's environment variables, each {name, value}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Vec<McpServersAddArgsEnv>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The address's headers, each {name, value}.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Vec<McpServersAddArgsHeaders>>,
+    /// A project's folder (a whole path) it is for; none or empty: every folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum McpServersAddArgsType {
+    #[serde(rename = "stdio")]
+    Stdio,
+    #[serde(rename = "http")]
+    Http,
+    #[serde(rename = "sse")]
+    Sse,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl McpServersAddArgsType {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            McpServersAddArgsType::Stdio => "stdio",
+            McpServersAddArgsType::Http => "http",
+            McpServersAddArgsType::Sse => "sse",
+            McpServersAddArgsType::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddArgsEnv {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddArgsHeaders {
+    pub name: String,
+    pub value: String,
+}
+
+/// `mcpServers.add` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersAddData {
+    pub key: String,
+}
+
+/// `mcpServers.remove` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersRemoveArgs {
+    /// The server's key (mcpServers.list's key): <source>:<scope>:<name>.
+    pub key: String,
+}
+
+/// `mcpServers.remove` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct McpServersRemoveData {
+    pub key: String,
+}
+
 /// `chats.list` arguments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatsListArgs {
@@ -4901,6 +5006,79 @@ pub const OPS: &[OpInfo] = &[
         description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
         args: &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look for a .mcp.json in, besides the open chats' (absolute paths)." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.set",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), and to which accounts (accounts, or sourceAccounts: as its source says). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
+            ArgInfo { name: "enabled", kind: "boolean", required: false, cli: false, description: "Given to the agents, or not." },
+            ArgInfo { name: "accounts", kind: "array", required: false, cli: false, description: "The accounts that get it." },
+            ArgInfo { name: "sourceAccounts", kind: "boolean", required: false, cli: false, description: "true: back to the accounts its source gives it to (a tool's own servers to that tool's accounts, the others to every account), as when none were picked." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.add",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "Adds an MCP server in Faustian, in place of one of the same name and folder (v2's add): a command (stdio: command, args, env) or an address (http or sse: url, headers), for every folder or a project's (scope). A name that is not letters, digits, _, . and - is mcp_bad_name; a command server with no command, mcp_no_command; an address that is not http(s), mcp_bad_url; a scope that is not a whole path, mcp_bad_scope. Its key is the answer. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "name", kind: "string", required: true, cli: false, description: "Letters, digits, _, . and -." },
+            ArgInfo { name: "type", kind: "string", required: false, cli: false, description: "stdio: a command it starts; http or sse: an address. stdio when not said." },
+            ArgInfo { name: "command", kind: "string", required: false, cli: false, description: "" },
+            ArgInfo { name: "args", kind: "array", required: false, cli: false, description: "" },
+            ArgInfo { name: "env", kind: "array", required: false, cli: false, description: "The command's environment variables, each {name, value}." },
+            ArgInfo { name: "url", kind: "string", required: false, cli: false, description: "" },
+            ArgInfo { name: "headers", kind: "array", required: false, cli: false, description: "The address's headers, each {name, value}." },
+            ArgInfo { name: "scope", kind: "string", required: false, cli: false, description: "A project's folder (a whole path) it is for; none or empty: every folder." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "mcpServers.remove",
+        area: "hub",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: true,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
+        description: "Takes away an MCP server added in Faustian and the choices made about it (v2's remove). One from elsewhere (a project's .mcp.json, Claude's, Codex's or Gemini's settings, Faustian's own) is refused mcp_not_own {key}: it can be turned off (mcpServers.set). A key that is not there is no change. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
         ],
         has_data: true,
     },
