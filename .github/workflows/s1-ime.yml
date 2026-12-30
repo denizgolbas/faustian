@@ -57,7 +57,7 @@ jobs:
             xvfb x11-utils x11-xkb-utils fonts-dejavu-core fonts-noto-cjk dbus dbus-x11 at-spi2-core \
             dconf-gsettings-backend dconf-service \
             ibus ibus-gtk3 ibus-mozc mozc-server ibus-libpinyin ibus-hangul \
-            python3-gi gir1.2-gtk-3.0
+            python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
           dpkg-query -W ibus ibus-gtk3 ibus-mozc mozc-server ibus-libpinyin ibus-hangul \
             libwebkit2gtk-4.1-0 libgtk-3-0t64 xkb-data
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
