@@ -1093,7 +1093,8 @@ fn a_heads_chips_are_said_with_its_name_and_folded_are_reached_from_the_keyboard
             Vec::<String>::new(),
             "at 720, shorter"
         );
-        // Then, at 640 with more than fit even when short, folded into "+7", said the same.
+        // Then, at 640 with more than fit even when short, folded into "+7", said the same: the
+        // three above (Bağlam, MCP, Konuşabilir) and the four put now (↳ and three more).
         narrow(d, 640.0)?;
         d.shell(
             "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
