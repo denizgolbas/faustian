@@ -358,6 +358,7 @@ async fn wait_for_stop(
     // Since when no client is connected and no agent is at work (the window closed, say):
     // idle chats do not keep the hub; their agents end with it.
     let mut quiet_since: Option<Instant> = None;
+    let mut terminated = Terminated::new();
     loop {
         let now = Instant::now();
         if setup_due.is_none()
@@ -376,7 +377,7 @@ async fn wait_for_stop(
         let idle_due = quiet_since.filter(|_| !idle.is_zero()).map(|q| q + idle);
         tokio::select! {
             _ = stop.changed() => return "hub.stop",
-            _ = terminated() => return "signal",
+            _ = terminated.recv() => return "signal",
             _ = ops.changed() => {
                 let now = Instant::now();
                 list_due.get_or_insert(now.max(list_last + list_after));
@@ -411,23 +412,65 @@ async fn wait_for_stop(
     }
 }
 
+/// The signals that end the hub, listened to from before its loop to its end (5bzzdj): one that
+/// comes while the loop does something else waits for its next turn. A listener made anew each
+/// turn missed it: the signal reached none, and the hub ran on until killed.
 #[cfg(unix)]
-async fn terminated() {
-    use tokio::signal::unix::{SignalKind, signal};
-    match (
-        signal(SignalKind::terminate()),
-        signal(SignalKind::interrupt()),
-    ) {
-        (Ok(mut t), Ok(mut i)) => {
-            tokio::select! { _ = t.recv() => {}, _ = i.recv() => {} }
+struct Terminated(Option<(tokio::signal::unix::Signal, tokio::signal::unix::Signal)>);
+
+#[cfg(unix)]
+impl Terminated {
+    fn new() -> Self {
+        use tokio::signal::unix::{SignalKind, signal};
+        Terminated(
+            match (
+                signal(SignalKind::terminate()),
+                signal(SignalKind::interrupt()),
+            ) {
+                (Ok(t), Ok(i)) => Some((t, i)),
+                _ => None,
+            },
+        )
+    }
+
+    async fn recv(&mut self) {
+        match &mut self.0 {
+            Some((t, i)) => {
+                tokio::select! { _ = t.recv() => {}, _ = i.recv() => {} }
+            }
+            None => std::future::pending().await,
         }
-        _ => std::future::pending().await,
     }
 }
 
-#[cfg(not(unix))]
-async fn terminated() {
-    let _ = tokio::signal::ctrl_c().await;
+/// As on Unix, for a hub that runs with a console: one it was started without (as Faustian starts
+/// it) gets no console event at all (yhlmru).
+#[cfg(windows)]
+struct Terminated(
+    Option<(
+        tokio::signal::windows::CtrlC,
+        tokio::signal::windows::CtrlClose,
+    )>,
+);
+
+#[cfg(windows)]
+impl Terminated {
+    fn new() -> Self {
+        use tokio::signal::windows::{ctrl_c, ctrl_close};
+        Terminated(match (ctrl_c(), ctrl_close()) {
+            (Ok(c), Ok(x)) => Some((c, x)),
+            _ => None,
+        })
+    }
+
+    async fn recv(&mut self) {
+        match &mut self.0 {
+            Some((c, x)) => {
+                tokio::select! { _ = c.recv() => {}, _ = x.recv() => {} }
+            }
+            None => std::future::pending().await,
+        }
+    }
 }
 
 #[cfg(test)]
