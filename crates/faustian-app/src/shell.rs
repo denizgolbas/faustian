@@ -240,6 +240,30 @@ mod tests {
         assert!(fa_island_proto::IslandBridge::new(KIND, Platform::Mac, false).is_some());
     }
 
+    /// A skin order from another window is not read (v2's shell-ajanlar: the chat skin "takes
+    /// skin orders only from the shell page"). In v3 the chat page is a window of its own, its
+    /// `window.parent` itself, and its `chat-compat.js` posts the skin's `{ faustianSkin }` there;
+    /// a window it opened, or one that opened it, may post to it too, and the skin reads none of
+    /// theirs. The check is the first thing the skin does with such a message.
+    #[test]
+    fn a_skin_order_from_another_window_is_not_read() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("v2/shell/chat-skin.js");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let open = "if (m.faustianSkin) {";
+        let at = text
+            .find(open)
+            .unwrap_or_else(|| panic!("chat-skin.js reads no {{ faustianSkin }} message"));
+        assert_eq!(text.matches(open).count(), 1, "one place reads skin orders");
+        let first = text[at + open.len()..].trim_start();
+        assert!(
+            first.starts_with("if (e.source !== window.parent) { return; }"),
+            "a skin order is read before its sender is looked at: {}",
+            &first[..first.len().min(120)]
+        );
+    }
+
     /// v2's rules for its page code: none builds HTML from text, and no colour is written by
     /// hand (the theme's tokens only). Every file of the shell's own pages (`assets/shell`),
     /// and the v2 page and chat skin this shell serves, which may read `outerHTML` but set no

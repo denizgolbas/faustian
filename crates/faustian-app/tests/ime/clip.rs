@@ -25,6 +25,8 @@ use super::Red;
 use super::driven::{self, Driven};
 #[cfg(target_os = "linux")]
 use super::field::Field;
+#[cfg(target_os = "linux")]
+use super::nested::WebPage;
 use super::plan::Key;
 #[cfg(windows)]
 use super::winclip::{self, Popup};
@@ -193,6 +195,10 @@ trait End {
     fn own_windows(&self) -> Vec<u32>;
 }
 
+/// How long a Pause key is waited for in the GTK view while IBus may not have the window yet.
+#[cfg(target_os = "linux")]
+const PAUSE_WAIT_MS: u64 = 10_000;
+
 /// The GTK program: its text view, and the clipboard's other end.
 #[cfg(target_os = "linux")]
 struct Gtk {
@@ -236,20 +242,51 @@ impl Gtk {
 
     /// Its next line.
     fn line(&mut self) -> Result<Value, String> {
-        let l = match self
-            .lines
-            .recv_timeout(Duration::from_millis(driven::WAIT_MS))
-        {
+        self.line_within(driven::WAIT_MS)?
+            .ok_or_else(|| format!("the GTK program said nothing in {} ms", driven::WAIT_MS))
+    }
+
+    /// Its next line within `ms`, or none.
+    fn line_within(&mut self, ms: u64) -> Result<Option<Value>, String> {
+        let l = match self.lines.recv_timeout(Duration::from_millis(ms)) {
             Ok(l) => l.map_err(|e| e.to_string())?,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                return Err(format!(
-                    "the GTK program said nothing in {} ms",
-                    driven::WAIT_MS
-                ));
-            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return Ok(None),
             Err(_) => return Err("the GTK program ended".into()),
         };
-        serde_json::from_str(&l).map_err(|e| format!("{l}: {e}"))
+        serde_json::from_str(&l)
+            .map(Some)
+            .map_err(|e| format!("{l}: {e}"))
+    }
+
+    /// The view given the keyboard, and Pause keys until IBus has its keys (its answer says the
+    /// Pause came through IBus), five at most: before, a key comes to the view without IBus, and
+    /// a paste raced the Pause after it (run 52748646674: the first paste left the view empty).
+    /// A Pause in that window can be lost with no answer (run 52753559022), so each one is
+    /// waited for a while only; a late answer is read off before the cells, up to the answer of
+    /// an order sent after the last one.
+    fn through_ibus(&mut self) -> Result<(), String> {
+        let kb = Keyboard::new()?;
+        kb.focus(self.xid)?;
+        let mut took = false;
+        for _ in 0..5 {
+            kb.press(Key::Pause)?;
+            if let Some(said) = self.line_within(PAUSE_WAIT_MS)?
+                && said["ibus"] == true
+            {
+                took = true;
+                break;
+            }
+        }
+        if !took {
+            return Err(
+                "IBus never took the GTK view's window: no Pause of five came through it".into(),
+            );
+        }
+        let stdin = self.child.stdin.as_mut().ok_or("no stdin")?;
+        writeln!(stdin, "{}", json!({"keep": true})).map_err(|e| e.to_string())?;
+        stdin.flush().map_err(|e| e.to_string())?;
+        while self.line()?.get("keep").is_none() {}
+        Ok(())
     }
 
     /// An order, and its answer.
@@ -395,18 +432,30 @@ trait Place {
     fn clear(&mut self, end: &mut dyn End) -> Result<(), String>;
     /// What the box holds now (its mark at a Pause key): `text`, and what reached its page.
     fn held(&mut self, end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String>;
-    /// Its web page, where it has one: the island, for what the cells read off it.
+    /// Its island, where it has one, for what the cells read off the app.
     fn page(&self) -> Option<(&Driven<'_>, &'static str)> {
         None
     }
-}
-
-/// A script run in `p`'s page.
-fn eval(p: &dyn Place, js: &str) -> Result<Value, String> {
-    match p.page() {
-        Some((d, "shell")) => d.shell(js),
-        Some((d, _)) => d.chat(js),
-        None => Err("no page".into()),
+    /// Whether its box is a web page's: an island's, or the test page's (`nested.rs`).
+    fn web(&self) -> bool {
+        self.page().is_some()
+    }
+    /// A script run in its page.
+    fn eval(&self, js: &str) -> Result<Value, String> {
+        match self.page() {
+            Some((d, "shell")) => d.shell(js),
+            Some((d, _)) => d.chat(js),
+            None => Err("no page".into()),
+        }
+    }
+    /// `until` run in its page until its value is truthy, for `ms` at most.
+    fn wait(&self, until: &str, ms: u64) -> Result<(), String> {
+        let (d, island) = self.page().ok_or("no page")?;
+        d.call(
+            "island.wait_for",
+            json!({"island": island, "selector": "body", "timeout_ms": ms, "until": until}),
+        )
+        .map(drop)
     }
 }
 
@@ -479,7 +528,7 @@ const CLEAR: &str = "const box = document.activeElement; \
 impl<'a> Island<'a> {
     fn new(d: &'a Driven<'a>, island: &'static str) -> Result<Self, String> {
         let mut p = Island { d, island, seen: 0 };
-        p.seen = eval(&p, MARK)?.as_u64().unwrap_or(0);
+        p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
         Ok(p)
     }
 }
@@ -495,7 +544,7 @@ impl Place for Island<'_> {
         self.island != "shell"
     }
     fn clear(&mut self, _end: &mut dyn End) -> Result<(), String> {
-        match eval(self, CLEAR)? {
+        match self.eval(CLEAR)? {
             Value::Bool(true) => Ok(()),
             other => Err(format!("no box has the focus to empty ({other})")),
         }
@@ -503,17 +552,58 @@ impl Place for Island<'_> {
     fn held(&mut self, _end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
         kb.press(Key::Pause)?;
         self.seen += 1;
-        self.d
-            .call(
-                "island.wait_for",
-                json!({"island": self.island, "selector": "body", "timeout_ms": driven::WAIT_MS,
-                "until": format!("return (window.__clip || []).length >= {} || null;", self.seen)}),
-            )
-            .map_err(|e| format!("no mark from the page: {e}"))?;
-        eval(self, &format!("return window.__clip[{}];", self.seen - 1))
+        marked(self, self.seen)
     }
     fn page(&self) -> Option<(&Driven<'_>, &'static str)> {
         Some((self.d, self.island))
+    }
+}
+
+/// A web page's mark number `n` (at the Pause key just pressed), waited for.
+fn marked(p: &dyn Place, n: u64) -> Result<Value, String> {
+    p.wait(
+        &format!("return (window.__clip || []).length >= {n} || null;"),
+        driven::WAIT_MS,
+    )
+    .map_err(|e| format!("no mark from the page: {e}"))?;
+    p.eval(&format!("return window.__clip[{}];", n - 1))
+}
+
+/// The test page's box (`nested.rs`), flat or in a frame: as an island's, with no app behind it.
+#[cfg(target_os = "linux")]
+struct TestPage<'a> {
+    page: &'a WebPage,
+    /// The page's marks so far.
+    seen: u64,
+}
+
+#[cfg(target_os = "linux")]
+impl Place for TestPage<'_> {
+    fn name(&self) -> &'static str {
+        self.page.mode
+    }
+    fn composer(&self) -> bool {
+        false
+    }
+    fn clear(&mut self, _end: &mut dyn End) -> Result<(), String> {
+        match self.eval(CLEAR)? {
+            Value::Bool(true) => Ok(()),
+            other => Err(format!("no box has the focus to empty ({other})")),
+        }
+    }
+    fn held(&mut self, _end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
+        kb.press(Key::Pause)?;
+        self.seen += 1;
+        marked(self, self.seen)
+    }
+    fn web(&self) -> bool {
+        true
+    }
+    fn eval(&self, js: &str) -> Result<Value, String> {
+        self.page.eval(js)
+    }
+    fn wait(&self, until: &str, ms: u64) -> Result<(), String> {
+        self.page.wait(until, ms).map(drop)
     }
 }
 
@@ -676,13 +766,14 @@ fn run(
         }
         let changed = end.owner_changed()?;
         let mut clip = end.read()?["text"].clone();
+        // RichEdit's paragraph mark (Windows): the reference's own, not GPUI's field's.
         if last == 'x' && p.name() == "view" {
             clip = end.view_cut(clip);
         }
         let held = p.held(end, kb)?;
         Ok(json!({"text": held["text"], "clip": clip, "owner_changed": changed}))
     };
-    let island = p.page().is_some();
+    let island = p.web();
     Ok(match c.what {
         "paste" | "rich" => {
             p.clear(end)?;
@@ -701,14 +792,13 @@ fn run(
             // Whether the page's editor had the cut to undo, and whether its own undo command
             // brings it back where the key did not: the engine's binding or its stack.
             let can_undo = match island {
-                true => eval(p, "return document.queryCommandEnabled('undo');")?,
+                true => p.eval("return document.queryCommandEnabled('undo');")?,
                 false => Value::Null,
             };
             kb.press(Key::Ctrl('z'))?;
             let held = p.held(end, kb)?;
             let by_command = match island {
-                true if held["text"] != json!(c.text) => eval(
-                    p,
+                true if held["text"] != json!(c.text) => p.eval(
                     "const box = document.activeElement; \
                      return [document.execCommand('undo'), box && 'value' in box ? box.value : null];",
                 )?,
@@ -742,19 +832,17 @@ fn run(
             kb.press(Key::ShiftF10)?;
             // The event at the page, then the menu window; what the page did with the event is
             // read after both, so a message v2's chat-clip.js posted has been delivered.
-            if let Some((d, island)) = p.page() {
+            if p.web() {
                 // No event within MENU_WAIT is the cell's answer (the page reads null below).
-                let _ = d.call(
-                    "island.wait_for",
-                    json!({"island": island, "selector": "body",
-                        "timeout_ms": MENU_WAIT.as_millis() as u64,
-                        "until": "return window.__menuEv ? true : null;"}),
+                let _ = p.wait(
+                    "return window.__menuEv ? true : null;",
+                    MENU_WAIT.as_millis() as u64,
                 );
             }
             let menu = shown(pops);
-            let page = match p.page() {
-                Some(_) => eval(p, "return window.__menuNow();")?,
-                None => Value::Null,
+            let page = match p.web() {
+                true => p.eval("return window.__menuNow();")?,
+                false => Value::Null,
             };
             // Which menu: its window's class and type, what it offers (a picture of the screen
             // next to the run's clip.json, below), and what the app said meanwhile.
@@ -788,27 +876,19 @@ fn run(
             kb.press(Key::Ctrl('v'))?;
             // A pasted picture is a chip over the box once the app has it, ready for the next
             // message (WebKitGTK gives the page none: the host reads it off the clipboard).
-            if let Some((d, island)) = p.page() {
-                let _ = d.call(
-                    "island.wait_for",
-                    json!({"island": island, "selector": "body", "timeout_ms": 30_000,
-                        "until": format!("return document.querySelector({CHIP:?});")}),
-                );
+            if p.web() {
+                let _ = p.wait(&format!("return document.querySelector({CHIP:?});"), 30_000);
             }
             let chips = match island {
-                true => eval(
-                    p,
-                    &format!(
-                        "return Array.from(document.querySelectorAll({CHIP:?}), c => c.textContent);"
-                    ),
-                )?,
+                true => p.eval(&format!(
+                    "return Array.from(document.querySelectorAll({CHIP:?}), c => c.textContent);"
+                ))?,
                 false => Value::Null,
             };
             let held = p.held(end, kb)?;
             // Taken off again (its ✕): the next cells' message goes without it.
             if island {
-                eval(
-                    p,
+                p.eval(
                     "document.querySelectorAll('.fa-attach .fa-chip-x').forEach(x => x.click()); return true;",
                 )?;
             }
@@ -852,9 +932,7 @@ fn run(
                     "until": format!("return [...document.querySelectorAll('#log .user .box')].some((b) => b.textContent === {s}) || null;")}),
             )
             .map_err(|e| format!("the sent message is not in the log: {e}"))?;
-            let picked = eval(
-                p,
-                &format!(
+            let picked = p.eval(&format!(
                     "const b = [...document.querySelectorAll('#log .user .box')].reverse().find((x) => x.textContent === {s}); \
                      if (!b) return null; const r = document.createRange(); r.selectNodeContents(b); \
                      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); return String(sel);"
@@ -998,7 +1076,8 @@ fn us_layout() -> Result<(), String> {
 fn start() -> Result<(Box<dyn End>, Receiver<Popup>), String> {
     us_layout()?;
     let pops = xkeys::popups_watched()?;
-    let g = Gtk::start().map_err(|e| format!("the GTK program: {e}"))?;
+    let mut g = Gtk::start().map_err(|e| format!("the GTK program: {e}"))?;
+    g.through_ibus()?;
     Ok((Box::new(g), pops))
 }
 
@@ -1007,6 +1086,58 @@ fn start() -> Result<(Box<dyn End>, Receiver<Popup>), String> {
     let pops = winclip::popups_watched()?;
     let w = Win::start().map_err(|e| format!("the test's end: {e}"))?;
     Ok((Box::new(w), pops))
+}
+
+/// The cells of the dialog's box (the ones no host takes part in) in the test page of
+/// `nested.rs`, in each of `modes` (flat, nested), against the GTK view: rows as the matrix's, a
+/// cell that did not finish a row of its own.
+#[cfg(target_os = "linux")]
+pub(super) fn in_pages(modes: &[&'static str]) -> Result<Vec<Value>, String> {
+    let (mut end, pops) = start()?;
+    let end: &mut dyn End = end.as_mut();
+    let all = cells(false);
+    let kb = end.view_keys()?;
+    let mut view = Vec::new();
+    for c in &all {
+        view.push(
+            end.view_focus()
+                .and_then(|()| run(c, &mut View, end, kb.as_ref(), &pops))
+                .map_err(|e| format!("{REFERENCE}, {} {}: {e}", c.what, c.lang))?,
+        );
+    }
+    let kb = Keyboard::new()?;
+    let mut rows = Vec::new();
+    for &mode in modes {
+        let page = WebPage::start(mode)?;
+        page.focus(&kb)?;
+        let mut p = TestPage {
+            page: &page,
+            seen: 0,
+        };
+        p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
+        let mut stopped = None;
+        for (c, v) in all.iter().zip(&view) {
+            let app = match &stopped {
+                Some(why) => json!({ "error": format!("not run after {why}") }),
+                None => match kb
+                    .focus(page.xid)
+                    .and_then(|()| run(c, &mut p, end, &kb, &pops))
+                {
+                    Ok(a) => a,
+                    Err(e) => {
+                        stopped = Some(format!("{} {}", c.what, c.lang));
+                        json!({ "error": e })
+                    }
+                },
+            };
+            let wrong = verdict(p.name(), c, &app, v);
+            rows.push(
+                json!({"table": "clip", "place": format!("page {mode}"), "cell": c.what,
+                "lang": c.lang, "app": app, "view": v, "pass": wrong.is_empty(), "wrong": wrong}),
+            );
+        }
+    }
+    Ok(rows)
 }
 
 /// Whether the cells run here: only on a CI runner that lets the window come to the front and
