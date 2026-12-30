@@ -1,7 +1,8 @@
 //! A hub ends on one SIGTERM, while its agents are at work too (5bzzdj): as the Mac shuts down,
 //! the user logs out or an update replaces the hub. The hub ends its agents and goes within a
 //! few seconds; no second signal is needed.
-//! Not on Windows: the hub runs there without a console, so no console event reaches it (yhlmru).
+//! Not on Windows: the hub runs there without a console, so no signal reaches it; the end of the
+//! user's session does, through its hidden window (session_end.rs, yhlmru).
 #![cfg(unix)]
 
 use faustian_hub_client::{HubClient, HubOpts, HubProgram};
