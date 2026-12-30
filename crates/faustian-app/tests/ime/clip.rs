@@ -1,21 +1,33 @@
 //! The clipboard cells of the matrix at depth 0 (y78ybh, UI-S1.8; plan/03-ui-stack-deep.md
-//! §4.6), Linux X11 under Xvfb: copy, cut, paste, select all and undo with the keyboard, the
-//! context menu from the keyboard (Shift+F10), Shift+Insert, and a paste of rich text, a picture
-//! and a file, in the new agent dialog's box and a chat's composer; and text copied from the
-//! chat's log. A sentence of each corpus (Turkish, Japanese, Chinese, Korean) goes through.
+//! §4.6): copy, cut, paste, select all and undo with the keyboard, the context menu from the
+//! keyboard (Shift+F10), Shift+Insert, and a paste of rich text, a picture and a file, in the new
+//! agent dialog's box and a chat's composer; and text copied from the chat's log. A sentence of
+//! each corpus (Turkish, Japanese, Chinese, Korean) goes through.
 //!
-//! The clipboard's other end is the GTK program of `ci/ime/reference.py`: it owns the CLIPBOARD
-//! selection with what a cell pastes and reads what a cell copied, and its text view does each
-//! cell's keys first, the measure an island's box is held to. Each wait is for an event: a box's
-//! mark at the Pause key, the selection's owner changing, a menu window shown or gone.
+//! Each cell is done first in a reference box of the OS's own, the measure an island's box is
+//! held to, then in each island's box. What is the OS's ([`End`]):
+//! - Linux X11 under Xvfb: the GTK program of `ci/ime/reference.py` owns the CLIPBOARD selection
+//!   with what a cell pastes and reads what a cell copied, and its text view is the reference;
+//!   keys through XTest (`ime/xkeys.rs`).
+//! - Windows: the test owns the clipboard and reads it through Win32 (`ime/winclip.rs`), and a
+//!   RichEdit control is the reference (`ime/winkeys.rs`); keys through `SendInput`.
 //!
-//! Only on the runner's own X server, under the same guards as the input method cells.
+//! The boxes are [`Place`]s: the reference's, and each island's page box. Another kind of box
+//! (the GPUI field) is one more `Place`, with the same cells and verdicts.
+//!
+//! Each wait is for an event: a box's mark at the Pause key, the clipboard's owner changing, a
+//! menu window shown or gone. Only on a CI runner, under the same guards as the input method
+//! cells.
 
 use super::Red;
 use super::driven::{self, Driven};
 use super::plan::Key;
+#[cfg(windows)]
+use super::winclip::{self, Popup};
+#[cfg(target_os = "linux")]
 use super::xkeys::{self, Keyboard, Popup};
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
 use std::io::{BufRead as _, Write as _};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -25,7 +37,7 @@ use std::time::Duration;
 const MENU_WAIT: Duration = Duration::from_secs(10);
 
 /// What the clipboard holds before a copy or a cut: the copy shows as its owner changing away
-/// from the GTK program and the text read then.
+/// from the test's end and the text read then.
 const BEFORE: &str = "-";
 
 /// One cell: what is done (`paste`, `copy`, `cut`, `undo`, `shift-insert`, `menu`, `rich`,
@@ -38,7 +50,32 @@ struct Cell {
 }
 
 /// The red cells of the clipboard matrix on Linux (WebKitGTK under Xvfb, IBus), as [`Red`].
+#[cfg(target_os = "linux")]
 const EXPECTED_RED: &[Red] = &[];
+
+/// The red cells of the clipboard matrix on Windows (WebView2), as [`Red`].
+#[cfg(windows)]
+const EXPECTED_RED: &[Red] = &[];
+
+/// The reference box, as the verdicts name it.
+#[cfg(target_os = "linux")]
+const REFERENCE: &str = "the GTK view";
+#[cfg(windows)]
+const REFERENCE: &str = "the RichEdit control";
+
+/// Whether the reference has an undo of its own (GTK 3's text view has none: the cut sentence
+/// back is the measure there).
+#[cfg(target_os = "linux")]
+const REFERENCE_UNDOES: bool = false;
+#[cfg(windows)]
+const REFERENCE_UNDOES: bool = true;
+
+/// Whether the reference opens a context menu at Shift+F10 (a RichEdit control has none of its
+/// own: the island's menu has its own rule only).
+#[cfg(target_os = "linux")]
+const REFERENCE_MENU: bool = true;
+#[cfg(windows)]
+const REFERENCE_MENU: bool = false;
 
 /// A sentence of each corpus: the first, which each set opens with.
 fn sentences() -> Vec<(&'static str, String)> {
@@ -80,7 +117,80 @@ fn cells(composer: bool) -> Vec<Cell> {
     cells
 }
 
+/// The keys of the cells, typed through the OS into the window with the keyboard; and the menus
+/// that open, as the OS knows them.
+trait Keys {
+    fn press(&self, k: Key) -> Result<(), String>;
+    fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
+        keys.iter().try_for_each(|&k| self.press(k))
+    }
+    /// A menu window as words: its class, kind or program.
+    fn describe(&self, w: u32) -> String;
+    /// A picture of menu `w` as PNG at `to`, off the runner's own screen; where the menu was.
+    fn picture(&self, _w: u32, _to: &std::path::Path) -> Result<String, String> {
+        Err("no picture taken here".into())
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Keys for Keyboard {
+    fn press(&self, k: Key) -> Result<(), String> {
+        Keyboard::press(self, k)
+    }
+    fn describe(&self, w: u32) -> String {
+        Keyboard::describe(self, w)
+    }
+    fn picture(&self, w: u32, to: &std::path::Path) -> Result<String, String> {
+        Keyboard::picture(self, w, to)
+    }
+}
+
+#[cfg(windows)]
+impl Keys for winclip::Keys {
+    fn press(&self, k: Key) -> Result<(), String> {
+        winclip::Keys::press(self, k)
+    }
+    fn describe(&self, w: u32) -> String {
+        winclip::describe(w)
+    }
+    fn picture(&self, w: u32, to: &std::path::Path) -> Result<String, String> {
+        winclip::picture(w, to)
+    }
+}
+
+/// The OS's end of the cells: the clipboard's other end (it writes what a cell pastes and reads
+/// what a cell copied) and the reference box.
+trait End {
+    /// The clipboard holding what `own` says: `text`, `html` (with `text`), `image`, `uris`.
+    fn own(&mut self, own: Value) -> Result<(), String>;
+    /// Ready to see the clipboard's owner change (a copy), after [`End::own`].
+    fn await_owner(&mut self) -> Result<(), String>;
+    /// Whether the owner changed since [`End::await_owner`], waited for.
+    fn owner_changed(&mut self) -> Result<Value, String>;
+    /// What the clipboard holds: `text`, and the `targets` it offers.
+    fn read(&mut self) -> Result<Value, String>;
+    /// Shift+Insert's other source (X's PRIMARY selection) holding `text`; false where there
+    /// is none.
+    fn primary(&mut self, text: &str) -> Result<bool, String>;
+    /// The reference box given the keyboard.
+    fn view_focus(&mut self) -> Result<(), String>;
+    fn view_clear(&mut self) -> Result<(), String>;
+    /// What the reference box held at the Pause key just pressed.
+    fn view_held(&mut self) -> Result<Value, String>;
+    /// What the reference box cut, as the islands' boxes are held to it.
+    fn view_cut(&self, clip: Value) -> Value {
+        clip
+    }
+    /// The keyboard for the islands, set up for them (Linux: the US layout, its map read).
+    fn island_keys(&mut self) -> Result<Box<dyn Keys>, String>;
+    /// The keyboard for the reference.
+    fn view_keys(&mut self) -> Result<Box<dyn Keys>, String>;
+    /// The test's own windows, none of them the app's.
+    fn own_windows(&self) -> Vec<u32>;
+}
+
 /// The GTK program: its text view, and the clipboard's other end.
+#[cfg(target_os = "linux")]
 struct Gtk {
     child: std::process::Child,
     /// Its lines, read by a thread of their own: an answer that does not come is an error
@@ -89,6 +199,7 @@ struct Gtk {
     xid: u32,
 }
 
+#[cfg(target_os = "linux")]
 impl Gtk {
     fn start() -> Result<Self, String> {
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ci/ime/reference.py");
@@ -148,8 +259,18 @@ impl Gtk {
             None => Ok(said),
         }
     }
+}
 
-    /// The CLIPBOARD this program's, holding `text`.
+#[cfg(target_os = "linux")]
+impl Drop for Gtk {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl End for Gtk {
     fn own(&mut self, own: Value) -> Result<(), String> {
         let said = self.ask(json!({ "own": own }))?;
         if said["owned"].is_array() {
@@ -160,19 +281,156 @@ impl Gtk {
             ))
         }
     }
-}
-
-impl Drop for Gtk {
-    fn drop(&mut self) {
-        drop(self.child.stdin.take());
-        let _ = self.child.wait();
+    fn await_owner(&mut self) -> Result<(), String> {
+        self.ask(json!({"await_owner": true})).map(drop)
+    }
+    fn owner_changed(&mut self) -> Result<Value, String> {
+        Ok(self.line()?["owner_changed"].clone())
+    }
+    fn read(&mut self) -> Result<Value, String> {
+        self.ask(json!({"read": true}))
+    }
+    fn primary(&mut self, text: &str) -> Result<bool, String> {
+        self.ask(json!({ "primary": text })).map(|_| true)
+    }
+    fn view_focus(&mut self) -> Result<(), String> {
+        Keyboard::new()?.focus(self.xid)
+    }
+    fn view_clear(&mut self) -> Result<(), String> {
+        self.ask(json!({"clear": true})).map(drop)
+    }
+    fn view_held(&mut self) -> Result<Value, String> {
+        self.line()
+    }
+    fn island_keys(&mut self) -> Result<Box<dyn Keys>, String> {
+        // The map read after the layout is set.
+        us_layout()?;
+        Ok(Box::new(Keyboard::new()?))
+    }
+    fn view_keys(&mut self) -> Result<Box<dyn Keys>, String> {
+        Ok(Box::new(Keyboard::new()?))
+    }
+    fn own_windows(&self) -> Vec<u32> {
+        vec![self.xid]
     }
 }
 
-/// A box a cell is done in: the GTK program's text view, or an island's focused box.
-struct Place<'a> {
-    island: Option<(&'a Driven<'a>, &'static str)>,
-    /// The island's marks so far.
+/// The test's own end on Windows: the clipboard through Win32, and a RichEdit control that keeps
+/// its text at a Pause key.
+#[cfg(windows)]
+struct Win {
+    clip: winclip::Clipboard,
+    view: super::winkeys::RichEdit,
+}
+
+#[cfg(windows)]
+impl Win {
+    fn start() -> Result<Self, String> {
+        let clip = winclip::Clipboard::start()?;
+        let view = super::winkeys::RichEdit::start()?;
+        view.keep();
+        Ok(Win { clip, view })
+    }
+}
+
+#[cfg(windows)]
+impl End for Win {
+    fn own(&mut self, own: Value) -> Result<(), String> {
+        self.clip.own(own)
+    }
+    /// The change is any after the test's own last write ([`winclip::Clipboard::own`]).
+    fn await_owner(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn owner_changed(&mut self) -> Result<Value, String> {
+        Ok(json!(self.clip.owner_changed()))
+    }
+    fn read(&mut self) -> Result<Value, String> {
+        self.clip.read()
+    }
+    /// Windows has no other selection: Shift+Insert pastes the clipboard.
+    fn primary(&mut self, _text: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn view_focus(&mut self) -> Result<(), String> {
+        self.view.to_the_front()
+    }
+    fn view_clear(&mut self) -> Result<(), String> {
+        self.view.clear()
+    }
+    fn view_held(&mut self) -> Result<Value, String> {
+        let h = self.view.held()?;
+        Ok(json!({"text": h.text}))
+    }
+    /// One "\r\n" off the end only: RichEdit always ends in a paragraph mark of its own, which a
+    /// cut of all of it takes along (a copy does not) and a page's box does not have.
+    fn view_cut(&self, clip: Value) -> Value {
+        match clip.as_str().and_then(|t| t.strip_suffix("\r\n")) {
+            Some(t) => json!(t),
+            None => clip,
+        }
+    }
+    fn island_keys(&mut self) -> Result<Box<dyn Keys>, String> {
+        Ok(Box::new(winclip::Keys))
+    }
+    fn view_keys(&mut self) -> Result<Box<dyn Keys>, String> {
+        Ok(Box::new(winclip::Keys))
+    }
+    fn own_windows(&self) -> Vec<u32> {
+        Vec::new()
+    }
+}
+
+/// A box a cell is done in: the reference's, an island's page box; the GPUI field is to be one
+/// more.
+trait Place {
+    /// `view`, `dialog`, `composer`: as the table and [`Red`] name it.
+    fn name(&self) -> &'static str;
+    /// Whether its cells go on past the menu: rich text, a picture, a file, the log's copy.
+    fn composer(&self) -> bool;
+    /// The box emptied, as a cell's start (not one of the cells' keys).
+    fn clear(&mut self, end: &mut dyn End) -> Result<(), String>;
+    /// What the box holds now (its mark at a Pause key): `text`, and what reached its page.
+    fn held(&mut self, end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String>;
+    /// Its web page, where it has one: the island, for what the cells read off it.
+    fn page(&self) -> Option<(&Driven<'_>, &'static str)> {
+        None
+    }
+}
+
+/// A script run in `p`'s page.
+fn eval(p: &dyn Place, js: &str) -> Result<Value, String> {
+    match p.page() {
+        Some((d, "shell")) => d.shell(js),
+        Some((d, _)) => d.chat(js),
+        None => Err("no page".into()),
+    }
+}
+
+/// The reference box ([`End`]'s).
+struct View;
+
+impl Place for View {
+    fn name(&self) -> &'static str {
+        "view"
+    }
+    fn composer(&self) -> bool {
+        true
+    }
+    fn clear(&mut self, end: &mut dyn End) -> Result<(), String> {
+        end.view_clear()
+    }
+    fn held(&mut self, end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
+        kb.press(Key::Pause)?;
+        end.view_held()
+    }
+}
+
+/// An island's focused box.
+struct Island<'a> {
+    d: &'a Driven<'a>,
+    island: &'static str,
+    /// The page's marks so far.
     seen: u64,
 }
 
@@ -207,55 +465,52 @@ const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menuEv = 
       window.__paste = null; }, true); } \
     return window.__clip.length;";
 
-/// The focused box emptied, as a cell's start (not one of the cells' keys).
 /// A chip over the chat's box for a file ready for the next message: its name.
 const CHIP: &str = ".fa-attach .fa-chip.ready .fa-chip-nm";
 
+/// The focused box emptied, as a cell's start (not one of the cells' keys).
 const CLEAR: &str = "const box = document.activeElement; \
     if (!box || !('value' in box)) return false; \
     box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return true;";
 
-impl<'a> Place<'a> {
-    fn eval(&self, js: &str) -> Result<Value, String> {
-        match self.island {
-            Some((d, "shell")) => d.shell(js),
-            Some((d, _)) => d.chat(js),
-            None => Err("no island".into()),
-        }
+impl<'a> Island<'a> {
+    fn new(d: &'a Driven<'a>, island: &'static str) -> Result<Self, String> {
+        let mut p = Island { d, island, seen: 0 };
+        p.seen = eval(&p, MARK)?.as_u64().unwrap_or(0);
+        Ok(p)
     }
+}
 
+impl Place for Island<'_> {
     fn name(&self) -> &'static str {
         match self.island {
-            None => "view",
-            Some((_, "shell")) => "dialog",
-            Some(_) => "composer",
+            "shell" => "dialog",
+            _ => "composer",
         }
     }
-
-    fn clear(&mut self, g: &mut Gtk) -> Result<(), String> {
-        match self.island {
-            None => g.ask(json!({"clear": true})).map(drop),
-            Some(_) => match self.eval(CLEAR)? {
-                Value::Bool(true) => Ok(()),
-                other => Err(format!("no box has the focus to empty ({other})")),
-            },
+    fn composer(&self) -> bool {
+        self.island != "shell"
+    }
+    fn clear(&mut self, _end: &mut dyn End) -> Result<(), String> {
+        match eval(self, CLEAR)? {
+            Value::Bool(true) => Ok(()),
+            other => Err(format!("no box has the focus to empty ({other})")),
         }
     }
-
-    /// What the box holds now (its mark at a Pause key).
-    fn held(&mut self, g: &mut Gtk, kb: &Keyboard) -> Result<Value, String> {
+    fn held(&mut self, _end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
         kb.press(Key::Pause)?;
-        let Some((d, island)) = self.island else {
-            return g.line();
-        };
         self.seen += 1;
-        d.call(
-            "island.wait_for",
-            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+        self.d
+            .call(
+                "island.wait_for",
+                json!({"island": self.island, "selector": "body", "timeout_ms": driven::WAIT_MS,
                 "until": format!("return (window.__clip || []).length >= {} || null;", self.seen)}),
-        )
-        .map_err(|e| format!("no mark from the page: {e}"))?;
-        self.eval(&format!("return window.__clip[{}];", self.seen - 1))
+            )
+            .map_err(|e| format!("no mark from the page: {e}"))?;
+        eval(self, &format!("return window.__clip[{}];", self.seen - 1))
+    }
+    fn page(&self) -> Option<(&Driven<'_>, &'static str)> {
+        Some((self.d, self.island))
     }
 }
 
@@ -278,6 +533,16 @@ fn read_without_key(d: &Driven) -> Result<Value, String> {
             "until": "return window.__noKey;"}),
     )?;
     d.chat("return window.__noKey;")
+}
+
+/// Whether `answer` to a read with no paste key is a refusal: on Linux the host's own code; on
+/// Windows, where the host reads no clipboard for the page, anything but a read.
+fn refused(answer: &Value) -> bool {
+    if cfg!(target_os = "linux") {
+        answer == &json!(NO_PASTE_KEY)
+    } else {
+        answer != &json!("read") && !answer.is_null()
+    }
 }
 
 /// The next menu shown within [`MENU_WAIT`], if any.
@@ -304,52 +569,64 @@ fn gone(pops: &Receiver<Popup>, w: u32) -> Result<(), String> {
     }
 }
 
+/// Whether `path` is in `events` (as JSON, where a Windows path's backslashes are doubled).
+fn path_in(events: &Value, path: &str) -> bool {
+    let all = events.to_string();
+    let escaped = json!(path).to_string();
+    all.contains(path) || all.contains(escaped.trim_matches('"'))
+}
+
 /// One cell done in `p`: what it left, as the verdict reads it.
 fn run(
     c: &Cell,
-    p: &mut Place,
-    g: &mut Gtk,
-    kb: &Keyboard,
+    p: &mut dyn Place,
+    end: &mut dyn End,
+    kb: &dyn Keys,
     pops: &Receiver<Popup>,
 ) -> Result<Value, String> {
-    let copied = |p: &mut Place, g: &mut Gtk, last: char| -> Result<Value, String> {
-        g.own(json!({ "text": BEFORE }))?;
-        g.ask(json!({"await_owner": true}))?;
+    let copied = |p: &mut dyn Place, end: &mut dyn End, last: char| -> Result<Value, String> {
+        end.own(json!({ "text": BEFORE }))?;
+        end.await_owner()?;
         if last != ' ' {
             kb.type_keys(&[Key::Ctrl('a'), Key::Ctrl(last)])?;
         } else {
             kb.press(Key::Ctrl('c'))?;
         }
-        let changed = g.line()?["owner_changed"].clone();
-        let clip = g.ask(json!({"read": true}))?;
-        let held = p.held(g, kb)?;
-        Ok(json!({"text": held["text"], "clip": clip["text"], "owner_changed": changed}))
+        let changed = end.owner_changed()?;
+        let mut clip = end.read()?["text"].clone();
+        if last == 'x' && p.page().is_none() {
+            clip = end.view_cut(clip);
+        }
+        let held = p.held(end, kb)?;
+        Ok(json!({"text": held["text"], "clip": clip, "owner_changed": changed}))
     };
+    let island = p.page().is_some();
     Ok(match c.what {
         "paste" | "rich" => {
-            p.clear(g)?;
-            g.own(if c.what == "rich" {
+            p.clear(end)?;
+            end.own(if c.what == "rich" {
                 json!({"html": "<b>kalın</b> metin", "text": c.text})
             } else {
                 json!({ "text": c.text })
             })?;
             kb.press(Key::Ctrl('v'))?;
-            let held = p.held(g, kb)?;
+            let held = p.held(end, kb)?;
             json!({"text": held["text"], "paste": held["paste"]})
         }
-        "copy" => copied(p, g, 'c')?,
-        "cut" => copied(p, g, 'x')?,
+        "copy" => copied(p, end, 'c')?,
+        "cut" => copied(p, end, 'x')?,
         "undo" => {
             // Whether the page's editor had the cut to undo, and whether its own undo command
             // brings it back where the key did not: the engine's binding or its stack.
-            let can_undo = match p.island {
-                Some(_) => p.eval("return document.queryCommandEnabled('undo');")?,
-                None => Value::Null,
+            let can_undo = match island {
+                true => eval(p, "return document.queryCommandEnabled('undo');")?,
+                false => Value::Null,
             };
             kb.press(Key::Ctrl('z'))?;
-            let held = p.held(g, kb)?;
-            let by_command = match p.island {
-                Some(_) if held["text"] != json!(c.text) => p.eval(
+            let held = p.held(end, kb)?;
+            let by_command = match island {
+                true if held["text"] != json!(c.text) => eval(
+                    p,
                     "const box = document.activeElement; \
                      return [document.execCommand('undo'), box && 'value' in box ? box.value : null];",
                 )?,
@@ -359,31 +636,31 @@ fn run(
                 "undo_by_command": by_command})
         }
         "shift-insert" => {
-            p.clear(g)?;
-            g.own(json!({ "text": c.text }))?;
-            g.ask(json!({"primary": "PRIMARY"}))?;
+            p.clear(end)?;
+            end.own(json!({ "text": c.text }))?;
+            let primary = end.primary("PRIMARY")?;
             kb.press(Key::ShiftInsert)?;
-            let text = p.held(g, kb)?["text"].clone();
+            let text = p.held(end, kb)?["text"].clone();
             let from = match text.as_str() {
                 Some(t) if t == c.text => "CLIPBOARD",
-                Some("PRIMARY") => "PRIMARY",
+                Some("PRIMARY") if primary => "PRIMARY",
                 _ => "neither",
             };
             json!({"text": text, "from": from})
         }
         "menu" => {
-            p.clear(g)?;
-            g.own(json!({ "text": c.text }))?;
+            p.clear(end)?;
+            end.own(json!({ "text": c.text }))?;
             kb.press(Key::Ctrl('v'))?;
             while pops.try_recv().is_ok() {}
-            let before = match p.island {
+            let before = match p.page() {
                 Some((d, _)) => d.last_seq()?,
                 None => 0,
             };
             kb.press(Key::ShiftF10)?;
             // The event at the page, then the menu window; what the page did with the event is
             // read after both, so a message v2's chat-clip.js posted has been delivered.
-            if let Some((d, island)) = p.island {
+            if let Some((d, island)) = p.page() {
                 // No event within MENU_WAIT is the cell's answer (the page reads null below).
                 let _ = d.call(
                     "island.wait_for",
@@ -393,14 +670,14 @@ fn run(
                 );
             }
             let menu = shown(pops);
-            let page = match p.island {
-                Some(_) => p.eval("return window.__menuNow();")?,
+            let page = match p.page() {
+                Some(_) => eval(p, "return window.__menuNow();")?,
                 None => Value::Null,
             };
             // Which menu: its window's class and type, what it offers (a picture of the screen
             // next to the run's clip.json, below), and what the app said meanwhile.
             let window = menu.map(|w| kb.describe(w));
-            let said: Vec<Value> = match p.island {
+            let said: Vec<Value> = match p.page() {
                 Some((d, _)) => d
                     .call("events", json!({}))?
                     .as_array()
@@ -412,57 +689,52 @@ fn run(
                 None => Vec::new(),
             };
             // After the app's events were read: the menu has been drawn by then.
-            let picture = match (menu, std::env::var("FAUSTIAN_CLIP_OUT")) {
-                (Some(w), Ok(out)) => {
-                    let to = std::path::Path::new(&out)
-                        .with_file_name(format!("clip-menu-{}.png", p.name()));
-                    Some(kb.picture(w, &to).map_or_else(
-                        |e| format!("no picture: {e}"),
-                        |at| format!("{}, menu at {at}", to.display()),
-                    ))
-                }
-                _ => None,
-            };
+            let picture = menu.and_then(|w| menu_picture(kb, w, p.name()));
             if let Some(w) = menu {
                 kb.press(Key::Escape)?;
                 gone(pops, w)?;
             }
-            let held = p.held(g, kb)?;
+            let held = p.held(end, kb)?;
             json!({"text": held["text"], "menu_shown": menu.is_some(), "page": page,
-                "window": window, "picture": picture, "app_said": said,
-                "dialog": held["dialog"]})
+                "window": window, "picture": picture, "app_said": said, "dialog": held["dialog"]})
         }
         "image" => {
-            p.clear(g)?;
-            g.own(json!({"image": true}))?;
-            // What the clipboard offers for the picture, as GTK reads it back.
-            let offered = g.ask(json!({"read": true}))?["targets"].clone();
+            p.clear(end)?;
+            end.own(json!({"image": true}))?;
+            // What the clipboard offers for the picture, as the test's end reads it back.
+            let offered = end.read()?["targets"].clone();
             kb.press(Key::Ctrl('v'))?;
             // A pasted picture is a chip over the box once the app has it, ready for the next
             // message (WebKitGTK gives the page none: the host reads it off the clipboard).
-            if let Some((d, island)) = p.island {
+            if let Some((d, island)) = p.page() {
                 let _ = d.call(
                     "island.wait_for",
                     json!({"island": island, "selector": "body", "timeout_ms": 30_000,
                         "until": format!("return document.querySelector({CHIP:?});")}),
                 );
             }
-            let chips = match p.island {
-                Some(_) => p.eval(&format!(
-                    "return Array.from(document.querySelectorAll({CHIP:?}), c => c.textContent);"
-                ))?,
-                None => Value::Null,
+            let chips = match island {
+                true => eval(
+                    p,
+                    &format!(
+                        "return Array.from(document.querySelectorAll({CHIP:?}), c => c.textContent);"
+                    ),
+                )?,
+                false => Value::Null,
             };
-            let held = p.held(g, kb)?;
+            let held = p.held(end, kb)?;
             // Taken off again (its ✕): the next cells' message goes without it.
-            if p.island.is_some() {
-                p.eval("document.querySelectorAll('.fa-attach .fa-chip-x').forEach(x => x.click()); return true;")?;
+            if island {
+                eval(
+                    p,
+                    "document.querySelectorAll('.fa-attach .fa-chip-x').forEach(x => x.click()); return true;",
+                )?;
             }
             json!({"text": held["text"], "paste": held["paste"], "offered": offered,
                 "chips": chips})
         }
         "uris" => {
-            p.clear(g)?;
+            p.clear(end)?;
             let dir = std::env::var_os("RUNNER_TEMP")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(std::env::temp_dir)
@@ -471,40 +743,42 @@ fn run(
             let file = dir.join("yapıştırılan.txt");
             std::fs::write(&file, "bir dosya\n").map_err(|e| e.to_string())?;
             let path = file.to_string_lossy().to_string();
-            g.own(json!({"uris": [format!("file://{path}")]}))?;
+            end.own(json!({"uris": [format!("file://{path}")]}))?;
             kb.press(Key::Ctrl('v'))?;
-            let held = p.held(g, kb)?;
-            let in_events = match p.island {
-                Some((d, _)) => d.call("events", json!({}))?.to_string().contains(&path),
+            let held = p.held(end, kb)?;
+            let in_events = match p.page() {
+                Some((d, _)) => path_in(&d.call("events", json!({}))?, &path),
                 None => false,
             };
             let _ = std::fs::remove_dir_all(&dir);
             let text = held["text"].as_str().unwrap_or_default();
-            json!({"text": held["text"], "path_in_box": text.contains(&path),
-                "path_in_events": in_events})
+            json!({"text": held["text"], "paste": held["paste"],
+                "path_in_box": text.contains(&path), "path_in_events": in_events})
         }
         "log-copy" => {
-            if p.island.is_none() {
+            let Some((_, island)) = p.page() else {
                 return Ok(json!({"no_log": true}));
-            }
-            p.clear(g)?;
-            g.own(json!({ "text": c.text }))?;
+            };
+            p.clear(end)?;
+            end.own(json!({ "text": c.text }))?;
             kb.type_keys(&[Key::Ctrl('v'), Key::Return])?;
             let s = json!(c.text);
-            if let Some((d, island)) = p.island {
-                d.call(
-                    "island.wait_for",
-                    json!({"island": island, "selector": "#log", "timeout_ms": driven::WAIT_MS,
-                        "until": format!("return [...document.querySelectorAll('#log .user .box')].some((b) => b.textContent === {s}) || null;")}),
-                )
-                .map_err(|e| format!("the sent message is not in the log: {e}"))?;
-            }
-            let picked = p.eval(&format!(
-                "const b = [...document.querySelectorAll('#log .user .box')].reverse().find((x) => x.textContent === {s}); \
-                 if (!b) return null; const r = document.createRange(); r.selectNodeContents(b); \
-                 const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); return String(sel);"
-            ))?;
-            let mut got = copied(p, g, ' ')?;
+            let (d, _) = p.page().ok_or("no page")?;
+            d.call(
+                "island.wait_for",
+                json!({"island": island, "selector": "#log", "timeout_ms": driven::WAIT_MS,
+                    "until": format!("return [...document.querySelectorAll('#log .user .box')].some((b) => b.textContent === {s}) || null;")}),
+            )
+            .map_err(|e| format!("the sent message is not in the log: {e}"))?;
+            let picked = eval(
+                p,
+                &format!(
+                    "const b = [...document.querySelectorAll('#log .user .box')].reverse().find((x) => x.textContent === {s}); \
+                     if (!b) return null; const r = document.createRange(); r.selectNodeContents(b); \
+                     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); return String(sel);"
+                ),
+            )?;
+            let mut got = copied(p, end, ' ')?;
             got["picked"] = picked;
             got
         }
@@ -512,8 +786,19 @@ fn run(
     })
 }
 
-/// A cell's verdict: what it left in the island against what the GTK view left, and the
-/// cell's own rules where the view has no part.
+/// A picture of menu `w` next to the run's clip.json (`FAUSTIAN_CLIP_OUT`): where it went, or
+/// why not.
+fn menu_picture(kb: &dyn Keys, w: u32, place: &str) -> Option<String> {
+    let out = std::env::var("FAUSTIAN_CLIP_OUT").ok()?;
+    let to = std::path::Path::new(&out).with_file_name(format!("clip-menu-{place}.png"));
+    Some(kb.picture(w, &to).map_or_else(
+        |e| format!("no picture: {e}"),
+        |at| format!("{}, menu at {at}", to.display()),
+    ))
+}
+
+/// A cell's verdict: what it left in the island against what the reference left, and the cell's
+/// own rules where the reference has no part.
 fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
     if let Some(e) = app["error"].as_str() {
@@ -522,7 +807,7 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
     }
     let mut same = |key: &str| {
         if app[key] != view[key] {
-            wrong.push(format!("{key} {}, the GTK view's {}", app[key], view[key]));
+            wrong.push(format!("{key} {}, {REFERENCE}'s {}", app[key], view[key]));
         }
     };
     match c.what {
@@ -531,7 +816,16 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
             same("text");
             same("clip");
         }
-        // GTK 3's text view has no undo: the cut sentence back is the measure.
+        "undo" if REFERENCE_UNDOES => {
+            same("text");
+            if view["text"] != json!(c.text) {
+                wrong.push(format!(
+                    "{REFERENCE}'s undo left {}, not the cut {:?} (the reference failed)",
+                    view["text"], c.text
+                ));
+            }
+        }
+        // No undo in the reference: the cut sentence back is the measure.
         "undo" if app["text"] != json!(c.text) => {
             wrong.push(format!(
                 "undo left {}, not the cut {:?}",
@@ -539,8 +833,8 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
             ));
         }
         "menu" => {
-            if view["menu_shown"] != true {
-                wrong.push("the GTK view showed no menu (the reference failed)".into());
+            if REFERENCE_MENU && view["menu_shown"] != true {
+                wrong.push(format!("{REFERENCE} showed no menu (the reference failed)"));
             }
             // The web view's own menu, as on macOS and Windows (k5twq1): the event reaches the
             // page, no handler keeps the menu back, v2's editor menu (which nothing in v3
@@ -562,7 +856,7 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
                 wrong.push(format!("the box held {} after the menu", app["text"]));
             }
         }
-        // No picture in GTK 3's text view: the chat's chip for it is the measure.
+        // No picture in the reference's text: the chat's chip for it is the measure.
         "image" if app["chips"] != json!(["image.png"]) => {
             wrong.push(format!(
                 "the pasted picture was not taken (chips: {})",
@@ -585,6 +879,7 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
 
 /// The keyboard on the US layout with no input method composing (IBus's own US engine): the
 /// clipboard's keys as they are.
+#[cfg(target_os = "linux")]
 fn us_layout() -> Result<(), String> {
     for (program, args) in [
         ("ibus", &["engine", "xkb:us::eng"][..]),
@@ -604,16 +899,25 @@ fn us_layout() -> Result<(), String> {
     Ok(())
 }
 
-/// Text moves between the clipboard and both islands' boxes as in a GTK text view (y78ybh,
-/// UI-S1.8, Linux X11): pasted, copied, cut and the cut undone, in Turkish, Japanese, Chinese and
-/// Korean; Shift+Insert; the context menu from the keyboard is the web view's own, as on macOS
-/// and Windows, not v2's editor menu; the composer takes rich text as plain text, a picture as an
-/// attachment, a file without its path reaching the app's events, and text copied from the
-/// chat's log comes out as it was sent; the chat page cannot have the clipboard read with no
-/// paste key of the user's. Every cell is done before any verdict (written to
-/// `FAUSTIAN_CLIP_OUT` when set).
-#[test]
-fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
+/// The OS's end and its menus, started.
+#[cfg(target_os = "linux")]
+fn start() -> Result<(Box<dyn End>, Receiver<Popup>), String> {
+    us_layout()?;
+    let pops = xkeys::popups_watched()?;
+    let g = Gtk::start().map_err(|e| format!("the GTK program: {e}"))?;
+    Ok((Box::new(g), pops))
+}
+
+#[cfg(windows)]
+fn start() -> Result<(Box<dyn End>, Receiver<Popup>), String> {
+    let pops = winclip::popups_watched()?;
+    let w = Win::start().map_err(|e| format!("the test's end: {e}"))?;
+    Ok((Box::new(w), pops))
+}
+
+/// Whether the cells run here: only on a CI runner that lets the window come to the front and
+/// has the input methods.
+fn runs_here() -> bool {
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
     let allowed = std::env::var("FAUSTIAN_TEST_MAY_ACTIVATE").is_ok_and(|v| v == "1");
     let ime = std::env::var("FAUSTIAN_TEST_IME").is_ok_and(|v| v == "1");
@@ -622,53 +926,52 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
             "not run: only on a CI runner that lets the window come to the front and has the \
              input methods (CI=true, FAUSTIAN_TEST_MAY_ACTIVATE=1, FAUSTIAN_TEST_IME=1)"
         );
-        return;
     }
-    us_layout().unwrap_or_else(|e| panic!("{e}"));
-    let pops = xkeys::popups_watched().unwrap_or_else(|e| panic!("{e}"));
-    let mut g = Gtk::start().unwrap_or_else(|e| panic!("the GTK program: {e}"));
+    ci && allowed && ime
+}
+
+/// Every cell done in the reference, then in the dialog's box and a chat's composer, before any
+/// verdict (the table written to `FAUSTIAN_CLIP_OUT` when set).
+fn clipboard_cells() {
+    let (mut end, pops) = start().unwrap_or_else(|e| panic!("{e}"));
+    let end: &mut dyn End = end.as_mut();
     let all = cells(true);
     let view: Vec<Value> = (|| -> Result<Vec<Value>, String> {
-        let kb = Keyboard::new()?;
-        kb.focus(g.xid)?;
-        let mut p = Place {
-            island: None,
-            seen: 0,
-        };
+        let kb = end.view_keys()?;
+        end.view_focus()?;
+        let mut p = View;
         all.iter()
             .map(|c| {
                 // The focus given again before each cell, as the IME matrix does.
-                kb.focus(g.xid)
-                    .and_then(|()| run(c, &mut p, &mut g, &kb, &pops))
+                end.view_focus()
+                    .and_then(|()| run(c, &mut p, end, kb.as_ref(), &pops))
                     .map_err(|e| format!("{} {}: {e}", c.what, c.lang))
             })
             .collect()
     })()
-    .unwrap_or_else(|e| panic!("the GTK view: {e}"));
-    let mut done: Vec<(&'static str, Vec<Value>)> = Vec::new();
+    .unwrap_or_else(|e| panic!("{REFERENCE}: {e}"));
+    for (c, v) in all.iter().zip(&view) {
+        println!("{REFERENCE}, {} {}: {v}", c.what, c.lang);
+    }
+    let mut done: Vec<(&'static str, bool, Vec<Value>)> = Vec::new();
     let mut no_key = Value::Null;
+    let mine = end.own_windows();
     driven::driven(|d| {
-        super::to_the_dialog(d, &[g.xid])?;
-        for (island, composer) in [("shell", false), ("chat", true)] {
-            if composer {
+        super::to_the_dialog(d, &mine)?;
+        for island in ["shell", "chat"] {
+            if island == "chat" {
                 super::to_the_composer(d)?;
             }
-            // The map read after the layout is set.
-            us_layout()?;
-            let kb = Keyboard::new()?;
-            let mut p = Place {
-                island: Some((d, island)),
-                seen: 0,
-            };
-            p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
-            if composer {
+            let kb = end.island_keys()?;
+            let mut p = Island::new(d, island)?;
+            if p.composer() {
                 no_key = read_without_key(d)?;
             }
             // A cell that cannot finish is a red cell; the box's later cells are not run, as
             // its page may be anywhere, and the cells done so far are kept.
             let mut held = Vec::new();
-            for c in cells(composer) {
-                match run(&c, &mut p, &mut g, &kb, &pops) {
+            for c in cells(p.composer()) {
+                match run(&c, &mut p, end, kb.as_ref(), &pops) {
                     Ok(v) => held.push(v),
                     Err(e) => {
                         held.push(json!({ "error": e }));
@@ -676,16 +979,16 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                     }
                 }
             }
-            done.push((p.name(), held));
+            done.push((p.name(), p.composer(), held));
         }
         Ok(())
     });
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
-    let (mut green, mut app_red, mut platform_red) = (0, 0, 0);
-    for (place, held) in &done {
-        let theirs = cells(*place == "composer");
+    let (mut green, mut app_red, mut platform_red, mut test_red) = (0, 0, 0, 0);
+    for (place, composer, held) in &done {
+        let theirs = cells(*composer);
         for (c, app) in theirs.iter().zip(held) {
             let at = all
                 .iter()
@@ -693,7 +996,9 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 .expect("every cell of a box is a cell of the view");
             let wrong = verdict(c, app, &view[at]);
             let known = EXPECTED_RED.iter().find(|r| {
-                r.place == *place && r.cell == c.what && (r.lang == "*" || r.lang == c.lang)
+                (r.place == "*" || r.place == *place)
+                    && (r.cell == "*" || r.cell == c.what)
+                    && (r.lang == "*" || r.lang == c.lang)
             });
             let row = json!({"place": place, "cell": c.what, "lang": c.lang, "app": app,
                 "view": view[at], "pass": wrong.is_empty(), "wrong": wrong,
@@ -702,6 +1007,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
             match (wrong.is_empty(), known) {
                 (true, None) => green += 1,
                 (false, Some(r)) if r.kind == "platform" => platform_red += 1,
+                (false, Some(r)) if r.kind == "test" => test_red += 1,
                 (false, Some(_)) => app_red += 1,
                 (false, None) => failed.push(format!(
                     "{place} {} {}: {}",
@@ -725,7 +1031,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     }
     // The page's own clip.readFiles, no paste key pressed in its island: refused, nothing read.
     println!("{}", json!({"read_without_key": no_key}));
-    if no_key != json!(NO_PASTE_KEY) {
+    if !refused(&no_key) {
         failed.push(format!(
             "composer: a clipboard read with no paste key was answered {no_key}, not refused"
         ));
@@ -736,7 +1042,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     }
     println!(
         "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
-         the platform",
+         the platform, {test_red} red by the test's setup",
         table.len()
     );
     assert!(
@@ -746,4 +1052,33 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         table.len(),
         failed.join("\n")
     );
+}
+
+/// Text moves between the clipboard and both islands' boxes as in a GTK text view (y78ybh,
+/// UI-S1.8, Linux X11): pasted, copied, cut and the cut undone, in Turkish, Japanese, Chinese and
+/// Korean; Shift+Insert; the context menu from the keyboard is the web view's own, as on macOS
+/// and Windows, not v2's editor menu; the composer takes rich text as plain text, a picture as an
+/// attachment, a file without its path reaching the app's events, and text copied from the
+/// chat's log comes out as it was sent; the chat page cannot have the clipboard read with no
+/// paste key of the user's. Every cell is done before any verdict (written to
+/// `FAUSTIAN_CLIP_OUT` when set).
+#[cfg(target_os = "linux")]
+#[test]
+fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
+    if runs_here() {
+        clipboard_cells();
+    }
+}
+
+/// Text moves between the clipboard and both islands' boxes as in a RichEdit control (y78ybh,
+/// UI-S1.8, Windows, WebView2): the same cells as on Linux, the clipboard written and read
+/// through Win32 by the test; the cut undone is held to the control's own undo; Shift+Insert
+/// pastes the clipboard (Windows has no other selection); the context menu is the web view's
+/// own (the control has none), its picture next to the run's clip.json.
+#[cfg(windows)]
+#[test]
+fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_rich_edit() {
+    if runs_here() {
+        clipboard_cells();
+    }
 }
