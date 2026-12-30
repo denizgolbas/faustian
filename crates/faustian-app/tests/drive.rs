@@ -20202,7 +20202,10 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
 
         // One of them works again while the list is at its end: the hub's word (the shell's
         // state with that chat running) and its row's change are timed in the page, from the
-        // page's own receipt of the word. The keyboard is on another row in view (the list's last),
+        // page's own receipt of the word: when the bridge hands it to the shell
+        // (`window.dispatchEvent` in compat.js), before any listener of the page hears it. A
+        // listener the test adds runs after the shell's own on Windows, so the shell's draw was
+        // not in the time there (1s3vbw). The keyboard is on another row in view (the list's last),
         // which is not drawn again (the same element after it) and keeps focus. Five of them,
         // one after the other (each stopped before the next): the least of the five is held to a
         // frame (see the bound below), and each of the five is drawn as one row's change.
@@ -20237,9 +20240,11 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                  const tok = {k}; window.__stTok = tok; \
                  window.__st = {{ word: null, row: null }}; const id = {chat}, nm = {name}; \
                  const lines = () => new Map([...document.querySelectorAll('#root .ajan .inbox .list .it')].map((i) => [i.querySelector('.nm').textContent, i.textContent])); \
-                 addEventListener('message', (e) => {{ const cs = e.data && e.data.chats; \
+                 if (!window.__stDispatch) {{ window.__stDispatch = window.dispatchEvent; \
+                   window.dispatchEvent = (e) => {{ if (e && e.type === 'message' && window.__stWord) {{ window.__stWord(e.data); }} return window.__stDispatch.call(window, e); }}; }} \
+                 window.__stWord = (d) => {{ const cs = d && d.chats; \
                    if (window.__stTok === tok && window.__st.word === null && Array.isArray(cs) && cs.some((c) => c.id === id && c.state === 'running')) \
-                     {{ window.__st.word = performance.now(); }} }}, true); \
+                     {{ window.__st.word = performance.now(); }} }}; \
                  const now = () => ({{ built: window.FaustianRail.rowsBuilt(), parts: window.FaustianRail.partsBuilt(), lines: lines() }}); \
                  let before = now(); \
                  window.__stObs = new MutationObserver(() => {{ if (window.__st.row !== null) return; \
