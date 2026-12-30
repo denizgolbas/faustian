@@ -112,6 +112,18 @@ fn quiet_shell(s: &Scratch) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// [`quiet_shell`] for a test that opens the app again while its hub runs on. Only the window
+/// that started the hub reaches its terminals (plan/19-pencere-kaniti-tr.md §3, 3d); the app
+/// opened again gets there as a signed install's does, by the hub's verifier giving it a fresh
+/// key (`ui.key`). This test build is not signed: its hub (faustiand's TEST ONLY `test-verifier`,
+/// on with `automation`) takes every process of the app's own file as the app
+/// (`FAUSTIAN_TEST_GENUINE=hub-exe`).
+fn opened_again(s: &Scratch) -> Vec<(&'static str, String)> {
+    let mut env = quiet_shell(s);
+    env.push(("FAUSTIAN_TEST_GENUINE", "hub-exe".into()));
+    env
+}
+
 /// The app's chord from the terminal: `mac`'s ⌘ on macOS, `other` on Windows and Linux, where
 /// a Ctrl+letter the program reads is the app's with Shift (KLAVYE.md, "Terminal odaktayken").
 fn on_os<'a>(mac: &'a str, other: &'a str) -> &'a str {
@@ -778,7 +790,7 @@ fn cmd_backslash_splits_the_terminal_and_the_split_comes_back() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     s.sign_in("claude");
-    let env = quiet_shell(&s);
+    let env = opened_again(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -2098,6 +2110,62 @@ fn in_the_terminal_reserved_chords_are_the_apps_and_the_rest_the_terminals() {
     });
 }
 
+/// A window whose hub another program started (with a key of its own) is not the hub's proven
+/// window, and only that one reaches the hub's terminals (plan/19-pencere-kaniti-tr.md §3, 3d):
+/// its drawer opens, the hub refuses it the terminal (`proven_window_only`), and the drawer says
+/// why and the way out, the band's restart: "Bu pencere hub'ı başlatmadı; terminaller yalnız onu
+/// başlatan pencerede. Banttan yeniden başlatabilirsin."
+#[test]
+fn an_unproven_windows_drawer_says_why_it_has_no_terminal() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    let env = quiet_shell(&s);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    // Another program (this test) starts the hub with a key of its own.
+    let key = faustian_link::auth::UiKey::new().unwrap();
+    // The hub is this test's child: ended and reaped as the test ends, failed or not, before
+    // the scratch root looks for a hub still running.
+    struct Reaped(std::process::Child);
+    impl Drop for Reaped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut hub = Reaped(
+        s.program(
+            env!("CARGO_BIN_EXE_faustian-app").as_ref(),
+            &["--hubd", "--ui-key-stdin"],
+            &env,
+        )
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap(),
+    );
+    {
+        use std::io::Write;
+        let mut stdin = hub.0.stdin.take().expect("the hub's stdin");
+        stdin.write_all(key.to_line().as_bytes()).unwrap();
+    }
+    s.hub_ready(std::time::Duration::from_secs(30));
+    driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
+        d.event("hub_ready", 0)?;
+        open_drawer(d)?;
+        shows(
+            d,
+            "Bu pencere hub'ı başlatmadı; terminaller yalnız onu başlatan pencerede.",
+        )?;
+        shows(d, "Banttan yeniden başlatabilirsin.")?;
+        let state = in_term(d, "return document.getElementById('state').textContent;")?;
+        assert_eq!(state, json!("açılamadı"));
+        Ok(())
+    });
+    drop(hub);
+}
+
 /// The terminal lives in the hub: the app closes as ⌘Q closes it (the window's own close; the
 /// hub stays, a terminal runs in it), and the next app's drawer shows the same terminal, with
 /// what it printed before and the same program (its process number, `$$`, is the one before; on
@@ -2110,7 +2178,7 @@ fn the_terminal_outlives_the_window() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     s.sign_in("claude");
-    let env = quiet_shell(&s);
+    let env = opened_again(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let dir = std::env::var_os("FAUSTIAN_LOOK_DIR")
         .map(PathBuf::from)
@@ -3327,13 +3395,14 @@ const FIELD_JS: &str = "const f = document.querySelector('.dr-name'); \
 /// A tab is renamed as in v2's terminal (VS Code's): a double click, F2, or "Yeniden adlandır"
 /// in its menu (a right click) puts a field with its name in its place; Enter names it (without
 /// the spaces around), Escape leaves it as it was, an empty name gives back its first one. The
-/// name is the hub's: another window's rename shows here too, and the app opened again shows it.
+/// name is the hub's: the app opened again shows it. Another window, one that did not start the
+/// hub, may not rename it (`proven_window_only`, plan/19 3d).
 #[test]
 fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
     let s = Scratch::new();
     let drv = client::Scratch::new(s.dir.path()).unwrap();
     s.sign_in("claude");
-    let env = quiet_shell(&s);
+    let env = opened_again(&s);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
     driven_on_machine(&[], &s, &drv, None, &env, "close", |d| {
         d.event("hub_ready", 0)?;
@@ -3399,8 +3468,11 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         name_tab(d, "", "Enter")?;
         tab_names(d, json!([[SHELL_NAME, true]]))?;
 
-        // Another window of the app renames it (the app's other connection, role ui): this
-        // drawer's tab follows the hub's list.
+        // Another window of the app (a `ui` connection that did not start the hub) may not
+        // rename it: only the window that started the hub reaches its terminals
+        // (plan/19-pencere-kaniti-tr.md §3, 3d). It is refused `proven_window_only`, and this
+        // drawer's tab keeps its name.
+        let t = in_term(d, "return window.faustianTerm.ids()[0];")?;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut o = faustian_hub_client::HubOpts::new(
             faustian_hub_life::Root::new(s.home()),
@@ -3410,14 +3482,16 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         let other = rt
             .block_on(faustian_hub_client::HubClient::connect(o))
             .map_err(|e| e.to_string())?;
-        let list = rt
-            .block_on(other.call_raw("term.list", json!({})))
-            .map_err(|e| e.to_string())?;
-        let t = list["terms"][0]["term"].clone();
-        rt.block_on(other.call_raw("term.rename", json!({"term": t, "title": "öteki pencere"})))
-            .map_err(|e| e.to_string())?;
-        tab_names(d, json!([["öteki pencere", true]]))?;
+        let renamed = rt
+            .block_on(other.call_raw("term.rename", json!({"term": t, "title": "öteki pencere"})));
         rt.block_on(other.close());
+        match &renamed {
+            Err(faustian_link::LinkError::Hub { detail, .. })
+                if detail.as_ref().and_then(|d| d.get("code"))
+                    == Some(&json!("proven_window_only")) => {}
+            other => return Err(format!("another window's rename: {other:?}")),
+        }
+        tab_names(d, json!([[SHELL_NAME, true]]))?;
 
         // Named again, for the next app.
         in_term(
