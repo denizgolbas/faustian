@@ -298,6 +298,27 @@ impl<'a> Place<'a> {
     }
 }
 
+/// What the host says to a clipboard read no paste key of the user's allowed.
+const NO_PASTE_KEY: &str = "clip_no_paste_key";
+
+/// The chat page's own `clip.readFiles` before any key is pressed in it (a page asking by
+/// itself, or after a menu's paste): what the host answered, its refusal's code, or `read`.
+fn read_without_key(d: &Driven) -> Result<Value, String> {
+    d.chat(
+        "window.__noKey = null; \
+         window.faustianBridge.request('clip.readFiles', {}, 20000).then( \
+           (r) => { window.__noKey = r.ok ? 'read' : (r.err && r.err.msg) || 'refused'; }, \
+           (e) => { window.__noKey = String(e); }); \
+         return true;",
+    )?;
+    d.call(
+        "island.wait_for",
+        json!({"island": "chat", "selector": "body", "timeout_ms": 30_000,
+            "until": "return window.__noKey;"}),
+    )?;
+    d.chat("return window.__noKey;")
+}
+
 /// The next menu shown within [`MENU_WAIT`], if any.
 fn shown(pops: &Receiver<Popup>) -> Option<u32> {
     let until = std::time::Instant::now() + MENU_WAIT;
@@ -604,8 +625,9 @@ fn us_layout() -> Result<(), String> {
 /// UI-S1.8, Linux X11): pasted, copied, cut and the cut undone, in Turkish, Japanese, Chinese and
 /// Korean; Shift+Insert and the context menu from the keyboard; the composer takes rich text as
 /// plain text, a picture as an attachment, a file without its path reaching the app's events,
-/// and text copied from the chat's log comes out as it was sent. Every cell is done before any
-/// verdict (written to `FAUSTIAN_CLIP_OUT` when set).
+/// and text copied from the chat's log comes out as it was sent; the chat page cannot have the
+/// clipboard read with no paste key of the user's. Every cell is done before any verdict
+/// (written to `FAUSTIAN_CLIP_OUT` when set).
 #[test]
 fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
@@ -640,6 +662,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     })()
     .unwrap_or_else(|e| panic!("the GTK view: {e}"));
     let mut done: Vec<(&'static str, Vec<Value>)> = Vec::new();
+    let mut no_key = Value::Null;
     driven::driven(|d| {
         super::to_the_dialog(d, &[g.xid])?;
         for (island, composer) in [("shell", false), ("chat", true)] {
@@ -654,6 +677,9 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 seen: 0,
             };
             p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
+            if composer {
+                no_key = read_without_key(d)?;
+            }
             // A cell that cannot finish is a red cell; the box's later cells are not run, as
             // its page may be anywhere, and the cells done so far are kept.
             let mut held = Vec::new();
@@ -712,6 +738,13 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 theirs.len() - held.len()
             ));
         }
+    }
+    // The page's own clip.readFiles, no paste key pressed in its island: refused, nothing read.
+    println!("{}", json!({"read_without_key": no_key}));
+    if no_key != json!(NO_PASTE_KEY) {
+        failed.push(format!(
+            "composer: a clipboard read with no paste key was answered {no_key}, not refused"
+        ));
     }
     if let Ok(out) = std::env::var("FAUSTIAN_CLIP_OUT") {
         std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
