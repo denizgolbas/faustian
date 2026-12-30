@@ -677,6 +677,21 @@ fn field_front(window: isize) -> Result<(), String> {
     super::winkeys::to_the_front(window).map_err(|e| format!("GPUI's field {e}"))
 }
 
+/// Where the keyboard was when a cell of GPUI's field did not finish (Windows: the foreground
+/// window and the layout), for the run's account of it.
+#[cfg(windows)]
+fn keyboard_now() -> String {
+    format!(
+        " (the foreground window {}, the layout {})",
+        super::winkeys::foreground(),
+        super::winkeys::Keyboard::active()
+    )
+}
+#[cfg(target_os = "linux")]
+fn keyboard_now() -> String {
+    String::new()
+}
+
 /// Every cell of GPUI's field done, once the app is closed: its window given the keyboard
 /// before each cell, as the reference's. A cell that cannot finish ends them, as in an island.
 fn field_done(end: &mut dyn End, pops: &Receiver<Popup>) -> Vec<Value> {
@@ -694,7 +709,7 @@ fn field_done(end: &mut dyn End, pops: &Receiver<Popup>) -> Vec<Value> {
             match field_front(window).and_then(|()| run(&c, &mut p, end, kb.as_ref(), pops)) {
                 Ok(v) => held.push(v),
                 Err(e) => {
-                    held.push(json!({ "error": e }));
+                    held.push(json!({ "error": format!("{e}{}", keyboard_now()) }));
                     break;
                 }
             }
