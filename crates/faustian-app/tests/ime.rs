@@ -130,6 +130,9 @@ struct Cell {
     ends: Option<String>,
     /// Typed into the page all at once, not a key at a time (see `typed_into`).
     at_once: bool,
+    /// From this key on, each key is typed once the page has had an event of the one before
+    /// (the composer's send cells: the reading after a message is sent, see [`send_cells`]).
+    paced_from: Option<usize>,
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -145,6 +148,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(s.text.clone()),
             ends: None,
             at_once: false,
+            paced_from: None,
         })
         .collect();
     if input.composes() {
@@ -159,6 +163,7 @@ fn cells(input: Input) -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
+                paced_from: None,
             });
         }
     }
@@ -198,6 +203,7 @@ fn cells(input: Input) -> Vec<Cell> {
             corpus: Some(all.iter().map(|s| s.text.as_str()).collect()),
             ends: all.last().map(|s| s.text.clone()),
             at_once: true,
+            paced_from: None,
         });
     }
     cells
@@ -618,8 +624,17 @@ fn typed_into(
             seen += 1;
             let marked = match &c.ends {
                 None => {
-                    os.type_keys(&c.keys)?;
-                    wait(seen).map_err(|e| e.to_string())
+                    // A paced key the page never had is the cell's own red, as a lost mark is.
+                    let typed = match c.paced_from {
+                        Some(from) => {
+                            let (at_once, rest) = c.keys.split_at(from);
+                            let (rest, pause) = rest.split_at(rest.len() - 1);
+                            os.type_keys(at_once)?;
+                            paced(rest).and_then(|()| os.type_keys(pause))
+                        }
+                        None => os.type_keys(&c.keys),
+                    };
+                    typed.and_then(|()| wait(seen).map_err(|e| e.to_string()))
                 }
                 // Lost keys leave its end unreached: no full wait for it.
                 Some(ends) if c.at_once => {
@@ -719,13 +734,15 @@ fn owed(held: &serde_json::Value) -> Vec<String> {
 
 /// Japanese sent from the composer (lc6y6p): a sentence committed, Return sends it, then a
 /// reading committed. The message is the whole sentence (none sent with its end missing), and
-/// the box holds the reading alone: nothing of the message comes back into it.
+/// the box holds the reading alone: nothing of the message comes back into it, and the box was
+/// emptied, as only a send empties it. The log's length is no measure: a message sent while
+/// the agent still answers waits outside it (the log stayed at 3 in runs 52813306132 to
+/// 52813347573, each message sent whole).
 #[cfg(any(target_os = "linux", windows))]
 fn sent_verdict(
     held: &serde_json::Value,
     sentence: &Result<String, String>,
     reading: &Result<String, String>,
-    log_before: &serde_json::Value,
 ) -> Vec<String> {
     let (sentence, reading) = match (sentence, reading) {
         (Ok(s), Ok(r)) => (s.as_str(), r.as_str()),
@@ -747,17 +764,16 @@ fn sent_verdict(
             "after the message was sent the box held {text:?}, the reading typed then {reading:?}"
         ));
     }
-    if held["log"].as_u64() <= log_before.as_u64() {
-        wrong.push(format!(
-            "Return sent no message (log {log_before} → {})",
-            held["log"]
-        ));
-    }
     wrong
 }
 
-/// The composer's Japanese send cells, one for each sentence: its keys (the sentence committed),
-/// Return, the open reading and its Return, Pause.
+/// The composer's Japanese send cells, one for each sentence: its keys (the sentence committed)
+/// at once, and Return right after, as a person sends what they have just committed; from that
+/// Return on a key at a time, each once the page has had the one before (the open reading and
+/// its Return), and Pause.
+/// WebView2 dropped a key of that reading typed at once while the page took in the message
+/// ("にほご", runs 52802828512 and 52813361519), where a person does not type so fast; the
+/// "at once" cell keeps WebView2's dropped keys in the matrix.
 #[cfg(any(target_os = "linux", windows))]
 fn send_cells() -> Vec<Cell> {
     let ja = Input::Japanese;
@@ -766,6 +782,7 @@ fn send_cells() -> Vec<Cell> {
         .enumerate()
         .map(|(n, s)| {
             let mut keys = sentence_keys(ja, s);
+            let send = keys.len();
             keys.push(Key::Return);
             keys.extend(ja.open_reading());
             keys.extend([Key::Return, Key::Pause]);
@@ -776,6 +793,7 @@ fn send_cells() -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
+                paced_from: Some(send),
             }
         })
         .collect()
@@ -1338,11 +1356,9 @@ fn matrix() {
             )
     };
     let reading = entry_of("return");
-    let mut log_before = composer.last().map_or(Value::Null, |h| h["log"].clone());
     for (n, (c, h)) in sends.iter().zip(sent.iter()).enumerate() {
         let sentence = entry_of(&format!("sentence {}", n + 1));
-        let wrong = sent_verdict(h, &sentence, &reading, &log_before);
-        log_before = h["log"].clone();
+        let wrong = sent_verdict(h, &sentence, &reading);
         let row = json!({"place": "composer send", "input": c.input.name(), "cell": c.what,
             "held": h["text"], "sent": h["enter"], "entry": sentence.as_ref().ok(),
             "error": h["error"], "late_ms": h["late_ms"], "waited_ms": h["waited_ms"],
