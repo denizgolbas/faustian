@@ -31,6 +31,8 @@ use std::time::Duration;
 
 pub struct Field {
     child: std::process::Child,
+    /// Its commands (Windows: a cell that ends on its text); elsewhere kept open only.
+    #[cfg_attr(not(windows), allow(dead_code))]
     stdin: std::process::ChildStdin,
     /// Its lines, read by a thread of their own: a mark that does not come is an error after
     /// the driver's wait, not a run that hangs.
