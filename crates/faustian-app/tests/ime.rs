@@ -31,7 +31,7 @@ mod corpus;
 #[allow(dead_code)]
 #[path = "keys/driven.rs"]
 mod driven;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "ime/field.rs"]
 mod field;
 #[cfg(target_os = "linux")]
@@ -757,7 +757,7 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
         }
         // The keyboard map read after the layout is set, as for the reference.
         let kb = xkeys::Keyboard::new()?;
-        kb.focus(f.xid)?;
+        kb.focus(f.window as u32)?;
         kb.type_keys(&c.keys)?;
         match f.line() {
             Ok(mark) => {
@@ -767,6 +767,97 @@ fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
             Err(e) => {
                 marks.push(json!({"text": null, "error": format!("no mark from the field: {e}")}));
                 break;
+            }
+        }
+    }
+    Ok(marks)
+}
+
+/// What GPUI's own text field ([`field`]) held after each of `cells`, typed in order, as the
+/// islands' boxes are ([`typed_into`]): its window brought to the front before each cell, the
+/// keys through the OS; the input method switched, settled and put on again as for them. A cell
+/// that ends on its text (Microsoft Pinyin) is typed a key at a time, each after the field has
+/// had the one before, and waited for in the field; the "at once" cell all at once, as in the
+/// pages, to see whether GPUI's field loses keys where WebView2 does.
+#[cfg(windows)]
+fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
+    use serde_json::json;
+    let mut f = field::Field::start(&[])?;
+    let os = Os::new()?;
+    let mut marks = Vec::new();
+    let mut last = None;
+    let mut switched = Ok(());
+    let mut broken: Option<(Input, String)> = None;
+    for c in cells {
+        if let Some((input, why)) = &broken
+            && *input == c.input
+        {
+            marks.push(json!({"text": null, "error": format!("not typed after {why}")}));
+            continue;
+        }
+        winkeys::to_the_front(f.window).map_err(|e| format!("GPUI's field {e}"))?;
+        let first = last != Some(c.input);
+        if first {
+            switched = os
+                .switch(c.input)
+                .and_then(|()| os.settle(c.input, &mut || f.line().map(drop)));
+            last = Some(c.input);
+        }
+        if let Err(e) = &switched {
+            marks.push(json!({"text": null, "error": e}));
+            continue;
+        }
+        let mut tries = 0;
+        let mark = loop {
+            let marked = match &c.ends {
+                None => os.type_keys(&c.keys).and_then(|()| f.line()),
+                Some(ends) if c.at_once => os
+                    .type_keys(&c.keys)
+                    .and_then(|()| f.settled(c.keys.len(), ends, AT_ONCE_MS)),
+                Some(ends) => c
+                    .keys
+                    .iter()
+                    .try_for_each(|k| {
+                        let before = f.downs();
+                        os.type_keys(std::slice::from_ref(k))?;
+                        f.down_after(before).map_err(|e| format!("{k:?}: {e}"))
+                    })
+                    .and_then(|()| f.settled(c.keys.len(), ends, driven::WAIT_MS)),
+            };
+            let mark = match marked {
+                Ok(m) => m,
+                Err(e) => break Err(format!("no mark from the field: {e}")),
+            };
+            // As in the pages: the first cell after the switch with no key taken by an input
+            // method that composes, its on key again.
+            if first
+                && c.input.composes()
+                && mark["took"] == 0
+                && tries < 2
+                && os.on_again(c.input, &mut || f.line().map(drop))?
+            {
+                tries += 1;
+                AGAIN_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                println!(
+                    "GPUI's field: {} {}: no key taken by the input method, its on key again",
+                    c.input.name(),
+                    c.what
+                );
+                continue;
+            }
+            break Ok(mark);
+        };
+        match mark {
+            Ok(m) => {
+                println!("GPUI's field, {} {}: {m}", c.input.name(), c.what);
+                marks.push(m);
+            }
+            Err(e) => {
+                marks.push(json!({"text": null, "error": e}));
+                broken = Some((
+                    c.input,
+                    format!("{} {} had no mark", c.input.name(), c.what),
+                ));
             }
         }
     }
@@ -907,43 +998,59 @@ const EXPECTED_RED: &[Red] = &[
         place: "gpui",
         cell: "cancel",
         lang: "ja",
-        kind: "platform",
+        kind: "app",
         why: GPUI_X11_CANCEL,
-        by: GPUI_X11_CANCEL_BY,
+        by: "8ibi5f",
     },
     Red {
         place: "gpui",
         cell: "cancel",
         lang: "zh",
-        kind: "platform",
+        kind: "app",
         why: GPUI_X11_CANCEL,
-        by: GPUI_X11_CANCEL_BY,
+        by: "8ibi5f",
     },
 ];
 
 /// Escape cancels the reading in IBus: the GTK view and both islands end empty. GPUI's field is
 /// not told so through GPUI's X11 input method client (XIM): the reading stays in it, marked.
 /// The field empties at an empty preedit (`faustian-ime-field`'s own test), so the cancel is
-/// lost on GPUI's side. Hangul commits its syllable at Escape, so ko is green.
+/// lost on GPUI's side, the app's own to fix (8ibi5f). Hangul commits its syllable at Escape,
+/// so ko is green.
 #[cfg(target_os = "linux")]
 const GPUI_X11_CANCEL: &str = "Escape cancels the reading in IBus (the GTK view and both islands \
      end empty), but GPUI 0.3.0's XIM client never tells the field: the reading stays marked. \
      The field empties at an empty preedit (its own test); run 52760230536";
-#[cfg(target_os = "linux")]
-const GPUI_X11_CANCEL_BY: &str =
-    "the platform (GPUI's X11 XIM client); a green cell here means it changed";
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[Red {
-    place: "*",
-    cell: "at once",
-    lang: "zh",
-    kind: "platform",
-    why: "WebView2 with Microsoft Pinyin drops keys that come at once through SendInput; the \
-          RichEdit control drops none; run 52734369159. A person does not type so fast",
-    by: "the platform (WebView2); a green cell here means it changed",
-}];
+const EXPECTED_RED: &[Red] = &[
+    Red {
+        place: "dialog",
+        cell: "at once",
+        lang: "zh",
+        kind: "platform",
+        why: AT_ONCE_WEBVIEW2,
+        by: AT_ONCE_BY,
+    },
+    Red {
+        place: "composer",
+        cell: "at once",
+        lang: "zh",
+        kind: "platform",
+        why: AT_ONCE_WEBVIEW2,
+        by: AT_ONCE_BY,
+    },
+];
+
+/// The islands' "at once" cell; GPUI's field types it too, with no listing, to show whether
+/// the keys are lost in WebView2 or before any window gets them.
+#[cfg(windows)]
+const AT_ONCE_WEBVIEW2: &str = "WebView2 with Microsoft Pinyin drops keys that come at once \
+     through SendInput; the RichEdit control drops none; run 52734369159. A person does not type \
+     so fast";
+#[cfg(windows)]
+const AT_ONCE_BY: &str = "the platform (WebView2); a green cell here means it changed";
 
 /// Each place's counts for the S1 report's table (y78ybh E), from the matrix's rows in order:
 /// its cells, green, red as listed by the app's known faults or the test's setup
@@ -996,6 +1103,9 @@ const AT_ONCE_MS: u64 = 15_000;
 static AGAIN_REFERENCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[cfg(any(target_os = "linux", windows))]
 static AGAIN_APP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The same in GPUI's field (Windows).
+#[cfg(windows)]
+static AGAIN_FIELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Whether the matrix runs here: only on a CI runner that lets the window come to the front and
 /// has the input methods.
@@ -1032,13 +1142,13 @@ fn matrix() {
         composer = typed_into(d, "chat", &cells)?;
         Ok(())
     });
-    // GPUI's field is a place on Linux only for now (y78ybh D; Windows after its Pinyin fix).
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
-    let mut places = vec![("dialog", &dialog), ("composer", &composer)];
-    #[cfg(target_os = "linux")]
+    // GPUI's own field, after the app is closed (y78ybh D).
     let field = typed_into_field(&cells).unwrap_or_else(|e| panic!("GPUI's field: {e}"));
-    #[cfg(target_os = "linux")]
-    places.push(("gpui", &field));
+    let places = [
+        ("dialog", &dialog),
+        ("composer", &composer),
+        ("gpui", &field),
+    ];
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
@@ -1103,6 +1213,11 @@ fn matrix() {
         "the input method's on key again: {} in the reference, {} in the app",
         AGAIN_REFERENCE.load(std::sync::atomic::Ordering::Relaxed),
         AGAIN_APP.load(std::sync::atomic::Ordering::Relaxed)
+    );
+    #[cfg(windows)]
+    println!(
+        "the input method's on key again in GPUI's field: {}",
+        AGAIN_FIELD.load(std::sync::atomic::Ordering::Relaxed)
     );
     assert!(
         failed.is_empty(),
