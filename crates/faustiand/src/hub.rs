@@ -1499,11 +1499,6 @@ fn mcp_servers_rows(root: &Path, folders: &[String]) -> Vec<Value> {
     let env = |k: &str| std::env::var(k).ok();
     let list = servers::all(&places, &looked, &servers::read_file, &env);
     let entries = crate::accounts::entries(root);
-    let is_default = |id: &str| {
-        entries
-            .iter()
-            .any(|e| e["id"].as_str() == Some(id) && e["isDefault"] == true)
-    };
     let mut ids: Vec<String> = std::fs::read_dir(root.join("accounts"))
         .into_iter()
         .flatten()
@@ -1515,15 +1510,7 @@ fn mcp_servers_rows(root: &Path, folders: &[String]) -> Vec<Value> {
     ids.sort();
     let mut accounts: Vec<(servers::Account, Vec<&'static str>)> = ids
         .iter()
-        .map(|id| {
-            let a = servers::Account {
-                id: id.clone(),
-                tool: crate::accounts::tool_of(&entries, id).id.to_string(),
-                is_default: is_default(id),
-            };
-            let n = servers::native(&a, Some(&agent::account_dir(root, id)), home.as_deref());
-            (a, n)
-        })
+        .map(|id| servers_account(root, &entries, id, true, home.as_deref()))
         .collect();
     // A tool with one sign-in for the computer (Antigravity) has a card and no folder.
     for e in &entries {
@@ -1533,13 +1520,7 @@ fn mcp_servers_rows(root: &Path, folders: &[String]) -> Vec<Value> {
         if faustian_agent::tool(tool).is_some_and(|t| t.env.is_none())
             && !ids.iter().any(|i| i == id)
         {
-            let a = servers::Account {
-                id: id.to_string(),
-                tool: tool.to_string(),
-                is_default: is_default(id),
-            };
-            let n = servers::native(&a, None, home.as_deref());
-            accounts.push((a, n));
+            accounts.push(servers_account(root, &entries, id, false, home.as_deref()));
         }
     }
     let dirs: Vec<PathBuf> = agent::program_path()
@@ -1548,6 +1529,68 @@ fn mcp_servers_rows(root: &Path, folders: &[String]) -> Vec<Value> {
     list.iter()
         .map(|s| servers::row(s, &accounts, &dirs, home.as_deref()))
         .collect()
+}
+
+/// An account as [`crate::mcp::servers`] takes it, with the sources its tool reads by itself
+/// ([`crate::mcp::servers::native`]): of its folder when it has one (`folder`), else of the home.
+fn servers_account(
+    root: &Path,
+    entries: &[Value],
+    id: &str,
+    folder: bool,
+    home: Option<&Path>,
+) -> (crate::mcp::servers::Account, Vec<&'static str>) {
+    use crate::mcp::servers;
+    let a = servers::Account {
+        id: id.to_string(),
+        tool: crate::accounts::tool_of(entries, id).id.to_string(),
+        is_default: entries
+            .iter()
+            .any(|e| e["id"].as_str() == Some(id) && e["isDefault"] == true),
+    };
+    let dir = folder.then(|| agent::account_dir(root, id));
+    let n = servers::native(&a, dir.as_deref(), home);
+    (a, n)
+}
+
+/// The MCP servers a new chat of `account` in `folder` is given ([`crate::mcp::servers::pick`]):
+/// every server found for its folder and the folders above it up to the home, as the choices
+/// say, less those its tool reads by itself and those whose command is not found. It opens
+/// files: called off the hub's own threads.
+fn chat_servers(
+    root: &Path,
+    account: &str,
+    folder: &str,
+    caps: crate::mcp::servers::Caps,
+) -> crate::mcp::servers::Given {
+    use crate::mcp::servers;
+    let home = servers_home(places::home().as_deref(), root);
+    let cwd = Path::new(folder);
+    let looked = servers::folders_up(cwd, home.as_deref());
+    let places = servers::Places {
+        home: home.as_deref(),
+        root,
+    };
+    let env = |k: &str| std::env::var(k).ok();
+    let list = servers::all(&places, &looked, &servers::read_file, &env);
+    let entries = crate::accounts::entries(root);
+    let tool = crate::accounts::tool_of(&entries, account);
+    let (a, native) = servers_account(root, &entries, account, tool.env.is_some(), home.as_deref());
+    let dirs: Vec<PathBuf> = agent::program_path()
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    servers::pick(&list, &a, cwd, caps, &native, &dirs)
+}
+
+/// The hub's log line for what a chat is given ([`Hub::session_servers`]): its key, the servers'
+/// names and those left out for a missing command. Names only, never a command, an address or a
+/// value of theirs.
+fn given_line(key: &str, given: &crate::mcp::servers::Given) -> String {
+    let mut line = format!("faustiand: mcp given {key}: {}", given.names().join(", "));
+    if !given.skipped.is_empty() {
+        line.push_str(&format!("; missing command: {}", given.skipped.join(", ")));
+    }
+    line
 }
 
 /// [`proven_window`]'s refusal, in the hub's language ([`LANG_ENV`]): the CLI says the message
@@ -3404,6 +3447,48 @@ impl Hub {
         Ok(json!({"chat": e.chat.key, "state": e.chat.state}))
     }
 
+    /// A chat's MCP servers for the session it opens now (98k3ly, v2's `forSession`): those
+    /// [`chat_servers`] picks for its account and folder, with Faustian's own as
+    /// [`Hub::team_servers`] makes it (a new token) in its place, kept as the chat's
+    /// `mcp_given`. The hub's log says their names, and those left out for a missing command:
+    /// never a value of theirs.
+    async fn session_servers(
+        &self,
+        key: &str,
+        account: &str,
+        folder: &str,
+        agent: &faustian_agent::Agent,
+    ) -> Vec<Value> {
+        use crate::mcp::servers::{Caps, Pick};
+        let can = &agent.init_result()["agentCapabilities"]["mcpCapabilities"];
+        let caps = Caps {
+            http: team_ops::takes_http(agent),
+            sse: can["sse"] == true,
+        };
+        let (root, a, f) = (self.root.clone(), account.to_string(), folder.to_string());
+        let given = tokio::task::spawn_blocking(move || chat_servers(&root, &a, &f, caps))
+            .await
+            .unwrap_or_default();
+        let mut list = Vec::new();
+        let mut own = false;
+        for p in &given.picks {
+            match p {
+                Pick::Builtin => {
+                    own = true;
+                    list.extend(self.team_servers(key, caps.http));
+                }
+                Pick::Server { entry, .. } => list.push(entry.clone()),
+            }
+        }
+        if !own {
+            // Turned off, or not for this account: no token of an earlier session stays good.
+            self.with_chat(key, |e| e.session.team_token = None);
+        }
+        crate::errln!("{}", given_line(key, &given));
+        self.with_chat(key, |e| e.session.mcp_given = list.clone());
+        list
+    }
+
     async fn open_session(self: Arc<Self>, key: String, account: String, folder: String) {
         // A chat.close meanwhile ends this start (and nothing of it reaches the chat).
         let closes = self.with_chat(&key, |e| e.session.closes);
@@ -3553,9 +3638,9 @@ impl Hub {
                 }
             }
         });
-        // A team chat's agent gets the team's MCP server, with a token for this session.
-        let servers = self.team_servers(&key, team_ops::takes_http(&agent));
-        self.with_chat(&key, |e| e.session.mcp_given = servers.clone());
+        // Its MCP servers: Faustian's own, with a token for this session, and the others found
+        // for its account and folder.
+        let servers = self.session_servers(&key, &account, &folder, &agent).await;
         // A chat loaded from disk (or closed): take its agent session up again if it can.
         let saved = self
             .with_chat(&key, |e| e.session.saved_session.clone())
