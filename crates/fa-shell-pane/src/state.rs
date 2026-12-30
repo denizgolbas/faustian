@@ -1149,6 +1149,9 @@ pub fn chat_row(c: &Value) -> Value {
         "trail": [],
         // How many of its subagents run now (v2 writes "· N alt ajan" for a truthy one).
         "subagents": c["subagents"].as_u64().unwrap_or(0),
+        // How full its context is, in percent (the hub's `ctx`, rounded as the bottom bar rounds
+        // it), for v2's "Bağlam N%" chip; null when its agent has not said it, as in v2.
+        "ctx": c["ctx"].as_u64(),
         "live": null,
         "ask": permission_ask(c),
         "under": "",
