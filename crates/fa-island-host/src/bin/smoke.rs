@@ -420,6 +420,46 @@ fn renderer_memory_kb(pid: u32) -> Option<(u64, u64)> {
     found
 }
 
+/// WebView2: the shown page's script heap in use after a full garbage collection, in KB
+/// (`Island::heap_after_gc_for_test`).
+#[cfg(windows)]
+async fn heap_kb(window: &gpui::WindowHandle<Smoke>, cx: &mut gpui::AsyncApp) -> u64 {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = window.update(cx, |smoke, _, _| {
+        smoke.pages[smoke.shown]
+            .island
+            .heap_after_gc_for_test(move |heap| drop(tx.send(heap)));
+    });
+    if asked.is_err() {
+        fail("the window is gone");
+    }
+    let since = Instant::now();
+    let json = loop {
+        cx.background_executor()
+            .timer(Duration::from_millis(16))
+            .await;
+        match rx.try_recv() {
+            Ok(Ok(json)) => break json,
+            Ok(Err(e)) => fail(format!("no script heap: {e}")),
+            Err(_) if since.elapsed() > Duration::from_secs(20) => fail("no script heap in time"),
+            Err(_) => {}
+        }
+    };
+    // {"usedSize":123,"totalSize":456}, in bytes.
+    let used = json
+        .split("\"usedSize\":")
+        .nth(1)
+        .and_then(|rest| {
+            rest.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+                .next()
+        })
+        .and_then(|n| n.parse::<f64>().ok());
+    match used {
+        Some(bytes) => (bytes / 1024.0) as u64,
+        None => fail(format!("no usedSize in {json}")),
+    }
+}
+
 fn fail(why: impl std::fmt::Display) -> ! {
     println!("{why}");
     std::process::exit(1);
@@ -847,6 +887,11 @@ fn main() {
                         "no {PAGE_PROCESS} among this process's descendants"
                     ))
                 };
+                // WebView2: what the page's script heap holds once its garbage is collected;
+                // the process's memory alone does not tell what is held from garbage not yet
+                // collected.
+                #[cfg(windows)]
+                let heap_before = heap_kb(&window, cx).await;
                 let mut answered = window
                     .update(cx, |smoke, _, _| smoke.pongs.len())
                     .unwrap_or_else(|_| fail("the window is gone"));
@@ -935,29 +980,13 @@ fn main() {
                     }
                 };
                 println!("memory {path}: the page had {got} web messages");
-                // Where the engine has a memory level (WebView2): low, so that the renderer
-                // gives back what it can (its script heap's garbage first); what stays is
-                // held.
-                let low = window
-                    .update(cx, |smoke, _, _| {
-                        smoke.pages[smoke.shown].island.set_memory_low(true)
-                    })
-                    .unwrap_or_else(|_| fail("the window is gone"));
-                if low {
-                    cx.background_executor().timer(Duration::from_secs(3)).await;
-                    let Some(trimmed) = web_memory(pid) else {
-                        fail(format!("the {PAGE_PROCESS} is gone"))
-                    };
-                    let said: Vec<String> = before
-                        .iter()
-                        .zip(&trimmed)
-                        .map(|((name, b), (_, t))| {
-                            format!("{name} {t} KB, {:+} KB", *t as i64 - *b as i64)
-                        })
-                        .collect();
+                #[cfg(windows)]
+                {
+                    let heap_after = heap_kb(&window, cx).await;
                     println!(
-                        "memory {path}, memory level low: {PAGE_PROCESS} {}",
-                        said.join("; ")
+                        "memory {path}: script heap after a full collection {heap_before} KB \
+                         before, {heap_after} KB after, {:+} KB",
+                        heap_after as i64 - heap_before as i64
                     );
                 }
             }
