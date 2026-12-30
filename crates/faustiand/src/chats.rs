@@ -762,7 +762,28 @@ impl Chat {
         if let Some(p) = self.open_permission() {
             row["permission"] = p;
         }
+        // How full its context is, as the chat's bar says it (the app's "Bağlam N%"); said only
+        // once its agent told the hub (`usage_update`).
+        if let Some(ctx) = self.context_percent() {
+            row["ctx"] = json!(ctx);
+        }
         row
+    }
+
+    /// How full the context is, in whole percent: `used * 100 / size`, a half rounded up, as v2
+    /// has it (its `Math.round`; the counts are never negative). None while no usage was said or
+    /// when its size is 0.
+    pub fn context_percent(&self) -> Option<u64> {
+        let u = self.usage.as_ref()?;
+        let (used, size) = (
+            u128::from(u["used"].as_u64()?),
+            u128::from(u["size"].as_u64()?),
+        );
+        if size == 0 {
+            return None;
+        }
+        // round(used * 100 / size) = floor((200 * used + size) / (2 * size)), in integers.
+        u64::try_from((200 * used + size) / (2 * size)).ok()
     }
 
     /// The permission question the chat waits on (its latest open one): `{title, item, askedAt,
@@ -1791,6 +1812,35 @@ mod tests {
         assert_eq!(
             c.meta()["usage"]["model"].as_str().unwrap().len(),
             MODEL_MAX
+        );
+    }
+
+    /// The list row's `ctx`, the percent the chat's bar says. The cases are v2's: its shell
+    /// summary gives `ctx: ss.usage && ss.usage.size ? Math.round((ss.usage.used * 100) /
+    /// ss.usage.size) : null` (v2 `extension.js` `shellSummary`, line 2715, at 824d0c7).
+    #[test]
+    fn the_list_row_says_how_full_the_context_is_as_v2_rounds_it() {
+        let ctx = |used: u64, size: u64| {
+            let mut c = chat();
+            c.set_usage(used, size, None);
+            c.summary().get("ctx").cloned()
+        };
+        assert_eq!(ctx(1000, 200_000), Some(json!(1)), "0.5 → 1");
+        assert_eq!(ctx(25, 200), Some(json!(13)), "12.5 → 13");
+        assert_eq!(ctx(52_000, 200_000), Some(json!(26)));
+        assert_eq!(ctx(24, 200), Some(json!(12)), "12 stays");
+        assert_eq!(ctx(1, 3), Some(json!(33)), "33.3 → 33");
+        assert_eq!(ctx(2, 3), Some(json!(67)), "66.7 → 67");
+        assert_eq!(
+            ctx(250_000, 200_000),
+            Some(json!(125)),
+            "past its size, as v2 says it"
+        );
+        assert_eq!(ctx(u64::MAX, u64::MAX), Some(json!(100)), "no overflow");
+        assert_eq!(ctx(10, 0), None, "size 0: no field");
+        assert!(
+            chat().summary().get("ctx").is_none(),
+            "no usage said: no field"
         );
     }
 

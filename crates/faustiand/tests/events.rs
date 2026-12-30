@@ -195,3 +195,75 @@ async fn an_unsubscribed_events_stream_is_answered() {
     drop(a);
     ended(now).await;
 }
+
+/// The list row says how full its chat's context is (`ctx`, the app's "Bağlam N%"): the number
+/// the chat's bar shows from its meta's `usage`, rounded as v2's `chat.js` does, once its agent
+/// said it (ACP `usage_update`). A chat whose agent said none has no `ctx`. When the agent says
+/// another usage, the row comes again in a `chat.list` event with the new number.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_row_says_how_full_the_context_is_as_the_bar_does() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let a = HubClient::connect(opts(&root, true)).await.unwrap();
+    let (_, mut events) = a.subscribe(Subscription::events(Map::new())).await.unwrap();
+    let key = |v: Value| v["chat"].as_str().unwrap().to_string();
+
+    // No usage said: no ctx.
+    let plain = key(a
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "hello"}),
+        )
+        .await
+        .unwrap());
+    let row = row_until(&mut events, |r| {
+        r["key"] == plain.as_str() && r["outcome"] == "done"
+    })
+    .await;
+    assert!(row.get("ctx").is_none(), "{row}");
+
+    // 52 000 of 200 000: 26, as the chat's bar says it from its meta.
+    let used = key(a
+        .call_raw(
+            "agent.start",
+            json!({"account": "claude", "folder": folder.to_string_lossy(), "prompt": "usage?"}),
+        )
+        .await
+        .unwrap());
+    let row = row_until(&mut events, |r| {
+        r["key"] == used.as_str() && r.get("ctx").is_some()
+    })
+    .await;
+    assert_eq!(row["ctx"], 26, "{row}");
+    let meta = a
+        .call_raw("chat.page", json!({"chat": used}))
+        .await
+        .unwrap()["meta"]
+        .clone();
+    let (u, s) = (
+        meta["usage"]["used"].as_f64().unwrap(),
+        meta["usage"]["size"].as_f64().unwrap(),
+    );
+    assert_eq!(row["ctx"], json!((u * 100.0 / s).round() as u64), "{meta}");
+    let listed = a.call_raw("chats.list", json!({})).await.unwrap();
+    let listed = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == used.as_str())
+        .expect("listed")
+        .clone();
+    assert_eq!(listed["ctx"], 26, "chats.list says the same: {listed}");
+
+    // Another usage (1 000 of 200 000, half a percent): the row comes again, at 1.
+    a.call_raw("chat.send", json!({"chat": used, "text": "spend"}))
+        .await
+        .unwrap();
+    let row = row_until(&mut events, |r| {
+        r["key"] == used.as_str() && r["ctx"] != 26 && r.get("ctx").is_some()
+    })
+    .await;
+    assert_eq!(row["ctx"], 1, "{row}");
+}

@@ -85,6 +85,11 @@
           "minimum": 0,
           "description": "How many of its subagents run now (subagent items with state running); 0 when none."
         },
+        "ctx": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How full its context is, in whole percent of the context window (used * 100 / size, a half rounded up), as the chat's bar says it: the app's \"Bağlam N%\". Said only once its agent told the hub its usage (ACP usage_update) and the size is not 0. v2 had it in the shell's summary (extension.js shellSummary), not in its hub's chats.list."
+        },
         "title": {
           "type": "string"
         },
