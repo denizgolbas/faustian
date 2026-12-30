@@ -773,7 +773,10 @@ fn sent_verdict(
 /// its Return), and Pause.
 /// WebView2 dropped a key of that reading typed at once while the page took in the message
 /// ("にほご", runs 52802828512 and 52813361519), where a person does not type so fast; the
-/// "at once" cell keeps WebView2's dropped keys in the matrix.
+/// "at once" cell keeps WebView2's dropped keys in the matrix. On Windows only: IBus in
+/// WebKitGTK gives the page no event for a key of a reading (the Return cell's are one key down
+/// at the commit and the commit, run 52835709709), so a key there has none to wait for; its keys
+/// go at once, as they did green (52813456571).
 #[cfg(any(target_os = "linux", windows))]
 fn send_cells() -> Vec<Cell> {
     let ja = Input::Japanese;
@@ -793,7 +796,7 @@ fn send_cells() -> Vec<Cell> {
                 corpus: None,
                 ends: None,
                 at_once: false,
-                paced_from: Some(send),
+                paced_from: cfg!(windows).then_some(send),
             }
         })
         .collect()
