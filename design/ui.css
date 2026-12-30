@@ -226,6 +226,12 @@ ul, ol { list-style: none; }
 .pane-head .nm { font-weight: var(--w-semi); flex: none; }
 .pane-head .meta { color: var(--tx-3); font-size: var(--t-meta); display: inline-flex; align-items: center; gap: 6px; overflow: hidden; min-width: 0; }
 .pane-head .acts { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
+/* başlık çipleri (s928ih): satırın içinde, satır tek ve sabit boyda kalır. Yer azalınca önce hesap · model yazısı (.meta),
+   sonra çipler en az boylarına kadar kısalır (…); o da sığmazsa çipler "+N" düğmesine (.hc-more) katlanır. Ad ve eylemler kırpılmaz. */
+.pane-head .hchips { display: flex; align-items: center; gap: 4px; flex: 0 0.001 auto; min-width: 0; }
+.pane-head .hchips .chip { flex: 0 1 auto; min-width: 52px; height: 20px; padding: 0 7px; }
+.pane-head .hchips .hc-more { flex: none; min-width: 0; font-variant-numeric: tabular-nums; }
+.pane-head .hchips > [hidden] { display: none; }
 .pane-body { flex: 1; min-height: 0; overflow: hidden; position: relative; display: flex; flex-direction: column; }
 /* sekme grubu */
 .tabs { display: flex; align-items: stretch; height: var(--h-tab); border-bottom: 1px solid var(--line-1); background: var(--bg-1); flex: none; min-width: 0; overflow: hidden; }

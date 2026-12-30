@@ -7202,7 +7202,7 @@ fn a_team_chats_header_turns_its_team_off_or_stops_it() {
             Ok(())
         };
         let pick = |chip: &str, item: &str| -> Result<(), String> {
-            in_shell("#root .ajan .chead .row.chips .fa-team", chip)?;
+            in_shell("#root .ajan .chead .fa-team", chip)?;
             let js = format!(
                 "document.querySelector('#root .ajan .chead .fa-team').click(); \
                  const b = [...document.querySelectorAll('.fa-team-menu [role=menuitem]')]\
@@ -7339,7 +7339,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
         in_shell("#root .ajan .list .it.kid", "")?;
         click("#root .ajan .list .it.kid", "")?;
         in_shell(
-            "#root .ajan .chead .row.chips .fa-started-by",
+            "#root .ajan .chead .fa-started-by",
             &format!("↳ {starter} başlattı"),
         )?;
         let helper = shown()?;
@@ -7383,7 +7383,7 @@ fn a_chat_an_agent_started_shows_under_its_starter_and_says_when_it_is_closed() 
             click("#root .ajan .list .it.kid", &helper)?;
         }
         let closed_text = format!("↳ {starter} başlattı · başlatanı kapandı");
-        in_shell("#root .ajan .chead .row.chips .fa-started-by", &closed_text)
+        in_shell("#root .ajan .chead .fa-started-by", &closed_text)
             .map_err(|e| format!("the header does not say the starter is closed: {e}"))?;
         r.call(
             "island.wait_for",
@@ -10693,17 +10693,16 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             .find(|(_, shown)| *shown)
             .map(|(n, _)| n)
             .unwrap_or_default();
-        // With A open, B's head says whom B may write to ("Konuşabilir: 1 ajan", team.js): a
-        // row under its name that moves the chat down and makes it 34 px shorter. It comes with
-        // the hub's list (its tick makes B's peers again), not with the card, so B is measured
-        // once its head has the chip and its page is of the place said last, as it is when B
-        // comes back (Windows, run 52520094965: 693 px without it, then 659 with it).
+        // With A open, B's head says whom B may write to ("Konuşabilir: 1 ajan", team.js), in
+        // its first row (s928ih; it was a row under it that moved the chat down by 34 px:
+        // Windows, run 52520094965, 693 px then 659). It comes with the hub's list (its tick
+        // makes B's peers again), not with the card, so B is measured once its head has the
+        // chip (shown, or folded into "+N") and its page is of the place said last, as it is
+        // when B comes back.
         r.call(
             "island.wait_for",
-            json!({"island": "shell", "selector": "#root .ajan .chead .row.chips .fa-team",
-                "until": "const e = document.querySelector(sel); \
-                    return e && e.offsetHeight > 0 ? 'shown' : null;",
-                "timeout_ms": 20000}),
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-team",
+                "until": HEAD_CHIP_SHOWN_JS, "timeout_ms": 20000}),
         )
         .map_err(|e| format!("B's head never said whom B may write to: {e}"))?;
         slot_back(&r, before_a)?;
@@ -10779,6 +10778,183 @@ fn a_reach_cards_open_shows_the_chat_that_asks() {
             "B's log changed height: {log_height} then {}; before: {room}; after: {room_again}",
             p[2]
         );
+        rt.block_on(hub.close());
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
+/// Whether the chip `sel` (a selector in the shown chat's head) is shown, or folded into the
+/// head's "+N" (team.js, s928ih): `island.wait_for`'s `until`.
+const HEAD_CHIP_SHOWN_JS: &str = "const e = document.querySelector(sel); if (!e) return null; \
+    const more = document.querySelector('#root .ajan .chead .fa-hc-more'); \
+    return e.offsetHeight > 0 || (more && more.offsetHeight > 0) ? 'shown' : null;";
+
+/// The shown chat's head: its height, its rows shown, the chips shown in it and what its name's
+/// description says (null without one); a JSON string.
+const HEAD_JS: &str = "const h = document.querySelector('#root .ajan .chead'); if (!h) return 'null'; \
+    const n = h.querySelector('h1'); const d = n && n.getAttribute('aria-describedby'); \
+    const said = d && document.getElementById(d); \
+    return JSON.stringify({ height: h.offsetHeight, \
+      rows: [...h.children].filter((r) => r.offsetHeight > 0).length, \
+      chips: [...h.querySelectorAll('.chip')].filter((c) => c.offsetHeight > 0) \
+        .map((c) => c.textContent.replace(/\\s+/g, ' ').trim()), \
+      said: said ? said.textContent : null });";
+
+/// v2's "Bağlam 26%" chip, put where v2 draws it (`.row.chips`, under the name) as v2 would.
+const PUT_CONTEXT_CHIP_JS: &str = "const r = document.querySelector('#root .ajan .chead > .row.chips'); \
+    if (!r) return false; const c = document.createElement('span'); \
+    c.className = 'chip fa-test-ctx'; const b = document.createElement('b'); \
+    b.textContent = '26%'; c.append('Bağlam ', b); r.append(c); return true;";
+
+/// What may come to the shown chat's head after it is drawn: whom its agent may write to
+/// ("Konuşabilir: N ajan", once an agent on a team opens), how full its context is (v2's
+/// "Bağlam N%") and who started it ("↳ X başlattı", with the chat itself). Each stands in the
+/// head's first row (s928ih), so the head keeps its height and the chat its place and its
+/// page's size; before, the first chip opened a second row under the name and the page went
+/// from 693 px to 659 (Windows, run 52520094965). What the chips say is the name's description.
+#[test]
+fn a_chip_that_comes_to_a_chats_head_does_not_move_the_chat() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let steps = (|| {
+        let account = r.event("hub_ready", 0)?["accounts"][0]
+            .as_str()
+            .unwrap_or("claude")
+            .to_string();
+        let opened = r.seq()?;
+        let b = open_chat(&r)?;
+        let hub = s.client(&rt);
+        let head = || -> Result<Value, String> {
+            let v = r.call("island.eval", json!({"island": "shell", "js": HEAD_JS}))?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let page = || r.call("island.eval", json!({"js": "return innerHeight;"}));
+        // A place to the pixel (the app says it in points, maybe with a fraction).
+        let round = |p: &Value| {
+            ["x", "y", "w", "h"].map(|k| p[k].as_f64().map_or(i64::MIN, |v| v.round() as i64))
+        };
+        // B as it is drawn first, with no chip.
+        let place = round(&slot_back(&r, opened)?);
+        let (head0, page0) = (head()?, page()?);
+        assert_eq!(head0["chips"], json!([]), "{head0}");
+        // After a chip came (`after`: before it was asked for): the head, the chat's place and
+        // its page are as they were.
+        let same = |what: &str, after: u64| -> Result<Value, String> {
+            let now = round(&slot_back(&r, after)?);
+            let (h, p) = (head()?, page()?);
+            assert_eq!(
+                p, page0,
+                "{what}: the chat's page was {page0} px high, then {p}; the head: {head0}, then {h}"
+            );
+            assert_eq!(
+                h["height"], head0["height"],
+                "{what}: the head grew: {head0}, then {h}"
+            );
+            assert_eq!(
+                now, place,
+                "{what}: the chat moved: {place:?}, then {now:?}"
+            );
+            Ok(h)
+        };
+        let chip = |sel: &str, what: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": sel, "until": HEAD_CHIP_SHOWN_JS,
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{what}: no chip in the head: {e}; {:?}", head()))
+        };
+        let says = |h: &Value, want: &str| {
+            assert!(
+                h["said"].as_str().is_some_and(|t| t.contains(want)),
+                "the name's description does not say {want:?}: {h}"
+            );
+        };
+
+        // "Konuşabilir: 1 ajan": an agent on a team opens (A), and B may write to it.
+        let mark = r.seq()?;
+        let a = team_agent(&s, &rt, &hub, &account)?;
+        chip("#root .ajan .chead .fa-team", "Konuşabilir")?;
+        let h = same("Konuşabilir", mark)?;
+        says(&h, "Konuşabilir: 1 ajan");
+
+        // v2's "Bağlam N%", where v2 draws it (`.row.chips`, under the name). v3's rows say no
+        // context yet (`fa-shell-pane` gives no `ctx`), so it is put there as v2 would draw it.
+        // The real chip is item nxo1ms; this test must pass with it then too.
+        println!("Bağlam çipi testte v2 biçiminde kondu; v3 henüz çizmiyor, nxo1ms");
+        let mark = r.seq()?;
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": PUT_CONTEXT_CHIP_JS}),
+        )?;
+        chip("#root .ajan .chead .fa-test-ctx", "Bağlam")?;
+        let h = same("Bağlam", mark)?;
+        says(&h, "Bağlam 26%");
+
+        // "↳ <A> başlattı": a chat A starts, shown.
+        let mark = r.seq()?;
+        let ask = format!(
+            "team-call start_agent {}",
+            json!({"account": account, "folder": ".", "prompt": "yardım"})
+        );
+        rt.block_on(hub.call_raw("chat.send", json!({"chat": a, "text": ask})))
+            .map_err(|e| format!("chat.send: {e}"))?;
+        let answer = hub_turn_answer(&rt, &hub, &a, &ask)?;
+        assert!(!answer.contains("refused"), "{answer}");
+        let listed = rt
+            .block_on(hub.call_raw("chats.list", json!({})))
+            .map_err(|e| format!("chats.list: {e}"))?;
+        let helper = listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c["key"].as_str())
+            .find(|k| *k != a && *k != b)
+            .ok_or_else(|| format!("no chat started by A: {listed}"))?
+            .to_string();
+        r.call(
+            "island.eval",
+            json!({"island": "shell", "js": format!(
+                "window.faustianShell.post({{type: 'areaMsg', area: 'ajanlar', \
+                   msg: {{op: 'show', chat: {}}}}}); return true;",
+                json!(helper)
+            )}),
+        )?;
+        let shown = r.event("chat_ready", mark)?;
+        assert_eq!(shown["chat"], json!(helper), "{shown}");
+        chip("#root .ajan .chead .fa-started-by", "başlattı")?;
+        let h = same("başlattı", mark)?;
+        says(&h, "başlattı");
+        // A look, wide and narrow (FAUSTIAN_LOOK_DIR: the PR's pictures): the shell's page, the
+        // head with its three chips.
+        if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            r.call(
+                "island.eval",
+                json!({"island": "shell", "js": PUT_CONTEXT_CHIP_JS}),
+            )?;
+            chip("#root .ajan .chead .fa-test-ctx", "Bağlam")?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("head-chips-wide.png")}),
+            )?;
+            r.call("window.resize", json!({"w": 640.0, "h": 760.0}))?;
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .chead",
+                    "until": "return innerWidth <= 641 ? true : null;", "timeout_ms": 20000}),
+            )?;
+            r.call(
+                "island.snapshot",
+                json!({"island": "shell", "path": dir.join("head-chips-narrow.png")}),
+            )?;
+        }
         rt.block_on(hub.close());
         Ok(())
     })();

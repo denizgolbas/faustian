@@ -88,6 +88,15 @@
   body.generic = (a) => `<div class="chat tight to-bottom fade-top"><div class="steps"><div class="step ${a.state === 'run' ? 'live' : ''}">${ic('pencil', 'xs')}<span class="v">${a.line}</span></div></div></div>`;
   F.body = body;
 
+  /* ---- başlık çipleri (s928ih) ---- */
+  // Ajanın bağlamı, kimlerle konuşabildiği (menüsü adları sayar), kimin başlattığı (o sohbete gider). Başlık satırındadırlar;
+  // dar bölmede önce kısalır, sığmazsa "+N" düğmesine katlanırlar (F.chatPane).
+  const chips = {
+    ctx: n => ({ text: `${t('Bağlam', 'Context')} <b>${n}%</b>` }),
+    talks: n => ({ text: `${t('Konuşabilir:', 'Talks with:')} <b>${n} ${t('ajan', n === 1 ? 'agent' : 'agents')}</b>`, title: [A('test').name, A('harita').name].slice(0, n).map(F.stripTags).join('\n'), button: true, popup: 'menu' }),
+    by: id => ({ text: t(`↳ ${F.stripTags(A(id).name)} başlattı`, `↳ started by ${F.stripTags(A(id).name)}`), title: t(`${F.stripTags(A(id).name)} sohbetine git`, `Go to ${F.stripTags(A(id).name)}`), button: true }),
+  };
+
   /* ---- düzen çubuğu ---- */
   function bar(o = {}) {
     return {
@@ -115,8 +124,8 @@
       titlebar: { bell: 2, crumb: t('4 ajan dalı', '4 agent branches') },
       bar: bar(),
       body: `<div class="panes" style="grid-template-columns: 1.15fr 1fr; grid-template-rows: 1fr 1fr;">
-        ${F.chatPane(A('odeme'), { focused: true, body: body.odeme({ focus: true, tall: true }), style: 'grid-row: 1 / 3' })}
-        ${F.chatPane(A('test'), { attn: true, body: body.test() })}
+        ${F.chatPane(A('odeme'), { focused: true, body: body.odeme({ focus: true, tall: true }), style: 'grid-row: 1 / 3', chips: [chips.ctx(41), chips.talks(2)] })}
+        ${F.chatPane(A('test'), { attn: true, body: body.test(), chips: [chips.by('odeme')] })}
         ${tabGroup(['harita', 'erisim', 'notlar'], 'harita')}
       </div>`,
     });
@@ -186,7 +195,9 @@
     const ids = ['odeme', 'test', 'harita', 'erisim', 'notlar'];
     const panes = ids.map((id, i) => {
       const a = A(id);
-      return F.chatPane(a, { focused: i === 0, attn: a.state === 'wait', showModel: false, wt: false, body: (body[id] ? body[id]() : body.generic(a)) });
+      // Dar bölme (s928ih): ilkinin üç çipi sığmaz, "+3" düğmesine katlanır (F.fitHeadChips); ikincininki kısalır (…).
+      const head = id === 'odeme' ? { chips: [chips.ctx(41), chips.talks(2), chips.by('belge')] } : id === 'test' ? { chips: [chips.by('odeme')] } : {};
+      return F.chatPane(a, { focused: i === 0, attn: a.state === 'wait', showModel: false, wt: false, body: (body[id] ? body[id]() : body.generic(a)), ...head });
     }).join('');
     const grp = ['onbellek', 'belge', 'bagimlilik'];
     const sel = A('onbellek');
