@@ -612,8 +612,6 @@
           "command": "ruby /x/bin/rails server"
         }
       ],
-      "diverges": "the hub's launchers have no ruby (sleep.rs LAUNCHERS has 21 of v2's 22), so it names only the program",
-      "hub": "ruby",
       "v2": "ruby rails"
     },
     {
@@ -748,8 +746,6 @@
           "started": 3000
         }
       ],
-      "diverges": "the hub keeps a start time in whole seconds and takes one second apart as the same; v2 keeps milliseconds and takes up to two seconds",
-      "hub": false,
       "v2": true
     }
   ]

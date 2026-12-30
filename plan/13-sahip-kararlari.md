@@ -575,6 +575,8 @@ yalnız bu kimlikle, gerekçesiyle yok sayılır.
 - Koşul (a): accesskit_unix zbus 6'ya geçince yok sayma silinir.
 - Koşul (b): herkese açık bir Linux derlemesi dağıtılmadan önce bu satır yeniden ele alınır; o güne kadar çözülmediyse
   sahibe sorulur.
+- 30 Aralık: zbus 5.19.2 düzeltmeyi getirdi (aynı gün çıkan RUSTSEC-2026-0740'ı da, zvariant 5.15.2 ise
+  RUSTSEC-2026-0741'i kapatır). Kökteki yok sayma silindi (2mwct1'in deny PR'ı).
 
 ## Karar: terminal web adasında gömülü xterm.js ile çizilir (27 Aralık 2026)
 
