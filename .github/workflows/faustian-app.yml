@@ -442,13 +442,14 @@ jobs:
             real_input_methods_type_into_both_islands_as_into_a_rich_edit 2>&1 | tee out/ime.txt
           exit "${PIPESTATUS[0]}"
       # After the matrix, never beside it: both drive the one keyboard.
-      - name: the clipboard cells (Win32's clipboard, a RichEdit control, the app's islands)
+      - name: the clipboard cells (Win32's clipboard, a RichEdit control, the app's islands, GPUI's field)
         if: ${{ !cancelled() }}
         env:
           FAUSTIAN_TEST_MAY_ACTIVATE: "1"
           FAUSTIAN_TEST_IME: "1"
           # A Windows path: the test writes it, not bash.
           FAUSTIAN_CLIP_OUT: ${{ github.workspace }}\out\clip.json
+          FAUSTIAN_IME_FIELD_BIN: ${{ github.workspace }}\target\debug\faustian-ime-field.exe
         run: |
           mkdir -p out
           cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact \
