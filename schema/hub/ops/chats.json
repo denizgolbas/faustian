@@ -68,7 +68,7 @@
         },
         "outcome": {
           "type": "string",
-          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet)."
+          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited during it), error (its agent exited after its last turn had finished, or before any), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet)."
         },
         "resetsAt": {
           "type": "integer",

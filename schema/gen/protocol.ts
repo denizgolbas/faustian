@@ -393,7 +393,7 @@ export interface ChatMeta {
     /** The model that answered the session's last turn, as its id (Claude's adapter's _claude/model, such as claude-opus-5-5), which may not be the model chosen (the service fell back to another one); kept until another one answers; absent until the agent says. */
     model?: string;
   };
-  /** Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready. */
+  /** Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, error, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready. */
   outcome?: string;
   /** With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say. */
   resetsAt?: number;
@@ -728,7 +728,7 @@ export interface ChatSummary {
   /** Its agent was stopped and its session kept: closed, or idle with nothing going on for chats.sleepAfterMinutes of the limit registry (15 by default; 0: never). Not when a turn is running, a question waits, it is queued, a tool call, subagent or timer inside its agent is not over, another chat waits for its answer, a process other than its agent and its MCP servers runs under its agent, or its agent's processes used more than chats.sleepCpuLimit percent of one core (2 by default) over the last 50 s. Its next message starts an agent that takes the session up (session/load). */
   sleeping?: boolean;
   lastActivity?: number;
-  /** Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet). */
+  /** Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited during it), error (its agent exited after its last turn had finished, or before any), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet). */
   outcome?: string;
   /** With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say. */
   resetsAt?: number;

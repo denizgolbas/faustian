@@ -17,7 +17,7 @@
         "crates/faustiand/tests/v2_units.rs",
         "crates/fa-chat-pane/tests/v2_units.rs"
       ],
-      "note": "the pure half (stopKind, limitAtEnd, outcomeOf with no sub-tasks, words, opensAt); two listed divergences (a failed chat whose turn had finished, or never began: v2 error, the hub interrupted). Sub-tasks (childrenRunning, ownBackground, createSignals) wait for forgt9; limitAtEnd's accountFull for the accounts service's usage (j7br22)"
+      "note": "the pure half (stopKind, limitAtEnd, outcomeOf with no sub-tasks, words, opensAt); a failed chat whose turn had finished, or never began, is error as v2's (2mwct1's Hata PR). Sub-tasks (childrenRunning, ownBackground, createSignals) wait for forgt9; limitAtEnd's accountFull for the accounts service's usage (j7br22)"
     },
     {
       "file": "test/chat-tree.test.js",
