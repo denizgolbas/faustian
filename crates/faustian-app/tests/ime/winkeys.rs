@@ -19,7 +19,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, LoadKeyboardLayoutW,
     MAPVK_VK_TO_VSC, MapVirtualKeyExW, SendInput, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
-    VK_IME_ON, VK_MENU, VK_PAUSE, VK_PROCESSKEY, VK_RETURN, VK_SHIFT, VK_TAB, VkKeyScanExW,
+    VK_IME_OFF, VK_IME_ON, VK_MENU, VK_PAUSE, VK_PROCESSKEY, VK_RETURN, VK_SHIFT, VK_TAB,
+    VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
@@ -180,6 +181,11 @@ impl<'a> Keyboard<'a> {
     /// The input method's on key: its kana, pinyin or Hangul mode.
     pub fn ime_on(&self) -> Result<(), String> {
         chord(VK_IME_ON, &[], self.layouts.hkl(self.input))
+    }
+
+    /// The input method's off key.
+    pub fn ime_off(&self) -> Result<(), String> {
+        chord(VK_IME_OFF, &[], self.layouts.hkl(self.input))
     }
 
     /// The layout the window with the keyboard has now, as its id (for the run's log).

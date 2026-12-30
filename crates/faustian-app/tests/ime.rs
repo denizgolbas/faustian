@@ -200,6 +200,15 @@ impl Os {
         Ok(())
     }
 
+    /// IBus has no on key here: nothing to do again.
+    fn on_again(
+        &self,
+        _input: Input,
+        _mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
     fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
         xkeys::Keyboard::new()?.type_keys(keys)
     }
@@ -242,6 +251,20 @@ impl Os {
             mark()?;
         }
         Ok(())
+    }
+
+    /// The input method's off key and on key, then a Pause and its `mark`: it is on now.
+    fn on_again(
+        &self,
+        input: Input,
+        mark: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let keyboard = winkeys::Keyboard::on(&self.layouts, input);
+        keyboard.ime_off()?;
+        keyboard.ime_on()?;
+        self.type_keys(&[Key::Pause])?;
+        mark()?;
+        Ok(true)
     }
 
     fn type_keys(&self, keys: &[Key]) -> Result<(), String> {
@@ -311,7 +334,8 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
     let mut last = None;
     let mut switched = Ok(());
     for c in cells {
-        if last != Some(c.input) {
+        let first = last != Some(c.input);
+        if first {
             switched = view.to_the_front().and_then(|()| {
                 os.switch(c.input)
                     .and_then(|()| os.settle(c.input, &mut || view.held().map(drop)))
@@ -322,11 +346,32 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
             held.push(Err(e.clone()));
             continue;
         }
-        view.to_the_front()?;
-        os.type_keys(&c.keys)?;
-        let h = view
-            .held()
-            .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
+        let mut tries = 0;
+        let h = loop {
+            view.to_the_front()?;
+            os.type_keys(&c.keys)?;
+            let h = view
+                .held()
+                .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
+            // As in the page: the first cell after the switch with no key taken by an input
+            // method that composes, its on key again (seen with Microsoft's Korean IME).
+            if first
+                && c.input.composes()
+                && h.ime_took == 0
+                && tries < 2
+                && os.on_again(c.input, &mut || view.held().map(drop))?
+            {
+                tries += 1;
+                println!(
+                    "the RichEdit control, {} {}: no key taken by the input method, its on key again ({:?} emptied)",
+                    c.input.name(),
+                    c.what,
+                    h.text
+                );
+                continue;
+            }
+            break h;
+        };
         println!(
             "the RichEdit control, {} {} (layout {}, input method {}, it took {} keys{}): {:?}",
             c.input.name(),
@@ -348,10 +393,11 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// message a Return there sends), before the page's own handlers; and the events the page got
 /// for the cell's keys (key downs, composition, input), as the report's account of them.
 #[cfg(any(target_os = "linux", windows))]
-const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; \
+const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
     const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
-    document.addEventListener('keydown', (e) => { if (!pause(e)) got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
+    document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
+      got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
     document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
@@ -363,8 +409,8 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       const box = document.activeElement; const log = document.querySelector('#log'); \
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
-        dialog: !!document.querySelector('.na-modal'), eaten: e.key !== 'Pause' }); \
-      window.__enter = null; window.__got = []; \
+        dialog: !!document.querySelector('.na-modal'), eaten: e.key !== 'Pause', took: window.__took }); \
+      window.__enter = null; window.__got = []; window.__took = 0; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
     }, true); } return window.__ime.length;";
 
@@ -382,6 +428,14 @@ fn typed_into(
     };
     let os = Os::new()?;
     let mut seen = eval(MARK)?.as_u64().unwrap_or(0);
+    let wait = |n: u64| {
+        d.call(
+            "island.wait_for",
+            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                "until": format!("return (window.__ime || []).length >= {n} || null;")}),
+        )
+        .map(drop)
+    };
     let mut marks = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
@@ -395,45 +449,65 @@ fn typed_into(
             marks.push(json!({"text": null, "error": format!("not typed after {why}")}));
             continue;
         }
-        if last != Some(c.input) {
-            let mut mark = || -> Result<(), String> {
-                seen += 1;
-                d.call(
-                    "island.wait_for",
-                    json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
-                        "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
-                )
-                .map(drop)
-                .map_err(|e| format!("no mark from the page after the switch: {e}"))
-            };
-            switched = os
-                .switch(c.input)
-                .and_then(|()| os.settle(c.input, &mut mark));
+        let first = last != Some(c.input);
+        if first {
+            switched = os.switch(c.input).and_then(|()| {
+                os.settle(c.input, &mut || {
+                    seen += 1;
+                    wait(seen).map_err(|e| format!("no mark from the page after the switch: {e}"))
+                })
+            });
             last = Some(c.input);
         }
         if let Err(e) = &switched {
             marks.push(json!({"text": null, "error": e}));
             continue;
         }
-        os.type_keys(&c.keys)?;
-        seen += 1;
-        // A cell with no mark is a red cell; the count goes on from the marks the page has.
-        if let Err(e) = d.call(
-            "island.wait_for",
-            json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
-                "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
-        ) {
-            marks.push(json!({"text": null, "error": format!("no mark from the page: {e}")}));
-            broken = Some((
-                c.input,
-                format!("{} {} had no mark", c.input.name(), c.what),
-            ));
-            seen = eval("return window.__ime.length;")?
-                .as_u64()
-                .unwrap_or(seen);
-            continue;
-        }
-        let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
+        let mut tries = 0;
+        let mark = loop {
+            os.type_keys(&c.keys)?;
+            seen += 1;
+            // A cell with no mark is a red cell; the count goes on from the marks the page has.
+            if let Err(e) = wait(seen) {
+                seen = eval("return window.__ime.length;")?
+                    .as_u64()
+                    .unwrap_or(seen);
+                break Err(format!("no mark from the page: {e}"));
+            }
+            let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
+            // The first cell after the switch with no key taken by an input method that
+            // composes: its on key came before it was up. The keys went in as plain letters
+            // and were emptied with the mark.
+            if first
+                && c.input.composes()
+                && mark["took"] == 0
+                && tries < 2
+                && os.on_again(c.input, &mut || {
+                    seen += 1;
+                    wait(seen).map_err(|e| format!("no mark from the page after the on key: {e}"))
+                })?
+            {
+                tries += 1;
+                println!(
+                    "{island}: {} {}: no key taken by the input method, its on key again",
+                    c.input.name(),
+                    c.what
+                );
+                continue;
+            }
+            break Ok(mark);
+        };
+        let mark = match mark {
+            Ok(m) => m,
+            Err(e) => {
+                marks.push(json!({"text": null, "error": e}));
+                broken = Some((
+                    c.input,
+                    format!("{} {} had no mark", c.input.name(), c.what),
+                ));
+                continue;
+            }
+        };
         let closed = island == "shell" && mark["dialog"] == false;
         marks.push(mark);
         if closed && marks.len() < cells.len() {
