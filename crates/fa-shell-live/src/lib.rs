@@ -208,6 +208,11 @@ pub async fn run(
                 StreamItem::Event(ev) if ev.event == "mcpServers.changed" => {
                     outs = pane.on_hub(HubIn::ServersChanged);
                 }
+                StreamItem::Event(ev) if ev.event == "chat.mcpChanged" => {
+                    if let Some(chat) = ev.data.get("chat").and_then(Value::as_str) {
+                        outs = pane.on_hub(HubIn::McpChanged(chat.to_string()));
+                    }
+                }
                 // A new hub, or missed changes: its answer is the list from the start.
                 StreamItem::Reset(data) | StreamItem::Resumed { exact: false, data } => {
                     outs = pane.on_hub(HubIn::List(list(&data)));
@@ -244,6 +249,7 @@ fn in_order(op: &str) -> bool {
             | "project.list"
             | "project.snapshot"
             | "reach.get"
+            | "chat.mcp"
             | "agent.start"
             | "item.start"
             | "item.continue"

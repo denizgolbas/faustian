@@ -133,7 +133,7 @@
   const MCP = (o = {}) => [
     { name: 'faustian', kind: 'stdio', dot: 'done', meta: t('Faustian\'ın kendisi · çalışıyor', 'Faustian\'s own · running'), on: true },
     { name: 'takvim', kind: 'http', dot: 'wait', meta: t('Yalnız izin verilen sohbetlere · bu sohbetten çıkarıldı', 'Only to the chats it is given to · taken from this chat'), tag: F.tag(t('Tur bitince geçerli', 'After the turn'), 'ember'), on: false, pending: true },
-    { name: 'linear', kind: 'http', dot: 'wait', meta: t('Faustian\'da eklendi · giriş gerekiyor', 'Added in Faustian · needs a sign-in'), act: btn(t('Giriş yap', 'Sign in'), { sm: true, icon: 'key', sr: 'linear' }), on: true },
+    { name: 'linear', kind: 'http', dot: 'wait', meta: t('Faustian\'da eklendi · giriş gerekiyor', 'Added in Faustian · needs a sign-in'), act: `<span class="t-meta tx-2">${t('Giriş sohbetteki kartla yapılır.', 'The sign-in is done on the card in the chat.')}</span>`, on: true },
     { name: 'veritabani', kind: 'stdio', dot: 'err', meta: t('kumbara projesinde', 'In kumbara'), tag: F.tag(t('Başlamadı', 'Did not start'), 'err'), act: `<span class="t-meta tx-2">${t('Düzeltince Araçları yenile ile yeniden dene.', 'Once fixed, try again with Refresh tools.')}</span>`, on: true },
     { name: 'notlar', kind: 'stdio', dot: '', meta: t('Yalnız izin verilen sohbetlere · bu sohbete verilmedi', 'Only to the chats it is given to · not given to this chat'), on: false, off: true },
     { name: 'belgeler', kind: 'http', dot: 'done', meta: t('Claude Code kendisi okuyor; onun ayarında kapatılır.', 'Claude Code reads it itself; it is turned off in its own settings.'), tag: F.tag(t('Kendisi okuyor', 'Reads it itself'), 'info'), native: true },

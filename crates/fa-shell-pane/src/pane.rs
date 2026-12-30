@@ -151,6 +151,9 @@ pub enum HubIn {
     /// An MCP server's choices changed, or one was added or taken away (`mcpServers.changed
     /// {key}`: from the settings, of this window or another).
     ServersChanged,
+    /// A chat's own MCP choices changed (`chat.mcpChanged {chat}`: a choice in its head's panel,
+    /// of this window or another): its key.
+    McpChanged(String),
     /// An agent made a work-item project (`projects.created {project, title, folder,
     /// personal, by: {chat, nickname}}`, to the app only): the user is told, as v2 tells
     /// ([`state::made_by_agent`]).
@@ -214,6 +217,18 @@ enum Waiting {
     TeamOff(String),
     /// `team.stop` for this chat.
     TeamStop(String),
+    /// `chat.mcp` of this chat, the shown one, read at its state `at`.
+    McpRead {
+        chat: String,
+        at: Value,
+    },
+    /// `chat.mcpSet` of this server for this chat.
+    McpSet {
+        chat: String,
+        key: String,
+    },
+    /// `chat.mcpRefresh` of this chat.
+    McpRefresh(String),
     History,
     /// `project.list` for the projects view.
     Projects,
@@ -581,7 +596,7 @@ impl ShellPane {
             Out::Hub(Call {
                 op: "events.subscribe",
                 args: json!({ "kinds": ["chat.list", "chat.gone", "projects.changed", "reach.changed",
-                    "projects.created", "mcpServers.changed"] }),
+                    "projects.created", "mcpServers.changed", "chat.mcpChanged"] }),
                 tag: None,
             }),
             accounts,
@@ -660,7 +675,36 @@ impl ShellPane {
         if std::mem::take(&mut self.places_due) {
             out.push(self.call("places.list", json!({}), Waiting::Places));
         }
+        out.extend(self.read_mcp());
         out
+    }
+
+    /// Reads the shown chat's MCP servers (`chat.mcp`, the head's chip and its panel): when it
+    /// is shown, when its state changed since (a choice that waited goes to its agent once its
+    /// turn is over, and the agent starts again), and when the hub said they changed
+    /// ([`McpView::due`](state::McpView)); not while a reading is out (its answer is followed by
+    /// this look again).
+    fn read_mcp(&mut self) -> Option<Out> {
+        let chat = self.shell.shown.clone()?;
+        if self
+            .waiting
+            .iter()
+            .any(|(_, w)| matches!(w, Waiting::McpRead { .. }))
+        {
+            return None;
+        }
+        let row = self.row(&chat);
+        if row.is_null() {
+            return None;
+        }
+        let at = row["state"].clone();
+        let m = &self.shell.mcp;
+        if m.chat.as_deref() == Some(chat.as_str()) && m.at == at && !m.due {
+            return None;
+        }
+        self.shell.mcp.due = false;
+        let args = json!({ "chat": chat });
+        Some(self.call("chat.mcp", args, Waiting::McpRead { chat, at }))
     }
 
     /// Reads the shown chat's changed files and subagents ([`state::changes`],
@@ -1690,6 +1734,29 @@ impl ShellPane {
                 json!({ "chat": chat }),
                 Waiting::TeamStop(chat),
             )],
+            // The head's MCP panel: one change at a time; the panel waits for it.
+            Ask::McpSet { chat, key, on } => {
+                if self.shell.mcp.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.mcp.busy = Some(json!({ "key": key, "on": on }));
+                self.shell.mcp.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                let args = json!({ "chat": chat, "key": key, "on": on });
+                out.push(self.call("chat.mcpSet", args, Waiting::McpSet { chat, key }));
+                out
+            }
+            Ask::McpRefresh(chat) => {
+                if self.shell.mcp.busy.is_some() {
+                    return vec![];
+                }
+                self.shell.mcp.busy = Some(json!({ "refresh": true }));
+                self.shell.mcp.note = None;
+                let mut out: Vec<Out> = self.state().into_iter().collect();
+                let args = json!({ "chat": chat });
+                out.push(self.call("chat.mcpRefresh", args, Waiting::McpRefresh(chat)));
+                out
+            }
             Ask::Route(r) => self.route(r),
             Ask::ReviewPick(chat) => {
                 // Only an open chat is reviewed (v2: a chat the shell holds); the pick stays.
@@ -2676,10 +2743,19 @@ impl ShellPane {
             // Read again while the settings show them (this window's change, another window's);
             // the view reads them when it opens.
             HubIn::ServersChanged => {
+                // The shown chat's servers too (the head's chip and its panel).
+                self.shell.mcp.due = true;
                 if self.shell.route != Route::Settings {
                     return vec![];
                 }
                 self.read_servers().into_iter().collect()
+            }
+            // Read at the next step ([`ShellPane::background`]) when it is the shown chat's.
+            HubIn::McpChanged(chat) => {
+                if self.shell.mcp.chat.as_deref() == Some(chat.as_str()) {
+                    self.shell.mcp.due = true;
+                }
+                vec![]
             }
             HubIn::NeedsConfirm { tag, text } => {
                 let close = self
@@ -2799,6 +2875,10 @@ impl ShellPane {
                 let forgot = self.waiting.iter().any(|(t, w)| {
                     *t == tag && matches!(w, Waiting::ProjectRemove { files: false, .. })
                 });
+                let mcp_set = self
+                    .waiting
+                    .iter()
+                    .any(|(t, w)| *t == tag && matches!(w, Waiting::McpSet { .. }));
                 let servers = self.waiting.iter().any(|(t, w)| {
                     *t == tag
                         && matches!(
@@ -2864,6 +2944,10 @@ impl ShellPane {
                 {
                     why
                 } else if let Some(why) = servers.then(|| state::servers_refusal(&detail)).flatten()
+                {
+                    why
+                } else if let Some(why) =
+                    mcp_set.then(|| state::chat_mcp_refusal(&detail)).flatten()
                 {
                     why
                 } else {
@@ -3302,6 +3386,58 @@ impl ShellPane {
                     }
                     (Waiting::Servers, Err(e)) => {
                         self.shell.settings.servers_error = Some(e);
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::McpRead { chat, at }, result) => {
+                        // Another chat shown meanwhile: the next step reads the one shown
+                        // (whatever it read before: a change may have come since).
+                        if self.shell.shown.as_deref() != Some(chat.as_str()) {
+                            self.shell.mcp.due = true;
+                            return vec![];
+                        }
+                        let m = &mut self.shell.mcp;
+                        if m.chat.as_deref() != Some(chat.as_str()) {
+                            m.note = None;
+                            m.busy = None;
+                        }
+                        m.chat = Some(chat);
+                        m.at = at;
+                        match result {
+                            Ok(v) => {
+                                m.data = v;
+                                m.error = None;
+                            }
+                            Err(e) => {
+                                m.data = Value::Null;
+                                m.error = Some(e);
+                            }
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::McpSet { chat, key }, result) => {
+                        let m = &mut self.shell.mcp;
+                        m.busy = None;
+                        // Read again either way: what the hub keeps now, and whether it waits.
+                        m.due = true;
+                        if m.chat.as_deref() == Some(chat.as_str()) {
+                            m.note = Some(match result {
+                                Ok(v) => {
+                                    json!({ "key": key, "on": v["on"], "applies": v["applies"] })
+                                }
+                                Err(e) => json!({ "key": key, "error": e }),
+                            });
+                        }
+                        self.state().into_iter().collect()
+                    }
+                    (Waiting::McpRefresh(chat), result) => {
+                        let m = &mut self.shell.mcp;
+                        m.busy = None;
+                        if m.chat.as_deref() == Some(chat.as_str()) {
+                            m.note = Some(match result {
+                                Ok(v) => json!({ "refresh": true, "queued": v["queued"] }),
+                                Err(e) => json!({ "refresh": true, "error": e }),
+                            });
+                        }
                         self.state().into_iter().collect()
                     }
                     (Waiting::ServersSet, Ok(_)) => {
