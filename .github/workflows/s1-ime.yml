@@ -5,7 +5,8 @@ name: s1-ime
 # through the clipboard in and out of them as in that view (tests/ime/clip.rs: copy, cut,
 # paste, undo, Shift+Insert, the context menu, rich text, a picture, a file, the chat's log).
 # Linux: X11 under Xvfb, IBus with Mozc (Japanese), libpinyin (Chinese), Hangul (Korean) and
-# the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer
+# the Turkish Q and F layouts, into the new agent dialog's box and a chat's composer, and into
+# GPUI's own text field alone in a window (y78ybh D; crates/s11-ime/src/bin/field.rs)
 # (crates/faustian-app/tests/ime.rs, ci/ime/run-linux.sh). The window comes to the front on this
 # ephemeral runner only. The input methods come from Ubuntu's own archive; their versions are in
 # the log. out/matrix.json and out/clip.json, every cell's result, are the run's artifact. The
@@ -17,6 +18,9 @@ on:
       - "crates/faustian-app/tests/ime.rs"
       - "crates/faustian-app/tests/ime/**"
       - "crates/s11-ime/src/corpus.rs"
+      - "crates/s11-ime/src/field.rs"
+      - "crates/s11-ime/src/model.rs"
+      - "crates/s11-ime/src/bin/**"
       - "ci/ime/**"
       - ".github/workflows/s1-ime.yml"
   workflow_dispatch:
@@ -65,8 +69,10 @@ jobs:
           key: s1-ime-linux
           save-if: ${{ github.ref == 'refs/heads/v3' }}
           cache-on-failure: ${{ github.ref == 'refs/heads/v3' }}
-      - name: build the test
-        run: cargo test --locked -p faustian-app --all-features --test ime --no-run
+      - name: build the test, and GPUI's text field alone in a window (the "gpui" place)
+        run: |
+          cargo test --locked -p faustian-app --all-features --test ime --no-run
+          cargo build --locked -p s11-ime --bin faustian-ime-field
       - name: the key plans
         run: cargo test --locked -p faustian-app --all-features --test ime
       - name: the matrix (IBus, a GTK text view, the app's islands)

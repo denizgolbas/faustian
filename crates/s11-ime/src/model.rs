@@ -62,6 +62,11 @@ impl TextModel {
         self.selection.clone()
     }
 
+    /// The selected text, if any is selected.
+    pub fn selected_text(&self) -> Option<&str> {
+        (self.selection.start != self.selection.end).then(|| &self.text[self.selection.clone()])
+    }
+
     // ---- UTF-16 <-> UTF-8 ------------------------------------------------------------------
 
     pub fn len_utf16(&self) -> usize {

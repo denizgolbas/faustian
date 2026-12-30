@@ -3,6 +3,8 @@
 //! context menu from the keyboard (Shift+F10), Shift+Insert, and a paste of rich text, a picture
 //! and a file, in the new agent dialog's box and a chat's composer; and text copied from the
 //! chat's log. A sentence of each corpus (Turkish, Japanese, Chinese, Korean) goes through.
+//! GPUI's own text field (`super::field`, y78ybh D) does what it has of these: copy, cut, paste,
+//! Shift+Insert, and rich text, a picture and a file pasted (it has no undo and no menu).
 //!
 //! The clipboard's other end is the GTK program of `ci/ime/reference.py`: it owns the CLIPBOARD
 //! selection with what a cell pastes and reads what a cell copied, and its text view does each
@@ -13,6 +15,7 @@
 
 use super::Red;
 use super::driven::{self, Driven};
+use super::field::Field;
 use super::plan::Key;
 use super::xkeys::{self, Keyboard, Popup};
 use serde_json::{Value, json};
@@ -68,6 +71,27 @@ fn sentences() -> Vec<(&'static str, String)> {
         ("zh", chinese()[0].text.clone()),
         ("ko", korean()[0].text.clone()),
     ]
+}
+
+/// The cells of GPUI's field, in order: for each sentence, pasted in, copied out, cut; then
+/// Shift+Insert, rich text, a picture and a file pasted.
+fn field_cells() -> Vec<Cell> {
+    let mut cells: Vec<Cell> = Vec::new();
+    for (lang, text) in sentences() {
+        for what in ["paste", "copy", "cut"] {
+            cells.push(Cell {
+                what,
+                lang,
+                text: text.clone(),
+            });
+        }
+    }
+    cells.extend(
+        cells(true)
+            .into_iter()
+            .filter(|c| matches!(c.what, "shift-insert" | "rich" | "image" | "uris")),
+    );
+    cells
 }
 
 /// The cells of a box, in order: for each sentence, pasted in, copied out, cut, the cut undone;
@@ -188,9 +212,11 @@ impl Drop for Gtk {
     }
 }
 
-/// A box a cell is done in: the GTK program's text view, or an island's focused box.
+/// A box a cell is done in: the GTK program's text view, an island's focused box, or GPUI's
+/// own text field.
 struct Place<'a> {
     island: Option<(&'a Driven<'a>, &'static str)>,
+    field: Option<&'a mut Field>,
     /// The island's marks so far.
     seen: u64,
 }
@@ -233,6 +259,9 @@ impl<'a> Place<'a> {
     }
 
     fn name(&self) -> &'static str {
+        if self.field.is_some() {
+            return "gpui";
+        }
         match self.island {
             None => "view",
             Some((_, "shell")) => "dialog",
@@ -240,7 +269,11 @@ impl<'a> Place<'a> {
         }
     }
 
-    fn clear(&mut self, g: &mut Gtk) -> Result<(), String> {
+    fn clear(&mut self, g: &mut Gtk, kb: &Keyboard) -> Result<(), String> {
+        // GPUI's field empties itself at its mark.
+        if let Some(f) = self.field.as_mut() {
+            return f.mark(kb).map(drop);
+        }
         match self.island {
             None => g.ask(json!({"clear": true})).map(drop),
             Some(_) => match self.eval(CLEAR)? {
@@ -252,6 +285,9 @@ impl<'a> Place<'a> {
 
     /// What the box holds now (its mark at a Pause key).
     fn held(&mut self, g: &mut Gtk, kb: &Keyboard) -> Result<Value, String> {
+        if let Some(f) = self.field.as_mut() {
+            return f.mark(kb);
+        }
         kb.press(Key::Pause)?;
         let Some((d, island)) = self.island else {
             return g.line();
@@ -335,7 +371,7 @@ fn run(
     };
     Ok(match c.what {
         "paste" | "rich" => {
-            p.clear(g)?;
+            p.clear(g, kb)?;
             g.own(if c.what == "rich" {
                 json!({"html": "<b>kalın</b> metin", "text": c.text})
             } else {
@@ -367,7 +403,7 @@ fn run(
                 "undo_by_command": by_command})
         }
         "shift-insert" => {
-            p.clear(g)?;
+            p.clear(g, kb)?;
             g.own(json!({ "text": c.text }))?;
             g.ask(json!({"primary": "PRIMARY"}))?;
             kb.press(Key::ShiftInsert)?;
@@ -380,7 +416,7 @@ fn run(
             json!({"text": text, "from": from})
         }
         "menu" => {
-            p.clear(g)?;
+            p.clear(g, kb)?;
             g.own(json!({ "text": c.text }))?;
             kb.press(Key::Ctrl('v'))?;
             while pops.try_recv().is_ok() {}
@@ -424,7 +460,7 @@ fn run(
                 "window": window, "app_said": said, "dialog": held["dialog"]})
         }
         "image" => {
-            p.clear(g)?;
+            p.clear(g, kb)?;
             g.own(json!({"image": true}))?;
             // What the clipboard offers for the picture, as GTK reads it back.
             let offered = g.ask(json!({"read": true}))?["targets"].clone();
@@ -453,7 +489,7 @@ fn run(
                 "chips": chips})
         }
         "uris" => {
-            p.clear(g)?;
+            p.clear(g, kb)?;
             let dir = std::env::var_os("RUNNER_TEMP")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(std::env::temp_dir)
@@ -478,7 +514,7 @@ fn run(
             if p.island.is_none() {
                 return Ok(json!({"no_log": true}));
             }
-            p.clear(g)?;
+            p.clear(g, kb)?;
             g.own(json!({ "text": c.text }))?;
             kb.type_keys(&[Key::Ctrl('v'), Key::Return])?;
             let s = json!(c.text);
@@ -505,10 +541,20 @@ fn run(
 
 /// A cell's verdict: what it left in the island against what the GTK view left, and the
 /// cell's own rules where the view has no part.
-fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
+fn verdict(place: &str, c: &Cell, app: &Value, view: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
     if let Some(e) = app["error"].as_str() {
         wrong.push(format!("the cell did not finish: {e}"));
+        return wrong;
+    }
+    // GPUI's field takes text only: a picture pasted leaves it as it was.
+    if place == "gpui" && c.what == "image" {
+        if app["text"] != json!("") {
+            wrong.push(format!(
+                "a pasted picture left {} in the field",
+                app["text"]
+            ));
+        }
         return wrong;
     }
     let mut same = |key: &str| {
@@ -555,6 +601,8 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
                 app["chips"]
             ));
         }
+        // GPUI's field and a file: as the GTK view (no events to look in).
+        "uris" if place == "gpui" => same("text"),
         "uris" if app["path_in_events"] == true => {
             wrong.push("the pasted file's path is in the app's events".into());
         }
@@ -595,8 +643,10 @@ fn us_layout() -> Result<(), String> {
 /// Korean; Shift+Insert and the context menu from the keyboard; the composer takes rich text as
 /// plain text, a picture as an attachment, a file without its path reaching the app's events,
 /// and text copied from the chat's log comes out as it was sent; the chat page cannot have the
-/// clipboard read with no paste key of the user's. Every cell is done before any verdict
-/// (written to `FAUSTIAN_CLIP_OUT` when set).
+/// clipboard read with no paste key of the user's. GPUI's own text field then does what it has
+/// of these (y78ybh D): copy, cut and paste in the four languages, Shift+Insert, rich text as
+/// plain text, a picture and a file as the GTK view takes them. Every cell is done before any
+/// verdict (written to `FAUSTIAN_CLIP_OUT` when set).
 #[test]
 fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
@@ -618,6 +668,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         kb.focus(g.xid)?;
         let mut p = Place {
             island: None,
+            field: None,
             seen: 0,
         };
         all.iter()
@@ -643,6 +694,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
             let kb = Keyboard::new()?;
             let mut p = Place {
                 island: Some((d, island)),
+                field: None,
                 seen: 0,
             };
             p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
@@ -665,18 +717,54 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
         }
         Ok(())
     });
+    // GPUI's own text field, once the app is closed: its window given the focus before each
+    // cell, as the GTK view's.
+    done.push(("gpui", {
+        let mut held = Vec::new();
+        let run_all = (|| -> Result<(), String> {
+            us_layout()?;
+            let mut f = Field::start(&[g.xid])?;
+            let kb = Keyboard::new()?;
+            let xid = f.xid;
+            let mut p = Place {
+                island: None,
+                field: Some(&mut f),
+                seen: 0,
+            };
+            for c in field_cells() {
+                match kb
+                    .focus(xid)
+                    .and_then(|()| run(&c, &mut p, &mut g, &kb, &pops))
+                {
+                    Ok(v) => held.push(v),
+                    Err(e) => {
+                        held.push(json!({ "error": e }));
+                        break;
+                    }
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = run_all {
+            held.push(json!({ "error": e }));
+        }
+        held
+    }));
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
     let (mut green, mut app_red, mut platform_red) = (0, 0, 0);
     for (place, held) in &done {
-        let theirs = cells(*place == "composer");
+        let theirs = match *place {
+            "gpui" => field_cells(),
+            other => cells(other == "composer"),
+        };
         for (c, app) in theirs.iter().zip(held) {
             let at = all
                 .iter()
                 .position(|a| a.what == c.what && a.lang == c.lang && a.text == c.text)
                 .expect("every cell of a box is a cell of the view");
-            let wrong = verdict(c, app, &view[at]);
+            let wrong = verdict(place, c, app, &view[at]);
             let known = EXPECTED_RED.iter().find(|r| {
                 r.place == *place && r.cell == c.what && (r.lang == "*" || r.lang == c.lang)
             });

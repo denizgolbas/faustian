@@ -125,3 +125,56 @@ fn trials_through_the_gpui_field_have_no_errors(cx: &mut TestAppContext) {
     }
     let _ = (Profile::MacOs, Language::Japanese, TurkishKeys::Direct);
 }
+
+/// The clipboard's keys: GPUI's own clipboard, the selection copied or cut out and the
+/// clipboard's text put in its place; nothing while a composition is open (the input method
+/// owns the keys then). The matrix (`faustian-app/tests/ime.rs`) does the same through X11.
+#[gpui::test]
+fn the_clipboard_keys_copy_cut_and_paste_through_gpuis_clipboard(cx: &mut TestAppContext) {
+    let (mod_, all) = if cfg!(target_os = "macos") {
+        ("cmd", "cmd-a")
+    } else {
+        ("ctrl", "ctrl-a")
+    };
+    let key = |k: &str| format!("{mod_}-{k}");
+    let (field, cx) = field(cx);
+    let text = |cx: &mut VisualTestContext| field.read_with(cx, |f, _| f.text().to_string());
+    let clip = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|i| i.text()))
+    };
+    cx.simulate_input("Iğdır'da çay");
+    cx.simulate_keystrokes(&format!("{all} {}", key("c")));
+    assert_eq!(clip(cx).as_deref(), Some("Iğdır'da çay"));
+    assert_eq!(text(cx), "Iğdır'da çay", "copy leaves the text");
+    cx.simulate_keystrokes(&format!("{all} {}", key("x")));
+    assert_eq!(text(cx), "", "cut takes it out");
+    assert_eq!(clip(cx).as_deref(), Some("Iğdır'da çay"));
+    cx.simulate_keystrokes(&format!("{} {}", key("v"), key("v")));
+    assert_eq!(text(cx), "Iğdır'da çayIğdır'da çay");
+    // Pasted over a selection, it takes its place.
+    cx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("今日は".into())));
+    cx.simulate_keystrokes(&format!("{all} {}", key("v")));
+    assert_eq!(text(cx), "今日は");
+    if !cfg!(target_os = "macos") {
+        cx.simulate_keystrokes("shift-insert");
+        assert_eq!(text(cx), "今日は今日は", "Shift+Insert pastes too");
+    }
+    // While a composition is open, the keys do nothing to the text or the clipboard.
+    let mut sink = FieldSink {
+        field: field.clone(),
+        cx,
+    };
+    sink.apply(&ImeEvent::Mark("きょう".into(), None));
+    sink.cx
+        .simulate_keystrokes(&format!("{} {}", key("x"), key("v")));
+    assert_eq!(
+        field.read_with(&*sink.cx, |f, _| f.model.marked_text().map(str::to_string)),
+        Some("きょう".into())
+    );
+    assert_eq!(
+        sink.cx
+            .update(|_, cx| cx.read_from_clipboard().and_then(|i| i.text()))
+            .as_deref(),
+        Some("今日は")
+    );
+}
