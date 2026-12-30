@@ -293,16 +293,19 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
             continue;
         }
         os.type_keys(&c.keys)?;
-        let text = view
+        let h = view
             .held()
             .map_err(|e| format!("{} {}: {e}", c.input.name(), c.what))?;
         println!(
-            "the RichEdit control, {} {} (layout {}): {text:?}",
+            "the RichEdit control, {} {} (layout {}, the input method took {} keys{}): {:?}",
             c.input.name(),
             c.what,
-            winkeys::Keyboard::active()
+            winkeys::Keyboard::active(),
+            h.ime_took,
+            if h.eaten { " and the Pause" } else { "" },
+            h.text
         );
-        held.push(Ok(text));
+        held.push(Ok(h.text));
     }
     Ok(held)
 }
@@ -315,7 +318,8 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; \
     const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
-    document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
+    const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
+    document.addEventListener('keydown', (e) => { if (!pause(e)) got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
     document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
@@ -323,11 +327,11 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return; \
       const box = document.activeElement; window.__enter = box && 'value' in box ? box.value : ''; \
     }, true); \
-    document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
+    document.addEventListener('keydown', (e) => { if (!pause(e)) return; \
       const box = document.activeElement; const log = document.querySelector('#log'); \
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
-        dialog: !!document.querySelector('.na-modal') }); \
+        dialog: !!document.querySelector('.na-modal'), eaten: e.key !== 'Pause' }); \
       window.__enter = null; window.__got = []; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
     }, true); } return window.__ime.length;";
@@ -360,12 +364,16 @@ fn typed_into(
         }
         os.type_keys(&c.keys)?;
         seen += 1;
-        d.call(
+        // A cell with no mark is a red cell; the box's later cells are not typed, as its page
+        // may be anywhere (the matrix counts them).
+        if let Err(e) = d.call(
             "island.wait_for",
             json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
                 "until": format!("return (window.__ime || []).length >= {seen} || null;")}),
-        )
-        .map_err(|e| format!("{} {}: no mark from the page: {e}", c.input.name(), c.what))?;
+        ) {
+            marks.push(json!({"text": null, "error": format!("no mark from the page: {e}")}));
+            break;
+        }
         let mark = eval(&format!("return window.__ime[{}];", seen - 1))?;
         let closed = island == "shell" && mark["dialog"] == false;
         marks.push(mark);
@@ -641,6 +649,7 @@ fn matrix() {
                 "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
                 "got": if c.corpus.is_none() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
+                "pause_taken_by_the_input_method": h["eaten"],
                 "pass": wrong.is_empty(), "wrong": wrong,
                 "expected_red": known.map(|r| json!({"kind": r.kind, "why": r.why, "by": r.by}))});
             println!("{row}");
@@ -663,6 +672,12 @@ fn matrix() {
                 )),
             }
             table.push(row);
+        }
+        if held.len() < cells.len() {
+            failed.push(format!(
+                "{place}: {} cells not typed after the one with no mark",
+                cells.len() - held.len()
+            ));
         }
     }
     if let Ok(out) = std::env::var("FAUSTIAN_IME_OUT") {

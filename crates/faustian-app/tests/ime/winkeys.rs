@@ -14,7 +14,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, LoadKeyboardLayoutW,
     MAPVK_VK_TO_VSC, MapVirtualKeyExW, SendInput, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
-    VK_IME_ON, VK_MENU, VK_PAUSE, VK_RETURN, VK_SHIFT, VK_TAB, VkKeyScanExW,
+    VK_IME_ON, VK_MENU, VK_PAUSE, VK_PROCESSKEY, VK_RETURN, VK_SHIFT, VK_TAB, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
@@ -217,12 +217,22 @@ impl<'a> Keyboard<'a> {
     }
 }
 
+/// What the reference held at a Pause key.
+pub struct Held {
+    pub text: String,
+    /// The input method took the Pause itself (it came as `VK_PROCESSKEY` with Pause's scan
+    /// code): a reading was still open, and is not in `text`.
+    pub eaten: bool,
+    /// How many keys since the last Pause the input method took (`VK_PROCESSKEY`).
+    pub ime_took: u32,
+}
+
 /// The reference: a RichEdit control in a window of the test's own, on a thread of its own that
 /// runs its messages. Each Pause key it gets is answered with what it holds then (no input
-/// method takes Pause, so it comes after every key before it), and empties it.
+/// method composes with Pause, so it comes after every key before it), and empties it.
 pub struct RichEdit {
     top: isize,
-    said: Receiver<Result<String, String>>,
+    said: Receiver<Result<Held, String>>,
 }
 
 /// The control, for its window to hand the keyboard on to it.
@@ -330,15 +340,35 @@ impl RichEdit {
                 }
             };
             let _ = shown.send(Ok(top.0 as isize));
+            // SAFETY: a lookup in the active layout's table.
+            let pause_scan = unsafe { MapVirtualKeyExW(VK_PAUSE.0 as u32, MAPVK_VK_TO_VSC, None) };
+            let mut ime_took = 0;
             let mut msg = MSG::default();
             // SAFETY: this thread's own message queue.
             while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
-                if msg.message == WM_KEYDOWN && msg.wParam.0 == VK_PAUSE.0 as usize {
-                    let held = text_of(edit);
+                let scan = ((msg.lParam.0 as usize >> 16) & 0xff) as u32;
+                let down = msg.message == WM_KEYDOWN;
+                let processed = down && msg.wParam.0 == VK_PROCESSKEY.0 as usize;
+                let eaten = processed && scan == pause_scan;
+                if down && (msg.wParam.0 == VK_PAUSE.0 as usize || eaten) {
+                    let text = text_of(edit);
                     // SAFETY: the control is this thread's.
                     let emptied = unsafe { SetWindowTextW(edit, w!("")) };
-                    let _ = tell.send(emptied.map(|()| held).map_err(|e| e.to_string()));
-                    continue;
+                    let _ = tell.send(
+                        emptied
+                            .map(|()| Held {
+                                text,
+                                eaten,
+                                ime_took,
+                            })
+                            .map_err(|e| e.to_string()),
+                    );
+                    ime_took = 0;
+                    if !eaten {
+                        continue;
+                    }
+                } else if processed {
+                    ime_took += 1;
                 }
                 // SAFETY: a message of this thread's queue, passed on as a message loop does.
                 unsafe {
@@ -370,15 +400,16 @@ impl RichEdit {
         Ok(())
     }
 
-    /// What the control held at the next Pause key.
-    pub fn held(&self) -> Result<String, String> {
+    /// What the control held at the next Pause key; with none, what it holds now.
+    pub fn held(&self) -> Result<Held, String> {
         self.said
             .recv_timeout(Duration::from_millis(super::driven::WAIT_MS))
             .map_err(|_| {
                 format!(
-                    "the reference said nothing in {} ms (the keyboard's layout {})",
+                    "the reference said nothing in {} ms (the keyboard's layout {}; it holds {:?})",
                     super::driven::WAIT_MS,
-                    Keyboard::active()
+                    Keyboard::active(),
+                    text_of(HWND(EDIT.load(Ordering::Relaxed) as *mut _))
                 )
             })?
     }
