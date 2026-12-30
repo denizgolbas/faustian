@@ -321,7 +321,7 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         let owns_chat = |g: &&&Value| {
             g["owns"].as_array().is_some_and(|o| {
                 o.iter()
-                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("Sohbet 1, ")))
+                    .any(|n| n.as_str().is_some_and(|n| n.starts_with("S1, Sohbet 1, ")))
             })
         };
         let groups = with_role(&tree, "group");
@@ -338,8 +338,9 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         // Named by what it searches, not by its key hint ("⌘⌥J").
         let search = node(&tree, "textbox", "Sohbetlerde ara");
         assert_eq!(search["st"]["keyshortcuts"], "Meta+Alt+J", "{search}");
-        // A row: the chat's name first, not its avatar's letters; it is the shown one.
-        let row = node(&tree, "option", "Sohbet 1, ");
+        // A row: what it shows, in its order, its avatar's letters first (WCAG 2.5.3, label in
+        // name; mciqm9); it is the shown one.
+        let row = node(&tree, "option", "S1, Sohbet 1, ");
         assert_eq!(row["st"]["selected"], "true", "{row}");
         assert_eq!(row["st"]["haspopup"], "menu", "{row}");
         // A key hint is not part of a button's name.
@@ -393,10 +394,11 @@ fn the_shell_page_says_what_a_screen_reader_needs() {
         d.shell("document.querySelector('.na-modal .fld-mode button.sel').click(); return true;")?;
         let open = d.shell(AX_JS)?;
         node(&open, "listbox", "Kip");
-        // (The modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only.)
+        // (The modes are two: the hub starts in "Her şeyi sor" and "Önce plan" only. The rail's
+        // row is an option too, named first with its avatar's letters.)
         let modes: Vec<String> = names(&open, "option")
             .into_iter()
-            .filter(|n| !n.starts_with("Sohbet "))
+            .filter(|n| !n.starts_with("S1, Sohbet "))
             .collect();
         assert_eq!(modes, ["Her şeyi sor", "Önce plan"]);
         let picked = with_role(&open, "option")
@@ -520,7 +522,7 @@ fn a_kept_rows_name_follows_what_it_shows() {
         assert!(
             read["name"]
                 .as_str()
-                .is_some_and(|n| n.starts_with("Yeni ad, ")),
+                .is_some_and(|n| n.starts_with("S1, Yeni ad, ")),
             "{read}"
         );
         // A part of it put in anew: its state line.
@@ -529,7 +531,7 @@ fn a_kept_rows_name_follows_what_it_shows() {
         assert!(
             read["name"]
                 .as_str()
-                .is_some_and(|n| n.starts_with("Yeni ad, ") && n.contains("Başka bir satır")),
+                .is_some_and(|n| n.starts_with("S1, Yeni ad, ") && n.contains("Başka bir satır")),
             "{read}"
         );
         // Under another heading: that heading's group owns it; its name stays its own.
@@ -541,7 +543,7 @@ fn a_kept_rows_name_follows_what_it_shows() {
         assert!(
             read["name"]
                 .as_str()
-                .is_some_and(|n| n.starts_with("Yeni ad, ")
+                .is_some_and(|n| n.starts_with("S1, Yeni ad, ")
                     && n.contains("Başka bir satır")
                     && !n.contains("Başka grup")),
             "{read}"
@@ -949,6 +951,77 @@ fn narrow(d: &Driven, width: f64) -> Result<(), String> {
         }
     }
     Err(format!("the shell page did not get {width} px wide"))
+}
+
+/// The rows of the rail's list whose name does not hold the words they show, in their order, as
+/// axe's `label-content-name-mismatch` reads it (WCAG 2.5.3, label in name): the words drawn on
+/// the screen, `aria-hidden` or not (a voice control user says what they see), lower case, with
+/// no punctuation or symbols, must come in the name one after another. Each as `{shown, name,
+/// fits}`; a JSON string.
+const LABEL_IN_NAME_JS: &str = r#"
+const words = (s) => s.normalize('NFKD').toLowerCase().replace(/[\p{P}\p{S}\p{M}]/gu, ' ').split(/\s+/).filter(Boolean);
+const drawn = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0';
+function shown(e) {
+  let out = '';
+  for (const n of e.childNodes) {
+    if (n.nodeType === 3) out += n.nodeValue;
+    else if (n.nodeType === 1 && drawn(n)) out += ' ' + shown(n) + ' ';
+  }
+  return out;
+}
+const within = (hay, needle) => { for (let i = 0; i + needle.length <= hay.length; i++) if (needle.every((w, j) => hay[i + j] === w)) return true; return false; };
+return JSON.stringify([...document.querySelectorAll('#root .inbox .list > .it')].map((row) => {
+  const name = row.getAttribute('aria-label') || '';
+  const s = shown(row).replace(/\s+/g, ' ').trim();
+  return { shown: s, name, fits: within(words(name), words(s)) };
+}));
+"#;
+
+/// A chat's row in the rail is named with what it shows, in its order and with nothing between
+/// (WCAG 2.5.3, label in name; axe's `label-content-name-mismatch`; mciqm9): wide, its avatar's
+/// letters, its name, the time, its title and its state; at 640 points, where the rail shows the
+/// avatar alone, the name starts with its letters. A voice control user says "S1" and finds it.
+#[test]
+fn a_rails_row_is_named_with_what_it_shows() {
+    driven(|d| {
+        d.start_chat()?;
+        d.there("shell", "#root .inbox .list > .it.on")?;
+        let read = |d: &Driven| -> Result<Value, String> {
+            let got = d.shell(LABEL_IN_NAME_JS)?;
+            serde_json::from_str(got.as_str().unwrap_or("[]")).map_err(|e| format!("{e}: {got}"))
+        };
+        let wide = read(d)?;
+        narrow(d, 640.0)?;
+        d.there("shell", "body.fa-narrowrail #root .inbox .list > .it.on")?;
+        let thin = read(d)?;
+        let mut wrong = Vec::new();
+        for (width, rows) in [("wide", &wide), ("640", &thin)] {
+            let rows = rows.as_array().cloned().unwrap_or_default();
+            if rows.is_empty() {
+                wrong.push(format!("{width}: no row in the rail"));
+            }
+            for row in &rows {
+                let shown = row["shown"].as_str().unwrap_or_default();
+                let av = shown.split(' ').next().unwrap_or_default();
+                if row["fits"] != true {
+                    wrong.push(format!(
+                        "{width}: the name does not hold what the row shows: {row}"
+                    ));
+                } else if !row["name"]
+                    .as_str()
+                    .is_some_and(|n| n.starts_with(&format!("{av}, ")))
+                {
+                    wrong.push(format!(
+                        "{width}: the name does not start with the avatar's letters: {row}"
+                    ));
+                }
+            }
+        }
+        assert_eq!(wrong, Vec::<String>::new());
+        // Narrow, the avatar is all it shows.
+        assert_eq!(thin[0]["shown"], "S1", "{thin}");
+        Ok(())
+    });
 }
 
 /// In a window 800 and 640 points wide (as wide as a 1280 one at 160 % and 200 %) nothing is
