@@ -46,10 +46,42 @@
   .lockd { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-meta); color: var(--tx-2); }
   .sx-in > .banner { border: 1px solid var(--line-1); border-radius: var(--r-md); margin: 4px 0; }
   .paths { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 420px; }
+  /* MCP sunucuları (98k3ly): kapsama göre gruplu satırlar; satır açılınca ayrıntı; ekle formu; kaldırma kartı */
+  .ms-grp { font-size: var(--t-meta); color: var(--tx-2); font-weight: var(--w-medium); margin: 14px 0 4px; }
+  .ms { border: 1px solid var(--line-1); border-radius: var(--r-md); overflow: hidden; }
+  .ms-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 12px; }
+  .ms > [role="listitem"] + [role="listitem"] { border-top: 1px solid var(--line-1); }
+  .ms-row.off .nm { color: var(--tx-2); font-weight: var(--w-regular); }
+  .ms-open { all: unset; display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; border-radius: var(--r-sm); }
+  .ms-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ms-open .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ms-open .nm { font-weight: var(--w-medium); }
+  .ms-open .meta { font-size: var(--t-meta); color: var(--tx-2); }
+  .ms-open .tgt { font-family: var(--mono); font-size: var(--t-meta); color: var(--tx-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ms-open .miss { color: var(--err); }
+  .ms-det { grid-column: 2 / 4; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
+  .ms-det .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: var(--t-meta); }
+  .ms-det .kv > span:nth-child(odd) { color: var(--tx-2); }
+  .ms-det .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ms-det .chip[aria-disabled="true"] { opacity: 1; border-style: dashed; cursor: default; }
+  .ms-det .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ms-form { padding: 14px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 6px; }
+  .ms-form .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .ms-pair { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+  .ms-form .btn.ghost { align-self: flex-start; }
+  .ms-form .foot { display: flex; align-items: center; gap: 8px; }
+  .dlg-wrap { position: absolute; inset: 0; display: grid; place-items: center; z-index: 22; }
+  .sx.dar { grid-template-columns: minmax(0, 1fr); max-width: 560px; border-right: 1px solid var(--line-1); }
+  .sx.dar .sx-nav { display: none; }
+  .sx.dar .sx-h { flex-wrap: wrap; }
+  .sx.dar .sx-h h2 { white-space: nowrap; }
+  .sx.dar .ms-form .two, .sx.dar .ms-pair { grid-template-columns: minmax(0, 1fr); }
+  .sx.dar .ms-pair { grid-template-columns: minmax(0, 1fr) auto; }
+  .sx.dar .ms-pair > :first-child { grid-column: 1 / 3; }
   `;
 
   const SECT = () => [
-    ['pano', 'sliders', t('Görünüm', 'Appearance')], ['keyboard', 'keyboard', t('Klavye', 'Keyboard')], ['ajan', 'spark', t('Ajanlar ve hesaplar', 'Agents and accounts')],
+    ['pano', 'sliders', t('Görünüm', 'Appearance')], ['keyboard', 'keyboard', t('Klavye', 'Keyboard')], ['ajan', 'spark', t('Ajanlar ve hesaplar', 'Agents and accounts')], ['mcp', 'tool', t('MCP sunucuları', 'MCP servers')],
     ['limit', 'gauge', t('Limitler', 'Limits')], ['bag', 'wifi', t('Bağlantı ve telefon', 'Connection and phone')], ['gun', 'download', t('Güncellemeler', 'Updates')],
     ['bil', 'bell', t('Bildirimler', 'Notifications')], ['ses', 'mic', t('Ses', 'Voice')], ['giz', 'lock', t('Gizlilik ve güvenlik', 'Privacy and security')], ['gel', 'cpu', t('Gelişmiş', 'Advanced')],
   ];
@@ -289,6 +321,85 @@
         btn(t('Sıfırla…', 'Reset…'), { sm: true, kind: 'danger' }), '');
   }
 
+
+  // MCP sunucuları (98k3ly): ajanlara verilen sunucular, v2'nin MCP paneli gibi. Değer hiçbir yerde
+  // görünmez: hedefte anahtara benzeyen parça ••••, değişken ve başlıkların yalnız adı; ekle
+  // formunun değer alanları gizli ve kaydedince boşalır. Kaldırma uygulamanın kendi kartıyla sorulur.
+  const MS = () => [
+    { key: 'builtin::faustian', name: 'faustian', kind: 'stdio', src: t('Faustian\'ın kendisi', 'Faustian\'s own'), who: t('tüm hesaplar', 'all accounts'), target: '', on: true },
+    { key: 'faustian::takvim', name: 'takvim', kind: 'http', src: t('Faustian\'da eklendi', 'Added in Faustian'), who: t('tüm hesaplar', 'all accounts'), target: 'https://takvim.example/mcp', on: true, own: true, file: '~/.faustian-preview/mcp.json', headers: ['Authorization'], acc: ['kc', 'ic', 'ix', 'gk', 'ds'] },
+    { key: 'claude::belgeler', name: 'belgeler', kind: 'http', src: t('Claude ayarları', 'Claude settings'), who: t('2/5 hesap', '2 of 5 accounts'), target: 'https://belgeler.example/mcp', on: true, file: '~/.claude.json', acc: ['kc', 'ic'], native: ['kc'] },
+    { key: 'codex::arama', name: 'arama', kind: 'stdio', src: 'Codex', who: t('1/5 hesap', '1 of 5 accounts'), target: 'arama-mcp --key ••••', on: true, file: '~/.codex/config.toml', env: ['ARAMA_BOLGE'], acc: ['ix'] },
+    { key: 'gemini::eski', name: 'eski', kind: 'sse', src: 'Gemini', who: t('kapalı', 'off'), target: 'https://eski.example/sse', on: false, file: '~/.gemini/settings.json', acc: ['gk'] },
+    { key: 'mcpjson:kumbara:veritabani', name: 'veritabani', kind: 'stdio', src: t('Projenin .mcp.json\'u', 'The project\'s .mcp.json'), who: t('tüm hesaplar', 'all accounts'), target: 'db-mcp --dsn ••••', on: true, miss: true, scope: 'kumbara', file: '~/Projeler/kumbara/.mcp.json', env: ['DB_SIFRE'], acc: ['kc', 'ic', 'ix', 'gk', 'ds'] },
+  ];
+  const kindName = k => (k === 'stdio' ? t('Komut', 'Command') : t('Adres', 'Address'));
+
+  function msDetail(s) {
+    const names = (l) => l.map(n => `<span class="mono">${n}</span>`).join(', ');
+    const chips = D.ACCOUNTS.map(a => {
+      const nat = (s.native || []).includes(a.id);
+      const on = nat || (s.acc || []).includes(a.id);
+      return nat
+        ? `<button type="button" class="chip on" aria-pressed="true" aria-disabled="true">${a.name}<span class="sr-only">, ${t('kendisi okuyor', 'reads it itself')}</span></button>`
+        : `<button type="button" class="chip ${on ? 'on' : ''}" aria-pressed="${on}">${a.name}</button>`;
+    }).join('');
+    const nat = (s.native || []).map(id => D.ACCOUNTS.find(a => a.id === id).name);
+    return `<div class="ms-det" id="ms-d-${s.name}">
+      <div class="kv"><span>${t('Dosya', 'File')}</span><span class="mono">${s.file}</span><span>${t('Nerede', 'Where')}</span><span>${s.scope ? t(`${s.scope} projesinde`, `In ${s.scope}`) : t('Her yerde', 'Everywhere')}</span>
+        ${s.env ? `<span>${t('Ortam değişkenleri', 'Environment variables')}</span><span>${names(s.env)}</span>` : ''}${s.headers ? `<span>${t('Başlıklar', 'Headers')}</span><span>${names(s.headers)}</span>` : ''}</div>
+      <div class="col gap-1"><span class="label">${t('Hangi hesaplar alır', 'Which accounts get it')}</span><div class="chips" role="group" aria-label="${t('Hesaplar', 'Accounts')}">${chips}</div>
+        ${nat.length ? `<span class="t-meta tx-2">${t(`${nat.join(', ')} bunu kendisi okuyor; ona ayrıca verilmez.`, `${nat.join(', ')} reads it itself; it is not given again.`)}</span>` : ''}</div>
+      <div class="acts">${btn(t('Klasörde göster', 'Show in folder'), { sm: true, icon: 'folder' })}${s.own ? btn(t('Kaldır', 'Remove'), { sm: true, kind: 'danger', icon: 'trash', sr: s.name, popup: 'dialog' }) : ''}</div>
+    </div>`;
+  }
+
+  function msRow(s, open) {
+    const meta = `${s.src} · ${s.on ? s.who : t('kapalı', 'off')}${s.miss ? ` · <span class="miss">${t('komut bulunamadı', 'command not found')}</span>` : ''}`;
+    return `<div class="ms-row ${s.on ? '' : 'off'}">
+      <span class="dot ${s.on ? 'done' : ''}" aria-hidden="true"></span>
+      <button type="button" class="ms-open" aria-expanded="${open ? 'true' : 'false'}" aria-controls="ms-d-${s.name}">
+        <span class="l1"><span class="nm">${s.name}</span>${F.tag(kindName(s.kind))}</span>
+        <span class="meta">${meta}</span>${s.target ? `<span class="tgt">${s.target}</span>` : ''}
+      </button>
+      ${F.toggle(t(`${s.name} ajanlara verilsin`, `Give ${s.name} to the agents`), s.on)}
+      ${open ? msDetail(s) : ''}
+    </div>`;
+  }
+
+  function msForm() {
+    const pair = (n, v) => `<div class="ms-pair">${F.field(t('Değişkenin adı', 'Variable name'), { hideLabel: true, value: n, mono: true })}
+      <div class="col gap-1"><div class="field"><input type="password" class="mono" aria-label="${t(`${n} değeri`, `${n} value`)}" value="${v}" autocomplete="off"></div></div>${ib('x', t(`${n} satırını sil`, `Delete the ${n} row`), { sm: true })}</div>`;
+    return `<div class="card ms-form" role="group" aria-label="${t('Sunucu ekle', 'Add a server')}">
+      <div class="two">${F.field(t('Ad', 'Name'), { value: 'notlar', mono: true, focus: true, help: t('Harf, rakam, _, . ve -', 'Letters, digits, _, . and -') })}
+        <div class="col gap-1"><span class="label">${t('Nasıl ulaşılır', 'How it is reached')}</span>${F.seg(t('Nasıl ulaşılır', 'How it is reached'), [['stdio', t('Komut', 'Command')], ['http', t('Adres', 'Address')]], 'stdio')}</div></div>
+      ${F.field(t('Komut', 'Command'), { value: 'notlar-mcp --dizin ~/notlar', mono: true })}
+      <div class="col gap-1"><span class="label">${t('Ortam değişkenleri', 'Environment variables')}</span>${pair('NOTLAR_ANAHTARI', 'xxxxxxxxxxxxxxxx')}${btn(t('Değişken ekle', 'Add a variable'), { sm: true, kind: 'ghost', icon: 'plus' })}
+        <span class="help">${t('Değerler bu bilgisayardaki mcp.json\'a yazılır; kaydedince bu alanlar boşalır ve değer ekrana bir daha gelmez.', 'Values are written to mcp.json on this computer; once saved these fields empty and the value is never shown again.')}</span></div>
+      ${F.select(t('Nerede', 'Where'), t('Her yerde', 'Everywhere'))}
+      <div class="foot"><span class="grow"></span>${btn(t('Vazgeç', 'Cancel'), { kind: 'ghost', kbd: 'Esc' })}${btn(t('Kaydet', 'Save'), { kind: 'primary', kbd: '⌘↵' })}</div>
+    </div>`;
+  }
+
+  function servers(o = {}) {
+    const list = MS();
+    const groups = [[t('Her yerde', 'Everywhere'), list.filter(s => !s.scope)], [t('kumbara projesinde', 'In kumbara'), list.filter(s => s.scope)]];
+    const body = groups.map(([g, l]) => `<div class="ms-grp">${g}</div><div class="ms" role="list" aria-label="${g}">${l.map(s => `<div role="listitem">${msRow(s, o.open === s.name)}</div>`).join('')}</div>`).join('');
+    return head(t('MCP sunucuları', 'MCP servers'), t('Ajanlara verilen sunucular; değişiklik sohbetin bir sonraki oturumunda geçerli olur.', 'The servers given to the agents; a change applies from a chat\'s next session.'),
+      o.adding ? '' : btn(t('Sunucu ekle', 'Add a server'), { sm: true, kind: 'primary', icon: 'plus' }))
+      + (o.adding ? msForm() : '')
+      + body
+      + `<p class="t-meta tx-2" style="margin-top:10px">${t('Bir anahtarın değeri burada hiç gösterilmez: adreste ve komutta anahtara benzeyen kısım ••••, değişken ve başlıkların yalnız adı görünür.', 'A key\'s value is never shown here: what looks like a key in an address or command is ••••, and only the names of variables and headers show.')}</p>`;
+  }
+
+  function removeCard() {
+    return `<div class="scrim" aria-hidden="true"></div><div class="dlg-wrap"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ms-rm-h" aria-describedby="ms-rm-b" style="width:440px">
+      <div class="dialog-h"><h2 class="t-h3" id="ms-rm-h">${t('takvim kaldırılsın mı?', 'Remove takvim?')}</h2></div>
+      <div class="dialog-b"><p id="ms-rm-b">${t('Faustian\'da eklenmişti; seçimleriyle birlikte silinir. Açık sohbetler bir sonraki oturumlarına kadar kullanmaya devam eder.', 'It was added in Faustian; it goes with its choices. Open chats keep it until their next session.')}</p></div>
+      <div class="dialog-f"><span class="grow"></span>${btn(t('Vazgeç', 'Cancel'), { kind: 'ghost', kbd: 'Esc' })}${btn(t('Kaldır', 'Remove'), { kind: 'danger', icon: 'trash' })}</div>
+    </div></div>`;
+  }
+
   function bar(o = {}) {
     return {
       title: t('Ayarlar', 'Settings'),
@@ -301,16 +412,19 @@
     return F.win({
       rail: { active: null, current: 'odeme' }, titlebar: { bell: 2 },
       bar: bar(o),
-      body: `<div class="sx">${nav(cur, o)}<section class="sx-main" aria-label="${t('Ayar içeriği', 'Settings content')}"><div class="sx-in">${content}</div></section></div>`,
+      body: `<div class="sx${o.dar ? ' dar' : ''}">${nav(cur, o)}<section class="sx-main" aria-label="${t('Ayar içeriği', 'Settings content')}"><div class="sx-in">${content}</div></section></div>`,
+      overlay: o.over,
     });
   }
 
   F.screen({
     id: 'ayarlar', no: '19', title: ['Ayarlar', 'Settings'], css,
-    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'klavye', 'ajanlar', 'baglanti', 'guncelleme', 'bildirim', 'ses', 'gizlilik', 'gelismis'],
+    states: ['normal', 'bos', 'yukleniyor', 'hata', 'cok', 'klavye', 'ajanlar', 'baglanti', 'guncelleme', 'bildirim', 'ses', 'gizlilik', 'gelismis', 'mcp', 'mcpAcik', 'mcpEkle', 'mcpKaldir', 'mcpDar'],
     extra: {
       klavye: ['Klavye ayarları', 'Keyboard settings'], ajanlar: ['Ajanlar ve hesaplar', 'Agents and accounts'], baglanti: ['Bağlantı ve telefon', 'Connection and phone'],
       guncelleme: ['Güncellemeler', 'Updates'], bildirim: ['Bildirimler', 'Notifications'], ses: ['Ses', 'Voice'], gizlilik: ['Gizlilik ve güvenlik', 'Privacy and security'], gelismis: ['Gelişmiş', 'Advanced'],
+      mcp: ['MCP sunucuları', 'MCP servers'], mcpAcik: ['MCP sunucuları · açılmış satır', 'MCP servers · an opened row'], mcpEkle: ['MCP sunucuları · ekle', 'MCP servers · add'],
+      mcpKaldir: ['MCP sunucuları · kaldırma kartı', 'MCP servers · remove card'], mcpDar: ['MCP sunucuları · dar bölme', 'MCP servers · narrow pane'],
     },
     render: s => ({
       normal: () => page('pano', appearance()),
@@ -326,6 +440,11 @@
       ses: () => page('ses', voice(), { meta: t('Bu Mac · sesli mod beklemede', 'This Mac · voice mode on hold') }),
       gizlilik: () => page('giz', privacy()),
       gelismis: () => page('gel', advanced()),
+      mcp: () => page('mcp', servers()),
+      mcpAcik: () => page('mcp', servers({ open: 'belgeler' })),
+      mcpEkle: () => page('mcp', servers({ adding: true })),
+      mcpKaldir: () => page('mcp', servers({ open: 'takvim' }), { over: removeCard() }),
+      mcpDar: () => page('mcp', servers({ open: 'takvim' }), { dar: true }),
     })[s](),
   });
 })();
