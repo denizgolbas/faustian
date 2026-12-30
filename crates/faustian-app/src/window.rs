@@ -1133,8 +1133,8 @@ impl AppWindow {
                 // A paste that gave the page no file (Linux: WebKitGTK gives the page no
                 // picture): the host reads the clipboard's picture, after the user's paste key
                 // in this island only, and the pane keeps it for the next message and answers
-                // the page. The bytes go to the pane only: no file, no log.
-                #[cfg(target_os = "linux")]
+                // the page. The bytes go to the pane only: no file, no log. On macOS and
+                // Windows the page asks for none, and one asked is refused at once.
                 Inbound::App(env) if env.t == "clip.readFiles" && env.is_request() => {
                     report("clip_read", json!({"for": to}));
                     if let Some(page) = &c.page {

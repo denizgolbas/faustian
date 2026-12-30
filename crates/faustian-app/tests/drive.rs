@@ -1248,6 +1248,61 @@ fn a_message_typed_past_chat_draft_max_is_said_beside_the_box_until_it_is_back_a
     r.end(steps, "quit");
 }
 
+/// Every request the chat page asks the host (`req: true`: `clip.readFiles` from
+/// chat-compat.js, `attach.*` from the tray, `chat.fetchEarlier`) gets an answer on every system:
+/// after `ANSWERED_WAIT` the requests still unanswered are counted, and there may be none.
+/// `clip.readFiles` with no paste key is refused with `clip_no_paste_key`, on macOS
+/// and Windows at once (the page asks for it on Linux only, but one asked is answered there too).
+/// The count is read by the window, not by the page's own timeout: a hidden window's page timers
+/// run late.
+#[test]
+fn every_request_of_the_chat_page_is_answered() {
+    /// How long the requests have for their answers, together.
+    const ANSWERED_WAIT: u64 = 20_000;
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        open_chat(&r)?;
+        r.call(
+            "island.eval",
+            json!({"js": "const ask = [['clip.readFiles', {}], \
+                  ['attach.begin', {}], ['attach.chunk', {token: 'none', seq: 0, data: ''}], \
+                  ['attach.end', {token: 'none'}], ['chat.fetchEarlier', {before: 'none', count: 1}]]; \
+                window.__asked = ask.map(([t]) => t); window.__answered = {}; \
+                for (const [t, b] of ask) { \
+                  window.faustianBridge.request(t, b, 600000).then( \
+                    (r) => { window.__answered[t] = r.ok ? 'ok' : (r.err && r.err.msg) || 'refused'; }, \
+                    (e) => { window.__answered[t] = 'failed: ' + String(e); }); } \
+                return true;"}),
+        )?;
+        // No answer within the wait is the check's answer: the count below says which.
+        let _ = r.call(
+            "island.wait_for",
+            json!({"selector": "body", "timeout_ms": ANSWERED_WAIT,
+                "until": "return Object.keys(window.__answered).length === window.__asked.length || null;"}),
+        );
+        let seen = r.call(
+            "island.eval",
+            json!({"js": "return JSON.stringify({ answered: window.__answered, \
+                unanswered: window.__asked.filter((t) => !(t in window.__answered)) });"}),
+        )?;
+        let seen: Value = serde_json::from_str(seen.as_str().unwrap_or("{}"))
+            .map_err(|e| format!("{e}: {seen}"))?;
+        let unanswered = seen["unanswered"].as_array().map_or(usize::MAX, Vec::len);
+        assert_eq!(
+            unanswered, 0,
+            "requests of the chat page left unanswered for {ANSWERED_WAIT} ms: {seen}"
+        );
+        assert_eq!(
+            seen["answered"]["clip.readFiles"], "clip_no_paste_key",
+            "the clipboard read with no paste key: {seen}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// An image pasted into the message box (or dropped on the chat) is shown as a chip above it and
 /// goes with the next message: the agent gets it as an image (the stand-in says so after its
 /// echo), the sent message shows it as a chip under its text, and the box is empty again. Its ✕
