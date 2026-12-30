@@ -12910,6 +12910,29 @@ fn the_preview_app_takes_its_name_and_icon_from_its_info_plist() {
     r.end(steps, "quit");
 }
 
+/// How often the window made the island of `kind` anew after seq `after`.
+#[cfg(any(target_os = "macos", windows))]
+fn remade_of(r: &Run, after: u64, kind: &str) -> Result<usize, String> {
+    Ok(r.call("events", json!({}))?
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["seq"].as_u64().unwrap_or(0) > after)
+        .filter(|e| e["name"] == "island_remade" && e["data"]["island"] == kind)
+        .count())
+}
+
+/// The shell's page answers a script and has its agents area.
+#[cfg(any(target_os = "macos", windows))]
+fn shell_answers(r: &Run) -> Result<(), String> {
+    r.call(
+        "island.wait_for",
+        json!({"island": "shell", "selector": "#root", "text": "Yeni ajan", "timeout_ms": 20000}),
+    )
+    .map(drop)
+    .map_err(|e| format!("the shell's page does not answer: {e}"))
+}
+
 /// The names of the app's events after seq `after`, in order.
 #[cfg(any(target_os = "macos", windows))]
 fn event_names(r: &Run, after: u64) -> Result<Vec<String>, String> {
@@ -13051,8 +13074,10 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             !said.iter().any(|e| e == "chat_ready"),
             "the page never started"
         );
+        // The chat's island alone (on Windows the shell is made anew too: its island thread
+        // is the one the chat's build held).
         assert_eq!(
-            said.iter().filter(|e| *e == "island_remade").count(),
+            remade_of(&r, after, "chat")?,
             1,
             "made anew once before it is said: {said:?}"
         );
@@ -13069,6 +13094,7 @@ fn a_chat_page_that_never_starts_is_said_and_tried_again() {
             "wait_for",
             json!({"cond": {"test_id": "app.label.page-failure", "exists": false}, "timeout_ms": 10000}),
         )?;
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");
@@ -13114,6 +13140,9 @@ fn a_chat_page_that_did_not_start_is_made_anew_by_the_window() {
         // The chat works: a message is answered in it.
         send(&r, "selam")?;
         drawn(&r, "selam")?;
+        // So does the shell, though the chat's first build held the island thread it was on
+        // (Windows).
+        shell_answers(&r)?;
         Ok(())
     })();
     r.end(steps, "quit");

@@ -30,8 +30,10 @@
 //! ([`START_WAIT`], [`Web::gave_up`]): wry's build waits for WebView2 pumping the island
 //! thread's messages, so a controller that never comes holds that thread, and every job
 //! queued behind it (another island's build, its scripts) waits with it. A page given up
-//! leaves its island thread behind: the next island starts on a new one, with a user-data
-//! folder of its own.
+//! leaves its island thread behind, with every island on it (their pages are given up too:
+//! their scripts wait behind the build that holds it). From then on each new island starts
+//! on a thread of its own, with a user-data folder of its own, that ends with its island: one
+//! that is held again holds no other.
 
 use std::{
     cell::{Cell, RefCell},
@@ -67,8 +69,8 @@ use windows::Win32::{
         Threading::GetCurrentThreadId,
     },
     UI::WindowsAndMessaging::{
-        DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-        TranslateMessage, WM_APP,
+        DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostQuitMessage,
+        PostThreadMessageW, TranslateMessage, WM_APP,
     },
 };
 #[cfg(feature = "test-hooks")]
@@ -112,12 +114,15 @@ const WAKE: u32 = WM_APP + 0x1fa;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
-/// An island thread: its Windows thread id, the way to hand it a job, and which one of the
-/// process it is (its user-data folder's name).
+/// An island thread: its Windows thread id, the way to hand it a job, which one of the
+/// process it is (its user-data folder's name), whether it is one island's alone (it ends
+/// with it) and whether it was left ([`leave`]).
 struct IslandThread {
     id: u32,
     jobs: Mutex<mpsc::Sender<Job>>,
     n: usize,
+    alone: bool,
+    left: AtomicBool,
 }
 
 /// Runs the jobs that are waiting, oldest first. A job may pump messages (wry does while
@@ -137,26 +142,36 @@ static CURRENT: Mutex<Option<Arc<IslandThread>>> = Mutex::new(None);
 /// How many island threads the process started.
 static THREADS: AtomicUsize = AtomicUsize::new(0);
 
-/// The island thread new islands go to (started if there is none).
+/// Whether a thread was left: each island then starts on a thread of its own.
+static ALONE: AtomicBool = AtomicBool::new(false);
+
+/// The island thread a new island goes to: the shared one (started if there is none), or a
+/// new one of its own once a thread was left.
 fn island_thread() -> Option<Arc<IslandThread>> {
+    if ALONE.load(Ordering::Relaxed) {
+        return start_thread(true).map(Arc::new);
+    }
     let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     if current.is_none() {
-        *current = start_thread().map(Arc::new);
+        *current = start_thread(false).map(Arc::new);
     }
     current.clone()
 }
 
-/// Leaves `thread` to the islands it has: the next island starts on a new one. Its jobs stay
-/// queued there and run if it ever comes back.
+/// Leaves `thread` with the islands it has (their pages are given up, [`Web::gave_up`]): no
+/// island starts on it any more. Its jobs stay queued there and run if it ever comes back.
 fn leave(thread: &Arc<IslandThread>) {
+    thread.left.store(true, Ordering::Relaxed);
+    ALONE.store(true, Ordering::Relaxed);
     let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
     if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, thread)) {
         *current = None;
     }
 }
 
-/// Starts island thread number n of the process: a message loop that runs its jobs.
-fn start_thread() -> Option<IslandThread> {
+/// Starts the next island thread of the process: a message loop that runs its jobs, until a
+/// thread of one island's own (`alone`) is told to end ([`Web`]'s drop).
+fn start_thread(alone: bool) -> Option<IslandThread> {
     let n = THREADS.fetch_add(1, Ordering::Relaxed) + 1;
     let (jobs, waiting) = mpsc::channel::<Job>();
     let (started, start) = mpsc::channel();
@@ -170,7 +185,7 @@ fn start_thread() -> Option<IslandThread> {
             unsafe {
                 let _ = PeekMessageW(&mut msg, None, WM_APP, WM_APP, PM_NOREMOVE);
                 let _ = started.send(GetCurrentThreadId());
-                // The thread is never ended: it goes with the process.
+                // The shared thread is never ended: it goes with the process.
                 while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                     if msg.hwnd.is_invalid() && msg.message == WAKE {
                         run_jobs(&waiting);
@@ -189,6 +204,8 @@ fn start_thread() -> Option<IslandThread> {
         id,
         jobs: Mutex::new(jobs),
         n,
+        alone,
+        left: AtomicBool::new(false),
     })
 }
 
@@ -364,6 +381,28 @@ struct Watch {
     gave_up: Cell<bool>,
 }
 
+impl Watch {
+    /// Why the page is given up at `now`, the first time only: it asked for no file in its
+    /// wait, or its island thread was left (`left`), so its scripts wait behind the build that
+    /// holds it, though it started.
+    fn give_up(&self, now: Instant, left: bool) -> Option<&'static str> {
+        if self.gave_up.get() {
+            return None;
+        }
+        let why = if !self.asked.load(Ordering::Relaxed)
+            && now.duration_since(self.made_at) >= self.wait
+        {
+            "the page did not start"
+        } else if left {
+            "its island thread was left"
+        } else {
+            return None;
+        };
+        self.gave_up.set(true);
+        Some(why)
+    }
+}
+
 /// One island: its web view lives on its island thread, this is its handle.
 pub struct Web {
     id: usize,
@@ -451,19 +490,19 @@ impl Web {
         })
     }
 
-    /// The page did not ask for its first file in [`START_WAIT`] from the island's creation:
-    /// its pane stays empty, and its island thread may be held (the build of this island or
-    /// of one before it never ended). Asked on the window's thread, whatever that thread
-    /// does. The first time, the thread is left ([`leave`]): the island the window makes in
-    /// its place, and every later one, starts on a new one.
+    /// The page did not ask for its first file in [`START_WAIT`] from the island's creation
+    /// (its pane stays empty, and its island thread may be held: the build of this island or
+    /// of one before it never ended), or its island thread was left for another island's
+    /// page. Asked on the window's thread, whatever the island thread does. The thread is
+    /// left ([`leave`]): the island the window makes in its place, and every later one, starts
+    /// on a thread of its own.
     pub fn gave_up(&self) -> bool {
-        let w = &self.watch;
-        if !w.gave_up.get() && !w.asked.load(Ordering::Relaxed) && w.made_at.elapsed() >= w.wait {
-            w.gave_up.set(true);
+        let left = self.thread.left.load(Ordering::Relaxed);
+        if let Some(why) = self.watch.give_up(Instant::now(), left) {
             leave(&self.thread);
-            errln!("fa-island-host: the page did not start; it is given up");
+            errln!("fa-island-host: {why}; the page is given up");
         }
-        w.gave_up.get()
+        self.watch.gave_up.get()
     }
 
     /// Whether the web view was made: None while the island thread is still at it, then
@@ -716,7 +755,7 @@ impl Drop for Web {
     /// Asks the island thread to destroy the web view and does not wait for it: the window's
     /// thread goes on, and a window that closes first takes its child windows with it.
     fn drop(&mut self) {
-        let (id, n) = (self.id, self.thread.n);
+        let (id, n, alone) = (self.id, self.thread.n, self.thread.alone);
         queue_on(&self.thread, move || {
             let view = VIEWS.with(|v| v.borrow_mut().remove(&id));
             let last = VIEWS.with(|v| v.borrow().is_empty());
@@ -726,6 +765,10 @@ impl Drop for Web {
                 // Best effort, and only once the thread's last web view is gone: the browser
                 // process may still hold files for a moment.
                 let _ = std::fs::remove_dir_all(data_dir(n));
+                if alone {
+                    // SAFETY: ends this thread's own message loop.
+                    unsafe { PostQuitMessage(0) };
+                }
             }
         });
     }
@@ -734,6 +777,56 @@ impl Drop for Web {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn watch(asked: bool) -> Watch {
+        Watch {
+            made_at: Instant::now(),
+            wait: START_WAIT,
+            asked: Arc::new(AtomicBool::new(asked)),
+            gave_up: Cell::new(false),
+        }
+    }
+
+    /// A page that asked for no file is given up once its wait is over, not before, and
+    /// only once; one that asked is not, whatever the time.
+    #[test]
+    fn a_page_that_asked_for_nothing_in_its_wait_is_given_up_once() {
+        let silent = watch(false);
+        let at = silent.made_at;
+        assert_eq!(silent.give_up(at + START_WAIT / 2, false), None);
+        assert_eq!(
+            silent.give_up(at + START_WAIT, false),
+            Some("the page did not start")
+        );
+        assert!(silent.gave_up.get());
+        assert_eq!(silent.give_up(at + START_WAIT * 2, true), None, "only once");
+        let started = watch(true);
+        assert_eq!(
+            started.give_up(started.made_at + START_WAIT * 10, false),
+            None
+        );
+    }
+
+    /// A page that started is given up when its island thread was left: its scripts wait
+    /// behind the build that holds the thread.
+    #[test]
+    fn a_page_on_a_left_thread_is_given_up_though_it_started() {
+        let started = watch(true);
+        let at = started.made_at;
+        assert_eq!(
+            started.give_up(at, true),
+            Some("its island thread was left")
+        );
+        assert_eq!(started.give_up(at, true), None);
+    }
+
+    /// Each island thread has a user-data folder of its own: a new one never waits on the
+    /// browser process of one that was left.
+    #[test]
+    fn each_island_thread_has_a_user_data_folder_of_its_own() {
+        assert_ne!(data_dir(1), data_dir(2));
+        assert!(data_dir(2).starts_with(std::env::temp_dir()));
+    }
 
     /// What the island thread writes when a web view is made is what its holder reads, and
     /// until then there is nothing to read.
