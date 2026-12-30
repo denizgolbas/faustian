@@ -422,9 +422,11 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// for the cell's keys (key downs, composition, input), as the report's account of them.
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
-    window.__downs = 0; window.__composing = false; window.__ended = 0; \
-    const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
+    window.__downs = 0; window.__composing = false; window.__ended = 0; window.__changes = 0; \
+    for (const t of ['keydown', 'compositionstart', 'compositionupdate', 'compositionend', 'input']) \
+      document.addEventListener(t, (e) => { if (!(t === 'keydown' && pause(e))) window.__changes++; }, true); \
+    const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
     document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
       if (!/^(Shift|Control|Alt|Meta)/.test(e.code)) window.__downs++; \
       got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
@@ -497,6 +499,22 @@ fn typed_into(
         })?;
         eval("window.__take(false); return window.__ime.length;").map(drop)
     };
+    // A cell that ends on its text is typed a key at a time, each after the page has had an
+    // event of the one before: WebView2 was seen to lose Microsoft Pinyin's keys typed at once
+    // ("niao" for "nihao"), where the RichEdit control lost none.
+    let paced = |keys: &[Key]| -> Result<(), String> {
+        for k in keys {
+            let before = eval("return window.__changes;")?.as_u64().unwrap_or(0);
+            os.type_keys(std::slice::from_ref(k))?;
+            d.call(
+                "island.wait_for",
+                json!({"island": island, "selector": "body", "timeout_ms": driven::WAIT_MS,
+                    "until": format!("return window.__changes > {before} || null;")}),
+            )
+            .map_err(|e| format!("no event in the page for {k:?}: {e}"))?;
+        }
+        Ok(())
+    };
     let mut marks = Vec::new();
     let mut last = None;
     let mut switched = Ok(());
@@ -526,11 +544,13 @@ fn typed_into(
         }
         let mut tries = 0;
         let mark = loop {
-            os.type_keys(&c.keys)?;
             seen += 1;
             let marked = match &c.ends {
-                None => wait(seen).map_err(|e| e.to_string()),
-                Some(ends) => on_text(c.keys.len(), ends),
+                None => {
+                    os.type_keys(&c.keys)?;
+                    wait(seen).map_err(|e| e.to_string())
+                }
+                Some(ends) => paced(&c.keys).and_then(|()| on_text(c.keys.len(), ends)),
             };
             // A cell with no mark is a red cell; the count goes on from the marks the page has.
             if let Err(e) = marked {
