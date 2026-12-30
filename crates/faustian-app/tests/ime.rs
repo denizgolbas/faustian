@@ -8,7 +8,8 @@
 //! Each cell's keys go through the OS on the active layout's keys (XTest, `SendInput`), so the
 //! input method composes them as a user's. The same keys go first to the input method's own kind
 //! of client with many lines like the islands' boxes, the reference: a GTK text view on Linux
-//! (`ci/ime/reference.py`), a RichEdit control on Windows (`ime/winkeys.rs`). A cell passes
+//! (`ci/ime/reference.py`), a RichEdit control on Windows (`ime/winkeys.rs`). On Linux the same
+//! cells then go into GPUI's own text field alone in a window (`ime/field.rs`, y78ybh D). A cell passes
 //! when the island's box holds what the reference held. A Pause key after them marks the end (no
 //! input method takes it), and the box says what it holds then. Apart from matching the view:
 //! a cancelled reading (Mozc, Pinyin) leaves nothing, and Return in an open reading commits it
@@ -30,6 +31,9 @@ mod corpus;
 #[allow(dead_code)]
 #[path = "keys/driven.rs"]
 mod driven;
+#[cfg(target_os = "linux")]
+#[path = "ime/field.rs"]
+mod field;
 #[cfg(target_os = "linux")]
 #[path = "ime/nested.rs"]
 mod nested;
@@ -70,7 +74,7 @@ fn the_keys_of_a_sentence_are_what_a_user_presses() {
                 Key::Ctrl(_) | Key::ShiftInsert | Key::ShiftF10 => '^',
                 Key::Return => '⏎',
                 Key::Escape => '⎋',
-                Key::Pause => '‖',
+                Key::Pause | Key::ShiftPause => '‖',
             })
             .collect()
     };
@@ -675,8 +679,9 @@ fn verdict(
     let enter = held["enter"].as_str();
     let goes_on = c.input.keys_go_on_after_commit();
     match (place, c.what.as_str()) {
-        // Hangul: the syllable, then Return sends it (the box empties), once.
-        ("composer", "return") if goes_on => {
+        // Hangul: the syllable, then Return sends it (the box empties), once; GPUI's field
+        // submits as the composer sends.
+        ("composer" | "gpui", "return") if goes_on => {
             if text != Some("") {
                 wrong.push(format!("Return did not send: the box held {text:?}"));
             }
@@ -729,6 +734,43 @@ fn verdict(
         _ => {}
     }
     wrong
+}
+
+/// What GPUI's own text field ([`field`]) held after each of `cells`, typed in order, as the
+/// islands' boxes are ([`typed_into`]): its window given the focus before each cell, the keys
+/// through the OS. A cell with no mark ends the field's cells (its reading may be anywhere).
+#[cfg(target_os = "linux")]
+fn typed_into_field(cells: &[Cell]) -> Result<Vec<serde_json::Value>, String> {
+    use serde_json::json;
+    let mut f = field::Field::start(&[])?;
+    let mut marks = Vec::new();
+    let mut last = None;
+    let mut switched = Ok(());
+    for c in cells {
+        if last != Some(c.input) {
+            switched = switch(c.input);
+            last = Some(c.input);
+        }
+        if let Err(e) = &switched {
+            marks.push(json!({"text": null, "error": e}));
+            continue;
+        }
+        // The keyboard map read after the layout is set, as for the reference.
+        let kb = xkeys::Keyboard::new()?;
+        kb.focus(f.xid)?;
+        kb.type_keys(&c.keys)?;
+        match f.line() {
+            Ok(mark) => {
+                println!("GPUI's field, {} {}: {mark}", c.input.name(), c.what);
+                marks.push(mark);
+            }
+            Err(e) => {
+                marks.push(json!({"text": null, "error": format!("no mark from the field: {e}")}));
+                break;
+            }
+        }
+    }
+    Ok(marks)
 }
 
 /// The app's window made the active one and given the input focus, then the new agent dialog
@@ -844,7 +886,7 @@ fn to_the_composer(d: &driven::Driven) -> Result<(), String> {
 /// a listed cell that turned green, so a fixed fault leaves the list with its fix.
 #[cfg(any(target_os = "linux", windows))]
 pub struct Red {
-    /// `dialog` or `composer`, or `*` for both.
+    /// `dialog`, `composer` or `gpui` (GPUI's own field), or `*` for every one.
     pub place: &'static str,
     /// The cell, or `*` for every one.
     pub cell: &'static str,
@@ -860,7 +902,36 @@ pub struct Red {
 
 /// The IME matrix's red cells on Linux (WebKitGTK under Xvfb, IBus).
 #[cfg(target_os = "linux")]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[
+    Red {
+        place: "gpui",
+        cell: "cancel",
+        lang: "ja",
+        kind: "platform",
+        why: GPUI_X11_CANCEL,
+        by: GPUI_X11_CANCEL_BY,
+    },
+    Red {
+        place: "gpui",
+        cell: "cancel",
+        lang: "zh",
+        kind: "platform",
+        why: GPUI_X11_CANCEL,
+        by: GPUI_X11_CANCEL_BY,
+    },
+];
+
+/// Escape cancels the reading in IBus: the GTK view and both islands end empty. GPUI's field is
+/// not told so through GPUI's X11 input method client (XIM): the reading stays in it, marked.
+/// The field empties at an empty preedit (`faustian-ime-field`'s own test), so the cancel is
+/// lost on GPUI's side. Hangul commits its syllable at Escape, so ko is green.
+#[cfg(target_os = "linux")]
+const GPUI_X11_CANCEL: &str = "Escape cancels the reading in IBus (the GTK view and both islands \
+     end empty), but GPUI 0.3.0's XIM client never tells the field: the reading stays marked. \
+     The field empties at an empty preedit (its own test); run 52760230536";
+#[cfg(target_os = "linux")]
+const GPUI_X11_CANCEL_BY: &str =
+    "the platform (GPUI's X11 XIM client); a green cell here means it changed";
 
 /// The IME matrix's red cells on Windows (WebView2, TSF).
 #[cfg(windows)]
@@ -873,6 +944,47 @@ const EXPECTED_RED: &[Red] = &[Red {
           RichEdit control drops none; run 52734369159. A person does not type so fast",
     by: "the platform (WebView2); a green cell here means it changed",
 }];
+
+/// Each place's counts for the S1 report's table (y78ybh E), from the matrix's rows in order:
+/// its cells, green, red as listed by the app's known faults or the test's setup
+/// (`expected_red`), red by the platform, and red as not listed (`unexpected`). Printed, and
+/// written beside `out` (`matrix.json` → `matrix.summary.json`) when there is one.
+#[cfg(any(target_os = "linux", windows))]
+fn summary(table: &[serde_json::Value], out: Option<&str>) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let mut places: Vec<(String, [u64; 5])> = Vec::new();
+    for row in table {
+        let place = row["place"].as_str().unwrap_or_default().to_string();
+        if places.last().is_none_or(|(p, _)| *p != place) {
+            places.push((place, [0; 5]));
+        }
+        let n = &mut places.last_mut().expect("pushed").1;
+        n[0] += 1;
+        let kind = row["expected_red"]["kind"].as_str();
+        match (row["pass"] == true, kind) {
+            (true, None) => n[1] += 1,
+            (false, Some("platform")) => n[3] += 1,
+            (false, Some(_)) => n[2] += 1,
+            _ => n[4] += 1,
+        }
+    }
+    let rows: Vec<_> = places
+        .into_iter()
+        .map(|(place, n)| {
+            json!({"place": place, "cells": n[0], "green": n[1], "expected_red": n[2],
+                "platform": n[3], "unexpected": n[4]})
+        })
+        .collect();
+    for r in &rows {
+        println!("{}", json!({ "summary": r }));
+    }
+    if let Some(out) = out {
+        let at = format!("{}.summary.json", out.strip_suffix(".json").unwrap_or(out));
+        std::fs::write(&at, serde_json::to_string_pretty(&rows).unwrap())
+            .unwrap_or_else(|e| panic!("{at}: {e}"));
+    }
+    rows
+}
 
 /// How long the page is given for the "at once" cell's text: lost keys leave it unreached.
 #[cfg(any(target_os = "linux", windows))]
@@ -903,8 +1015,9 @@ fn runs_here() -> bool {
 
 /// The matrix: every cell typed into the reference, then into the new agent dialog's box in the
 /// shell island (Tab reaches it through the OS, as in `tests/focus_other.rs`), then into a chat's
-/// composer; every cell is typed before any verdict, so one run gives the whole matrix (written
-/// to `FAUSTIAN_IME_OUT` when set).
+/// composer, then (Linux) into GPUI's own text field once the app is closed; every cell is typed
+/// before any verdict, so one run gives the whole matrix (written to `FAUSTIAN_IME_OUT` when
+/// set).
 #[cfg(any(target_os = "linux", windows))]
 fn matrix() {
     use serde_json::{Value, json};
@@ -919,11 +1032,18 @@ fn matrix() {
         composer = typed_into(d, "chat", &cells)?;
         Ok(())
     });
+    // GPUI's field is a place on Linux only for now (y78ybh D; Windows after its Pinyin fix).
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut places = vec![("dialog", &dialog), ("composer", &composer)];
+    #[cfg(target_os = "linux")]
+    let field = typed_into_field(&cells).unwrap_or_else(|e| panic!("GPUI's field: {e}"));
+    #[cfg(target_os = "linux")]
+    places.push(("gpui", &field));
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
     let (mut green, mut app_red, mut platform_red, mut test_red) = (0, 0, 0, 0);
-    for (place, held) in [("dialog", &dialog), ("composer", &composer)] {
+    for (place, held) in places {
         let mut log_before = held.first().map_or(Value::Null, |h| h["log"].clone());
         for ((c, h), e) in cells.iter().zip(held.iter()).zip(entry.iter()) {
             let wrong = verdict(place, c, h, e, &log_before);
@@ -934,7 +1054,7 @@ fn matrix() {
                     && (r.lang == "*" || r.lang == c.input.name())
             });
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
-                "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
+                "held": h["text"], "marked": h["marked"], "sent": h["enter"], "dialog_open": h["dialog"],
                 "got": if c.corpus.is_none() || c.ends.is_some() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
@@ -968,10 +1088,12 @@ fn matrix() {
             ));
         }
     }
-    if let Ok(out) = std::env::var("FAUSTIAN_IME_OUT") {
-        std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
+    let out = std::env::var("FAUSTIAN_IME_OUT").ok();
+    if let Some(out) = &out {
+        std::fs::write(out, serde_json::to_string_pretty(&table).unwrap())
             .unwrap_or_else(|e| panic!("{out}: {e}"));
     }
+    summary(&table, out.as_deref());
     println!(
         "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
          the platform, {test_red} red by the test's setup",
@@ -995,7 +1117,8 @@ fn matrix() {
 /// the Turkish Q and F layouts, Japanese (Mozc), Chinese (libpinyin) and Korean (Hangul), five
 /// sentences each, and for the three that compose, Return and Escape in an open reading (Mozc and
 /// Pinyin: committed and not sent, cancelled and nothing left; Hangul: the syllable committed,
-/// then the key's own work), in the dialog's box and then a chat's composer ([`matrix`]).
+/// then the key's own work), in the dialog's box and then a chat's composer, and the same in
+/// GPUI's own text field (y78ybh D: the depth-0 measure's GPUI side) ([`matrix`]).
 #[cfg(target_os = "linux")]
 #[test]
 fn real_input_methods_type_into_both_islands_as_into_a_gtk_text_view() {

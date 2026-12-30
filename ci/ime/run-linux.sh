@@ -55,6 +55,9 @@ export GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus QT_IM_MODULE=ibus IBUS_ENABLE_SYNC
 export FAUSTIAN_TEST_MAY_ACTIVATE=1 FAUSTIAN_TEST_IME=1
 export FAUSTIAN_IME_OUT="$out/matrix.json" FAUSTIAN_CLIP_OUT="$out/clip.json"
 export FAUSTIAN_NESTED_OUT="$out/nested.json"
+# GPUI's own text field alone in a window (the matrix's "gpui" place), built by s1-ime.yml.
+export FAUSTIAN_IME_FIELD_BIN="${CARGO_TARGET_DIR:-$PWD/target}/debug/faustian-ime-field"
+test -x "$FAUSTIAN_IME_FIELD_BIN" || { echo "no $FAUSTIAN_IME_FIELD_BIN"; exit 1; }
 status=0
 # One after the other: both drive the one X server's keyboard and clipboard.
 cargo test --locked -p faustian-app --all-features --test ime -- --nocapture --exact --test-threads=1 \

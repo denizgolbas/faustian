@@ -129,6 +129,7 @@ impl Keyboard {
             Key::Return => self.press_sym(RETURN),
             Key::Escape => self.press_sym(ESCAPE),
             Key::Pause => self.press_sym(PAUSE),
+            Key::ShiftPause => self.press_with(&[SHIFT_L], PAUSE),
         }
     }
 

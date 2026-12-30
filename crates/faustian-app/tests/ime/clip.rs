@@ -12,8 +12,10 @@
 //! - Windows: the test owns the clipboard and reads it through Win32 (`ime/winclip.rs`), and a
 //!   RichEdit control is the reference (`ime/winkeys.rs`); keys through `SendInput`.
 //!
-//! The boxes are [`Place`]s: the reference's, and each island's page box. Another kind of box
-//! (the GPUI field) is one more `Place`, with the same cells and verdicts.
+//! The boxes are [`Place`]s: the reference's, each island's page box, and on Linux GPUI's own
+//! text field alone in a window (`super::field`, y78ybh D), with what it has of the cells: copy,
+//! cut and paste in the four languages, Shift+Insert, rich text, a picture and a file (it has no
+//! undo and no menu).
 //!
 //! Each wait is for an event: a box's mark at the Pause key, the clipboard's owner changing, a
 //! menu window shown or gone. Only on a CI runner, under the same guards as the input method
@@ -21,6 +23,8 @@
 
 use super::Red;
 use super::driven::{self, Driven};
+#[cfg(target_os = "linux")]
+use super::field::Field;
 #[cfg(target_os = "linux")]
 use super::nested::WebPage;
 use super::plan::Key;
@@ -418,10 +422,9 @@ impl End for Win {
     }
 }
 
-/// A box a cell is done in: the reference's, an island's page box; the GPUI field is to be one
-/// more.
+/// A box a cell is done in: the reference's, an island's page box, GPUI's own text field.
 trait Place {
-    /// `view`, `dialog`, `composer`: as the table and [`Red`] name it.
+    /// `view`, `dialog`, `composer`, `gpui`: as the table and [`Red`] name it.
     fn name(&self) -> &'static str;
     /// Whether its cells go on past the menu: rich text, a picture, a file, the log's copy.
     fn composer(&self) -> bool;
@@ -604,6 +607,85 @@ impl Place for TestPage<'_> {
     }
 }
 
+/// GPUI's own text field alone in a window ([`Field`]): it says what it holds at Shift+Pause and
+/// keeps it (a copy and a cut take what the paste before them left); at a Pause it empties
+/// itself too, so a Pause and its line are its clearing.
+#[cfg(target_os = "linux")]
+struct Gpui<'a> {
+    field: &'a mut Field,
+    kb: Keyboard,
+}
+
+#[cfg(target_os = "linux")]
+impl Place for Gpui<'_> {
+    fn name(&self) -> &'static str {
+        "gpui"
+    }
+    fn composer(&self) -> bool {
+        false
+    }
+    fn clear(&mut self, _end: &mut dyn End) -> Result<(), String> {
+        self.field.mark(&self.kb).map(drop)
+    }
+    fn held(&mut self, _end: &mut dyn End, kb: &dyn Keys) -> Result<Value, String> {
+        kb.press(Key::ShiftPause)?;
+        self.field.line()
+    }
+}
+
+/// The cells of GPUI's field, in order: for each sentence, pasted in, copied out, cut; then
+/// Shift+Insert, rich text, a picture and a file pasted.
+#[cfg(target_os = "linux")]
+fn field_cells() -> Vec<Cell> {
+    let mut list: Vec<Cell> = Vec::new();
+    for (lang, text) in sentences() {
+        for what in ["paste", "copy", "cut"] {
+            list.push(Cell {
+                what,
+                lang,
+                text: text.clone(),
+            });
+        }
+    }
+    list.extend(
+        cells(true)
+            .into_iter()
+            .filter(|c| matches!(c.what, "shift-insert" | "rich" | "image" | "uris")),
+    );
+    list
+}
+
+/// Every cell of GPUI's field done, once the app is closed: its window given the focus before
+/// each cell, as the reference's. A cell that cannot finish ends them, as in an island.
+#[cfg(target_os = "linux")]
+fn field_done(end: &mut dyn End, pops: &Receiver<Popup>) -> Vec<Value> {
+    let mut held = Vec::new();
+    let done = (|| -> Result<(), String> {
+        us_layout()?;
+        let mut field = Field::start(&end.own_windows())?;
+        let xid = field.xid;
+        let kb = Keyboard::new()?;
+        let mut p = Gpui {
+            field: &mut field,
+            kb: Keyboard::new()?,
+        };
+        for c in field_cells() {
+            match kb.focus(xid).and_then(|()| run(&c, &mut p, end, &kb, pops)) {
+                Ok(v) => held.push(v),
+                Err(e) => {
+                    held.push(json!({ "error": e }));
+                    break;
+                }
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = done {
+        held.push(json!({ "error": e }));
+    }
+    held
+}
+
 /// What the host says to a clipboard read no paste key of the user's allowed.
 const NO_PASTE_KEY: &str = "clip_no_paste_key";
 
@@ -684,7 +766,8 @@ fn run(
         }
         let changed = end.owner_changed()?;
         let mut clip = end.read()?["text"].clone();
-        if last == 'x' && !p.web() {
+        // RichEdit's paragraph mark (Windows): the reference's own, not GPUI's field's.
+        if last == 'x' && p.name() == "view" {
             clip = end.view_cut(clip);
         }
         let held = p.held(end, kb)?;
@@ -876,10 +959,20 @@ fn menu_picture(kb: &dyn Keys, w: u32, place: &str) -> Option<String> {
 
 /// A cell's verdict: what it left in the island against what the reference left, and the cell's
 /// own rules where the reference has no part.
-fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
+fn verdict(place: &str, c: &Cell, app: &Value, view: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
     if let Some(e) = app["error"].as_str() {
         wrong.push(format!("the cell did not finish: {e}"));
+        return wrong;
+    }
+    // GPUI's field takes text only: a picture pasted leaves it as it was.
+    if place == "gpui" && c.what == "image" {
+        if app["text"] != json!("") {
+            wrong.push(format!(
+                "a pasted picture left {} in the field",
+                app["text"]
+            ));
+        }
         return wrong;
     }
     let mut same = |key: &str| {
@@ -940,6 +1033,8 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
                 app["chips"]
             ));
         }
+        // GPUI's field and a file: as the reference (no events to look in).
+        "uris" if place == "gpui" => same("text"),
         "uris" if app["path_in_events"] == true => {
             wrong.push("the pasted file's path is in the app's events".into());
         }
@@ -1035,7 +1130,7 @@ pub(super) fn in_pages(modes: &[&'static str]) -> Result<Vec<Value>, String> {
                     }
                 },
             };
-            let wrong = verdict(c, &app, v);
+            let wrong = verdict(p.name(), c, &app, v);
             rows.push(
                 json!({"table": "clip", "place": format!("page {mode}"), "cell": c.what,
                 "lang": c.lang, "app": app, "view": v, "pass": wrong.is_empty(), "wrong": wrong}),
@@ -1113,18 +1208,24 @@ fn clipboard_cells() {
         }
         Ok(())
     });
+    #[cfg(target_os = "linux")]
+    done.push(("gpui", false, field_done(end, &pops)));
 
     let mut table = Vec::new();
     let mut failed = Vec::new();
     let (mut green, mut app_red, mut platform_red, mut test_red) = (0, 0, 0, 0);
     for (place, composer, held) in &done {
-        let theirs = cells(*composer);
+        let theirs = match *place {
+            #[cfg(target_os = "linux")]
+            "gpui" => field_cells(),
+            _ => cells(*composer),
+        };
         for (c, app) in theirs.iter().zip(held) {
             let at = all
                 .iter()
                 .position(|a| a.what == c.what && a.lang == c.lang && a.text == c.text)
                 .expect("every cell of a box is a cell of the view");
-            let wrong = verdict(c, app, &view[at]);
+            let wrong = verdict(place, c, app, &view[at]);
             let known = EXPECTED_RED.iter().find(|r| {
                 (r.place == "*" || r.place == *place)
                     && (r.cell == "*" || r.cell == c.what)
@@ -1166,10 +1267,12 @@ fn clipboard_cells() {
             "composer: a clipboard read with no paste key was answered {no_key}, not refused"
         ));
     }
-    if let Ok(out) = std::env::var("FAUSTIAN_CLIP_OUT") {
-        std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())
+    let out = std::env::var("FAUSTIAN_CLIP_OUT").ok();
+    if let Some(out) = &out {
+        std::fs::write(out, serde_json::to_string_pretty(&table).unwrap())
             .unwrap_or_else(|e| panic!("{out}: {e}"));
     }
+    super::summary(&table, out.as_deref());
     println!(
         "{} cells: {green} green, {app_red} red by the app's known faults, {platform_red} red by \
          the platform, {test_red} red by the test's setup",
@@ -1190,7 +1293,9 @@ fn clipboard_cells() {
 /// and Windows, not v2's editor menu; the composer takes rich text as plain text, a picture as an
 /// attachment, a file without its path reaching the app's events, and text copied from the
 /// chat's log comes out as it was sent; the chat page cannot have the clipboard read with no
-/// paste key of the user's. Every cell is done before any verdict (written to
+/// paste key of the user's. GPUI's own text field then does what it has of these (y78ybh D):
+/// copy, cut and paste in the four languages, Shift+Insert, rich text as plain text, a picture
+/// and a file as the GTK view takes them. Every cell is done before any verdict (written to
 /// `FAUSTIAN_CLIP_OUT` when set).
 #[cfg(target_os = "linux")]
 #[test]

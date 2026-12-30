@@ -24,6 +24,9 @@ pub enum Key {
     /// The test's mark: no input method takes it, so it reaches the field after every key
     /// before it, and the field says what it holds then.
     Pause,
+    /// Shift+Pause: GPUI's field says what it holds and keeps it (the clipboard's cells).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    ShiftPause,
 }
 
 /// An input method of the matrix, with the layout its keys are typed on.
