@@ -58,9 +58,20 @@ struct Cell {
 #[cfg(target_os = "linux")]
 const EXPECTED_RED: &[Red] = &[];
 
-/// The red cells of the clipboard matrix on Windows (WebView2), as [`Red`].
+/// The red cells of the clipboard matrix on Windows (WebView2), as [`Red`]. GPUI's field takes a
+/// pasted file as its path: GPUI's own `ClipboardItem::text()`, where Linux leaves it empty; one
+/// behaviour is to be chosen (cd5cck).
 #[cfg(windows)]
-const EXPECTED_RED: &[Red] = &[];
+const EXPECTED_RED: &[Red] = &[Red {
+    place: "gpui",
+    cell: "uris",
+    lang: "*",
+    kind: "app",
+    why: "GPUI 0.3.0 ClipboardItem::text() falls back to file paths (platform.rs:3427); Windows \
+          reads CF_HDROP as ExternalPaths; Linux leaves it empty; behaviour to be chosen, \
+          cd5cck; run 52796071144",
+    by: "cd5cck",
+}];
 
 /// The reference box, as the verdicts name it.
 #[cfg(target_os = "linux")]
