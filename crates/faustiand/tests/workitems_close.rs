@@ -139,7 +139,12 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         20,
         "done again: to review, and the chat closes again",
-        Test(PROJECTS, CLOSED_AS_V2),
+        Waits(
+            "3ihw46",
+            "no test finishes an item again after Sürdür (item.continue): its row keeps \
+             \"closed\", and a closed row is no chat to close (close.rs); the closing test \
+             reopens with item.reopen only",
+        ),
     ),
     (
         21,
