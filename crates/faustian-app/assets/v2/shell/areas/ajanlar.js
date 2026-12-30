@@ -763,7 +763,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     r1.append(avatar(c.name, c.color, null, 'sm'), name, meta, ...(wt ? [wt] : []), headState(c), el('span', 'grow'), ...(stop ? [stop] : []), headFlags(c), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
     const r2 = el('div', 'row chips');
     // How full the agent's context is, when its agent reports it.
-    if (c.ctx != null) { r2.append(chip(document.createTextNode('Bağlam '), b(`${c.ctx}%`))); }
+    // (`fa-ctx fa-hc-whole`, not v2's: v3's head does not cut its number, assets/shell/team.css.)
+    if (c.ctx != null) { const x = chip(document.createTextNode('Bağlam '), b(`${c.ctx}%`)); x.classList.add('fa-ctx', 'fa-hc-whole'); r2.append(x); }
     // The other open agents it may message through Faustian (list_chats' canMessage); a click opens
     // the chat's own "Şununla konuşur" menu, where links are made.
     if (d && d.reach && d.reach.n) {
