@@ -208,20 +208,38 @@ impl Keyboard {
     }
 
     /// A picture of window `w` (a menu) as the X server shows it, written as a PNG to `to`: what
-    /// the menu offers, for the run's artifact. Taken once; a picture of one colour (the menu
-    /// not drawn yet) is an error, not waited out.
+    /// the menu offers, for the run's artifact. Read from the root window over the menu's place,
+    /// cut to the screen (a menu's own window refuses GetImage with Match). Taken once; a picture
+    /// of one colour (the menu not drawn yet) is an error, not waited out.
     pub fn picture(&self, w: Window, to: &std::path::Path) -> Result<(), String> {
         use x11rb::protocol::xproto::ImageFormat;
+        let screen = &self.x.setup().roots[0];
+        let root = screen.root;
         let geo = self.x.get_geometry(w).map_err(err)?.reply().map_err(err)?;
-        let (width, height) = (geo.width, geo.height);
+        let at = self
+            .x
+            .translate_coordinates(w, root, 0, 0)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?;
+        let (x0, y0) = (at.dst_x.max(0), at.dst_y.max(0));
+        let x1 =
+            (i32::from(at.dst_x) + i32::from(geo.width)).min(i32::from(screen.width_in_pixels));
+        let y1 =
+            (i32::from(at.dst_y) + i32::from(geo.height)).min(i32::from(screen.height_in_pixels));
+        let width = u16::try_from(x1 - i32::from(x0)).map_err(err)?;
+        let height = u16::try_from(y1 - i32::from(y0)).map_err(err)?;
+        if width == 0 || height == 0 {
+            return Err(format!("the menu {w} is off the screen"));
+        }
         let data = self
             .x
-            .get_image(ImageFormat::Z_PIXMAP, w, 0, 0, width, height, !0)
+            .get_image(ImageFormat::Z_PIXMAP, root, x0, y0, width, height, !0)
             .map_err(err)?
             .reply()
             .map_err(err)?
             .data;
-        // 24 and 32 bit visuals: four bytes a pixel, blue, green, red, unused.
+        // A 24 bit screen: four bytes a pixel, blue, green, red, unused.
         if data.len() < usize::from(width) * usize::from(height) * 4 {
             return Err(format!("{} bytes for {width}x{height}", data.len()));
         }
