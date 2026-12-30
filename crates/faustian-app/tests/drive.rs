@@ -19761,14 +19761,15 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// a frame on Linux' CI.
 #[test]
 fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
-    // The fixed work's time (see `speed` below) on a runner that was not slow, per OS: what a
-    // red's own time is read against.
+    // The fixed work's time (see `speed` below) on CI's runner of each OS when the row's time
+    // was well within the bound (faustian-app's run 52706069836: the row in 7 to 28 ms on Linux,
+    // load 23): what a red's own time is read against. The shared Mac does it in 12 to 13 ms.
     const USUAL_SPEED_MS: f64 = if cfg!(target_os = "macos") {
-        0.0
+        43.0
     } else if cfg!(windows) {
-        0.0
+        54.0
     } else {
-        0.0
+        94.0
     };
     const N: usize = 50;
     let s = Scratch::new();
@@ -20013,7 +20014,7 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         let mut fast = speeds.clone();
         fast.sort_by(f64::total_cmp);
         let runner = format!(
-            "the runner's speed: the same work took {} ms (the median of {speeds:?}; {} ms on a usual {}), load {loads:?}",
+            "the runner's speed: the same work took {} ms (the median of {speeds:?}; {} ms on CI's usual {} runner), load {loads:?}",
             fast[1],
             USUAL_SPEED_MS,
             std::env::consts::OS
