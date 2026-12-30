@@ -226,9 +226,13 @@ fn the_op_table_is_complete() {
         "{}",
         commit.description
     );
-    // The settings that widen what agents may do are the proven window's (plan/19 §3, 3c): each
-    // says who is refused, and with what.
+    // The settings that widen what agents may do are the proven window's (plan/19 §3, 3c), and so
+    // are an item's decisions (vcr45a): each says who is refused, and with what.
     for name in [
+        "item.accept",
+        "item.reopen",
+        "item.drop",
+        "item.setStatus",
         "project.commit",
         "reach.set",
         "reach.unlink",
