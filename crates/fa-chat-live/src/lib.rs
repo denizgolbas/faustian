@@ -46,6 +46,9 @@ pub enum PageIn {
     /// Paths picked with the page's "+" (the system's picker after its `attach.pick`), each
     /// with what is there (`fa_chat_pane::attach::found`; `ChatPane::picked`).
     Picked(Vec<(String, fa_chat_pane::attach::Found)>),
+    /// The page's `clip.readFiles` request and what the host read off the clipboard for it
+    /// (Linux: the picture, after the user's paste key; `ChatPane::pasted`).
+    Pasted(Envelope, Result<Option<Vec<u8>>, &'static str>),
 }
 
 /// What a hub call came back with.
@@ -148,6 +151,7 @@ pub async fn run_keeping(
                 Some(PageIn::PickAccount) => outs = pane.pick_account(),
                 Some(PageIn::Reveal(id)) => outs = pane.reveal(&id),
                 Some(PageIn::Picked(files)) => outs = pane.picked(&files),
+                Some(PageIn::Pasted(req, got)) => outs = pane.pasted(&req, got),
                 None => return,
             },
             Some(done) = done_rx.recv() => match done {

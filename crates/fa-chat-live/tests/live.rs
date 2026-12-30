@@ -267,6 +267,16 @@ fn a_sent_message_comes_back_streamed_to_the_page() {
         assert_eq!(added.t, "attach.added");
         assert_eq!(added.b.unwrap()["files"][0]["name"], "notes.pdf");
 
+        // The clipboard's picture the host read for the page's clip.readFiles (Linux): the page
+        // gets its token in the request's reply.
+        let ask = Envelope::request("clip.readFiles", 7, Some(json!({})));
+        page_tx
+            .send(PageIn::Pasted(ask, Ok(Some(vec![0x89, b'P', b'N', b'G']))))
+            .unwrap();
+        let pasted = post(&mut post_rx).await;
+        assert_eq!((pasted.re, pasted.ok), (Some(7), Some(true)), "{pasted:?}");
+        assert_eq!(pasted.b.unwrap()["files"][0]["mime"], "image/png");
+
         // A message waiting behind a running turn, taken back with its ✕: it comes back for
         // the message box (chat.draft, before what is typed there).
         let send = |text: &str| {
