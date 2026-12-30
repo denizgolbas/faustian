@@ -253,15 +253,13 @@ impl Os {
         Ok(())
     }
 
-    /// The input method's off key and on key, then a Pause and its `mark`: it is on now.
+    /// The input method put in its mode again (`ime_again`), then a Pause and its `mark`.
     fn on_again(
         &self,
         input: Input,
         mark: &mut dyn FnMut() -> Result<(), String>,
     ) -> Result<bool, String> {
-        let keyboard = winkeys::Keyboard::on(&self.layouts, input);
-        keyboard.ime_off()?;
-        keyboard.ime_on()?;
+        winkeys::Keyboard::on(&self.layouts, input).ime_again()?;
         self.type_keys(&[Key::Pause])?;
         mark()?;
         Ok(true)

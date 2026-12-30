@@ -19,8 +19,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayout, GetKeyboardLayoutList, HKL, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, LoadKeyboardLayoutW,
     MAPVK_VK_TO_VSC, MapVirtualKeyExW, SendInput, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
-    VK_IME_OFF, VK_IME_ON, VK_MENU, VK_PAUSE, VK_PROCESSKEY, VK_RETURN, VK_SHIFT, VK_TAB,
-    VkKeyScanExW,
+    VK_HANGUL, VK_IME_OFF, VK_IME_ON, VK_MENU, VK_PAUSE, VK_PROCESSKEY, VK_RETURN, VK_SHIFT,
+    VK_TAB, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_MULTILINE, ES_WANTRETURN, GUITHREADINFO,
@@ -183,9 +183,15 @@ impl<'a> Keyboard<'a> {
         chord(VK_IME_ON, &[], self.layouts.hkl(self.input))
     }
 
-    /// The input method's off key.
-    pub fn ime_off(&self) -> Result<(), String> {
-        chord(VK_IME_OFF, &[], self.layouts.hkl(self.input))
+    /// The input method put in its kana, pinyin or Hangul mode again, it having taken no key.
+    /// Microsoft's Korean IME was seen stuck in English mode with its off and on keys: its
+    /// Hangul key switches between the two. The others get their off and on keys.
+    pub fn ime_again(&self) -> Result<(), String> {
+        let hkl = self.layouts.hkl(self.input);
+        match self.input {
+            Input::Korean => chord(VK_HANGUL, &[], hkl),
+            _ => chord(VK_IME_OFF, &[], hkl).and_then(|()| chord(VK_IME_ON, &[], hkl)),
+        }
     }
 
     /// The layout the window with the keyboard has now, as its id (for the run's log).
