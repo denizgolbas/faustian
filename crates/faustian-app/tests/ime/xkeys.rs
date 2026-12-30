@@ -207,14 +207,14 @@ impl Keyboard {
         format!("class {class:?}, type {kind:?}")
     }
 
-    /// A picture of window `w` (a menu) as the X server shows it, written as a PNG to `to`: what
-    /// the menu offers, for the run's artifact. Read from the root window over the menu's place,
-    /// cut to the screen (a menu's own window refuses GetImage with Match). Taken once; a picture
-    /// of one colour (the menu not drawn yet) is an error, not waited out.
-    pub fn picture(&self, w: Window, to: &std::path::Path) -> Result<(), String> {
+    /// The screen while menu `w` is open, written as a PNG to `to`: what the menu offers, for the
+    /// run's artifact; and where `w` is (`x,y wxh` on the root). The whole screen, as the window
+    /// told shown is not always on it (GetImage on it gave Match in s1-ime 52726834496). Taken
+    /// once; a screen of one colour is an error, not waited out.
+    pub fn picture(&self, w: Window, to: &std::path::Path) -> Result<String, String> {
         use x11rb::protocol::xproto::ImageFormat;
         let screen = &self.x.setup().roots[0];
-        let root = screen.root;
+        let (root, width, height) = (screen.root, screen.width_in_pixels, screen.height_in_pixels);
         let geo = self.x.get_geometry(w).map_err(err)?.reply().map_err(err)?;
         let at = self
             .x
@@ -222,36 +222,31 @@ impl Keyboard {
             .map_err(err)?
             .reply()
             .map_err(err)?;
-        let (x0, y0) = (at.dst_x.max(0), at.dst_y.max(0));
-        let x1 =
-            (i32::from(at.dst_x) + i32::from(geo.width)).min(i32::from(screen.width_in_pixels));
-        let y1 =
-            (i32::from(at.dst_y) + i32::from(geo.height)).min(i32::from(screen.height_in_pixels));
-        let width = u16::try_from(x1 - i32::from(x0)).map_err(err)?;
-        let height = u16::try_from(y1 - i32::from(y0)).map_err(err)?;
-        if width == 0 || height == 0 {
-            return Err(format!("the menu {w} is off the screen"));
-        }
+        let place = format!("{},{} {}x{}", at.dst_x, at.dst_y, geo.width, geo.height);
         let data = self
             .x
-            .get_image(ImageFormat::Z_PIXMAP, root, x0, y0, width, height, !0)
+            .get_image(ImageFormat::Z_PIXMAP, root, 0, 0, width, height, !0)
             .map_err(err)?
             .reply()
             .map_err(err)?
             .data;
         // A 24 bit screen: four bytes a pixel, blue, green, red, unused.
         if data.len() < usize::from(width) * usize::from(height) * 4 {
-            return Err(format!("{} bytes for {width}x{height}", data.len()));
+            return Err(format!(
+                "{} bytes for {width}x{height}; menu at {place}",
+                data.len()
+            ));
         }
-        let px = data.chunks_exact(4);
-        if px.clone().all(|p| p[..3] == data[..3]) {
-            return Err(format!("the menu {w} was one colour (not drawn yet)"));
+        let (px, _) = data.as_chunks::<4>();
+        if px.iter().all(|p| p[..3] == data[..3]) {
+            return Err(format!("the screen was one colour; menu at {place}"));
         }
-        let rgb: Vec<u8> = px.flat_map(|p| [p[2], p[1], p[0]]).collect();
+        let rgb: Vec<u8> = px.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
         image::RgbImage::from_raw(u32::from(width), u32::from(height), rgb)
             .ok_or_else(|| "picture size".to_string())?
             .save(to)
-            .map_err(|e| format!("{}: {e}", to.display()))
+            .map_err(|e| format!("{}: {e}; menu at {place}", to.display()))?;
+        Ok(place)
     }
 
     /// The one shown top-level window of a process this test started (GPUI and GTK set

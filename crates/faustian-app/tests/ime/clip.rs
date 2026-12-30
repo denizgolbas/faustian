@@ -414,8 +414,8 @@ fn run(
                 Some(_) => p.eval("return window.__menuNow();")?,
                 None => Value::Null,
             };
-            // Which menu: its window's class and type, what it offers (a picture of it next to
-            // the run's clip.json, below), and what the app said meanwhile.
+            // Which menu: its window's class and type, what it offers (a picture of the screen
+            // next to the run's clip.json, below), and what the app said meanwhile.
             let window = menu.map(|w| kb.describe(w));
             let said: Vec<Value> = match p.island {
                 Some((d, _)) => d
@@ -435,7 +435,7 @@ fn run(
                         .with_file_name(format!("clip-menu-{}.png", p.name()));
                     Some(kb.picture(w, &to).map_or_else(
                         |e| format!("no picture: {e}"),
-                        |()| to.display().to_string(),
+                        |at| format!("{}, menu at {at}", to.display()),
                     ))
                 }
                 _ => None,
