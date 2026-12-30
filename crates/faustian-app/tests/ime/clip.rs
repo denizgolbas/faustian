@@ -76,22 +76,22 @@ fn sentences() -> Vec<(&'static str, String)> {
 /// The cells of GPUI's field, in order: for each sentence, pasted in, copied out, cut; then
 /// Shift+Insert, rich text, a picture and a file pasted.
 fn field_cells() -> Vec<Cell> {
-    let mut cells: Vec<Cell> = Vec::new();
+    let mut list: Vec<Cell> = Vec::new();
     for (lang, text) in sentences() {
         for what in ["paste", "copy", "cut"] {
-            cells.push(Cell {
+            list.push(Cell {
                 what,
                 lang,
                 text: text.clone(),
             });
         }
     }
-    cells.extend(
+    list.extend(
         cells(true)
             .into_iter()
             .filter(|c| matches!(c.what, "shift-insert" | "rich" | "image" | "uris")),
     );
-    cells
+    list
 }
 
 /// The cells of a box, in order: for each sentence, pasted in, copied out, cut, the cut undone;
