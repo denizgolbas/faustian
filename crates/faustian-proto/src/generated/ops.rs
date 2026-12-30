@@ -936,6 +936,9 @@ pub struct McpServersListDataServers {
     #[serde(rename = "headerKeys")]
     pub header_keys: Vec<String>,
     pub enabled: bool,
+    /// It goes only to the chats it is given to (chat.mcpSet).
+    #[serde(rename = "onlyChats")]
+    pub only_chats: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accounts: Option<Vec<String>>,
     pub allowed: Vec<String>,
@@ -959,6 +962,10 @@ pub struct McpServersSetArgs {
     #[serde(rename = "sourceAccounts")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_accounts: Option<bool>,
+    /// true: it goes only to the chats it is given to (chat.mcpSet on), never to a chat by itself; false: to every chat. v2 does not read this choice.
+    #[serde(rename = "onlyChats")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_chats: Option<bool>,
 }
 
 /// `mcpServers.set` data.
@@ -1963,6 +1970,177 @@ impl ChatMcpRefreshDataStatus {
         match self {
             ChatMcpRefreshDataStatus::Sent => "sent",
             ChatMcpRefreshDataStatus::Unknown => "",
+        }
+    }
+}
+
+/// `chat.mcp` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+}
+
+/// `chat.mcp` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpData {
+    pub chat: String,
+    pub servers: Vec<ChatMcpDataServers>,
+    /// An agent runs for the chat.
+    pub agent: bool,
+    /// Its agent can take up its session in a new process (true while none runs).
+    pub reloads: bool,
+    /// A choice of the chat's waits for its agent.
+    pub pending: bool,
+    /// What a pending choice waits for: the agent's work or a question.
+    #[serde(rename = "waitsFor")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatMcpDataServersStatus {
+    #[serde(rename = "given")]
+    Given,
+    #[serde(rename = "native")]
+    Native,
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "same")]
+    Same,
+    #[serde(rename = "account")]
+    Account,
+    #[serde(rename = "chat")]
+    Chat,
+    #[serde(rename = "unusable")]
+    Unusable,
+    #[serde(rename = "missing")]
+    Missing,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatMcpDataServersStatus {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatMcpDataServersStatus::Given => "given",
+            ChatMcpDataServersStatus::Native => "native",
+            ChatMcpDataServersStatus::Off => "off",
+            ChatMcpDataServersStatus::Same => "same",
+            ChatMcpDataServersStatus::Account => "account",
+            ChatMcpDataServersStatus::Chat => "chat",
+            ChatMcpDataServersStatus::Unusable => "unusable",
+            ChatMcpDataServersStatus::Missing => "missing",
+            ChatMcpDataServersStatus::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatMcpDataServersSignIn {
+    #[serde(rename = "needed")]
+    Needed,
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "waiting")]
+    Waiting,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "skipped")]
+    Skipped,
+    #[serde(rename = "expired")]
+    Expired,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatMcpDataServersSignIn {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatMcpDataServersSignIn::Needed => "needed",
+            ChatMcpDataServersSignIn::Ask => "ask",
+            ChatMcpDataServersSignIn::Waiting => "waiting",
+            ChatMcpDataServersSignIn::Done => "done",
+            ChatMcpDataServersSignIn::Skipped => "skipped",
+            ChatMcpDataServersSignIn::Expired => "expired",
+            ChatMcpDataServersSignIn::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpDataServers {
+    pub key: String,
+    pub name: String,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    pub r#type: String,
+    pub target: String,
+    #[serde(rename = "onlyChats")]
+    pub only_chats: bool,
+    pub on: bool,
+    pub status: ChatMcpDataServersStatus,
+    pub running: bool,
+    pub failed: bool,
+    /// Only for one that runs and waits or waited for a sign-in.
+    #[serde(rename = "signIn")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<ChatMcpDataServersSignIn>,
+}
+
+/// `chat.mcpSet` arguments.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpSetArgs {
+    /// The chat: its key or its nickname.
+    pub chat: String,
+    /// The server's key (chat.mcp's key): <source>:<scope>:<name>.
+    pub key: String,
+    /// Given to this chat, or turned off for it.
+    pub on: bool,
+}
+
+/// `chat.mcpSet` data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpSetData {
+    pub chat: String,
+    pub key: String,
+    pub on: bool,
+    /// When the agent takes it.
+    pub applies: ChatMcpSetDataApplies,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChatMcpSetDataApplies {
+    #[serde(rename = "now")]
+    Now,
+    #[serde(rename = "waits")]
+    Waits,
+    #[serde(rename = "next")]
+    Next,
+    #[serde(rename = "same")]
+    Same,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChatMcpSetDataApplies {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChatMcpSetDataApplies::Now => "now",
+            ChatMcpSetDataApplies::Waits => "waits",
+            ChatMcpSetDataApplies::Next => "next",
+            ChatMcpSetDataApplies::Same => "same",
+            ChatMcpSetDataApplies::Unknown => "",
         }
     }
 }
@@ -5003,7 +5181,7 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
-        description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
+        description: "The MCP servers the agents may be given, as v2's MCP panel lists them: Faustian's own (builtin), those added in Faustian (the root's mcp.json, or v2's while the root has none), every .mcp.json of the open chats' folders and of folders, Claude's ~/.claude.json, Codex's ~/.codex/config.toml and Gemini's ~/.gemini/settings.json, in the order a name found twice is settled (the first wins). Each with its key, source, scope, kind, whether it is on, whether it goes only to the chats it is given to, the accounts picked for it, the accounts that get it and those whose tool reads it by itself, and whether its command is missing. Never a key: its variables' and headers' names only, its command or address with what looks like a key hidden. No sign-in file is read.",
         args: &[
             ArgInfo { name: "folders", kind: "array", required: false, cli: false, description: "Folders to look for a .mcp.json in, besides the open chats' (absolute paths)." },
         ],
@@ -5024,12 +5202,13 @@ pub const OPS: &[OpInfo] = &[
         since: "v3",
         feature: None,
         cli: Cli::None("the app's Settings (MCP servers); faustian mcp servers comes with 98k3ly's CLI step"),
-        description: "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), and to which accounts (accounts, or sourceAccounts: as its source says). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        description: "Keeps a choice about an MCP server, as v2's MCP panel does: whether it is given to the agents (enabled), to which accounts (accounts, or sourceAccounts: as its source says), and whether only to the chats it is given to (onlyChats). One of them at least, else mcp_nothing_set; a key that is not a server's is mcp_unknown_key. Saved at once in the data root's mcp.json, v2's format, readable by the user only and written whole or not at all; while the root has none, v2's ~/.faustian/mcp.json is read and its content written to the root's, v2's never written (R1). A file there that cannot be read as settings is refused mcp_file_unreadable {file} and left as it is; one that cannot be written, mcp_file_unwritable {error}. Then mcpServers.changed {key}. The answer, the event and the hub's log have the server's key, never a setting of it; a chat's servers change at its next session. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
         args: &[
             ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (mcpServers.list's key): <source>:<scope>:<name>." },
             ArgInfo { name: "enabled", kind: "boolean", required: false, cli: false, description: "Given to the agents, or not." },
             ArgInfo { name: "accounts", kind: "array", required: false, cli: false, description: "The accounts that get it." },
             ArgInfo { name: "sourceAccounts", kind: "boolean", required: false, cli: false, description: "true: back to the accounts its source gives it to (a tool's own servers to that tool's accounts, the others to every account), as when none were picked." },
+            ArgInfo { name: "onlyChats", kind: "boolean", required: false, cli: false, description: "true: it goes only to the chats it is given to (chat.mcpSet on), never to a chat by itself; false: to every chat. v2 does not read this choice." },
         ],
         has_data: true,
     },
@@ -5784,6 +5963,50 @@ pub const OPS: &[OpInfo] = &[
         description: "Makes the chat's agent reconnect its MCP servers, as v2's ↻ does: a message of Faustian's own (its label MCP Refresh, or MCP Yenileme in Turkish) with the agent's command, /mcp reconnect all for Claude Code and /mcp reconnect for Codex. A server that gained tools shows them from the next message on. It waits for a running turn and never joins it (queued true); with no turn running it goes at once. An agent of another tool has no such command: REFUSED.",
         args: &[
             ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.mcp",
+        area: "chats",
+        grant: "read",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: true,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's MCP panel only"),
+        description: "The MCP servers as one chat sees them (98k3ly), for its account and folder, in the order a name found twice is settled (the first wins); one for another project's folder is left out. Each with its key, name, source, scope, kind and shown target, whether it goes only to the chats it is given to (onlyChats), whether this chat takes it (on: its own choice, chat.mcpSet) and how it stands (status): given; native (its tool reads it by itself: turned off in that tool's own settings, not here); off (turned off in the Settings for every chat); same (one of the same name came first); account (not for this chat's account); chat (turned off for this chat, or one that goes only to the chats it is given to and was not given to it); unusable (an address its agent does not connect to); missing (its command is not found). With the session: whether it runs (running: given to the session open now), whether its agent said it did not start (failed), and its sign-in (signIn: needed, or its card's state: ask, waiting, done, skipped or expired). Also whether an agent runs, whether it can take up its session in a new process (reloads: false, and chat.mcpSet is refused mcp_no_reload), and whether a choice waits for the agent (pending), with what it waits for (waitsFor: the chat's state, as running, permission or starting; else permission, queued, toolCall, subagent, compaction, selfTurn or scheduled). Never a key: its command or address with what looks like a key hidden. No sign-in file is read.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+        ],
+        has_data: true,
+    },
+    OpInfo {
+        name: "chat.mcpSet",
+        area: "chats",
+        grant: "ui",
+        tool: None,
+        agents: false,
+        agents_if: None,
+        agent_grant: None,
+        read_only: false,
+        destructive: false,
+        confirm: None,
+        routable: false,
+        since: "v3",
+        feature: None,
+        cli: Cli::None("the chat page's MCP panel only"),
+        description: "One chat's own choice of an MCP server (98k3ly): on gives it to the chat (one that goes only to the chats it is given to as well, and one turned off for it before), false turns it off for this chat alone. Saved with the chat at once (its mcpOff and mcpOn: keys only), so a hub that starts again keeps it; then chat.mcpChanged {chat}. It goes to the agent by its agent taking up its session again (stopped, then session/load at once with the servers the choices give, as a chat that slept and woke; its settings come back): now when the agent is at rest (applies now), else once its turn, a question for the user or a message waiting is over (waits; the last choice goes); with no agent, at its next start (next); same when its session has it so already. An agent that cannot take up its session (no loadSession) is refused mcp_no_reload {chat} and nothing is kept: no restart loses the conversation. A key that is not a server's is mcp_unknown_key. The answer, the event and the hub's log have the server's key, never a setting of it. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+        args: &[
+            ArgInfo { name: "chat", kind: "string", required: true, cli: false, description: "The chat: its key or its nickname." },
+            ArgInfo { name: "key", kind: "string", required: true, cli: false, description: "The server's key (chat.mcp's key): <source>:<scope>:<name>." },
+            ArgInfo { name: "on", kind: "boolean", required: true, cli: false, description: "Given to this chat, or turned off for it." },
         ],
         has_data: true,
     },

@@ -158,6 +158,14 @@ impl Events {
         self.push("mcpServers.changed", data);
     }
 
+    /// Chat `key`'s own MCP choices changed (`chat.mcpSet`): `{chat}` only. What its session
+    /// runs comes in its own deltas (its state, its MCP line, its sign-in cards).
+    pub fn chat_mcp(&mut self, key: &str) {
+        let mut data = Map::new();
+        data.insert("chat".into(), json!(key));
+        self.push("chat.mcpChanged", data);
+    }
+
     /// Chat `key` was deleted.
     pub fn gone(&mut self, key: &str) {
         let mut data = Map::new();

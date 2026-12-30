@@ -620,3 +620,397 @@ async fn the_window_alone_turns_adds_and_removes_servers_and_no_key_comes_back()
     unproven.close().await;
     stop(app, &root).await;
 }
+
+/// The chat's state as its deltas say it, read until it is `want`; with `restarted`, only after
+/// it was `starting` first (its agent took up its session again).
+async fn until_state(deltas: &mut EventStream, want: &str, restarted: bool) {
+    let mut started = !restarted;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let StreamItem::Event(ev) = deltas.next().await.expect("the stream goes on")
+                && ev.event == "chat.delta"
+            {
+                match ev.data.get("meta").and_then(|m| m["state"].as_str()) {
+                    Some("starting") => started = true,
+                    Some(s) if s == want && started => return,
+                    _ => {}
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the chat is {want} in time"));
+}
+
+/// The next `chat.mcpChanged`'s data.
+async fn mcp_changed(events: &mut EventStream) -> Value {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let StreamItem::Event(ev) = events.next().await.expect("the stream goes on")
+                && ev.event == "chat.mcpChanged"
+            {
+                return Value::Object(ev.data);
+            }
+        }
+    })
+    .await
+    .expect("chat.mcpChanged in time")
+}
+
+/// What the stand-in agent's last session was given (`mcp.json` in its folder).
+fn given_in(folder: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(folder.join("mcp.json")).unwrap()).unwrap()
+}
+
+/// `chat.mcp`'s row of server `key`.
+fn seen_row(seen: &Value, key: &str) -> Value {
+    seen["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key)
+        .cloned()
+        .unwrap_or_else(|| panic!("{key} not in {seen}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_turns_a_server_off_for_itself_or_is_given_one_kept_for_the_chats_given_it() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // The stand-in agent takes servers over HTTP in a folder named so.
+    let work = dir.path().join("w-mcp-http");
+    write(
+        &root.path().join("mcp.json"),
+        &json!({"servers": [
+            {"name": "own", "type": "http", "url": "https://own.example/mcp",
+             "headers": {"Authorization": KEYS[1]}},
+            {"name": "solo", "type": "http", "url": "https://solo.example/mcp",
+             "headers": {"Authorization": KEYS[0]}}]})
+        .to_string(),
+    );
+    let app = HubClient::connect(window::proven(opts(&root, faustian_proto::Role::Ui)))
+        .await
+        .unwrap();
+    let cli = HubClient::connect(opts(&root, faustian_proto::Role::Cli))
+        .await
+        .unwrap();
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let mut said = Vec::new();
+
+    // "solo" goes only to the chats it is given to: given to none by itself.
+    let only = json!({"key": "faustian::solo", "onlyChats": true});
+    assert_eq!(
+        refusal(&cli, "mcpServers.set", only.clone()).await,
+        "proven_window_only"
+    );
+    app.call_raw("mcpServers.set", only).await.unwrap();
+    assert_eq!(changed(&mut events).await, json!({"key": "faustian::solo"}));
+    let list = listed(&app).await;
+    assert_eq!(row(&list, "faustian::solo").unwrap()["onlyChats"], true);
+    assert_eq!(row(&list, "faustian::own").unwrap()["onlyChats"], false);
+    let (chat, given) = started(&app, "claude", &work).await;
+    assert_eq!(names(&given), ["faustian", "own"]);
+    let (_, mut deltas) = app.subscribe_chat(&chat).await.unwrap();
+    // From here on: its choices' events.
+    let (_, mut events) = app
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+
+    // As the chat sees them: own runs; solo waits to be given to it.
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    said.push(seen.to_string());
+    assert_eq!(
+        (&seen["agent"], &seen["reloads"], &seen["pending"]),
+        (&json!(true), &json!(true), &json!(false))
+    );
+    let own = seen_row(&seen, "faustian::own");
+    assert_eq!(
+        (&own["status"], &own["on"], &own["running"], &own["failed"]),
+        (&json!("given"), &json!(true), &json!(true), &json!(false))
+    );
+    assert_eq!(own["target"], "https://own.example/mcp");
+    let solo = seen_row(&seen, "faustian::solo");
+    assert_eq!(
+        (
+            &solo["status"],
+            &solo["on"],
+            &solo["onlyChats"],
+            &solo["running"]
+        ),
+        (&json!("chat"), &json!(false), &json!(true), &json!(false))
+    );
+    assert_eq!(seen_row(&seen, "builtin::faustian")["running"], true);
+
+    // The proven window's only; a key that is not a server's is refused.
+    let off = json!({"chat": chat, "key": "faustian::own", "on": false});
+    assert_eq!(
+        refusal(&cli, "chat.mcpSet", off.clone()).await,
+        "proven_window_only"
+    );
+    assert_eq!(
+        refusal(
+            &app,
+            "chat.mcpSet",
+            json!({"chat": chat, "key": "nowhere", "on": false})
+        )
+        .await,
+        "mcp_unknown_key"
+    );
+
+    // Off for this chat: its agent, at rest, takes up its session at once without it.
+    std::fs::remove_file(work.join("mcp.json")).unwrap();
+    let r = app.call_raw("chat.mcpSet", off).await.unwrap();
+    assert_eq!(
+        r,
+        json!({"chat": chat, "key": "faustian::own", "on": false, "applies": "now"})
+    );
+    said.push(r.to_string());
+    let ev = mcp_changed(&mut events).await;
+    assert_eq!(ev, json!({"chat": chat}));
+    said.push(ev.to_string());
+    until_state(&mut deltas, "idle", true).await;
+    assert!(work.join("loaded").exists(), "its session, not a new one");
+    assert_eq!(names(&given_in(&work)), ["faustian"]);
+
+    // Given to this chat: solo, with its key for the agent only.
+    std::fs::remove_file(work.join("loaded")).unwrap();
+    let r = app
+        .call_raw(
+            "chat.mcpSet",
+            json!({"chat": chat, "key": "faustian::solo", "on": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["applies"], "now");
+    said.push(r.to_string());
+    until_state(&mut deltas, "idle", true).await;
+    assert!(work.join("loaded").exists());
+    let given = given_in(&work);
+    assert_eq!(names(&given), ["faustian", "solo"]);
+    assert_eq!(value_of(&given[1]["headers"], "Authorization"), KEYS[0]);
+    // So already: nothing to take up.
+    let r = app
+        .call_raw(
+            "chat.mcpSet",
+            json!({"chat": chat, "key": "faustian::solo", "on": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["applies"], "same");
+    // Another chat is not given it by itself, and has own.
+    let (_, other) = started(&app, "claude", &dir.path().join("v-mcp-http")).await;
+    assert_eq!(names(&other), ["faustian", "own"]);
+
+    // During a turn the choice waits; it is saved with the chat at once, so a hub that ends
+    // meanwhile keeps it and the next session takes it.
+    app.call_raw("chat.send", json!({"chat": chat, "text": "slow 30s"}))
+        .await
+        .unwrap();
+    until_state(&mut deltas, "running", false).await;
+    let r = app
+        .call_raw(
+            "chat.mcpSet",
+            json!({"chat": chat, "key": "faustian::own", "on": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["applies"], "waits");
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    said.push(seen.to_string());
+    assert_eq!(
+        (&seen["pending"], &seen["waitsFor"]),
+        (&json!(true), &json!("running"))
+    );
+    let own = seen_row(&seen, "faustian::own");
+    assert_eq!((&own["on"], &own["running"]), (&json!(true), &json!(false)));
+
+    // The log has the keys and names, never a value.
+    let log = std::fs::read_to_string(root.path().join("run").join("start.err")).unwrap();
+    for line in [
+        format!("faustiand: mcp chat {chat}: faustian::own off"),
+        format!("faustiand: mcp chat {chat}: faustian::solo on"),
+        format!("faustiand: mcp chat {chat}: faustian::own on"),
+        format!("faustiand: mcp chat {chat}: its agent takes up its session again"),
+        format!("faustiand: mcp given {chat}: faustian, solo"),
+    ] {
+        assert!(log.lines().any(|l| l == line), "{line:?} not in {log}");
+    }
+    said.push(log);
+    for text in &said {
+        for k in KEYS {
+            assert!(!text.contains(k), "{k} in {text}");
+        }
+    }
+    cli.close().await;
+    stop(app, &root).await;
+    let n = chat.strip_prefix("hub:").unwrap();
+    let saved: Value = serde_json::from_slice(
+        &std::fs::read(root.path().join("chats").join(format!("{n}.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved["mcpOn"], json!(["faustian::solo"]));
+    assert!(saved.get("mcpOff").is_none(), "own back on: {saved}");
+
+    let app = HubClient::connect(window::proven(opts(&root, faustian_proto::Role::Ui)))
+        .await
+        .unwrap();
+    // No agent yet: what its next start gets.
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&seen["agent"], &seen["pending"]),
+        (&json!(false), &json!(false))
+    );
+    for key in ["faustian::own", "faustian::solo"] {
+        let r = seen_row(&seen, key);
+        assert_eq!(
+            (&r["status"], &r["running"]),
+            (&json!("given"), &json!(false))
+        );
+    }
+    std::fs::remove_file(work.join("loaded")).unwrap();
+    let (_, mut deltas) = app.subscribe_chat(&chat).await.unwrap();
+    app.call_raw("chat.send", json!({"chat": chat, "text": "again"}))
+        .await
+        .unwrap();
+    until_state(&mut deltas, "idle", true).await;
+    assert!(work.join("loaded").exists());
+    assert_eq!(names(&given_in(&work)), ["faustian", "own", "solo"]);
+    stop(app, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chats_server_choice_waits_for_its_turn_or_its_question_and_the_last_one_goes() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    let work = dir.path().join("w-mcp-http");
+    write(
+        &root.path().join("mcp.json"),
+        &json!({"servers": [{"name": "own", "type": "http", "url": "https://own.example/mcp"}]})
+            .to_string(),
+    );
+    let app = HubClient::connect(window::proven(opts(&root, faustian_proto::Role::Ui)))
+        .await
+        .unwrap();
+    let (chat, given) = started(&app, "claude", &work).await;
+    assert_eq!(names(&given), ["faustian", "own"]);
+    let (_, mut deltas) = app.subscribe_chat(&chat).await.unwrap();
+    let set = |on: bool| json!({"chat": chat, "key": "faustian::own", "on": on});
+
+    // A turn runs: the choice waits; turned back, nothing waits; the last one goes.
+    app.call_raw("chat.send", json!({"chat": chat, "text": "slow 30s"}))
+        .await
+        .unwrap();
+    until_state(&mut deltas, "running", false).await;
+    let r = app.call_raw("chat.mcpSet", set(false)).await.unwrap();
+    assert_eq!(r["applies"], "waits");
+    let r = app.call_raw("chat.mcpSet", set(true)).await.unwrap();
+    assert_eq!(r["applies"], "same");
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(seen["pending"], false);
+    let r = app.call_raw("chat.mcpSet", set(false)).await.unwrap();
+    assert_eq!(r["applies"], "waits");
+    std::fs::remove_file(work.join("mcp.json")).unwrap();
+    app.call_raw("chat.stop", json!({"chat": chat}))
+        .await
+        .unwrap();
+    until_state(&mut deltas, "idle", true).await;
+    assert!(work.join("loaded").exists(), "its session, not a new one");
+    assert_eq!(names(&given_in(&work)), ["faustian"]);
+
+    // A question for the user: the chat is not at rest, and its agent is not stopped under it.
+    std::fs::remove_file(work.join("loaded")).unwrap();
+    app.call_raw(
+        "chat.send",
+        json!({"chat": chat, "text": "permission please"}),
+    )
+    .await
+    .unwrap();
+    until_state(&mut deltas, "permission", false).await;
+    let r = app.call_raw("chat.mcpSet", set(true)).await.unwrap();
+    assert_eq!(r["applies"], "waits");
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&seen["pending"], &seen["waitsFor"]),
+        (&json!(true), &json!("permission"))
+    );
+    let rows = app.call_raw("chats.list", json!({})).await.unwrap();
+    let asked = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == chat)
+        .unwrap();
+    assert_eq!(asked["state"], "permission", "still asking: {asked}");
+    assert!(!work.join("loaded").exists(), "not started again");
+    let item = asked["permission"]["item"].as_str().unwrap();
+    app.call_raw(
+        "permission.answer",
+        json!({"chat": chat, "item": item, "option": "allow"}),
+    )
+    .await
+    .unwrap();
+    until_state(&mut deltas, "idle", true).await;
+    assert!(work.join("loaded").exists());
+    assert_eq!(names(&given_in(&work)), ["faustian", "own"]);
+    stop(app, &root).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_that_cannot_take_up_its_session_keeps_its_servers_and_says_why() {
+    let dir = scratch();
+    let root = Root::from_flag(dir.path().join("h"));
+    // The stand-in agent says it does not load sessions in a folder named so.
+    let work = dir.path().join("w-mcp-http-cannot-load");
+    write(
+        &root.path().join("mcp.json"),
+        &json!({"servers": [{"name": "own", "type": "http", "url": "https://own.example/mcp"}]})
+            .to_string(),
+    );
+    let app = HubClient::connect(window::proven(opts(&root, faustian_proto::Role::Ui)))
+        .await
+        .unwrap();
+    let (chat, given) = started(&app, "claude", &work).await;
+    assert_eq!(names(&given), ["faustian", "own"]);
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    assert_eq!(seen["reloads"], false);
+    // No restart that loses the conversation: refused, and nothing kept.
+    assert_eq!(
+        refusal(
+            &app,
+            "chat.mcpSet",
+            json!({"chat": chat, "key": "faustian::own", "on": false})
+        )
+        .await,
+        "mcp_no_reload"
+    );
+    let seen = app
+        .call_raw("chat.mcp", json!({"chat": chat}))
+        .await
+        .unwrap();
+    let own = seen_row(&seen, "faustian::own");
+    assert_eq!((&own["on"], &own["running"]), (&json!(true), &json!(true)));
+    assert_eq!(seen["pending"], false);
+    stop(app, &root).await;
+}

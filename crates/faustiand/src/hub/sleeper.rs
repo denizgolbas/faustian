@@ -95,7 +95,7 @@ pub(super) fn self_turn(s: &mut Session, ev: &AgentEvent) {
 }
 
 /// What the rules read of a chat (its items, its session, the team's waiting calls).
-fn view<'a>(e: &'a Entry, scheduled: &'a [Scheduled], awaited: bool) -> ChatView<'a> {
+pub(super) fn view<'a>(e: &'a Entry, scheduled: &'a [Scheduled], awaited: bool) -> ChatView<'a> {
     ChatView {
         state: e.chat.state.as_str(),
         items: &e.chat.items,
@@ -236,6 +236,7 @@ impl Hub {
                         return;
                     }
                 }
+                hub.mcp_due_all();
                 hub.sleep_round(false).await;
             }
         });
