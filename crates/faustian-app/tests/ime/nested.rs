@@ -213,7 +213,7 @@ fn the_composer_flat_and_nested_in_a_frame_as_v2_held_it() {
             log_before = h["log"].clone();
             let row = json!({"table": "ime", "place": place, "input": c.input.name(),
                 "cell": c.what, "held": h["text"], "sent": h["enter"], "entry": e.as_ref().ok(),
-                "error": h["error"], "pass": wrong.is_empty(), "wrong": wrong});
+                "error": h["error"], "got": h["got"], "pass": wrong.is_empty(), "wrong": wrong});
             println!("{row}");
             table.push(row);
         }

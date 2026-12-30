@@ -37,6 +37,9 @@ from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2  # noqa: E402,F401
 # As the app's chat island has them (crates/faustian-app/src/chat.rs, V2), in v2's order.
 CSS = ["shared/tokens.css", "steps.css", "chat.css", "shell/chat-skin.css"]
 JS = ["md.js", "steps.js", "chat.js", "shell/chat-skin.js", "shell/chat-clip.js"]
+# The app's own script for its pages on Linux (src/focus.rs): Ctrl+Z and Ctrl+Y, which WebKitGTK
+# binds to nothing (v00xf5). The page stands for the app's composer, not v2's.
+EDIT_KEYS = "../edit-keys.js"
 
 # v2's shim for a chat's frame (ajanlar.js, openFrame): its strings, its agent, and the host's
 # API as messages to the page above.
@@ -103,6 +106,7 @@ def chat_doc(v2, top):
         + '<div id="menu" hidden></div>'
         + script(shim)
         + "".join(script(read(j)) for j in JS)
+        + script(read(EDIT_KEYS))
         + script(GLUE)
         + "</body></html>"
     )
