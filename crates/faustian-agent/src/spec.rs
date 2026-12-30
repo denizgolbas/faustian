@@ -377,9 +377,12 @@ pub fn claude_spec_in(
     let node = o
         .node
         .clone()
-        .or_else(|| which_in("node", &search))
+        .or_else(|| which_in("node", &search, var))
         .ok_or_else(node_missing)?;
-    let claude = o.claude.clone().or_else(|| which_in("claude", &search));
+    let claude = o
+        .claude
+        .clone()
+        .or_else(|| which_in("claude", &search, var));
 
     let mut spec = AgentSpec::new(&node, &o.cwd);
     spec.args.push(entry.to_string_lossy().into_owned());
@@ -496,7 +499,7 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
     let home = home_in(var);
     let search = program_dirs(var, home.as_deref());
     let mut needs = Vec::new();
-    if which_in("node", &search).is_none() {
+    if which_in("node", &search, var).is_none() {
         needs.push(Need {
             what: "node",
             command: if cfg!(target_os = "macos") {
@@ -518,7 +521,7 @@ pub fn setup_in(data_root: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec
             looked: None,
         });
     }
-    if which_in("claude", &search).is_none() {
+    if which_in("claude", &search, var).is_none() {
         needs.push(Need {
             what: "claude",
             command: Some(claude_install_command().into()),
@@ -591,7 +594,22 @@ fn search_dirs(var: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> V
             dirs.push(d);
         }
     }
+    if cfg!(windows) {
+        dirs = unique_ignoring_case(dirs);
+    }
     dirs
+}
+
+/// `dirs` with a folder that is there again (its letters in another case, a separator at its
+/// end) left out, the first kept: Windows' file names do not tell case apart (v2's `uniqueCi`).
+fn unique_ignoring_case(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    dirs.into_iter()
+        .filter(|d| {
+            let key = d.to_string_lossy().to_lowercase();
+            seen.insert(key.trim_end_matches(['\\', '/']).to_string())
+        })
+        .collect()
 }
 
 /// The folders of the user's own installs, as [`LOOKED_IN`] says: the version folders of the
@@ -624,6 +642,9 @@ fn home_dirs(var: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Vec
         }
         user.extend(appdata.map(|a| a.join("npm")));
         user.extend(home.map(|h| h.join(".local").join("bin")));
+        // Where WinGet puts the programs it installs (node, claude): links to them.
+        let local = set("LOCALAPPDATA").or_else(|| home.map(|h| h.join("AppData").join("Local")));
+        user.extend(local.map(|l| l.join("Microsoft").join("WinGet").join("Links")));
     } else {
         let data = set("XDG_DATA_HOME").or_else(|| home.map(|h| h.join(".local/share")));
         if let Some(d) = under("NVM_DIR", ".nvm") {
@@ -698,7 +719,8 @@ fn version_of(name: &str) -> Option<Vec<u64>> {
 pub const LOOKED_IN: &str = if cfg!(windows) {
     "PATH, %NVM_SYMLINK%, %APPDATA%\\nvm\\<version> (nvm-windows), \
      %APPDATA%\\fnm\\node-versions\\<version>\\installation, %LOCALAPPDATA%\\Volta\\bin, \
-     %APPDATA%\\npm, ~\\.local\\bin, %ProgramFiles%\\nodejs"
+     %APPDATA%\\npm, ~\\.local\\bin, %LOCALAPPDATA%\\Microsoft\\WinGet\\Links, \
+     %ProgramFiles%\\nodejs"
 } else if cfg!(target_os = "macos") {
     "PATH, ~/.nvm/versions/node/<version>/bin, \
      ~/Library/Application Support/fnm/node-versions/<version>/installation/bin (or under \
@@ -723,26 +745,53 @@ pub fn program_path() -> Option<OsString> {
     std::env::join_paths(program_dirs(&|k| std::env::var_os(k), home.as_deref())).ok()
 }
 
-/// A program on `PATH` or in the usual install folders. On Windows `name.exe` and `name.cmd`
-/// are tried (a `.cmd` cannot yet be the adapter's `claude`: v2 reads the script it wraps;
-/// Ü0 is macOS first).
+/// A program on `PATH` or in the usual install folders. On Windows the name is tried with each
+/// of [`program_exts`], never bare (npm puts a shell script without one beside its `.cmd`),
+/// unless it has an extension of its own (a `.cmd` cannot yet be the adapter's `claude`: v2
+/// reads the script it wraps; Ü0 is macOS first).
 pub fn which(name: &str) -> Option<PathBuf> {
     let home = faustian_link::discover::home_from_env();
-    which_in(
-        name,
-        &program_dirs(&|k| std::env::var_os(k), home.as_deref()),
-    )
+    let var = |k: &str| std::env::var_os(k);
+    which_in(name, &program_dirs(&var, home.as_deref()), &var)
 }
 
-fn which_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) {
-        vec![format!("{name}.exe"), format!("{name}.cmd")]
-    } else {
+fn which_in(
+    name: &str,
+    dirs: &[PathBuf],
+    var: &dyn Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    let names: Vec<String> = if !cfg!(windows) || Path::new(name).extension().is_some() {
         vec![name.to_string()]
+    } else {
+        let pathext = var("PATHEXT").map(|v| v.to_string_lossy().into_owned());
+        program_exts(pathext.as_deref())
+            .into_iter()
+            .map(|e| format!("{name}{e}"))
+            .collect()
     };
     dirs.iter()
         .flat_map(|d| names.iter().map(move |n| d.join(n)))
         .find(|p| is_program(p))
+}
+
+/// The extensions a program may have on Windows, as v2's `programExts`: `PATHEXT`'s (`.COM;
+/// .EXE;.BAT;.CMD` when it is not set) that are a program's (`.exe`, `.cmd`, `.bat`, `.com`), in
+/// its order, then `.exe`, `.cmd`, `.bat` and `.ps1` last, each once.
+fn program_exts(pathext: Option<&str>) -> Vec<String> {
+    let listed = pathext
+        .filter(|v| !v.is_empty())
+        .unwrap_or(".COM;.EXE;.BAT;.CMD");
+    let mut exts: Vec<String> = Vec::new();
+    let kept = listed
+        .split(';')
+        .map(str::to_lowercase)
+        .filter(|e| [".exe", ".cmd", ".bat", ".com"].contains(&e.as_str()));
+    for e in kept.chain([".exe", ".cmd", ".bat", ".ps1"].map(String::from)) {
+        if !exts.contains(&e) {
+            exts.push(e);
+        }
+    }
+    exts
 }
 
 fn is_program(p: &Path) -> bool {
@@ -796,14 +845,16 @@ mod tests {
         std::fs::write(bin.join("tool.ps1"), "#!/usr/bin/env pwsh\r\n").unwrap();
         let dirs = [tmp.path().join("nothing"), bin.clone()];
         let want = if cfg!(windows) { "tool.cmd" } else { "tool" };
-        assert_eq!(super::which_in("tool", &dirs), Some(bin.join(want)));
+        assert_eq!(
+            super::which_in("tool", &dirs, &|_| None),
+            Some(bin.join(want))
+        );
     }
 
     /// v2's platform test, the search path: `PATH` split at the system's separator, then the
-    /// user's own install folders (on Windows npm's `%APPDATA%\npm` and Claude's installer's
-    /// `~\.local\bin`; elsewhere `~/.local/bin`), none twice. (v2 also looks in WinGet's
-    /// `Links` folder and drops a folder that is there twice in another case: the hub does
-    /// neither, nor reads `PATHEXT`: go33ir, listed in units.json.)
+    /// user's own install folders (on Windows npm's `%APPDATA%\npm`, Claude's installer's
+    /// `~\.local\bin` and WinGet's `%LOCALAPPDATA%\Microsoft\WinGet\Links`; elsewhere
+    /// `~/.local/bin`), none twice, on Windows whatever its case (go33ir).
     #[test]
     fn the_search_path_is_path_then_the_users_installs() {
         use std::ffi::OsString;
@@ -815,6 +866,7 @@ mod tests {
                 vec![
                     r"C:\Users\Ada\AppData\Roaming\npm",
                     r"C:\Users\Ada\.local\bin",
+                    r"C:\Users\Ada\AppData\Local\Microsoft\WinGet\Links",
                 ],
             )
         } else {
@@ -838,6 +890,123 @@ mod tests {
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), dirs.len(), "none twice: {dirs:?}");
+        // On Windows a folder that is on PATH twice in another case (and with a separator at
+        // its end) is there once, the first; so is one of the user's that PATH already has.
+        if cfg!(windows) {
+            let path = r"C:\Tools;c:\tools\;C:\USERS\ADA\APPDATA\ROAMING\NPM";
+            let var = |k: &str| -> Option<OsString> {
+                match k {
+                    "PATH" => Some(path.into()),
+                    "APPDATA" => Some(r"C:\Users\Ada\AppData\Roaming".into()),
+                    _ => None,
+                }
+            };
+            let dirs = super::search_dirs(&var, Some(std::path::Path::new(home)));
+            let keys: Vec<String> = dirs
+                .iter()
+                .map(|d| {
+                    d.to_string_lossy()
+                        .to_lowercase()
+                        .trim_end_matches('\\')
+                        .to_string()
+                })
+                .collect();
+            let mut once = keys.clone();
+            once.sort();
+            once.dedup();
+            assert_eq!(
+                once.len(),
+                keys.len(),
+                "none twice, whatever its case: {dirs:?}"
+            );
+            assert_eq!(
+                dirs[0],
+                PathBuf::from(r"C:\Tools"),
+                "the first kept: {dirs:?}"
+            );
+        }
+    }
+
+    /// v2's platform test, the program extensions on Windows: `PATHEXT`'s that are a program's,
+    /// `.exe` and `.cmd` before `.ps1`, which is last; no other (`.vbs`); `.COM;.EXE;.BAT;.CMD`
+    /// when `PATHEXT` is not set (go33ir).
+    #[test]
+    fn a_programs_extensions_on_windows_are_pathexts_then_ps1() {
+        let e = super::program_exts(Some(".COM;.EXE;.BAT;.CMD;.VBS"));
+        assert_eq!(e, [".com", ".exe", ".bat", ".cmd", ".ps1"], "{e:?}");
+        assert!(!e.iter().any(|x| x == ".vbs"), "{e:?}");
+        assert_eq!(e.last().map(String::as_str), Some(".ps1"));
+        // An order of its own is kept; the ones it leaves out come after it.
+        assert_eq!(
+            super::program_exts(Some(".CMD;.EXE")),
+            [".cmd", ".exe", ".bat", ".ps1"]
+        );
+        assert_eq!(
+            super::program_exts(None),
+            super::program_exts(Some(".COM;.EXE;.BAT;.CMD"))
+        );
+        assert_eq!(super::program_exts(Some("")), super::program_exts(None));
+    }
+
+    /// A folder there again in another case, or with a separator at its end, is left out; the
+    /// first is kept (v2's `uniqueCi`).
+    #[test]
+    fn a_folder_there_again_in_another_case_is_there_once() {
+        use std::path::PathBuf;
+        let dirs = [
+            r"C:\Tools",
+            r"c:\tools\",
+            r"C:\Bin",
+            r"c:\BIN\\",
+            r"D:\Tools",
+        ]
+        .map(PathBuf::from);
+        assert_eq!(
+            super::unique_ignoring_case(dirs.to_vec()),
+            [r"C:\Tools", r"C:\Bin", r"D:\Tools"].map(PathBuf::from)
+        );
+    }
+
+    /// A program WinGet installed, in its `Links` folder under `%LOCALAPPDATA%`, is found
+    /// though `PATH` does not name the folder (go33ir); so is one named with its extension, and
+    /// one of `PATHEXT`'s own order.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_winget_installed_is_found() {
+        use std::ffi::OsString;
+        let tmp = tempfile::tempdir().unwrap();
+        let local = tmp.path().join("Local");
+        let links = local.join("Microsoft").join("WinGet").join("Links");
+        std::fs::create_dir_all(&links).unwrap();
+        std::fs::write(links.join("fakeprog.exe"), b"MZ").unwrap();
+        std::fs::write(links.join("both.bat"), b"@ECHO off\r\n").unwrap();
+        std::fs::write(links.join("both.cmd"), b"@ECHO off\r\n").unwrap();
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let var = |k: &str| -> Option<OsString> {
+            match k {
+                "PATH" => Some(empty.clone().into_os_string()),
+                "LOCALAPPDATA" => Some(local.clone().into_os_string()),
+                "PATHEXT" => Some(".EXE;.BAT;.CMD".into()),
+                _ => None,
+            }
+        };
+        let dirs = super::program_dirs(&var, Some(&tmp.path().join("home")));
+        assert!(dirs.contains(&links), "{dirs:?}");
+        assert_eq!(
+            super::which_in("fakeprog", &dirs, &var),
+            Some(links.join("fakeprog.exe"))
+        );
+        assert_eq!(
+            super::which_in("fakeprog.exe", &dirs, &var),
+            Some(links.join("fakeprog.exe"))
+        );
+        assert_eq!(
+            super::which_in("both", &dirs, &var),
+            Some(links.join("both.bat")),
+            "PATHEXT's order: .BAT before .CMD"
+        );
+        assert_eq!(super::which_in("nothing", &dirs, &var), None);
     }
 
     /// A plain account folder is `<root>/accounts/<id>`; a link there gives the folder it names,
