@@ -5,7 +5,7 @@
 //! reaches it only through its team tools. So each of its 34 checks is here as one of these:
 //! - a v3 test that checks the same thing (its file and name, both checked to exist);
 //! - a test in this file, for what no other test checked;
-//! - on purpose different in v3: the decision, and the test that shows v3's way.
+//! - the work item it waits for.
 //!
 //! [`CHECKS`] is the list, in the v2 file's order, with v2's check names.
 mod window;
@@ -24,9 +24,8 @@ enum Counterpart {
     Test(&'static str, &'static str),
     /// A test in this file.
     Here(&'static str),
-    /// In v3, on purpose stricter than v2: the decision, and the test (file, name) that shows
-    /// v3's way.
-    Differs(&'static str, &'static str, &'static str),
+    /// Waits for this work item (its id), and what is missing.
+    Waits(&'static str, &'static str),
 }
 use Counterpart::*;
 
@@ -180,13 +179,12 @@ const CHECKS: &[(u32, &str, Counterpart)] = &[
     (
         27,
         "the terminal still creates a project anywhere, as the user",
-        Differs(
-            "on purpose stricter (the coordinator's decision, 30 Dec 2026): only the app makes \
-             a project, the terminal is refused (project_create_ui_only), as the hub cannot \
-             tell an agent's own shell from the user's terminal: both connect with the cookie \
-             (crates/faustiand/src/team.rs: not a sandbox)",
-            PROJECTS,
-            "projects_are_made_as_v2_makes_them",
+        Waits(
+            "o29j8t",
+            "the hub tells an agent's own shell from the user's terminal by its process tree \
+             (plan/13 decision 3); till then only the app makes a project and the terminal is \
+             refused (project_create_ui_only, crates/faustiand/tests/projects.rs \
+             projects_are_made_as_v2_makes_them)",
         ),
     ),
     (
@@ -243,13 +241,13 @@ fn check_all(checks: &[(u32, &str, Counterpart)], here: &str) {
                 here.contains(&format!("fn {test}(")),
                 "check {n}: no test {test} here"
             ),
-            Differs(why, file, test) => {
-                assert!(!why.trim().is_empty(), "check {n}: no reason");
-                let text = std::fs::read_to_string(repo.join(file))
-                    .unwrap_or_else(|e| panic!("check {n}: {file}: {e}"));
+            Waits(item, what) => {
+                assert!(!what.trim().is_empty(), "check {n}: nothing said");
                 assert!(
-                    text.contains(&format!("fn {test}(")),
-                    "check {n}: no test {test} in {file}"
+                    repo.join(".faustian/project/items")
+                        .join(format!("{item}.md"))
+                        .is_file(),
+                    "check {n}: no item {item}"
                 );
             }
         }
