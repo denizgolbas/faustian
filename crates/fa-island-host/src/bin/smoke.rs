@@ -40,6 +40,12 @@
 //! `--order` posts [`ORDER`] pings at once, every third one as a script that is no envelope's
 //! (the host's other path to the page): the page must answer each, in the order they were
 //! posted.
+//!
+//! `--memory old|new` (Linux) posts 4000 envelopes, each 12 KB and unlike the others, in
+//! batches the page must have run before the next goes, and says the WebKitWebProcess's
+//! resident memory before and after. `new` posts them as the host posts an envelope; `old`
+//! as a script that is no envelope's, the path every envelope took before (one script text
+//! per envelope, which WebKit keeps).
 
 use std::time::{Duration, Instant};
 
@@ -60,6 +66,14 @@ const KINDS: [&str; 2] = ["probe", "stranger"];
 const LIMIT: Duration = Duration::from_secs(30);
 /// How many pings `--order` posts at once.
 const ORDER: u32 = 400;
+/// `--memory`: how many envelopes, how many in a batch the page must have run before the next
+/// goes, and how long each one's body is.
+#[cfg(target_os = "linux")]
+const MEMORY_ENVELOPES: u32 = 4000;
+#[cfg(target_os = "linux")]
+const MEMORY_BATCH: u32 = 200;
+#[cfg(target_os = "linux")]
+const MEMORY_PAD: usize = 12_000;
 const HIDDEN: bool = cfg!(target_os = "macos");
 // Ready as the app's pages say it: after the first animation frame, or on the next task when
 // the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
@@ -202,6 +216,77 @@ fn foreground(window: &gpui::WindowHandle<Smoke>, cx: &mut gpui::AsyncApp) -> bo
     // SAFETY: asks Windows which window is in front.
     let front = unsafe { GetForegroundWindow() }.0 as isize;
     ours.is_ok_and(|ours| ours != 0 && ours == front)
+}
+
+/// `--memory old|new`: which path the envelopes go by.
+#[cfg(target_os = "linux")]
+fn memory_path() -> Option<String> {
+    let mut args = std::env::args().skip_while(|a| a != "--memory").skip(1);
+    match args.next().as_deref() {
+        None => None,
+        Some(p @ ("old" | "new")) => Some(p.to_string()),
+        Some(other) => fail(format!("--memory takes old or new, not {other}")),
+    }
+}
+
+/// Envelope `k` of `--memory`: an event no handler takes, with a body of [`MEMORY_PAD`]
+/// characters that no other envelope has, as a chat's updates differ.
+#[cfg(target_os = "linux")]
+fn big_envelope(k: u32) -> String {
+    let mut pad = format!("{k:08}:");
+    let mut x = k.wrapping_mul(2_654_435_761) | 1;
+    while pad.len() < MEMORY_PAD {
+        // xorshift: letters that differ from one envelope to the next all along the body.
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        pad.push(char::from(b'a' + (x % 26) as u8));
+    }
+    let raw = format!(r#"{{"v":1,"t":"probe.load","b":{{"pad":"{pad}"}}}}"#);
+    match s1_bridge::envelope::parse(&raw) {
+        Ok(env) => env.to_page_script(),
+        Err(e) => fail(format!("envelope {k}: {e:?}")),
+    }
+}
+
+/// The resident memory of the WebKitWebProcess processes under `pid` (its children, and theirs:
+/// a sandbox may stand between), in KB from `/proc/<pid>/status`. None when there is none.
+#[cfg(target_os = "linux")]
+fn web_rss_kb(pid: u32) -> Option<u64> {
+    // (pid, parent, name) of every process, from `/proc/<pid>/stat`: "pid (name) state ppid".
+    let procs: Vec<(u32, u32, String)> = std::fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            let (head, rest) = stat.split_once(" (")?;
+            let (name, rest) = rest.rsplit_once(") ")?;
+            let ppid = rest.split_whitespace().nth(1)?.parse().ok()?;
+            Some((head.parse().ok()?, ppid, name.to_string()))
+        })
+        .collect();
+    let mut under = vec![pid];
+    let mut i = 0;
+    while let Some(&p) = under.get(i) {
+        under.extend(procs.iter().filter(|c| c.1 == p).map(|c| c.0));
+        i += 1;
+    }
+    // The kernel keeps 15 characters of a name: "WebKitWebProces".
+    let web: Vec<u32> = procs
+        .iter()
+        .filter(|c| under[1..].contains(&c.0) && c.2.starts_with("WebKitWebProc"))
+        .map(|c| c.0)
+        .collect();
+    if web.is_empty() {
+        return None;
+    }
+    let mut kb = 0;
+    for p in web {
+        let status = std::fs::read_to_string(format!("/proc/{p}/status")).ok()?;
+        let line = status.lines().find(|l| l.starts_with("VmRSS:"))?;
+        kb += line.split_whitespace().nth(1)?.parse::<u64>().ok()?;
+    }
+    Some(kb)
 }
 
 fn fail(why: impl std::fmt::Display) -> ! {
@@ -622,6 +707,67 @@ fn main() {
                     fail(format!("the pings were answered out of order: {pongs:?}"));
                 }
                 println!("{ORDER} pings answered in their order");
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(path) = memory_path() {
+                let pid = std::process::id();
+                let Some(before) = web_rss_kb(pid) else {
+                    fail("no WebKitWebProcess among this process's children")
+                };
+                let mut answered = window
+                    .update(cx, |smoke, _, _| smoke.pongs.len())
+                    .unwrap_or_else(|_| fail("the window is gone"));
+                for batch in 0..MEMORY_ENVELOPES / MEMORY_BATCH {
+                    let posted = window.update(cx, |smoke, _, _| {
+                        let page = &mut smoke.pages[smoke.shown];
+                        for k in 0..MEMORY_BATCH {
+                            let script = big_envelope(batch * MEMORY_BATCH + k);
+                            // The old path: a script that is no envelope's goes to wry as an
+                            // envelope did before, one script text per envelope.
+                            let script = if path == "old" {
+                                format!("void 0;{script}")
+                            } else {
+                                script
+                            };
+                            page.island.post(&script);
+                        }
+                        // The page answers it after the batch: the batch was run.
+                        page.island
+                            .post(&page.session.ping(Instant::now()).to_page_script());
+                    });
+                    if posted.is_err() {
+                        fail("the window is gone");
+                    }
+                    answered += 1;
+                    let since = Instant::now();
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(16))
+                            .await;
+                        match window.update(cx, |smoke, _, _| {
+                            smoke.drain();
+                            smoke.pongs.len()
+                        }) {
+                            Ok(n) if n >= answered => break,
+                            Ok(_) if since.elapsed() > Duration::from_secs(20) => fail(format!(
+                                "batch {batch} of {MEMORY_BATCH} envelopes not run in time"
+                            )),
+                            Ok(_) => {}
+                            Err(_) => fail("the window is gone"),
+                        }
+                    }
+                }
+                // A moment for the page to give back what it no longer holds.
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let Some(after) = web_rss_kb(pid) else {
+                    fail("the WebKitWebProcess is gone")
+                };
+                println!(
+                    "memory {path}: {MEMORY_ENVELOPES} envelopes of {} KB, WebKitWebProcess RSS \
+                     {before} KB before, {after} KB after, {:+} KB",
+                    MEMORY_PAD / 1000,
+                    after as i64 - before as i64
+                );
             }
             if std::env::args().any(|a| a == "--picture") {
                 let (tx, rx) = std::sync::mpsc::channel();

@@ -566,7 +566,7 @@ Round 1 read OVERRIDE as "break away". That is wrong: Windows App SDK's RestartA
 | rpm | on demand | `cargo-generate-rpm` | same | `rpmsign` |
 
 **Dependencies, declared in the deb and checked by the tarball's first run:**
-- `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libxkbcommon0`, `libvulkan1 | mesa-vulkan-drivers`, `libsecret-1-0` (keychain)
+- `libwebkit2gtk-4.1-0 (>= 2.40)`, `libgtk-3-0`, `libxkbcommon0`, `libvulkan1 | mesa-vulkan-drivers`, `libsecret-1-0` (keychain). WebKitGTK 2.40 is the floor, because the island host hands each envelope to the page with `webkit_web_view_call_async_javascript_function`, which came in 2.40.
 - `xdg-utils`
 
 If WebKitGTK is missing, the tarball prints the exact `apt`/`dnf`/`pacman` line and exits with code 1.
