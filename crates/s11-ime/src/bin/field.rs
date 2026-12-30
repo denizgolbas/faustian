@@ -12,20 +12,41 @@
 //!   null). Then the field is emptied, as the islands' boxes are at their mark.
 //! * at each Shift+Pause, the same line with nothing emptied or taken: the clipboard's cells
 //!   copy and cut out of what a paste left (`peek`).
+//! * Windows: `{"down": n}` at each key down that is no modifier's, the n-th since the last mark
+//!   (a cell typed a key at a time waits for each), and in the mark's line `took`, the keys the
+//!   input method took since the last mark, and `eaten`, whether it took the Pause itself.
 //!
 //! The mark is the Pause key, as for the islands and the reference views: no input method
-//! takes it, and GPUI gives it to the window as the key `pause` (X11: its keysym's name).
+//! takes it, and GPUI gives it to the window as the key `pause` (X11: its keysym's name). GPUI
+//! on Windows gives no key for Pause (its table has none, and it has no character), so there
+//! the window's thread sees each key as it leaves the queue, after the input method, and makes
+//! Pause F24 for GPUI ([`keys`]): the input method still gets Pause, as the RichEdit reference's.
+//!
+//! It reads JSON lines on its standard input, for a cell that ends on its text (Microsoft
+//! Pinyin, `Cell::ends`), as the RichEdit reference does it with no Pause:
+//!
+//! * `{"settle": {"keys": n, "ends": ".."}}`: the mark's line once `n` keys have come, no reading
+//!   is open and the text ends with `ends` (an empty end: once a reading has closed);
+//! * `"drop"`: that wait given up; `{"dropped": ..}`, what the field holds, and the field
+//!   emptied.
 //!
 //! Return with no composition open submits, as a chat's composer sends: the text is kept as
 //! `enter` and the field emptied. Escape does nothing in the field. Copy, cut and paste (and
 //! Shift+Insert) are this window's, not the field's: the clipboard's cells need them, and the
 //! field itself stays as it is. It ends when killed.
 
+use futures::StreamExt as _;
 use gpui::{
     App, Bounds, ClipboardItem, Context, Entity, Focusable, KeyBinding, Window, WindowBounds,
     WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 use s11_ime::field::{TextField, bind_keys};
+
+/// The mark's key as GPUI names it: Pause, made F24 on Windows ([`keys`]).
+#[cfg(not(windows))]
+const MARK_KEYS: [&str; 2] = ["pause", "shift-pause"];
+#[cfg(windows)]
+const MARK_KEYS: [&str; 2] = ["f24", "shift-f24"];
 
 actions!(ime_field, [Mark, Peek, Copy, Cut, Paste]);
 
@@ -55,8 +76,8 @@ enum Clip {
 fn bind(cx: &mut App) {
     bind_keys(cx);
     cx.bind_keys([
-        KeyBinding::new("pause", Mark, Some("ImeField")),
-        KeyBinding::new("shift-pause", Peek, Some("ImeField")),
+        KeyBinding::new(MARK_KEYS[0], Mark, Some("ImeField")),
+        KeyBinding::new(MARK_KEYS[1], Peek, Some("ImeField")),
     ]);
     for (key, what) in CLIPBOARD_KEYS {
         cx.bind_keys([match what {
@@ -72,13 +93,27 @@ struct FieldWindow {
     /// What Return submitted since the last mark.
     enter: Option<String>,
     ready: bool,
+    /// A cell that ends on its text: how many keys, and the text's end.
+    want: Option<(u32, String)>,
+    /// Whether a reading was open at the field's last change.
+    composing: bool,
+    /// Readings closed since the last mark.
+    ended: u32,
+}
+
+/// A line of the standard input.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Command {
+    Settle { keys: u32, ends: String },
+    Drop,
 }
 
 impl FieldWindow {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = cx.new(TextField::new);
         // A submit is taken as soon as the field says it changed, before the next key.
-        cx.observe_in(&field, window, |this, field, _, cx| {
+        cx.observe_in(&field, window, |this, field, window, cx| {
             if field.update(cx, |f, _| std::mem::take(&mut f.submitted)) {
                 this.enter = Some(field.read(cx).text().to_string());
                 field.update(cx, |f, cx| {
@@ -86,20 +121,70 @@ impl FieldWindow {
                     cx.notify();
                 });
             }
+            let composing = field.read(cx).model.is_composing();
+            if std::mem::replace(&mut this.composing, composing) && !composing {
+                this.ended += 1;
+            }
+            if let Some(line) = this.settle(window, cx) {
+                println!("{line}");
+            }
         })
         .detach();
         Self {
             field,
             enter: None,
             ready: false,
+            want: None,
+            composing: false,
+            ended: 0,
         }
+    }
+
+    /// A command of the standard input, and the line it has said now, if any.
+    fn command(
+        &mut self,
+        c: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<serde_json::Value> {
+        match c {
+            Command::Settle { keys, ends } => {
+                self.want = Some((keys, ends));
+                self.settle(window, cx)
+            }
+            Command::Drop => {
+                self.want = None;
+                let line = self.take_mark(window, cx);
+                Some(serde_json::json!({ "dropped": line }))
+            }
+        }
+    }
+
+    /// The mark's line, once the cell waited for has its keys and its text with no reading
+    /// open (as the page's box and the RichEdit reference are waited for).
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<serde_json::Value> {
+        let (keys, ends) = self.want.as_ref()?;
+        let f = self.field.read(cx);
+        let done = keys::downs().is_none_or(|n| n >= *keys)
+            && !f.model.is_composing()
+            && f.text().ends_with(ends.as_str())
+            && (!ends.is_empty() || self.ended > 0);
+        if !done {
+            return None;
+        }
+        self.want = None;
+        Some(self.take_mark(window, cx))
     }
 
     /// The mark's line: what the field holds, its open composition, what Return submitted;
     /// the field emptied.
     fn take_mark(&mut self, window: &mut Window, cx: &mut Context<Self>) -> serde_json::Value {
-        let line = self.peeked(cx);
+        let mut line = self.peeked(cx);
+        let (took, eaten) = keys::taken();
+        line["took"] = took.into();
+        line["eaten"] = eaten.into();
         self.enter = None;
+        self.ended = 0;
         self.edit(window, cx, |f| f.model.clear());
         line
     }
@@ -184,7 +269,31 @@ impl Render for FieldWindow {
     }
 }
 
+/// Each line of the standard input, to the window's thread.
+fn commands() -> futures::channel::mpsc::UnboundedReceiver<Command> {
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { break };
+            match serde_json::from_str(&line) {
+                Ok(c) => {
+                    if tx.unbounded_send(c).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => eprintln!("{line}: {e}"),
+            }
+        }
+    });
+    rx
+}
+
 fn main() {
+    if let Err(e) = keys::watch() {
+        eprintln!("the keys not watched: {e}");
+        std::process::exit(1);
+    }
+    let mut commands = commands();
     gpui_platform::application().run(move |cx: &mut App| {
         bind(cx);
         let bounds = Bounds::centered(None, size(px(640.), px(80.)), cx);
@@ -200,13 +309,137 @@ fn main() {
             |window, cx| cx.new(|cx| FieldWindow::new(window, cx)),
         );
         cx.spawn(async move |cx| {
-            if let Err(e) = opened.await {
-                eprintln!("could not open the window: {e}");
-                cx.update(|cx| cx.quit());
+            let window = match opened.await {
+                Ok(w) => w,
+                Err(e) => {
+                    eprintln!("could not open the window: {e}");
+                    cx.update(|cx| cx.quit());
+                    return;
+                }
+            };
+            while let Some(c) = commands.next().await {
+                if let Ok(Some(line)) =
+                    window.update(cx, |view, window, cx| view.command(c, window, cx))
+                {
+                    println!("{line}");
+                }
             }
         })
         .detach();
     });
+}
+
+/// The keys as the window's thread takes them off its queue, on Windows: after the input method
+/// has seen them (it takes a key as `VK_PROCESSKEY`), before GPUI. A Pause, or a Pause the input
+/// method took, goes on to GPUI as F24, which GPUI names (Pause it gives no key at all); the
+/// keys the input method took are counted, as the RichEdit reference counts them.
+#[cfg(windows)]
+mod keys {
+    use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::Ime::{
+        CPS_CANCEL, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_F24, VK_PAUSE, VK_PROCESSKEY,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, MSG, PM_REMOVE, SetWindowsHookExW, WH_GETMESSAGE, WM_KEYDOWN, WM_KEYUP,
+    };
+
+    /// Key downs that are no modifier's, since the last mark.
+    static DOWNS: AtomicU32 = AtomicU32::new(0);
+    /// Keys the input method took, since the last mark.
+    static TOOK: AtomicU32 = AtomicU32::new(0);
+    /// The input method took the last Pause into a reading; its window.
+    static EATEN: AtomicBool = AtomicBool::new(false);
+    static EATEN_IN: AtomicIsize = AtomicIsize::new(0);
+
+    /// A key down that is a modifier's, by its scan code (Shift, Ctrl, Alt, the Windows keys).
+    fn modifier(scan: u32) -> bool {
+        matches!(scan, 0x2a | 0x36 | 0x1d | 0x38 | 0x5b | 0x5c)
+    }
+
+    fn scan(vk: u16) -> u32 {
+        // SAFETY: a lookup in the active layout's table.
+        unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) }
+    }
+
+    unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if code >= 0 && wp.0 == PM_REMOVE.0 as usize {
+            // SAFETY: WH_GETMESSAGE's lParam is the message about to be returned, ours to change.
+            let msg = unsafe { &mut *(lp.0 as *mut MSG) };
+            let down = msg.message == WM_KEYDOWN;
+            if down || msg.message == WM_KEYUP {
+                let at = ((msg.lParam.0 as usize >> 16) & 0xff) as u32;
+                let processed = msg.wParam.0 == VK_PROCESSKEY.0 as usize;
+                let eaten = down && processed && at == scan(VK_PAUSE.0);
+                if msg.wParam.0 == VK_PAUSE.0 as usize || eaten {
+                    if down {
+                        EATEN.store(eaten, Ordering::Relaxed);
+                        EATEN_IN.store(msg.hwnd.0 as isize, Ordering::Relaxed);
+                    }
+                    msg.wParam = WPARAM(VK_F24.0 as usize);
+                    msg.lParam =
+                        LPARAM((msg.lParam.0 & !(0xff << 16)) | ((scan(VK_F24.0) as isize) << 16));
+                } else if down {
+                    if processed {
+                        TOOK.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if !modifier(at) {
+                        let n = DOWNS.fetch_add(1, Ordering::Relaxed) + 1;
+                        println!("{}", serde_json::json!({ "down": n }));
+                    }
+                }
+            }
+        }
+        // SAFETY: the next hook gets the message, as every hook passes it on.
+        unsafe { CallNextHookEx(None, code, wp, lp) }
+    }
+
+    /// The hook on this thread's queue: GPUI's window runs on it.
+    pub fn watch() -> Result<(), String> {
+        // SAFETY: a hook of this thread's own, for as long as the process runs.
+        unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, GetCurrentThreadId()) }
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn downs() -> Option<u32> {
+        Some(DOWNS.load(Ordering::Relaxed))
+    }
+
+    /// The keys the input method took and whether it took the Pause, since the last mark; a
+    /// reading the Pause was taken into is cancelled, as the RichEdit reference cancels it.
+    pub fn taken() -> (Option<u32>, Option<bool>) {
+        DOWNS.store(0, Ordering::Relaxed);
+        let eaten = EATEN.swap(false, Ordering::Relaxed);
+        if eaten {
+            let hwnd = HWND(EATEN_IN.load(Ordering::Relaxed) as *mut _);
+            // SAFETY: the window's own input context, on its thread, let go after.
+            unsafe {
+                let himc = ImmGetContext(hwnd);
+                let _ = ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                let _ = ImmReleaseContext(hwnd, himc);
+            }
+        }
+        (Some(TOOK.swap(0, Ordering::Relaxed)), Some(eaten))
+    }
+}
+
+/// Elsewhere GPUI gives Pause to the window itself, and nothing counts the input method's keys.
+#[cfg(not(windows))]
+mod keys {
+    pub fn watch() -> Result<(), String> {
+        Ok(())
+    }
+    pub fn downs() -> Option<u32> {
+        None
+    }
+    pub fn taken() -> (Option<u32>, Option<bool>) {
+        (None, None)
+    }
 }
 
 #[cfg(test)]
@@ -224,8 +457,65 @@ mod tests {
         (view, cx)
     }
 
+    /// The mark's line, with what only Windows counts (`took`, `eaten`) left out.
     fn mark(view: &Entity<FieldWindow>, cx: &mut VisualTestContext) -> serde_json::Value {
-        view.update_in(cx, |w, window, cx| w.take_mark(window, cx))
+        let mut line = view.update_in(cx, |w, window, cx| w.take_mark(window, cx));
+        let o = line.as_object_mut().expect("an object");
+        assert!(o.remove("took").is_some() && o.remove("eaten").is_some());
+        line
+    }
+
+    fn command(
+        view: &Entity<FieldWindow>,
+        cx: &mut VisualTestContext,
+        c: &str,
+    ) -> Option<serde_json::Value> {
+        let c = serde_json::from_str(c).expect("a command");
+        view.update_in(cx, |w, window, cx| w.command(c, window, cx))
+    }
+
+    /// A cell that ends on its text (Microsoft Pinyin's, with no Pause) is marked once its text
+    /// has come with no reading open, an empty end once a reading has closed; a wait given up
+    /// says what the field held and empties it.
+    #[gpui::test]
+    fn a_cell_that_ends_on_its_text_is_marked_once_it_has_come(cx: &mut TestAppContext) {
+        let (view, cx) = window(cx);
+        let field = view.read_with(cx, |w, _| w.field.clone());
+        let text = |cx: &mut VisualTestContext| field.read_with(cx, |f, _| f.text().to_string());
+        let waiting = |cx: &mut VisualTestContext| view.read_with(cx, |w, _| w.want.is_some());
+        let mut sink = s11_ime::field::FieldSink {
+            field: field.clone(),
+            cx,
+        };
+        sink.apply(&ImeEvent::Mark("nihao".into(), None));
+        let said = command(&view, sink.cx, r#"{"settle": {"keys": 6, "ends": "你好"}}"#);
+        assert_eq!(said, None, "a reading is open");
+        sink.apply(&ImeEvent::Commit("你好".into()));
+        sink.cx.run_until_parked();
+        assert!(!waiting(sink.cx), "marked at the commit");
+        assert_eq!(text(sink.cx), "", "and emptied");
+
+        sink.apply(&ImeEvent::Mark("にほんご".into(), None));
+        assert_eq!(
+            command(&view, sink.cx, r#"{"settle": {"keys": 5, "ends": ""}}"#),
+            None
+        );
+        sink.apply(&ImeEvent::Mark(String::new(), None));
+        sink.cx.run_until_parked();
+        assert!(
+            !waiting(sink.cx),
+            "an empty end: marked once the reading has closed"
+        );
+
+        sink.cx.simulate_input("ni");
+        assert_eq!(
+            command(&view, sink.cx, r#"{"settle": {"keys": 2, "ends": "你"}}"#),
+            None
+        );
+        let dropped = command(&view, sink.cx, r#""drop""#).expect("a line");
+        assert_eq!(dropped["dropped"]["text"], "ni");
+        assert!(!waiting(sink.cx));
+        assert_eq!(text(sink.cx), "");
     }
 
     /// Each mark says what the field held and what Return sent since the last one, and empties

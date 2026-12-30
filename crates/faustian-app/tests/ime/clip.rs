@@ -663,7 +663,7 @@ fn field_done(end: &mut dyn End, pops: &Receiver<Popup>) -> Vec<Value> {
     let done = (|| -> Result<(), String> {
         us_layout()?;
         let mut field = Field::start(&end.own_windows())?;
-        let xid = field.xid;
+        let xid = field.window as u32;
         let kb = Keyboard::new()?;
         let mut p = Gpui {
             field: &mut field,
