@@ -9,6 +9,8 @@
 //! with `stopReason` "refusal". `session/new` writes the stub's pid to `stub.pid` in the session's
 //! folder (on Unix its parent's to `stub.ppid`); in a folder whose name contains "no-session" it then fails. `session/load` replays a
 //! line of history and writes the session id to `loaded` in the folder ("no-load": it fails).
+//! Started in a folder whose name contains "cannot-load", it does not say it loads sessions
+//! (`agentCapabilities.loadSession` false), as an agent without `session/load`.
 //! While the session's folder holds a file `hold-start`, neither is answered (see `held_at_start`).
 //! What comes beside a prompt's text is said after the echo: " [image <type>, <n> bytes]", " [link
 //! <name> <uri>]" (" [link <name> <uri> <type>]" with a type); it takes images (`promptCapabilities.image`) but in a folder whose name
@@ -278,6 +280,9 @@ fn main() {
                 }
                 if here.to_string_lossy().contains("mcp-http") {
                     r["agentCapabilities"]["mcpCapabilities"] = json!({"http": true});
+                }
+                if here.to_string_lossy().contains("cannot-load") {
+                    r["agentCapabilities"]["loadSession"] = json!(false);
                 }
                 send(&json!({"jsonrpc": "2.0", "id": id, "result": r}));
             }

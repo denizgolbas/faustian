@@ -2203,16 +2203,16 @@ fn mcp_servers_list_reads_only_and_says_no_key() {
     );
     let row = serde_json::json!({"key": "mcpjson:/w:proj", "name": "proj", "source": "mcpjson",
         "scope": "/w", "type": "stdio", "target": "proj-mcp --token ••••", "envKeys": ["K"],
-        "headerKeys": [], "enabled": true, "accounts": ["claude-a"], "allowed": ["claude-a"],
-        "native": [], "missing": true, "file": "/w/.mcp.json"});
+        "headerKeys": [], "enabled": true, "onlyChats": false, "accounts": ["claude-a"],
+        "allowed": ["claude-a"], "native": [], "missing": true, "file": "/w/.mcp.json"});
     let list = serde_json::json!({"servers": [row]});
     same::<McpServersListData>(&list, "mcpServers.list data");
     assert_eq!(check_data("mcpServers.list", Some(&list)), "");
     // As the hub says a server for every folder and with no accounts picked.
     let builtin = serde_json::json!({"servers": [{"key": "builtin::faustian", "name": "faustian",
         "source": "builtin", "scope": null, "type": "stdio", "target": "", "envKeys": [],
-        "headerKeys": [], "enabled": true, "accounts": null, "allowed": [], "native": [],
-        "missing": false, "file": ""}]});
+        "headerKeys": [], "enabled": true, "onlyChats": false, "accounts": null, "allowed": [],
+        "native": [], "missing": false, "file": ""}]});
     assert_eq!(check_data("mcpServers.list", Some(&builtin)), "");
     let mut bad = row.clone();
     bad["source"] = serde_json::json!("elsewhere");
@@ -2250,6 +2250,9 @@ fn mcp_servers_set_add_remove_are_the_windows_and_answer_a_key_only() {
     let set = serde_json::json!({"key": "claude::cl", "enabled": false, "accounts": ["a"]});
     same::<McpServersSetArgs>(&set, "mcpServers.set args");
     assert_eq!(check_args("mcpServers.set", Some(&set)), "");
+    let only = serde_json::json!({"key": "faustian::s", "onlyChats": true});
+    same::<McpServersSetArgs>(&only, "mcpServers.set args, only the chats it is given to");
+    assert_eq!(check_args("mcpServers.set", Some(&only)), "");
     let back = serde_json::json!({"key": "claude::cl", "sourceAccounts": true});
     same::<McpServersSetArgs>(&back, "mcpServers.set args, back to its source's");
     assert_ne!(
@@ -2279,4 +2282,58 @@ fn mcp_servers_set_add_remove_are_the_windows_and_answer_a_key_only() {
     same::<McpServersRemoveArgs>(&remove, "mcpServers.remove args");
     let ev = serde_json::json!({"key": "faustian::s"});
     same::<faustian_proto::generated::types::McpServersChanged>(&ev, "mcpServers.changed");
+}
+
+#[test]
+fn a_chats_mcp_panel_reads_its_servers_and_the_window_alone_sets_them() {
+    let o = op("chat.mcp").expect("in the table");
+    assert_eq!((o.area, o.grant, o.since), ("chats", "read", "v3"));
+    assert!(!o.agents && o.tool.is_none() && o.read_only);
+    assert!(o.description.contains("Never a key"));
+    let args = serde_json::json!({"chat": "hub:1"});
+    same::<ChatMcpArgs>(&args, "chat.mcp args");
+    assert_eq!(check_args("chat.mcp", Some(&args)), "");
+    let data = serde_json::json!({"chat": "hub:1", "servers": [
+        {"key": "faustian::own", "name": "own", "source": "faustian", "type": "http",
+         "target": "https://own.example/mcp", "onlyChats": false, "on": true,
+         "status": "given", "running": true, "failed": false, "signIn": "waiting"},
+        {"key": "mcpjson:/w:solo", "name": "solo", "source": "mcpjson", "scope": "/w",
+         "type": "stdio", "target": "solo-mcp", "onlyChats": true, "on": false,
+         "status": "chat", "running": false, "failed": false}],
+        "agent": true, "reloads": true, "pending": true, "waitsFor": "running"});
+    same::<ChatMcpData>(&data, "chat.mcp data");
+    assert_eq!(check_data("chat.mcp", Some(&data)), "");
+    let mut bad = data.clone();
+    bad["servers"][0]["status"] = serde_json::json!("on");
+    assert_ne!(
+        check_data("chat.mcp", Some(&bad)),
+        "",
+        "a status is one of the rules'"
+    );
+
+    let o = op("chat.mcpSet").expect("in the table");
+    assert_eq!((o.area, o.grant, o.since), ("chats", "ui", "v3"));
+    assert!(!o.agents && o.tool.is_none() && !o.read_only && !o.destructive);
+    for code in ["proven_window_only", "mcp_no_reload", "mcp_unknown_key"] {
+        assert!(o.description.contains(code), "chat.mcpSet says {code}");
+    }
+    let set = serde_json::json!({"chat": "hub:1", "key": "faustian::own", "on": false});
+    same::<ChatMcpSetArgs>(&set, "chat.mcpSet args");
+    assert_eq!(check_args("chat.mcpSet", Some(&set)), "");
+    assert_ne!(
+        check_args(
+            "chat.mcpSet",
+            Some(&serde_json::json!({"chat": "hub:1", "key": "faustian::own"}))
+        ),
+        "",
+        "on is needed"
+    );
+    for applies in ["now", "waits", "next", "same"] {
+        let data = serde_json::json!({"chat": "hub:1", "key": "faustian::own", "on": false,
+            "applies": applies});
+        same::<ChatMcpSetData>(&data, "chat.mcpSet data");
+        assert_eq!(check_data("chat.mcpSet", Some(&data)), "", "{applies}");
+    }
+    let ev = serde_json::json!({"chat": "hub:1"});
+    same::<faustian_proto::generated::types::ChatMcpChanged>(&ev, "chat.mcpChanged");
 }

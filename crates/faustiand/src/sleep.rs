@@ -98,6 +98,16 @@ pub fn chat_reason(c: &ChatView, now: i64) -> Option<Why> {
     if !c.items.iter().any(|i| i["kind"] == "user") {
         return why("empty");
     }
+    work_reason(c, now)
+}
+
+/// The reason its agent is not at rest: [`chat_reason`]'s, but for an empty chat (no work of
+/// it is lost when its agent stops and takes up its session again at once: a chat's MCP
+/// servers changed, 98k3ly). `None` when it is at rest.
+pub fn work_reason(c: &ChatView, now: i64) -> Option<Why> {
+    if c.state != "idle" {
+        return why_of("state", c.state);
+    }
     let waits = |i: &Value| {
         (i["kind"] == "permission" && i["decision"].is_null() && i["state"] != "cancelled")
             || i["state"] == "ask"
@@ -792,6 +802,18 @@ mod tests {
             chat_reason(&empty, 0).unwrap().key,
             "empty",
             "nothing said yet"
+        );
+        assert_eq!(work_reason(&empty, 0), None, "no work of it to lose");
+        let asks = [json!({"kind": "permission", "decision": null})];
+        let empty_asking = ChatView {
+            state: "idle",
+            items: &asks,
+            ..ChatView::default()
+        };
+        assert_eq!(
+            work_reason(&empty_asking, 0).unwrap().key,
+            "permission",
+            "a question waits even in an empty chat"
         );
         for state in ["running", "permission", "starting"] {
             assert_eq!(reason_of(state, vec![], |_| {}), "state");

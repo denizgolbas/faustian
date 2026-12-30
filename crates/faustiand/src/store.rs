@@ -52,6 +52,11 @@ pub struct Saved {
     pub queued_attachments: Vec<Vec<Value>>,
     /// The title its agent gave it (`agentTitle`), if any.
     pub agent_title: Option<String>,
+    /// The MCP servers turned off for it alone (`mcpOff`) and those given to it although they
+    /// go only to the chats they are given to (`mcpOn`): their keys, written when it has any
+    /// ([`crate::mcp::servers::Chosen`]).
+    pub mcp_off: Vec<String>,
+    pub mcp_on: Vec<String>,
 }
 
 impl Saved {
@@ -105,6 +110,11 @@ impl Saved {
         if let Some(t) = &self.agent_title {
             v["agentTitle"] = json!(t);
         }
+        for (k, keys) in [("mcpOff", &self.mcp_off), ("mcpOn", &self.mcp_on)] {
+            if !keys.is_empty() {
+                v[k] = json!(keys);
+            }
+        }
         if !self.settings.is_empty() {
             v["settings"] = json!(
                 self.settings
@@ -149,6 +159,8 @@ impl Saved {
             stop: s("stop"),
             resets_at: v["resetsAt"].as_i64(),
             agent_title: s("agentTitle"),
+            mcp_off: strings(&v["mcpOff"]),
+            mcp_on: strings(&v["mcpOn"]),
             queued: v["queued"]
                 .as_array()
                 .map(|q| {
@@ -167,6 +179,16 @@ impl Saved {
                 .unwrap_or_default(),
         })
     }
+}
+
+/// A list of strings as it was written (none when it is not one; what is not a string is
+/// skipped).
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.as_str().map(str::to_string))
+        .collect()
 }
 
 /// `hub:<n>` → `n` (the chats this hub numbers; others, like test chats, are not saved).
@@ -357,6 +379,16 @@ mod tests {
                 Vec::new()
             },
             agent_title: (n == 10).then(|| "Fix the login page".into()),
+            mcp_off: if n == 10 {
+                vec!["faustian::a".into()]
+            } else {
+                Vec::new()
+            },
+            mcp_on: if n == 10 {
+                vec!["mcpjson:/work:b".into()]
+            } else {
+                Vec::new()
+            },
         }
     }
 
