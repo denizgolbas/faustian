@@ -46,8 +46,12 @@
 //! page process before and after: the WebKitWebProcess's resident memory on Linux, the
 //! WebView2 renderer's working set and private bytes on Windows. `new` posts them as the host
 //! posts an envelope; `old` as a script that is no envelope's, the path every envelope took
-//! before (one script text per envelope, which the engine keeps). On Windows the two are the
-//! same path still: the host posts every script there as a script of its own.
+//! before (one script text per envelope, which WebKit keeps). On Windows the two are the same
+//! path: the host posts every script there as a script of its own. There the memory before is
+//! mostly garbage not collected yet, so Windows also says it after a full collection (the
+//! DevTools protocol's, `Island::heap_after_gc_for_test`): the page's script heap and the
+//! renderer's memory then. And it goes twice over one page ([`MEMORY_ROUNDS`]): a growth that
+//! goes on is told from one that stops.
 
 use std::time::{Duration, Instant};
 
@@ -76,6 +80,11 @@ const MEMORY_ENVELOPES: u32 = 4000;
 const MEMORY_BATCH: u32 = 200;
 #[cfg(any(target_os = "linux", windows))]
 const MEMORY_PAD: usize = 12_000;
+/// `--memory`: how many rounds of [`MEMORY_ENVELOPES`] on one page.
+#[cfg(target_os = "linux")]
+const MEMORY_ROUNDS: u32 = 1;
+#[cfg(windows)]
+const MEMORY_ROUNDS: u32 = 2;
 const HIDDEN: bool = cfg!(target_os = "macos");
 // Ready as the app's pages say it: after the first animation frame, or on the next task when
 // the page is hidden (a page in a hidden window gets no frames). `frame()` is for `--swap`:
@@ -275,6 +284,12 @@ fn descendants(procs: &[(u32, u32, String)], pid: u32) -> Vec<u32> {
 const PAGE_PROCESS: &str = "WebKitWebProcess";
 #[cfg(windows)]
 const PAGE_PROCESS: &str = "WebView2 renderer";
+/// Where the first line of `--memory` stands: on Windows a second line says the memory after
+/// a full garbage collection.
+#[cfg(target_os = "linux")]
+const BEFORE_GC: &str = "";
+#[cfg(windows)]
+const BEFORE_GC: &str = " before a full collection,";
 
 /// The resident memory of the WebKitWebProcess processes under `pid` (its children, and theirs:
 /// a sandbox may stand between), from `/proc/<pid>/status`. None when there is none.
@@ -419,6 +434,48 @@ fn renderer_memory_kb(pid: u32) -> Option<(u64, u64)> {
         }
     }
     found
+}
+
+/// WebView2: the shown page's script heap in use after a full garbage collection, in KB
+/// (`Island::heap_after_gc_for_test`).
+#[cfg(windows)]
+async fn heap_kb(window: &gpui::WindowHandle<Smoke>, cx: &mut gpui::AsyncApp) -> u64 {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = window.update(cx, |smoke, _, _| {
+        smoke.pages[smoke.shown]
+            .island
+            .heap_after_gc_for_test(move |heap| drop(tx.send(heap)));
+    });
+    if asked.is_err() {
+        fail("the window is gone");
+    }
+    let since = Instant::now();
+    let json = loop {
+        cx.background_executor()
+            .timer(Duration::from_millis(16))
+            .await;
+        match rx.try_recv() {
+            Ok(Ok(json)) => break json,
+            Ok(Err(e)) => fail(format!("no script heap: {e}")),
+            Err(_) if since.elapsed() > Duration::from_secs(20) => fail("no script heap in time"),
+            Err(_) => {}
+        }
+    };
+    used_kb(&json).unwrap_or_else(|| fail(format!("no usedSize in {json}")))
+}
+
+/// `usedSize` of the DevTools protocol's `Runtime.getHeapUsage` result
+/// (`{"usedSize":123,"totalSize":456}`, in bytes), in KB.
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn used_kb(json: &str) -> Option<u64> {
+    let rest = json.split("\"usedSize\":").nth(1)?;
+    let number = rest
+        .trim_start()
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .next()?;
+    let bytes: f64 = number.parse().ok()?;
+    Some((bytes / 1024.0) as u64)
 }
 
 fn fail(why: impl std::fmt::Display) -> ! {
@@ -848,69 +905,111 @@ fn main() {
                         "no {PAGE_PROCESS} among this process's descendants"
                     ))
                 };
+                // WebView2: what the page's script heap holds once its garbage is collected;
+                // the process's memory alone does not tell what is held from garbage not yet
+                // collected.
+                #[cfg(windows)]
+                let heap_before = heap_kb(&window, cx).await;
                 let mut answered = window
                     .update(cx, |smoke, _, _| smoke.pongs.len())
                     .unwrap_or_else(|_| fail("the window is gone"));
-                for batch in 0..MEMORY_ENVELOPES / MEMORY_BATCH {
-                    let posted = window.update(cx, |smoke, _, _| {
-                        let page = &mut smoke.pages[smoke.shown];
-                        for k in 0..MEMORY_BATCH {
-                            let script = big_envelope(batch * MEMORY_BATCH + k);
-                            // The old path: a script that is no envelope's goes to wry as an
-                            // envelope did before, one script text per envelope.
-                            let script = if path == "old" {
-                                format!("void 0;{script}")
-                            } else {
-                                script
-                            };
-                            page.island.post(&script);
+                // Windows: a second round on the same page, so that a growth that goes on is
+                // told from one that stops.
+                for round in 1..=MEMORY_ROUNDS {
+                    let label = if round == 1 {
+                        path.clone()
+                    } else {
+                        format!("{path}, round {round}")
+                    };
+                    for batch in 0..MEMORY_ENVELOPES / MEMORY_BATCH {
+                        let posted = window.update(cx, |smoke, _, _| {
+                            let page = &mut smoke.pages[smoke.shown];
+                            for k in 0..MEMORY_BATCH {
+                                let script = big_envelope(
+                                    (round - 1) * MEMORY_ENVELOPES + batch * MEMORY_BATCH + k,
+                                );
+                                // The old path: a script that is no envelope's goes to wry as an
+                                // envelope did before, one script text per envelope.
+                                let script = if path == "old" {
+                                    format!("void 0;{script}")
+                                } else {
+                                    script
+                                };
+                                page.island.post(&script);
+                            }
+                            // The page answers it after the batch: the batch was run.
+                            page.island
+                                .post(&page.session.ping(Instant::now()).to_page_script());
+                        });
+                        if posted.is_err() {
+                            fail("the window is gone");
                         }
-                        // The page answers it after the batch: the batch was run.
-                        page.island
-                            .post(&page.session.ping(Instant::now()).to_page_script());
-                    });
-                    if posted.is_err() {
-                        fail("the window is gone");
+                        answered += 1;
+                        let since = Instant::now();
+                        loop {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(16))
+                                .await;
+                            match window.update(cx, |smoke, _, _| {
+                                smoke.drain();
+                                smoke.pongs.len()
+                            }) {
+                                Ok(n) if n >= answered => break,
+                                Ok(_) if since.elapsed() > Duration::from_secs(20) => {
+                                    fail(format!(
+                                        "batch {batch} of {MEMORY_BATCH} envelopes not run in time"
+                                    ))
+                                }
+                                Ok(_) => {}
+                                Err(_) => fail("the window is gone"),
+                            }
+                        }
                     }
-                    answered += 1;
-                    let since = Instant::now();
-                    loop {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(16))
-                            .await;
-                        match window.update(cx, |smoke, _, _| {
-                            smoke.drain();
-                            smoke.pongs.len()
-                        }) {
-                            Ok(n) if n >= answered => break,
-                            Ok(_) if since.elapsed() > Duration::from_secs(20) => fail(format!(
-                                "batch {batch} of {MEMORY_BATCH} envelopes not run in time"
-                            )),
-                            Ok(_) => {}
-                            Err(_) => fail("the window is gone"),
-                        }
+                    // A moment for the page to give back what it no longer holds.
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let Some(after) = web_memory(pid) else {
+                        fail(format!("the {PAGE_PROCESS} is gone"))
+                    };
+                    let said: Vec<String> = before
+                        .iter()
+                        .zip(&after)
+                        .map(|((name, b), (_, a))| {
+                            format!(
+                                "{name} {b} KB before, {a} KB after, {:+} KB",
+                                *a as i64 - *b as i64
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "memory {label}: {MEMORY_ENVELOPES} envelopes of {} KB,{BEFORE_GC} \
+                         {PAGE_PROCESS} {}",
+                        MEMORY_PAD / 1000,
+                        said.join("; ")
+                    );
+                    // WebView2: what the page and the renderer still hold once the page's
+                    // garbage is collected; the line above has the garbage in it.
+                    #[cfg(windows)]
+                    {
+                        let heap_after = heap_kb(&window, cx).await;
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
+                        let Some(collected) = web_memory(pid) else {
+                            fail(format!("the {PAGE_PROCESS} is gone"))
+                        };
+                        let said: Vec<String> = before
+                            .iter()
+                            .zip(&collected)
+                            .map(|((name, b), (_, c))| {
+                                format!("{name} {c} KB, {:+} KB", *c as i64 - *b as i64)
+                            })
+                            .collect();
+                        println!(
+                            "memory {label}: after a full collection, script heap {heap_before} \
+                             KB before, {heap_after} KB after, {:+} KB; {PAGE_PROCESS} {}",
+                            heap_after as i64 - heap_before as i64,
+                            said.join("; ")
+                        );
                     }
                 }
-                // A moment for the page to give back what it no longer holds.
-                cx.background_executor().timer(Duration::from_secs(2)).await;
-                let Some(after) = web_memory(pid) else {
-                    fail(format!("the {PAGE_PROCESS} is gone"))
-                };
-                let said: Vec<String> = before
-                    .iter()
-                    .zip(&after)
-                    .map(|((name, b), (_, a))| {
-                        format!(
-                            "{name} {b} KB before, {a} KB after, {:+} KB",
-                            *a as i64 - *b as i64
-                        )
-                    })
-                    .collect();
-                println!(
-                    "memory {path}: {MEMORY_ENVELOPES} envelopes of {} KB, {PAGE_PROCESS} {}",
-                    MEMORY_PAD / 1000,
-                    said.join("; ")
-                );
             }
             if std::env::args().any(|a| a == "--picture") {
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -969,7 +1068,7 @@ fn main() {
 
 #[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests {
-    use super::{MEMORY_PAD, big_envelope, descendants};
+    use super::{MEMORY_PAD, big_envelope, descendants, used_kb};
 
     /// The processes under one are its children and theirs, not its parent, a sibling or a
     /// process that names itself as its parent.
@@ -1012,5 +1111,18 @@ mod tests {
         assert_eq!(seen.len(), all.len());
         // Unlike all along the body, not only in the number at its head.
         assert_ne!(all[1][100..], all[2][100..]);
+    }
+
+    /// The heap in use is read from the DevTools protocol's answer, in KB; an answer without it
+    /// is none.
+    #[test]
+    fn the_heap_in_use_is_read_from_the_devtools_answer() {
+        assert_eq!(
+            used_kb(r#"{"usedSize":612352,"totalSize":1048576}"#),
+            Some(598)
+        );
+        assert_eq!(used_kb(r#"{"totalSize":1, "usedSize": 2048.0}"#), Some(2));
+        assert_eq!(used_kb(r#"{"totalSize":1}"#), None);
+        assert_eq!(used_kb(""), None);
     }
 }

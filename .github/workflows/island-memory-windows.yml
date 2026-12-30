@@ -1,9 +1,12 @@
 # The WebView2 renderer's memory while a page is given 4000 envelopes of 12 KB, each unlike the
 # others (`fa-island-host-smoke --memory`, the measure the Linux window smoke takes of
 # WebKitGTK): its working set and private bytes before and after, by the path every envelope
-# took before (old) and by the host's envelope path (new). Until the Windows host posts an
-# envelope another way, the two are the same path. The renderer is found among the try's own
-# descendant processes; nothing is ended by name. A measure: it fails only when the try does.
+# took before (old) and by the host's envelope path (new); on Windows the two are one path. Each
+# path goes twice over one page. After each round two lines: before a full garbage collection
+# (mostly garbage not collected yet), and after one (the DevTools protocol's): the page's script
+# heap and the renderer's memory, which is what the page holds. The renderer is found among the
+# try's own descendant processes; nothing is ended by name. A measure: it fails only when the try
+# does.
 # Started by hand only, on the free windows-2025 runner, with no secret. The pull_request trigger
 # (this file alone) is there so that GitHub knows the workflow and it can be started by hand from
 # a branch; on a pull request the job is skipped and no runner is taken.
