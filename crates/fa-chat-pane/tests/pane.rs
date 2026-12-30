@@ -2398,3 +2398,61 @@ fn a_picked_file_goes_with_the_next_message_by_its_path() {
     assert!(matches!(again.as_slice(), [Out::Hub(c)] if c.args.get("attachments").is_none()));
     assert!(pane.picked(&[]).is_empty());
 }
+
+/// The page's `clip.readFiles` (Linux: a paste that gave the page no picture) gets the picture
+/// the host read off the clipboard, kept as pasted bytes and taken by the next message; none
+/// when there was none. A read the host refused (no paste key of the user's) and one past the
+/// limits are refused with their codes, for the page to say.
+#[test]
+fn a_picture_the_host_read_off_the_clipboard_goes_with_the_next_message() {
+    let mut pane = ChatPane::new(CHAT);
+    let ask = |id| Envelope::request("clip.readFiles", id, Some(json!({})));
+    let req = ask(1);
+    let out = pane.pasted(&req, Ok(Some(vec![0x89, b'P', b'N', b'G'])));
+    let token = match posts(&out).as_slice() {
+        [env] if env.re == Some(1) && env.ok == Some(true) => {
+            let f = &env.b.as_ref().unwrap()["files"][0];
+            assert_eq!(
+                (&f["name"], &f["mime"], &f["size"]),
+                (&json!("image.png"), &json!("image/png"), &json!(4))
+            );
+            f["token"].as_str().unwrap().to_string()
+        }
+        _ => panic!("{out:?}"),
+    };
+    let out = pane.on_page(&Envelope::event(
+        "chat.send",
+        Some(json!({"text": "bak", "attachments": [token]})),
+    ));
+    match out.as_slice() {
+        [Out::Hub(c)] => assert_eq!(
+            c.args["attachments"],
+            json!([{"name": "image.png", "mimeType": "image/png", "data": "iVBORw=="}])
+        ),
+        _ => panic!("{out:?}"),
+    }
+    // No picture on the clipboard: no file, nothing kept.
+    let out = pane.pasted(&ask(2), Ok(None));
+    assert!(
+        matches!(posts(&out).as_slice(), [env] if env.ok == Some(true) && env.b == Some(json!({"files": []}))),
+        "{out:?}"
+    );
+    // Refused: the host's code, and the limits'.
+    let big = vec![0u8; fa_chat_pane::attach::MAX_TOTAL as usize + 1];
+    for (got, code) in [
+        (Err("clip_no_paste_key"), "clip_no_paste_key"),
+        (Ok(Some(big)), "attachment_too_large"),
+    ] {
+        let out = pane.pasted(&ask(3), got);
+        match posts(&out).as_slice() {
+            [env] if env.ok == Some(false) => {
+                assert_eq!(
+                    env.err.as_ref().unwrap().msg.as_deref(),
+                    Some(code),
+                    "{env:?}"
+                )
+            }
+            _ => panic!("{out:?}"),
+        }
+    }
+}

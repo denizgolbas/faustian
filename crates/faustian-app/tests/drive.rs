@@ -2918,6 +2918,86 @@ fn the_list_follows_several_chats_at_work_and_one_not_shown() {
     r.end(steps, "quit");
 }
 
+/// How a chat whose turn is over stands in the list and the chat's head, as v2's `outcomeOf`
+/// says it (2mwct1): one the user stopped mid-turn is "Yarım kaldı" with its "Devam et"; one
+/// whose agent died after its turn had finished is "Hata", with no "Devam et" (there is nothing
+/// to go on with), in its row and in the head's badge.
+#[test]
+fn a_chat_that_ended_in_an_error_says_hata_and_a_stopped_one_yarim_kaldi() {
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        let shell = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        // A row's status line, and whether it offers "Devam et".
+        let row = |name: &str| -> Result<Value, String> {
+            let v = shell(&format!(
+                "const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                   .find((r) => r.querySelector('.nm').textContent === {}); \
+                 if (!r) return 'null'; \
+                 return JSON.stringify({{ line: (r.querySelector('.l3') || {{}}).textContent || '', \
+                   go: [...r.querySelectorAll('.onward')].some((b) => b.textContent.trim() === 'Devam et') }});",
+                json!(name)
+            ))?;
+            serde_json::from_str(v.as_str().unwrap_or("null")).map_err(|e| format!("{e}: {v}"))
+        };
+        let row_until = |name: &str, start: &str| -> Result<Value, String> {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": "#root .ajan .list",
+                    "until": format!("const r = [...document.querySelectorAll('#root .ajan .list .it')]\
+                        .find((r) => r.querySelector('.nm').textContent === {}); \
+                        const l = r && r.querySelector('.l3'); \
+                        return l && l.textContent.startsWith({}) ? true : null;", json!(name), json!(start)),
+                    "timeout_ms": 20000}),
+            )
+            .map_err(|e| format!("{name} {start:?}: {e}; the row: {:?}", row(name)))?;
+            row(name)
+        };
+
+        // Sohbet 1: the user stops its turn. "Yarım kaldı", with "Devam et".
+        open_chat(&r)?;
+        send(&r, "slow")?;
+        drawn(&r, "slow line 2")?;
+        const STOP: &str = "#go[data-act=\"cancel\"]";
+        r.call(
+            "island.wait_for",
+            json!({"selector": STOP, "timeout_ms": 10000}),
+        )?;
+        r.call("island.click", json!({"selector": STOP}))?;
+        turn_over(&r)?;
+        let stopped = row_until("Sohbet 1", "Yarım kaldı")?;
+        assert_eq!(stopped["go"], true, "{stopped}");
+
+        // Sohbet 2: its turn ends as it should, then its agent dies while it waits.
+        chat(&r, "merhaba")?;
+        turn_over(&r)?;
+        row_until("Sohbet 2", "✓ Bitti")?;
+        let agent = s.stub_pid().ok_or("no agent")?;
+        assert!(Scratch::kill(agent), "the agent {agent} was not ended");
+        let failed = row_until("Sohbet 2", "Hata")?;
+        assert_eq!(failed["go"], false, "no Devam et: {failed}");
+        let head = r.call(
+            "island.wait_for",
+            json!({"island": "shell", "selector": "#root .ajan .chead .fa-st", "text": "Hata",
+                "timeout_ms": 20000}),
+        )?;
+        assert_eq!(head["text"].as_str().map(str::trim), Some("Hata"), "{head}");
+        // Sohbet 1 stays as it was.
+        let stopped = row("Sohbet 1")?;
+        assert!(
+            stopped["line"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("Yarım kaldı")
+                && stopped["go"] == true,
+            "{stopped}"
+        );
+        Ok(())
+    })();
+    r.end(steps, "quit");
+}
+
 /// A message waiting behind the running turn is taken back with its ✕ (faustiand's
 /// `chat.unqueue`, #331): it leaves the queue and is never sent; the one after it still goes
 /// once the turn is over.
@@ -9357,6 +9437,7 @@ fn the_settings_change_whom_agents_may_reach_and_remove_a_pair_always_allowed() 
             json!([
                 ["Görünüm", null],
                 ["Ajanlar ve hesaplar", "page"],
+                ["MCP sunucuları", null],
                 ["MCP istemcileri", null]
             ]),
             "{seen}"
@@ -20773,6 +20854,181 @@ fn through_command(home: &std::path::Path, token: &str, name: &str) -> Result<Va
         .find(|v| v["id"] == 2)
         .ok_or("no answer to the call")?;
     Ok(last["result"].clone())
+}
+
+/// The settings' "MCP sunucuları" (98k3ly) with the app as its own hub: "Sunucu ekle" adds a
+/// server with a variable whose value is typed in a password field; saved, the field is empty
+/// and the value is nowhere on the page nor in the pane's state (only in the hub's file). The
+/// row's switch turns it off, the row opens with its variable's name, "Klasörde göster" is
+/// asked of the window (not carried out under the driver: no Finder window in a test), and
+/// "Kaldır", asked on the app's own card, takes it away. Pictures go to `FAUSTIAN_LOOK_DIR`
+/// when it is set.
+#[test]
+fn the_settings_add_turn_off_and_remove_an_mcp_server_whose_value_is_never_shown() {
+    const VALUE: &str = "typed-value-of-this-test-0b4c";
+    let s = Scratch::new();
+    let drv = client::Scratch::new(s.dir.path()).unwrap();
+    let r = Run::start(&s, &drv);
+    let steps = (|| {
+        r.event("hub_ready", 0)?;
+        let wait = |selector: &str| {
+            r.call(
+                "island.wait_for",
+                json!({"island": "shell", "selector": selector, "timeout_ms": 20000}),
+            )
+            .map_err(|e| {
+                let page = r
+                    .call("island.eval", json!({"island": "shell", "js": "const f = document.querySelector('#root .fa-sx'); return f ? [...f.querySelectorAll('[class]')].map(e => e.className).slice(0, 60).join(' ') : document.querySelector('#root').className;"}))
+                    .unwrap_or_default();
+                format!("{selector}: {e}; the classes: {page}")
+            })
+        };
+        let click = |selector: &str| {
+            r.call(
+                "island.click",
+                json!({"island": "shell", "selector": selector}),
+            )
+        };
+        let eval = |js: &str| r.call("island.eval", json!({"island": "shell", "js": js}));
+        let look = |name: &str| -> Result<(), String> {
+            if let Some(dir) = std::env::var_os("FAUSTIAN_LOOK_DIR") {
+                let dir = std::path::PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                r.call(
+                    "island.snapshot",
+                    json!({"island": "shell", "path": dir.join(name)}),
+                )?;
+            }
+            Ok(())
+        };
+        r.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        wait("#root .fa-sx-nav .fa-sx-sect[aria-current=\"page\"]")?;
+        look("settings-open.png")?;
+        wait("#root .fa-sx [data-k=\"section:servers\"]")?;
+        // Its place in the nav: above "MCP istemcileri".
+        let nav = eval(
+            "return [...document.querySelectorAll('#root .fa-sx-nav .fa-sx-sect')].map(b => b.dataset.k);",
+        )?;
+        assert_eq!(
+            nav,
+            json!([
+                "section:appearance",
+                "section:agents",
+                "section:servers",
+                "section:mcp"
+            ])
+        );
+        click("#root .fa-sx [data-k=\"section:servers\"]")?;
+        wait("#root .fa-sx-servers li[data-server=\"builtin::faustian\"]")?;
+
+        // Added: the value typed in a password field, gone from it once saved.
+        click("#root .fa-sx-servers [data-k=\"srv-add\"]")?;
+        wait("#fa-sx-srv-name")?;
+        for (field, text) in [
+            ("#fa-sx-srv-name", "notlar"),
+            ("#fa-sx-srv-command", "notlar-mcp --dizin notlar"),
+            ("#fa-sx-srv-pn-0", "NOTLAR_ANAHTARI"),
+            ("#fa-sx-srv-pv-0", VALUE),
+        ] {
+            r.call(
+                "island.type",
+                json!({"island": "shell", "selector": field, "text": text}),
+            )?;
+        }
+        assert_eq!(
+            eval(
+                "return [document.querySelector('#fa-sx-srv-pv-0').type, document.querySelector('#fa-sx-srv-how').textContent];"
+            )?,
+            json!(["password", "Nasıl ulaşılır"])
+        );
+        look("settings-mcp-servers-add.png")?;
+        click("#root .fa-sx-sform [data-k=\"srv-save\"]")?;
+        let emptied = eval(
+            "return [...document.querySelectorAll('#root input[type=password]')].map(i => i.value);",
+        )?;
+        assert!(
+            emptied
+                .as_array()
+                .is_some_and(|l| l.iter().all(|v| v == "")),
+            "the value fields are empty once saved: {}",
+            emptied.as_array().map_or(0, Vec::len)
+        );
+        wait("#root .fa-sx-servers li[data-server=\"faustian::notlar\"]")?;
+        let said = eval(
+            "const p = document.querySelector('#root .fa-sx-servers .fa-sx-said'); return p ? p.textContent : null;",
+        )?;
+        assert_eq!(said, "notlar eklendi.");
+        assert_eq!(
+            eval("return !!document.querySelector('#root .fa-sx-sform');")?,
+            false,
+            "the form closes once added"
+        );
+        let anywhere = format!(
+            "const v = {}; const inputs = [...document.querySelectorAll('input')].some(i => i.value.includes(v)); \
+             return {{ dom: document.documentElement.outerHTML.includes(v) || document.body.innerText.includes(v), \
+               inputs, state: JSON.stringify(window.__lastState || null).includes(v) }};",
+            json!(VALUE)
+        );
+        assert_eq!(
+            eval(&anywhere)?,
+            json!({"dom": false, "inputs": false, "state": false}),
+            "the value is not on the page nor in the pane's state"
+        );
+        let kept = std::fs::read_to_string(s.home().join("mcp.json")).map_err(|e| e.to_string())?;
+        assert!(kept.contains(VALUE), "the hub keeps the value in its file");
+
+        // Off: the switch, as the hub kept it.
+        click("#root [data-k=\"srv-on:faustian::notlar\"]")?;
+        wait("#root [data-k=\"srv-on:faustian::notlar\"][aria-checked=\"false\"]:not(:disabled)")?;
+
+        // Opened: where it is from and its variable's name, never its value.
+        click("#root [data-k=\"srv-open:faustian::notlar\"]")?;
+        wait("#root li[data-server=\"faustian::notlar\"] .fa-sx-sdet")?;
+        let detail = eval(
+            "const b = document.querySelector('#root [data-k=\"srv-open:faustian::notlar\"]'); \
+             const d = document.getElementById(b.getAttribute('aria-controls')); \
+             return { open: b.getAttribute('aria-expanded'), text: d ? d.textContent : null };",
+        )?;
+        assert_eq!(detail["open"], "true");
+        let text = detail["text"].as_str().unwrap_or_default();
+        assert!(
+            text.contains("NOTLAR_ANAHTARI") && text.contains("mcp.json") && !text.contains(VALUE),
+            "{text}"
+        );
+        look("settings-mcp-servers-open.png")?;
+
+        // "Klasörde göster": the window is asked for the file; under the driver it opens nothing.
+        let after = r.seq()?;
+        click("#root [data-k=\"srv-show:faustian::notlar\"]")?;
+        let shown = r.event("show_in_folder", after)?;
+        assert_eq!(shown["opened"], false, "{shown}");
+        assert!(
+            shown["file"]
+                .as_str()
+                .is_some_and(|f| f.ends_with("mcp.json")),
+            "{shown}"
+        );
+
+        // "Kaldır": asked on the app's card; yes, and it is gone.
+        click("#root [data-k=\"srv-remove:faustian::notlar\"]")?;
+        wait("body > .st-scrim .st-dialog[role=alertdialog]")?;
+        let card = eval(
+            "const q = document.querySelector('.st-dialog'); return { name: q.getAttribute('aria-label'), \
+               modal: q.getAttribute('aria-modal'), on: document.activeElement.textContent };",
+        )?;
+        assert_eq!(
+            card,
+            json!({"name": "notlar kaldırılsın mı?", "modal": "true", "on": "Vazgeç"})
+        );
+        look("settings-mcp-servers-remove.png")?;
+        click(".st-dialog .btn.danger")?;
+        wait("#root .fa-sx-servers:not(:has(li[data-server=\"faustian::notlar\"])) .fa-sx-said")?;
+        let said =
+            eval("return document.querySelector('#root .fa-sx-servers .fa-sx-said').textContent;")?;
+        assert_eq!(said, "notlar kaldırıldı.");
+        Ok(())
+    })();
+    r.end(steps, "quit");
 }
 
 /// The settings' "MCP istemcileri" with the app as its own hub: "İstemci bağla" connects a client

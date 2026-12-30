@@ -256,6 +256,10 @@ pub struct Chat {
     /// The title its agent gave it (Claude's adapter's `session_info_update`): said beside its
     /// name (`agentTitle`), never in place of it; saved.
     pub agent_title: Option<String>,
+    /// Its own MCP choices (`chat.mcpSet`): the servers turned off for it alone, and those
+    /// given to it although they go only to the chats they are given to; their keys, saved at
+    /// once ([`crate::mcp::servers::Chosen`]).
+    pub mcp: crate::mcp::servers::Chosen,
     /// The sign-in pages its MCP servers gave ([`crate::mcp_signin`]): each card's id and its
     /// address. In memory only, never in an item, saved or sent but to the window that opens
     /// it (`chat.signin`); a card back from disk, or whose agent ended, has none: expired.
@@ -371,6 +375,7 @@ impl Chat {
             saver: None,
             project,
             agent_title: None,
+            mcp: crate::mcp::servers::Chosen::default(),
             sign_ins: Vec::new(),
             held_agent: String::new(),
             held_thought: String::new(),
@@ -418,6 +423,10 @@ impl Chat {
         };
         c.resets_at = s.resets_at.filter(|_| c.stop == Some("limit"));
         c.agent_title = s.agent_title;
+        c.mcp = crate::mcp::servers::Chosen {
+            off: s.mcp_off,
+            on: s.mcp_on,
+        };
         // A sign-in card that still asked or waited: its page went with the hub that had it.
         for item in &mut c.items {
             if item["kind"] == "signin" && matches!(item["state"].as_str(), Some("ask" | "waiting"))
@@ -467,6 +476,8 @@ impl Chat {
             },
             resets_at: self.resets_at.filter(|_| !self.at_work()),
             agent_title: self.agent_title.clone(),
+            mcp_off: self.mcp.off.clone(),
+            mcp_on: self.mcp.on.clone(),
         }
     }
 
@@ -762,7 +773,28 @@ impl Chat {
         if let Some(p) = self.open_permission() {
             row["permission"] = p;
         }
+        // How full its context is, as the chat's bar says it (the app's "Bağlam N%"); said only
+        // once its agent told the hub (`usage_update`).
+        if let Some(ctx) = self.context_percent() {
+            row["ctx"] = json!(ctx);
+        }
         row
+    }
+
+    /// How full the context is, in whole percent: `used * 100 / size`, a half rounded up, as v2
+    /// has it (its `Math.round`; the counts are never negative). None while no usage was said or
+    /// when its size is 0.
+    pub fn context_percent(&self) -> Option<u64> {
+        let u = self.usage.as_ref()?;
+        let (used, size) = (
+            u128::from(u["used"].as_u64()?),
+            u128::from(u["size"].as_u64()?),
+        );
+        if size == 0 {
+            return None;
+        }
+        // round(used * 100 / size) = floor((200 * used + size) / (2 * size)), in integers.
+        u64::try_from((200 * used + size) / (2 * size)).ok()
     }
 
     /// The permission question the chat waits on (its latest open one): `{title, item, askedAt,
@@ -934,16 +966,19 @@ impl Chat {
         Some(format!("{}…", cut.trim_end()))
     }
 
-    /// Where its work stands, in v2's words: working and waiting while a turn runs (waiting: for
-    /// a permission answer), not_started when its agent failed to start, interrupted when the
-    /// chat failed otherwise, done after an answer, ready before one.
+    /// Where its work stands, in v2's words (`chatoutcome.js` `outcomeOf`): working and waiting
+    /// while a turn runs (waiting: for a permission answer), not_started when its agent failed to
+    /// start; a failed chat is interrupted when its agent died in a turn (the hub then set its
+    /// stop so), else error ("Hata": its last turn had finished, or none ran, so there is nothing
+    /// to go on with); done after an answer, ready before one.
     pub fn outcome(&self) -> &'static str {
         match (self.state.as_str(), self.stop) {
             ("running" | "starting", _) => "working",
             ("permission", _) => "waiting",
             ("failed", _) if self.not_started.is_some() => "not_started",
             (_, Some("limit")) => "limit",
-            ("failed", _) => "interrupted",
+            ("failed", Some("interrupted")) => "interrupted",
+            ("failed", _) => "error",
             (_, Some(stop)) => stop,
             _ if self.items.iter().any(|i| i["kind"] == "agent") => "done",
             _ => "ready",
@@ -1794,6 +1829,35 @@ mod tests {
         );
     }
 
+    /// The list row's `ctx`, the percent the chat's bar says. The cases are v2's: its shell
+    /// summary gives `ctx: ss.usage && ss.usage.size ? Math.round((ss.usage.used * 100) /
+    /// ss.usage.size) : null` (v2 `extension.js` `shellSummary`, line 2715, at 824d0c7).
+    #[test]
+    fn the_list_row_says_how_full_the_context_is_as_v2_rounds_it() {
+        let ctx = |used: u64, size: u64| {
+            let mut c = chat();
+            c.set_usage(used, size, None);
+            c.summary().get("ctx").cloned()
+        };
+        assert_eq!(ctx(1000, 200_000), Some(json!(1)), "0.5 → 1");
+        assert_eq!(ctx(25, 200), Some(json!(13)), "12.5 → 13");
+        assert_eq!(ctx(52_000, 200_000), Some(json!(26)));
+        assert_eq!(ctx(24, 200), Some(json!(12)), "12 stays");
+        assert_eq!(ctx(1, 3), Some(json!(33)), "33.3 → 33");
+        assert_eq!(ctx(2, 3), Some(json!(67)), "66.7 → 67");
+        assert_eq!(
+            ctx(250_000, 200_000),
+            Some(json!(125)),
+            "past its size, as v2 says it"
+        );
+        assert_eq!(ctx(u64::MAX, u64::MAX), Some(json!(100)), "no overflow");
+        assert_eq!(ctx(10, 0), None, "size 0: no field");
+        assert!(
+            chat().summary().get("ctx").is_none(),
+            "no usage said: no field"
+        );
+    }
+
     #[test]
     fn the_agents_title_is_said_beside_the_name() {
         let mut c = chat();
@@ -1920,7 +1984,11 @@ mod tests {
         c.state = "idle".into();
         c.add("agent", "hi");
         assert_eq!(row(&c), (json!("done"), json!(false)));
+        // Its agent died after the turn had finished: an error, as v2's outcomeOf says; in a
+        // turn (the hub set its stop so): cut short.
         c.state = "failed".into();
+        assert_eq!(row(&c), (json!("error"), json!(false)));
+        c.set_stop("interrupted", None);
         assert_eq!(row(&c), (json!("interrupted"), json!(false)));
         let typed: faustian_proto::generated::types::ChatSummary =
             serde_json::from_value(c.summary()).unwrap();
@@ -2163,9 +2231,9 @@ mod tests {
         c.set_state("starting");
         assert_eq!(c.summary()["outcome"], "working");
         assert!(c.summary().get("notStarted").is_none());
-        // Failing otherwise (the agent exited): cut short.
+        // Failing otherwise (the agent exited before any turn): an error.
         c.set_state("failed");
-        assert_eq!(c.summary()["outcome"], "interrupted");
+        assert_eq!(c.summary()["outcome"], "error");
         assert!(c.meta().get("notStarted").is_none());
         // Not saved: back from disk it is idle, as any.
         c.fail_start("agent_too_slow");

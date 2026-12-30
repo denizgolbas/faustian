@@ -1130,6 +1130,20 @@ impl AppWindow {
                     self.pick_for = side.then(|| c.chat.clone());
                     open_file_picker(cx);
                 }
+                // A paste that gave the page no file (Linux: WebKitGTK gives the page no
+                // picture): the host reads the clipboard's picture, after the user's paste key
+                // in this island only, and the pane keeps it for the next message and answers
+                // the page. The bytes go to the pane only: no file, no log.
+                #[cfg(target_os = "linux")]
+                Inbound::App(env) if env.t == "clip.readFiles" && env.is_request() => {
+                    report("clip_read", json!({"for": to}));
+                    if let Some(page) = &c.page {
+                        let to_pane = c.to_pane.clone();
+                        page.island.pasted_image(move |got| {
+                            let _ = to_pane.send(PageIn::Pasted(env, got));
+                        });
+                    }
+                }
                 // `focus.*` and `key.*` are the window's, not the pane's. Of the chat
                 // beside the shown one only its chords count (the handover knows one chat
                 // island).
@@ -1927,6 +1941,20 @@ impl AppWindow {
                     self.focus_state.focus_chat();
                     report("chat_reveal", json!({"chat": chat, "item": item}));
                 }
+            }
+            // "MCP sunucuları"'s "Klasörde göster": the settings file, selected in the computer's
+            // file manager; its content is not opened. Not while a driver runs the window (no
+            // Finder window comes up in a test), as a link is not opened then.
+            PaneApp::ShowInFolder(file) => {
+                let path = match file.strip_prefix("~/").or_else(|| file.strip_prefix("~\\")) {
+                    Some(rest) => std::env::home_dir().map(|h| h.join(rest)),
+                    None => Some(std::path::PathBuf::from(&file)),
+                };
+                let opened = !drive::active() && path.is_some();
+                if let Some(p) = path.filter(|_| opened) {
+                    cx.reveal_path(&p);
+                }
+                report("show_in_folder", json!({"file": file, "opened": opened}));
             }
             // Said when the chat gets a place or loses it (not the first "none yet").
             PaneApp::Slot(slot) => {

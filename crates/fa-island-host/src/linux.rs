@@ -20,7 +20,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui::{AnyElement, AnyWindowHandle, AsyncApp, Window};
@@ -43,7 +43,7 @@ use x11_dl::xlib;
 use x11rb::{protocol::xproto::ConnectionExt as _, rust_connection::RustConnection};
 
 use crate::{
-    PhysRect, Reports, Spec,
+    NO_PASTE_KEY, PasteKey, PhysRect, Reports, Spec,
     child::{Change, Slot},
     dragged, message, navigation, new_window, respond,
 };
@@ -58,6 +58,25 @@ thread_local! {
     /// The islands whose first load wry has committed, on the GTK thread only: before it wry
     /// keeps the scripts it is given and runs them then, in their order ([`Web::post`]).
     static COMMITTED: RefCell<HashSet<usize>> = RefCell::new(HashSet::new());
+    /// Each island's last paste key, on the GTK thread only ([`Web::pasted_image`]).
+    static PASTE_KEYS: RefCell<HashMap<usize, PasteKey>> = RefCell::new(HashMap::new());
+}
+
+/// Whether a key pressed in an island pastes there, as WebKitGTK binds it: Ctrl+V (Ctrl+Shift+V
+/// too) and Shift+Insert.
+fn paste_key(key: gdk::keys::Key, state: gdk::ModifierType) -> bool {
+    use gdk::keys::constants as k;
+    let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+    let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+    let alt = state.contains(gdk::ModifierType::MOD1_MASK);
+    let key = key.to_lower();
+    if alt {
+        false
+    } else if key == k::v {
+        ctrl
+    } else {
+        (key == k::Insert || key == k::KP_Insert) && shift && !ctrl
+    }
 }
 
 /// The script that hands the page an envelope given as its argument `s` ([`Web::post`]):
@@ -425,6 +444,19 @@ fn build(id: usize, spec: Spec, inbox: Reports, parent: u32) -> Result<(), Strin
         take_keyboard(web);
         glib::Propagation::Proceed
     });
+    // The user's paste key lets the page have the clipboard's picture read once
+    // ([`Web::pasted_image`]). The key is still WebKit's: it pastes the text as ever.
+    web.connect_key_press_event(move |_, event| {
+        if paste_key(event.keyval(), event.state()) {
+            PASTE_KEYS.with(|k| {
+                k.borrow_mut()
+                    .entry(id)
+                    .or_default()
+                    .pressed(Instant::now())
+            });
+        }
+        glib::Propagation::Proceed
+    });
     // Told after wry's own handler, which runs the scripts it kept (handlers run in the order
     // they were connected, and wry's was connected when the view was built).
     web.connect_load_changed(move |_, event| {
@@ -571,6 +603,45 @@ impl Web {
         });
     }
 
+    /// The picture on the clipboard as PNG bytes, for the page's `clip.readFiles` (a paste that
+    /// gave the page no file: WebKitGTK gives it no picture), handed to `done` on the island
+    /// thread: `Ok(None)` when there is no picture there. Only after the user's paste key in
+    /// this island, once for each key ([`PasteKey`]); without one, `Err(NO_PASTE_KEY)`. A PNG
+    /// is taken as it is, another type of picture (JPEG, BMP…) as GTK reads it, made a PNG
+    /// here. The bytes go to `done` only: no file, no log.
+    pub fn pasted_image(
+        &self,
+        done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
+    ) {
+        let id = self.id;
+        queue(move || {
+            let leave = PASTE_KEYS.with(|k| {
+                k.borrow_mut()
+                    .get_mut(&id)
+                    .is_some_and(|k| k.take(Instant::now()))
+            });
+            if !leave {
+                return done(Err(NO_PASTE_KEY));
+            }
+            let clipboard = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD);
+            clipboard.request_contents(&gdk::Atom::intern("image/png"), move |clipboard, data| {
+                let png = data.data();
+                if !png.is_empty() {
+                    return done(Ok(Some(png)));
+                }
+                clipboard.request_image(move |_, picture| {
+                    done(match picture {
+                        None => Ok(None),
+                        Some(p) => p
+                            .save_to_bufferv("png", &[])
+                            .map(Some)
+                            .map_err(|_| "clip_unreadable"),
+                    })
+                });
+            });
+        });
+    }
+
     /// Gives the web view the keyboard ([`take_keyboard`]), on the island thread.
     pub fn focus(&self) {
         on_view(self.id, |view| {
@@ -624,6 +695,7 @@ impl Drop for Web {
             COMMITTED.with(|c| c.borrow_mut().remove(&id));
             PAGES.with(|pages| pages.borrow_mut().remove(&id));
             PLACES.with(|places| places.borrow_mut().remove(&id));
+            PASTE_KEYS.with(|k| k.borrow_mut().remove(&id));
             if let Some(display) = gtk::gdk::Display::default() {
                 display.sync();
             }
@@ -680,8 +752,28 @@ fn png_from_bgra(data: &[u8], w: usize, h: usize, stride: usize) -> Result<Vec<u
 
 #[cfg(test)]
 mod tests {
-    use super::{RECEIVE, png_from_bgra, receive_args};
-    use gtk::glib;
+    use super::{RECEIVE, paste_key, png_from_bgra, receive_args};
+    use gtk::{gdk, glib};
+
+    /// Ctrl+V (with Shift, and with Caps Lock: a capital V) and Shift+Insert paste, as
+    /// WebKitGTK binds them; V alone, Alt+Ctrl+V, Ctrl+Insert (copy) and Ctrl+C do not.
+    #[test]
+    fn the_paste_keys_are_ctrl_v_and_shift_insert() {
+        use gdk::ModifierType as M;
+        use gdk::keys::constants as k;
+        let ctrl = M::CONTROL_MASK;
+        let shift = M::SHIFT_MASK;
+        assert!(paste_key(k::v, ctrl));
+        assert!(paste_key(k::V, ctrl | shift));
+        assert!(paste_key(k::V, ctrl | M::LOCK_MASK));
+        assert!(paste_key(k::Insert, shift));
+        assert!(paste_key(k::KP_Insert, shift));
+        assert!(!paste_key(k::v, M::empty()));
+        assert!(!paste_key(k::v, ctrl | M::MOD1_MASK));
+        assert!(!paste_key(k::Insert, ctrl));
+        assert!(!paste_key(k::Insert, ctrl | shift));
+        assert!(!paste_key(k::c, ctrl));
+    }
 
     /// The envelope's JSON reaches the page as the one argument the script reads, as it is.
     #[test]

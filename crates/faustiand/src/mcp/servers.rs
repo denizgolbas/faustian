@@ -104,6 +104,39 @@ pub struct Server {
     pub accounts: Option<Vec<String>>,
     /// With no accounts picked: the tools it goes to; none: every tool.
     pub tools: Option<&'static [&'static str]>,
+    /// It goes only to the chats it is given to (`onlyChats`, [`Chosen::on`]), never to a chat
+    /// by itself. v2 does not read this choice.
+    pub only_chats: bool,
+}
+
+/// A chat's own choices about the servers (`chat.mcpSet`), by key: those turned off for it
+/// alone, and those that go only to the chats they are given to and were given to it. A key is
+/// in one of them at most, and only while the chat's choice is not the server's own way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chosen {
+    pub off: Vec<String>,
+    pub on: Vec<String>,
+}
+
+impl Chosen {
+    /// Whether the chat takes `s`, as far as its own choices go.
+    pub fn takes(&self, s: &Server) -> bool {
+        !self.off.contains(&s.key) && (!s.only_chats || self.on.contains(&s.key))
+    }
+
+    /// Gives `key` to the chat (`on`) or turns it off for it, `only_chats` saying whether the
+    /// server goes only to the chats it is given to; false when that was so already.
+    pub fn set(&mut self, key: &str, on: bool, only_chats: bool) -> bool {
+        let before = self.clone();
+        self.off.retain(|k| k != key);
+        self.on.retain(|k| k != key);
+        match (on, only_chats) {
+            (true, true) => self.on.push(key.to_string()),
+            (false, false) => self.off.push(key.to_string()),
+            _ => {}
+        }
+        *self != before
+    }
 }
 
 /// An account, as far as its servers go.
@@ -261,6 +294,7 @@ fn found(
         enabled: true,
         accounts: None,
         tools: None,
+        only_chats: false,
     }
 }
 
@@ -530,6 +564,7 @@ pub fn all(
         s.key = key_of(s.source, s.scope.as_deref(), &s.name);
         let choice = &data["choices"][&s.key];
         s.enabled = choice["enabled"].as_bool().unwrap_or(!s.off);
+        s.only_chats = choice["onlyChats"] == true;
         s.accounts = choice["accounts"].as_array().map(|a| {
             a.iter()
                 .filter_map(|x| x.as_str().map(str::to_string))
@@ -676,10 +711,102 @@ impl Given {
     }
 }
 
+/// How a server stands for a chat ([`stand`]): given to it, or why not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    Given,
+    /// Its tool reads its source by itself: not Faustian's to give (nor to take away).
+    Native,
+    /// Turned off for every chat (the Settings).
+    Off,
+    /// One of the same name came first.
+    Same,
+    /// For another project's folder.
+    Elsewhere,
+    /// Not for the chat's account.
+    Account,
+    /// Turned off for this chat, or one that goes only to the chats it is given to and was not
+    /// given to it ([`Chosen::takes`]).
+    Chat,
+    /// An address its agent does not connect to.
+    Unusable,
+    /// Its command is not found.
+    Missing,
+}
+
+impl Stand {
+    /// Its word in `chat.mcp`'s rows.
+    pub fn word(self) -> &'static str {
+        match self {
+            Stand::Given => "given",
+            Stand::Native => "native",
+            Stand::Off => "off",
+            Stand::Same => "same",
+            Stand::Elsewhere => "elsewhere",
+            Stand::Account => "account",
+            Stand::Chat => "chat",
+            Stand::Unusable => "unusable",
+            Stand::Missing => "missing",
+        }
+    }
+}
+
+/// How `s` stands for a new chat of `account` in `cwd` ([`pick`]'s rules, in its order), `names`
+/// being those given before it.
+#[allow(clippy::too_many_arguments)]
+pub fn stand(
+    s: &Server,
+    account: &Account,
+    cwd: &Path,
+    caps: Caps,
+    native: &[&str],
+    dirs: &[PathBuf],
+    chosen: &Chosen,
+    names: &[&str],
+) -> Stand {
+    if native.contains(&s.source) {
+        return Stand::Native;
+    }
+    if !s.enabled {
+        return Stand::Off;
+    }
+    if names.contains(&s.name.as_str()) {
+        return Stand::Same;
+    }
+    if s.scope
+        .as_deref()
+        .is_some_and(|scope| !within(cwd, Path::new(scope)))
+    {
+        return Stand::Elsewhere;
+    }
+    if !gets(s, account) {
+        return Stand::Account;
+    }
+    if !chosen.takes(s) {
+        return Stand::Chat;
+    }
+    if s.source == "builtin" {
+        return Stand::Given;
+    }
+    let unusable = match s.kind {
+        Kind::Http => !caps.http || s.url.is_empty(),
+        Kind::Sse => !caps.sse || s.url.is_empty(),
+        Kind::Stdio => s.command.is_empty(),
+    };
+    if unusable {
+        return Stand::Unusable;
+    }
+    if !command_found(s, Some(cwd), dirs) {
+        return Stand::Missing;
+    }
+    Stand::Given
+}
+
 /// The servers to give a new chat of `account` in `cwd` (v2's `forSession`), from `servers`
 /// ([`all`] for [`folders_up`]): each turned on, the first of its name, not from a source its
-/// tool reads by itself (`native`), for the chat's folder, going to its account, of a kind its
-/// agent connects to (`caps`), and with its command found in `dirs`.
+/// tool reads by itself (`native`), for the chat's folder, going to its account, taken by the
+/// chat (`chosen`, [`Chosen::takes`]), of a kind its agent connects to (`caps`), and with its
+/// command found in `dirs` ([`stand`]).
 pub fn pick(
     servers: &[Server],
     account: &Account,
@@ -687,46 +814,78 @@ pub fn pick(
     caps: Caps,
     native: &[&str],
     dirs: &[PathBuf],
+    chosen: &Chosen,
 ) -> Given {
     let mut given = Given::default();
     let mut names: Vec<&str> = Vec::new();
     for s in servers {
-        if !s.enabled || names.contains(&s.name.as_str()) || native.contains(&s.source) {
-            continue;
-        }
-        if s.scope
-            .as_deref()
-            .is_some_and(|scope| !within(cwd, Path::new(scope)))
-        {
-            continue;
-        }
-        if !gets(s, account) {
-            continue;
-        }
-        if s.source == "builtin" {
-            names.push(&s.name);
-            given.picks.push(Pick::Builtin);
-            continue;
-        }
-        let unusable = match s.kind {
-            Kind::Http => !caps.http || s.url.is_empty(),
-            Kind::Sse => !caps.sse || s.url.is_empty(),
-            Kind::Stdio => s.command.is_empty(),
-        };
-        if unusable {
-            continue;
-        }
-        if !command_found(s, Some(cwd), dirs) {
-            given.skipped.push(s.name.clone());
-            continue;
+        match stand(s, account, cwd, caps, native, dirs, chosen, &names) {
+            Stand::Given => {}
+            Stand::Missing => {
+                given.skipped.push(s.name.clone());
+                continue;
+            }
+            _ => continue,
         }
         names.push(&s.name);
-        given.picks.push(Pick::Server {
-            name: s.name.clone(),
-            entry: entry(s),
+        given.picks.push(if s.source == "builtin" {
+            Pick::Builtin
+        } else {
+            Pick::Server {
+                name: s.name.clone(),
+                entry: entry(s),
+            }
         });
     }
     given
+}
+
+/// The servers as a chat of `account` in `cwd` sees them (`chat.mcp`): each found for its
+/// folder, how it stands ([`stand`]: `status`), whether the chat takes it (`on`, its own
+/// choice) and whether it goes only to the chats it is given to (`onlyChats`); its name, source
+/// and shown target, never a key's value. One for another project's folder is left out.
+#[allow(clippy::too_many_arguments)]
+pub fn chat_rows(
+    servers: &[Server],
+    account: &Account,
+    cwd: &Path,
+    caps: Caps,
+    native: &[&str],
+    dirs: &[PathBuf],
+    chosen: &Chosen,
+    home: Option<&Path>,
+) -> Vec<Value> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut rows = Vec::new();
+    for s in servers {
+        let st = stand(s, account, cwd, caps, native, dirs, chosen, &names);
+        if st == Stand::Elsewhere {
+            continue;
+        }
+        if st == Stand::Given {
+            names.push(&s.name);
+        }
+        let target = if s.source == "builtin" {
+            String::new()
+        } else {
+            shown_target(s)
+        };
+        let mut r = json!({
+            "key": s.key,
+            "name": s.name,
+            "source": s.source,
+            "type": s.kind.word(),
+            "target": target,
+            "onlyChats": s.only_chats,
+            "on": chosen.takes(s),
+            "status": st.word(),
+        });
+        if let Some(scope) = &s.scope {
+            r["scope"] = json!(shown_path(scope, home));
+        }
+        rows.push(r);
+    }
+    rows
 }
 
 /// A server as a chat is given it (ACP's `mcpServers`): with its keys. It goes to the agent only.
@@ -868,6 +1027,7 @@ pub fn row(
     r.insert("envKeys".into(), json!(keys(&s.env)));
     r.insert("headerKeys".into(), json!(keys(&s.headers)));
     r.insert("enabled".into(), json!(s.enabled));
+    r.insert("onlyChats".into(), json!(s.only_chats));
     r.insert("accounts".into(), json!(s.accounts));
     r.insert("allowed".into(), json!(ids(&|a, _| gets(s, a))));
     r.insert("native".into(), json!(ids(&|_, n| n.contains(&s.source))));
@@ -907,6 +1067,11 @@ pub fn file_text(data: &Value) -> Vec<u8> {
     text
 }
 
+/// Whether the choices say server `key` goes only to the chats it is given to (`onlyChats`).
+pub fn only_chats(places: &Places, read: &dyn Fn(&Path) -> Option<Vec<u8>>, key: &str) -> bool {
+    load(places, read).0["choices"][key]["onlyChats"] == true
+}
+
 /// Whether `key` is a server's key ([`key_of`]): a known source, a scope (or none) and a name.
 pub fn is_key(key: &str) -> bool {
     let Some((source, rest)) = key.split_once(':') else {
@@ -918,13 +1083,15 @@ pub fn is_key(key: &str) -> bool {
     SOURCES.contains(&source) && !name.is_empty()
 }
 
-/// Keeps a choice about a server (v2's `choose`): on or off, and the accounts that get it
-/// (`Some(None)`: back to its source's tools). What is not given stays as it was.
+/// Keeps a choice about a server (v2's `choose`): on or off, the accounts that get it
+/// (`Some(None)`: back to its source's tools), and whether it goes only to the chats it is
+/// given to (`onlyChats`, not v2's). What is not given stays as it was.
 pub fn choose(
     data: &mut Value,
     key: &str,
     enabled: Option<bool>,
     accounts: Option<Option<Vec<String>>>,
+    only_chats: Option<bool>,
 ) {
     if !data["choices"].is_object() {
         data["choices"] = json!({});
@@ -938,6 +1105,9 @@ pub fn choose(
     }
     if let Some(ids) = accounts {
         choice["accounts"] = json!(ids);
+    }
+    if let Some(only) = only_chats {
+        choice["onlyChats"] = json!(only);
     }
 }
 
@@ -1191,7 +1361,7 @@ mod tests {
         };
         let claude = account("claude-a", "claude");
         let dirs = [bin.path().to_path_buf()];
-        let given = pick(&list, &claude, work, caps, &[], &dirs);
+        let given = pick(&list, &claude, work, caps, &[], &dirs, &Chosen::default());
         assert_eq!(given.names(), ["faustian", "same", "proj", "cl", "pc"]);
         assert!(given.skipped.is_empty());
         let Pick::Server { entry, .. } = &given.picks[1] else {
@@ -1199,14 +1369,22 @@ mod tests {
         };
         assert_eq!(entry["command"], "own");
         // With no command found, each is left out and said, and the next of its name tried.
-        let bare = pick(&list, &claude, work, caps, &[], &[]);
+        let bare = pick(&list, &claude, work, caps, &[], &[], &Chosen::default());
         assert_eq!(bare.names(), ["faustian", "cl"]);
         assert_eq!(bare.skipped, ["same", "same", "proj", "same", "pc"]);
         // A Gemini account gets Gemini's, with an SSE address only when its agent takes one.
         let gemini = account("gemini-a", "gemini");
-        let g = pick(&list, &gemini, work, Caps::default(), &[], &dirs);
+        let g = pick(
+            &list,
+            &gemini,
+            work,
+            Caps::default(),
+            &[],
+            &dirs,
+            &Chosen::default(),
+        );
         assert_eq!(g.names(), ["faustian", "same", "proj"]);
-        let g = pick(&list, &gemini, work, caps, &[], &dirs);
+        let g = pick(&list, &gemini, work, caps, &[], &dirs, &Chosen::default());
         assert_eq!(g.names(), ["faustian", "same", "proj", "g", "gh"]);
     }
 
@@ -1216,9 +1394,11 @@ mod tests {
         let data = files(&[(
             &root.join("mcp.json"),
             r#"{"servers": [{"name": "a", "type": "http", "url": "https://a/"},
-                            {"name": "b", "type": "http", "url": "https://b/"}],
+                            {"name": "b", "type": "http", "url": "https://b/"},
+                            {"name": "c", "type": "http", "url": "https://c/"}],
                 "choices": {"faustian::a": {"enabled": false},
                             "faustian::b": {"accounts": ["claude-x"]},
+                            "faustian::c": {"onlyChats": true},
                             "builtin::faustian": {"accounts": []}}}"#,
         )]);
         let read = |p: &Path| data.get(p).cloned();
@@ -1227,9 +1407,97 @@ mod tests {
             http: true,
             sse: false,
         };
-        let x = pick(&list, &account("claude-x", "claude"), root, caps, &[], &[]);
-        assert_eq!(x.names(), ["b"], "a is off; the builtin goes to no account");
-        let y = pick(&list, &account("claude-y", "claude"), root, caps, &[], &[]);
+        let x = pick(
+            &list,
+            &account("claude-x", "claude"),
+            root,
+            caps,
+            &[],
+            &[],
+            &Chosen::default(),
+        );
+        assert_eq!(
+            x.names(),
+            ["b"],
+            "a is off; the builtin goes to no account; c goes to no chat by itself"
+        );
+        // A chat's own choices: c given to it, b turned off for it alone.
+        let mut chosen = Chosen::default();
+        assert!(chosen.set("faustian::c", true, true));
+        assert!(!chosen.set("faustian::c", true, true), "already so");
+        assert!(chosen.set("faustian::b", false, false));
+        let only = |c: &Chosen| {
+            pick(
+                &list,
+                &account("claude-x", "claude"),
+                root,
+                caps,
+                &[],
+                &[],
+                c,
+            )
+            .names()
+            .iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(only(&chosen), ["c"]);
+        assert!(chosen.set("faustian::b", true, false), "on again");
+        assert!(chosen.set("faustian::c", false, true));
+        assert_eq!(only(&chosen), ["b"]);
+        assert_eq!(
+            chosen,
+            Chosen::default(),
+            "both back to their own way: nothing kept"
+        );
+        // Off here and then going only to the chats it is given to: given to none, this one
+        // neither until given to it.
+        assert!(chosen.set("faustian::b", false, false));
+        assert!(chosen.set("faustian::c", true, true));
+        // As the chat's panel says them: how each stands, by pick's rules.
+        let rows = chat_rows(
+            &list,
+            &account("claude-x", "claude"),
+            root,
+            caps,
+            &[],
+            &[],
+            &chosen,
+            None,
+        );
+        let status = |name: &str| {
+            let r = rows.iter().find(|r| r["name"] == name).unwrap();
+            (r["status"].as_str().unwrap(), r["on"] == true)
+        };
+        assert_eq!(status("a"), ("off", true), "off for every chat");
+        assert_eq!(status("b"), ("chat", false), "off for this chat");
+        assert_eq!(status("c"), ("given", true), "given to this chat");
+        assert_eq!(status("faustian"), ("account", true));
+        let native = chat_rows(
+            &list,
+            &account("claude-x", "claude"),
+            root,
+            caps,
+            &["faustian"],
+            &[],
+            &chosen,
+            None,
+        );
+        let read_itself: Vec<&Value> = native.iter().filter(|r| r["status"] == "native").collect();
+        assert_eq!(
+            read_itself.len(),
+            3,
+            "a, b and c: its tool reads them; {native:?}"
+        );
+        let y = pick(
+            &list,
+            &account("claude-y", "claude"),
+            root,
+            caps,
+            &[],
+            &[],
+            &Chosen::default(),
+        );
         assert!(y.names().is_empty(), "{:?}", y.names());
         // An agent that does not take HTTP gets no address.
         let none = pick(
@@ -1239,6 +1507,7 @@ mod tests {
             Caps::default(),
             &[],
             &[],
+            &Chosen::default(),
         );
         assert!(none.names().is_empty());
     }
@@ -1267,15 +1536,47 @@ mod tests {
         let dirs = [bin.path().to_path_buf()];
         let claude = account("claude-a", "claude");
         let caps = Caps::default();
-        let inside = pick(&list, &claude, Path::new("/h/w/sub"), caps, &[], &dirs);
+        let inside = pick(
+            &list,
+            &claude,
+            Path::new("/h/w/sub"),
+            caps,
+            &[],
+            &dirs,
+            &Chosen::default(),
+        );
         assert_eq!(inside.names(), ["faustian", "all", "here"]);
-        let outside = pick(&list, &claude, Path::new("/h/v"), caps, &[], &dirs);
+        let outside = pick(
+            &list,
+            &claude,
+            Path::new("/h/v"),
+            caps,
+            &[],
+            &dirs,
+            &Chosen::default(),
+        );
         assert_eq!(outside.names(), ["faustian", "all"]);
         // "/h/wx" is not inside "/h/w".
-        let next_door = pick(&list, &claude, Path::new("/h/wx"), caps, &[], &dirs);
+        let next_door = pick(
+            &list,
+            &claude,
+            Path::new("/h/wx"),
+            caps,
+            &[],
+            &dirs,
+            &Chosen::default(),
+        );
         assert_eq!(next_door.names(), ["faustian", "all"]);
         // Claude Code reads its own .claude.json: those are not given again.
-        let native = pick(&list, &claude, Path::new("/h/w"), caps, &["claude"], &dirs);
+        let native = pick(
+            &list,
+            &claude,
+            Path::new("/h/w"),
+            caps,
+            &["claude"],
+            &dirs,
+            &Chosen::default(),
+        );
         assert_eq!(native.names(), ["faustian"]);
         // A Codex account does not get Claude's servers until they are picked for it.
         let codex = pick(
@@ -1285,6 +1586,7 @@ mod tests {
             caps,
             &[],
             &dirs,
+            &Chosen::default(),
         );
         assert_eq!(codex.names(), ["faustian"]);
     }
@@ -1315,6 +1617,7 @@ mod tests {
             },
             &[],
             &[],
+            &Chosen::default(),
         );
         let entries: Vec<&Value> = given
             .picks
@@ -1657,13 +1960,20 @@ mod tests {
             ["", "other"],
             "the same name and folder is replaced"
         );
-        choose(&mut data, "faustian::s", Some(false), None);
-        choose(&mut data, "faustian::s", None, Some(Some(vec!["a".into()])));
+        choose(&mut data, "faustian::s", Some(false), None, None);
+        choose(
+            &mut data,
+            "faustian::s",
+            None,
+            Some(Some(vec!["a".into()])),
+            None,
+        );
+        choose(&mut data, "faustian::s", None, None, Some(true));
         assert_eq!(
             data["choices"]["faustian::s"],
-            json!({"enabled": false, "accounts": ["a"]})
+            json!({"enabled": false, "accounts": ["a"], "onlyChats": true})
         );
-        choose(&mut data, "faustian::s", None, Some(None));
+        choose(&mut data, "faustian::s", None, Some(None), None);
         assert_eq!(data["choices"]["faustian::s"]["accounts"], Value::Null);
         assert!(remove(&mut data, "faustian::s"));
         assert!(!remove(&mut data, "faustian::s"));

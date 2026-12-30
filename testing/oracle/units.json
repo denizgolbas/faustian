@@ -17,7 +17,7 @@
         "crates/faustiand/tests/v2_units.rs",
         "crates/fa-chat-pane/tests/v2_units.rs"
       ],
-      "note": "the pure half (stopKind, limitAtEnd, outcomeOf with no sub-tasks, words, opensAt); two listed divergences (a failed chat whose turn had finished, or never began: v2 error, the hub interrupted). Sub-tasks (childrenRunning, ownBackground, createSignals) wait for forgt9; limitAtEnd's accountFull for the accounts service's usage (j7br22)"
+      "note": "the pure half (stopKind, limitAtEnd, outcomeOf with no sub-tasks, words, opensAt); a failed chat whose turn had finished, or never began, is error as v2's (2mwct1's Hata PR). Sub-tasks (childrenRunning, ownBackground, createSignals) wait for forgt9; limitAtEnd's accountFull for the accounts service's usage (j7br22)"
     },
     {
       "file": "test/chat-tree.test.js",
@@ -183,7 +183,7 @@
         "crates/faustian-link/src/discover.rs",
         "crates/faustian-agent/src/spec.rs"
       ],
-      "note": "the pure part, on the system the test runs on (the hub's functions follow the system they are built for, not an argument): the pipe name (another home, another pipe; case and separators as path.resolve), the socket file, paths compared (case only on Windows), the search path (PATH first, then npm's and Claude's installer's folders, none twice) and which (tool.cmd on Windows, never the bare script). Diverges, Windows only, all three to be fixed by go33ir: the hub does not look in WinGet's Links folder, nor drop a PATH folder that is there twice in another case; which tries name.exe and name.cmd, not PATHEXT. isInside, expandHome, tildePath, baseName, the npm shim, cmd quoting, starting programs, killTree, the socket's and folder's owner-only modes: next"
+      "note": "the pure part, on the system the test runs on (the hub's functions follow the system they are built for, not an argument): the pipe name (another home, another pipe; case and separators as path.resolve), the socket file, paths compared (case only on Windows), the search path (PATH first, then npm's and Claude's installer's folders, none twice) and which (tool.cmd on Windows, never the bare script). On Windows also as v2 (go33ir): WinGet's Links folder is looked in, a folder there twice in another case is there once, and which tries PATHEXT's program extensions, .ps1 last. isInside, expandHome, tildePath, baseName, the npm shim, cmd quoting, starting programs, killTree, the socket's and folder's owner-only modes: next"
     },
     {
       "file": "test/remote-crypto.test.js",

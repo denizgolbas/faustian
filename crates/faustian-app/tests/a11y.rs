@@ -1482,6 +1482,106 @@ fn a_question_of_the_page_is_named_described_and_left_with_escape() {
     });
 }
 
+/// "MCP sunucuları"'s "Kaldır" (98k3ly) for a keyboard and a reader: the row's button opens it
+/// and says it is open; "Kaldır" is a Tab stop named with the server; it asks on the app's own
+/// card (not `confirm()`): an alert dialog named by its question and described by what goes,
+/// focus on "Vazgeç" and Tab kept among its buttons; Escape answers no, the server stays and the
+/// keyboard is back on "Kaldır".
+#[test]
+fn removing_an_mcp_server_asks_on_the_apps_card_reachable_from_the_keyboard() {
+    const ROW: &str = "#root li[data-server=\"faustian::takvim\"]";
+    const ASK_JS: &str = "const q = document.querySelector('.st-dialog'); \
+         const a = document.activeElement; \
+         if (!q) return { open: false, on: a.dataset.k || null }; \
+         const by = q.getAttribute('aria-describedby'); const text = by && document.getElementById(by); \
+         return { open: true, role: q.getAttribute('role'), modal: q.getAttribute('aria-modal'), \
+           name: q.getAttribute('aria-label'), says: text ? text.textContent : null, \
+           inside: q.contains(a), on: a.textContent };";
+    let s = common::Scratch::new();
+    let drv = t01_driver::client::Scratch::new(s.dir.path()).unwrap();
+    s.sign_in("claude");
+    // A server added in Faustian before, as the hub keeps it: a header named, its value not.
+    std::fs::create_dir_all(s.home()).unwrap();
+    std::fs::write(
+        s.home().join("mcp.json"),
+        r#"{"servers": [{"name": "takvim", "type": "http", "url": "https://takvim.example/mcp",
+            "headers": {"Authorization": "not-shown"}}], "choices": {}}"#,
+    )
+    .unwrap();
+    driven::driven_on(&s, &drv, None, "quit", |d| {
+        d.call("menu.run", json!({"name": "Ayarlar…"}))?;
+        d.there("shell", "#root .fa-sx [data-k=\"section:servers\"]")?;
+        d.shell("document.querySelector('#root .fa-sx [data-k=\"section:servers\"]').click(); return true;")?;
+        d.there("shell", ROW)?;
+        let open = format!("{ROW} [data-k=\"srv-open:faustian::takvim\"]");
+        let was = d.shell(&format!(
+            "const b = document.querySelector({}); b.focus(); b.click(); \
+             return {{ expanded: b.getAttribute('aria-expanded'), stop: b.tabIndex }};",
+            json!(open)
+        ))?;
+        assert_eq!(was, json!({"expanded": "false", "stop": 0}));
+        let remove = format!("{ROW} [data-k=\"srv-remove:faustian::takvim\"]");
+        d.there("shell", &remove)?;
+        let button = d.shell(&format!(
+            "const b = document.querySelector({}); \
+             const o = document.querySelector({}); \
+             return {{ expanded: o.getAttribute('aria-expanded'), stop: b.tabIndex >= 0 && !b.disabled, \
+               name: b.getAttribute('aria-label'), popup: b.getAttribute('aria-haspopup') }};",
+            json!(remove),
+            json!(open)
+        ))?;
+        assert_eq!(
+            button,
+            json!({"expanded": "true", "stop": true, "name": "Kaldır: takvim", "popup": "dialog"})
+        );
+        // From the keyboard: on "Kaldır", Enter (a button's click).
+        d.shell(&format!(
+            "const b = document.querySelector({}); b.focus(); b.click(); return true;",
+            json!(remove)
+        ))?;
+        d.there("shell", "body > .st-scrim .st-dialog")?;
+        let q = d.shell(ASK_JS)?;
+        assert_eq!(
+            (&q["role"], &q["modal"], &q["name"]),
+            (
+                &json!("alertdialog"),
+                &json!("true"),
+                &json!("takvim kaldırılsın mı?")
+            ),
+            "{q}"
+        );
+        assert!(
+            q["says"]
+                .as_str()
+                .is_some_and(|t| t.contains("seçimleriyle birlikte silinir")),
+            "the card is not described: {q}"
+        );
+        assert_eq!(
+            (&q["inside"], &q["on"]),
+            (&json!(true), &json!("Vazgeç")),
+            "{q}"
+        );
+        // Tab goes round its two buttons and no further.
+        let mut seen = vec![q["on"].clone()];
+        for _ in 0..2 {
+            assert_eq!(d.shell(&press("Tab", "Tab", ""))?, true);
+            let at = d.shell(ASK_JS)?;
+            assert_eq!(at["inside"], true, "Tab left the card: {at}");
+            seen.push(at["on"].clone());
+        }
+        assert_eq!(seen, [json!("Vazgeç"), json!("Kaldır"), json!("Vazgeç")]);
+        // Escape: no; the server stays and the keyboard is on "Kaldır" again.
+        d.shell(&press("Escape", "Escape", ""))?;
+        d.there("shell", "body:not(:has(.st-dialog))")?;
+        assert_eq!(
+            d.shell(ASK_JS)?,
+            json!({"open": false, "on": "srv-remove:faustian::takvim"})
+        );
+        d.there("shell", ROW)?;
+        Ok(())
+    });
+}
+
 /// What v2 keeps closed under a label until it is clicked (a notice's detail, "Ayrıntı": the
 /// words of an agent that did not start; the same box holds a thought, the MCP line's reasons
 /// and a summary), without a mouse and for a reader: it is a Tab stop and a button named by

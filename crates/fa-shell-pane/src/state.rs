@@ -641,6 +641,19 @@ pub struct SettingsView {
     /// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize` (px) as `limits.list` gives
     /// it, once it came; the whole app is drawn at it (the window is told, `App::FontSize`).
     pub font_size: Option<i64>,
+    /// "MCP sunucuları" (98k3ly): `mcpServers.list`'s answer once it came (`{servers}`), never a
+    /// key's value.
+    pub servers: Option<Value>,
+    /// The hub's words when it could not give them.
+    pub servers_error: Option<String>,
+    /// The server change on its way: `{key}` (`mcpServers.set`), `{add: name}` or `{remove:
+    /// key}`; the section waits for it. Never what a server was added with.
+    pub servers_busy: Option<Value>,
+    /// What the last server change said: `{added: name}`, `{removed: name}`, or `{error}` (with
+    /// `add` when adding failed).
+    pub servers_note: Option<Value>,
+    /// The projects' folders the list was read with: "Sunucu ekle"'s "Nerede" offers them.
+    pub servers_folders: Vec<String>,
 }
 
 /// "Yazı boyutu"'s range in the settings (design/: a slider from 12 to 18 px) and the size the
@@ -668,6 +681,10 @@ impl SettingsView {
     /// `defaultModel` (null: the tool's own), the models its agents offered last and the one
     /// they were on.
     pub fn data(&self, accounts: &[Account]) -> Value {
+        let server_accounts: Vec<Value> = accounts
+            .iter()
+            .map(|a| json!({ "id": a.id, "label": a.label.as_deref().unwrap_or(&a.id), "tool": a.tool }))
+            .collect();
         let accounts: Vec<Value> = accounts
             .iter()
             .filter(|a| a.tool.as_deref().is_none_or(|t| t == "claude"))
@@ -692,6 +709,13 @@ impl SettingsView {
             "closeFinished": self.close_finished,
             "closeError": self.close_error,
             "fontSize": self.font_size,
+            "servers": self.servers,
+            "serversError": self.servers_error,
+            "serversBusy": self.servers_busy,
+            "serversNote": self.servers_note,
+            "serverFolders": self.servers_folders,
+            // "MCP sunucuları"'s account chips: every account, of any tool.
+            "serverAccounts": server_accounts,
         })
     }
 }
@@ -2023,6 +2047,17 @@ pub enum PaneOp {
     Focus,
 }
 
+/// What the user typed that may hold a key (a server's settings): kept whole for the hub, never
+/// shown in a debug print.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Typed(pub Value);
+
+impl std::fmt::Debug for Typed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Typed(…)")
+    }
+}
+
 /// What the page asks that Ü0 carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
@@ -2176,6 +2211,18 @@ pub enum Ask {
     ClientRemove(String),
     /// The just connected client's "Tamam" (`clientShown`): its token is not shown again.
     ClientShown,
+    /// "MCP sunucuları" (98k3ly): a server turned on or off, its accounts picked, or back to its
+    /// source's (`serversSet {key, enabled | accounts | sourceAccounts}`): `mcpServers.set`
+    /// with these args.
+    ServersSet(Value),
+    /// "Sunucu ekle"'s "Kaydet" (`serversAdd {server}`): `mcpServers.add` with it, as the hub
+    /// takes it. It carries the values typed, so it is never shown in a debug print.
+    ServersAdd(Typed),
+    /// A server's "Kaldır", confirmed on its card (`serversRemove {key}`): `mcpServers.remove`.
+    ServersRemove(String),
+    /// A server's "Klasörde göster" (`serversShow {key}`): its file, selected in the computer's
+    /// file manager ([`crate::pane::App::ShowInFolder`]); its content is never shown.
+    ServersShow(String),
     /// The projects view's detail: the item's status to `to` (`itemStatus {item, to, comment,
     /// rev}`): "İncelemeye gönder" (toReview), "Kabul et" (accepted), "Yeniden aç" (reopened,
     /// with what must change), "Bırak" (dropped), "Geri al" (todo). `rev`: the revision the
@@ -2344,6 +2391,79 @@ pub const CLIENT_GRANTS: [&str; 7] = [
 ];
 
 /// The grants a page sent: an object of v2's alone, each true or false; anything else, none.
+/// `serversSet`'s args for `mcpServers.set`: the server's key and one change, on or off
+/// (`enabled`), the accounts picked (`accounts`, ids) or back to its source's (`sourceAccounts:
+/// true`).
+fn servers_set(a: &Value) -> Option<Value> {
+    let key = a["key"].as_str().map(str::trim).filter(|k| !k.is_empty())?;
+    if let Some(on) = a["enabled"].as_bool() {
+        return Some(json!({ "key": key, "enabled": on }));
+    }
+    if a["sourceAccounts"] == json!(true) {
+        return Some(json!({ "key": key, "sourceAccounts": true }));
+    }
+    let ids = a["accounts"].as_array()?;
+    let ids: Option<Vec<&str>> = ids.iter().map(Value::as_str).collect();
+    Some(json!({ "key": key, "accounts": ids? }))
+}
+
+/// A server to add (`serversAdd`'s `server`) as `mcpServers.add` takes it: a name, and a
+/// command's settings (`command`, `args`, `env`) or an address's (`url`, `headers`), a folder or
+/// none; each `{name, value}` pair with a name. The hub checks the rest (v2's rules).
+fn server_added(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let text = |k: &str| {
+        o.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+    };
+    let name = text("name");
+    if name.is_empty() || name.chars().count() > 200 {
+        return None;
+    }
+    let kind = match text("type") {
+        "" | "stdio" => "stdio",
+        k @ ("http" | "sse") => k,
+        _ => return None,
+    };
+    let pairs = |k: &str| -> Option<Vec<Value>> {
+        let list = match o.get(k) {
+            None | Some(Value::Null) => return Some(Vec::new()),
+            Some(Value::Array(l)) => l,
+            Some(_) => return None,
+        };
+        let mut out = Vec::new();
+        for p in list {
+            let n = p["name"].as_str()?.trim();
+            let val = p["value"].as_str()?;
+            if !n.is_empty() {
+                out.push(json!({ "name": n, "value": val }));
+            }
+        }
+        Some(out)
+    };
+    let mut server = json!({ "name": name, "type": kind });
+    if kind == "stdio" {
+        let args: Option<Vec<&str>> = match o.get("args") {
+            None | Some(Value::Null) => Some(Vec::new()),
+            Some(Value::Array(l)) => l.iter().map(Value::as_str).collect(),
+            Some(_) => None,
+        };
+        server["command"] = json!(text("command"));
+        server["args"] = json!(args?);
+        server["env"] = json!(pairs("env")?);
+    } else {
+        server["url"] = json!(text("url"));
+        server["headers"] = json!(pairs("headers")?);
+    }
+    let scope = text("scope");
+    if !scope.is_empty() {
+        server["scope"] = json!(scope);
+    }
+    Some(server)
+}
+
 fn grants_of(v: &Value) -> Option<Value> {
     let o = v.as_object()?;
     let fine = o
@@ -2566,6 +2686,12 @@ pub fn ask(m: &Value) -> Ask {
                     None => Ask::Nothing,
                 },
                 Some("clientShown") => Ask::ClientShown,
+                Some("serversSet") => servers_set(a).map_or(Ask::Nothing, Ask::ServersSet),
+                Some("serversAdd") => {
+                    server_added(&a["server"]).map_or(Ask::Nothing, |v| Ask::ServersAdd(Typed(v)))
+                }
+                Some("serversRemove") => text(&a["key"]).map_or(Ask::Nothing, Ask::ServersRemove),
+                Some("serversShow") => text(&a["key"]).map_or(Ask::Nothing, Ask::ServersShow),
                 Some("itemStatus") => {
                     let to = a["to"].as_str().filter(|t| {
                         ["toReview", "accepted", "reopened", "dropped", "todo"].contains(t)
@@ -3448,6 +3574,37 @@ pub fn item_set_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
         "item_set_nothing" => "Değişen bir ayar yok.".to_string(),
         _ => return None,
     })
+}
+
+/// Why the hub refused a change in "MCP sunucuları" (`mcpServers.set`, `.add`, `.remove`), in
+/// the user's language, from its code. `None` for a code this pane does not know and an English
+/// page: the hub's message is the English line.
+pub fn servers_refusal(detail: &Value) -> Option<String> {
+    servers_refusal_in(language(), detail)
+}
+
+/// [`servers_refusal`] in `lang`.
+pub fn servers_refusal_in(lang: Lang, detail: &Value) -> Option<String> {
+    if lang == Lang::En {
+        return None;
+    }
+    Some(
+        match detail["code"].as_str()? {
+            "mcp_unknown_key" => "Bu sunucu artık listede yok.",
+            "mcp_nothing_set" => "Değişen bir şey yok.",
+            "mcp_bad_name" => "Sunucunun adında yalnız harf, rakam, _, . ve - olabilir.",
+            "mcp_no_command" => "Sunucuyu başlatan komutu yaz.",
+            "mcp_bad_url" => "http:// ya da https:// ile başlayan bir adres yaz.",
+            "mcp_bad_scope" => "Projenin klasörü tam yol olmalı.",
+            "mcp_not_own" => {
+                "Burada yalnız Faustian'da eklenen sunucu kaldırılır; bunu kapat ya da kendi dosyasından çıkar."
+            }
+            "mcp_file_unreadable" => "MCP ayarlarının dosyası okunamadı; üzerine yazılmadı.",
+            "mcp_file_unwritable" => "MCP ayarları kaydedilemedi.",
+            _ => return None,
+        }
+        .to_string(),
+    )
 }
 
 /// Each setting `item.set` refused (`item_run_invalid`), by field, in the user's language: the

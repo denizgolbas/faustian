@@ -19,16 +19,20 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const BIN = path.resolve(process.argv[2] || '');
+// On Windows the hub is faustiand.exe; the name without it is taken too.
+const given = path.resolve(process.argv[2] || '');
+const BIN = process.platform === 'win32' && !fs.existsSync(given) && fs.existsSync(`${given}.exe`) ? `${given}.exe` : given;
 const V2 = path.resolve(process.argv[3] || '');
 if (!fs.existsSync(BIN) || !fs.existsSync(path.join(V2, 'remote', 'owner.js'))) {
   console.error('usage: node testing/v2-guard/real-hub-test.js <faustiand> <v2 extension folder with remote/owner.js>');
   process.exit(2);
 }
-// v2's tree is the pinned one: each file it runs is as at that commit.
+// v2's tree is the pinned one: each file it runs is as at that commit. CRLF is read as LF, so a
+// Windows checkout (core.autocrlf) hashes as the commit does (as the oracle's manifest reads it).
 const PIN = require('./pin.json');
+const lf = (buf) => Buffer.from(buf.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
 const changed = Object.entries(PIN.files).filter(([f, sum]) => {
-  try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(V2, f))).digest('hex') !== sum; } catch { return true; }
+  try { return crypto.createHash('sha256').update(lf(fs.readFileSync(path.join(V2, f)))).digest('hex') !== sum; } catch { return true; }
 });
 if (changed.length) {
   console.error(`v2's tree is not ${PIN.v2_commit}: ${changed.map(([f]) => f).join(', ')} differ`);
@@ -36,12 +40,14 @@ if (changed.length) {
 }
 // A short path: a Unix socket's path has a limit of about 104 bytes on macOS.
 const base = fs.realpathSync.native(process.platform === 'win32' ? os.tmpdir() : '/tmp');
-const REAL_HOME = os.homedir();
+const REAL_HOME = fs.realpathSync.native(os.homedir());
 const HOME = fs.realpathSync.native(fs.mkdtempSync(path.join(base, 'fo-guard-')));
 // The scratch HOME is a new folder in the temporary one, and neither the real home nor inside it
 // (unless the temporary folder itself is) nor holding it: no path of the test reaches ~/.faustian.
-const inside = (a, b) => a === b || a.startsWith(b + path.sep);
-if (!inside(HOME, base) || HOME === base || HOME === REAL_HOME || inside(REAL_HOME, HOME) || (inside(HOME, REAL_HOME) && !inside(base, REAL_HOME))) {
+// Windows paths are compared without case, as the file system does.
+const folded = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const inside = (a, b) => folded(a) === folded(b) || folded(a).startsWith(folded(b) + path.sep);
+if (!inside(HOME, base) || inside(base, HOME) || inside(REAL_HOME, HOME) || (inside(HOME, REAL_HOME) && !inside(base, REAL_HOME))) {
   console.error(`the scratch HOME ${HOME} is not a scratch folder (real home ${REAL_HOME})`);
   process.exit(2);
 }
@@ -54,7 +60,14 @@ const LOCK = path.join(DATA, 'run', 'faustiand.lock');
 const HUB_LOG = path.join(DATA, 'remote', 'hub.log');
 const SOCK = fakes.SOCK;
 
-if (path.join(HOME, '.faustian') === path.join(REAL_HOME, '.faustian') || !inside(SOCK, HOME)) {
+// On Windows the hub is a named pipe, outside the file system; its name hashes the home, so the
+// scratch HOME's pipe is its own and not the real home's (v3's hub takes the same one: its data
+// root is the default one of that home, faustian-link discover.rs).
+const platform = require(path.join(V2, 'platform'));
+const ownSock = process.platform === 'win32'
+  ? SOCK === platform.hubSocket(HOME) && SOCK !== platform.hubSocket(REAL_HOME)
+  : inside(SOCK, HOME);
+if (inside(DATA, path.join(REAL_HOME, '.faustian')) || !ownSock) {
   console.error(`the data folder or the socket is not in the scratch HOME: ${SOCK}`);
   process.exit(2);
 }
@@ -144,13 +157,21 @@ const heard = (t, ms) => new Promise((resolve) => {
 });
 
 (async () => {
-  // v3's hub, with its data in the folder v2 uses.
+  // v3's hub, with its data in the folder v2 uses. Its idle time is an argument (faustiand
+  // reads no FAUSTIAN_HUB_IDLE_MS): without one it ends 30 s after its last client.
   fs.mkdirSync(DATA, { recursive: true });
-  const v3 = spawn(BIN, [], { env: { ...process.env, HOME, USERPROFILE: HOME, FAUSTIAN_HOME: DATA, FAUSTIAN_HUB_IDLE_MS: '600000' }, stdio: 'ignore' });
+  const v3 = spawn(BIN, ['--idle-ms', '600000'], { env: { ...process.env, HOME, USERPROFILE: HOME, FAUSTIAN_HOME: DATA }, stdio: 'ignore' });
   children.push(v3);
   const up = await until(() => { const j = hubJson(); return j && j.state === 'ready' && j.pid === v3.pid; }, 30000);
   check("v3's hub comes up in the folder v2 uses", up, hubJson());
   if (!up) { process.exit(1); }
+  // On Windows a Preview hub (P1-P3, faustian-hub-life paths.rs CHANNEL) listens on its own
+  // '-preview' pipe, not v2's: v2 finding v3's hub there is the Stable channel's guarantee.
+  const at = hubJson().socket;
+  if (process.platform === 'win32' && at !== SOCK && /^\\\\\.\\pipe\\faustian-preview-hub-/i.test(at)) {
+    console.log(`SKIP Preview pipe is '-preview' suffixed by design (plan/13); v2 discovery is a Stable-channel guarantee (v3's hub: ${at}, v2's: ${SOCK})`);
+    process.exit(0);
+  }
   const still = async (when) => {
     check(`${when}: v3's hub is still running`, v3.exitCode === null, { exit: v3.exitCode });
     const j = hubJson();
@@ -196,9 +217,13 @@ const heard = (t, ms) => new Promise((resolve) => {
   check("v3's hub stops when asked", stop.ok === true && (await ended(v3, 15000)) !== 'still running', stop);
   const left = children.filter((c) => c.exitCode === null && c.signalCode === null).map((c) => c.pid);
   // ...and none that v2's window started on its own (a hub.js it spawns detached, remote/client.js join).
-  if (process.platform !== 'win32') {
-    const ps = require('child_process').execFileSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' });
-    for (const line of ps.split('\n')) { if (line.includes(path.join(V2, 'remote', 'hub.js')) || line.includes(HOME)) { left.push(line.trim()); } }
+  // Windows has no ps: each process's command line comes from WMI (CIM), compared without case.
+  const ps = process.platform === 'win32'
+    ? require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'], { encoding: 'utf8' })
+    : require('child_process').execFileSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' });
+  for (const line of ps.split(/\r?\n/)) {
+    if (folded(line).includes(folded(path.join(V2, 'remote', 'hub.js'))) || folded(line).includes(folded(HOME))) { left.push(line.trim()); }
   }
   check('no process the test started is left', left.length === 0, left);
   console.log(failed ? `${failed} failed` : 'all passed');

@@ -68,7 +68,7 @@
         },
         "outcome": {
           "type": "string",
-          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet)."
+          "description": "Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited during it), error (its agent exited after its last turn had finished, or before any), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet)."
         },
         "resetsAt": {
           "type": "integer",
@@ -84,6 +84,11 @@
           "type": "integer",
           "minimum": 0,
           "description": "How many of its subagents run now (subagent items with state running); 0 when none."
+        },
+        "ctx": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How full its context is, in whole percent of the context window (used * 100 / size, a half rounded up), as the chat's bar says it: the app's \"Bağlam N%\". Said only once its agent told the hub its usage (ACP usage_update) and the size is not 0. v2 had it in the shell's summary (extension.js shellSummary), not in its hub's chats.list."
         },
         "title": {
           "type": "string"
@@ -2088,6 +2093,203 @@
           "status",
           "queued",
           "text"
+        ]
+      }
+    },
+    {
+      "name": "chat.mcp",
+      "grant": "read",
+      "agents": false,
+      "readOnly": true,
+      "since": "v3",
+      "cli": {
+        "none": "the chat page's MCP panel only"
+      },
+      "description": "The MCP servers as one chat sees them (98k3ly), for its account and folder, in the order a name found twice is settled (the first wins); one for another project's folder is left out. Each with its key, name, source, scope, kind and shown target, whether it goes only to the chats it is given to (onlyChats), whether this chat takes it (on: its own choice, chat.mcpSet) and how it stands (status): given; native (its tool reads it by itself: turned off in that tool's own settings, not here); off (turned off in the Settings for every chat); same (one of the same name came first); account (not for this chat's account); chat (turned off for this chat, or one that goes only to the chats it is given to and was not given to it); unusable (an address its agent does not connect to); missing (its command is not found). With the session: whether it runs (running: given to the session open now), whether its agent said it did not start (failed), and its sign-in (signIn: needed, or its card's state: ask, waiting, done, skipped or expired). Also whether an agent runs, whether it can take up its session in a new process (reloads: false, and chat.mcpSet is refused mcp_no_reload), and whether a choice waits for the agent (pending), with what it waits for (waitsFor: the chat's state, as running, permission or starting; else permission, queued, toolCall, subagent, compaction, selfTurn or scheduled). Never a key: its command or address with what looks like a key hidden. No sign-in file is read.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "onlyChats": {
+                  "type": "boolean"
+                },
+                "on": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "given",
+                    "native",
+                    "off",
+                    "same",
+                    "account",
+                    "chat",
+                    "unusable",
+                    "missing"
+                  ]
+                },
+                "running": {
+                  "type": "boolean"
+                },
+                "failed": {
+                  "type": "boolean"
+                },
+                "signIn": {
+                  "type": "string",
+                  "enum": [
+                    "needed",
+                    "ask",
+                    "waiting",
+                    "done",
+                    "skipped",
+                    "expired"
+                  ],
+                  "description": "Only for one that runs and waits or waited for a sign-in."
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "source",
+                "type",
+                "target",
+                "onlyChats",
+                "on",
+                "status",
+                "running",
+                "failed"
+              ]
+            }
+          },
+          "agent": {
+            "type": "boolean",
+            "description": "An agent runs for the chat."
+          },
+          "reloads": {
+            "type": "boolean",
+            "description": "Its agent can take up its session in a new process (true while none runs)."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "A choice of the chat's waits for its agent."
+          },
+          "waitsFor": {
+            "type": "string",
+            "description": "What a pending choice waits for: the agent's work or a question."
+          }
+        },
+        "required": [
+          "chat",
+          "servers",
+          "agent",
+          "reloads",
+          "pending"
+        ]
+      }
+    },
+    {
+      "name": "chat.mcpSet",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "destructive": false,
+      "cli": {
+        "none": "the chat page's MCP panel only"
+      },
+      "description": "One chat's own choice of an MCP server (98k3ly): on gives it to the chat (one that goes only to the chats it is given to as well, and one turned off for it before), false turns it off for this chat alone. Saved with the chat at once (its mcpOff and mcpOn: keys only), so a hub that starts again keeps it; then chat.mcpChanged {chat}. It goes to the agent by its agent taking up its session again (stopped, then session/load at once with the servers the choices give, as a chat that slept and woke; its settings come back): now when the agent is at rest (applies now), else once its turn, a question for the user or a message waiting is over (waits; the last choice goes); with no agent, at its next start (next); same when its session has it so already. An agent that cannot take up its session (no loadSession) is refused mcp_no_reload {chat} and nothing is kept: no restart loses the conversation. A key that is not a server's is mcp_unknown_key. The answer, the event and the hub's log have the server's key, never a setting of it. Only the window that started the hub (its proven window, plan/19) may: an agent, the CLI, an MCP client or another window is refused proven_window_only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "The server's key (chat.mcp's key): <source>:<scope>:<name>."
+          },
+          "on": {
+            "type": "boolean",
+            "description": "Given to this chat, or turned off for it."
+          }
+        },
+        "required": [
+          "chat",
+          "key",
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "applies": {
+            "type": "string",
+            "enum": [
+              "now",
+              "waits",
+              "next",
+              "same"
+            ],
+            "description": "When the agent takes it."
+          }
+        },
+        "required": [
+          "chat",
+          "key",
+          "on",
+          "applies"
         ]
       }
     },

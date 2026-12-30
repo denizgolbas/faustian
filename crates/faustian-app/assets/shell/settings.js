@@ -1,5 +1,5 @@
 // The settings (design/app/screens/ayarlar.js) beside the rail, opened with the window's ⌘, and
-// its "Ayarlar…" (the page's `route: "settings"`). The nav has three sections. "Görünüm"
+// its "Ayarlar…" (the page's `route: "settings"`). The nav has four sections. "Görünüm"
 // (design/'s first): "Yazı boyutu", a slider from 12 to 18 px (`fontSizeSet {px}`, the limit
 // registry's ui.fontSize; the pane's `fontSize`), the whole app drawn at it. "Ajanlar ve
 // hesaplar": in it, "Hesap başına varsayılan model": the model each account's new chats start on
@@ -14,7 +14,12 @@
 // limit registry's limits.set). The data is the pane's `areaData.settings`
 // ({reach: reach.get's {reach, always, chats}, error, busy, note, closeFinished,
 // closeError}); a pair's names come from its
-// `chats`. "MCP istemcileri" (HUB-31; v2's "Faustian: Connect An MCP Client" and "MCP
+// `chats`. "MCP sunucuları" (98k3ly; v2's MCP panel): `servers` (mcpServers.list's: names,
+// masked targets, never a key's value), each row on or off (`serversSet {key, enabled}`), opened
+// with its accounts (`serversSet {key, accounts}` or `sourceAccounts`), "Klasörde göster"
+// (`serversShow {key}`) and, for one added here, "Kaldır" asked on the app's own card
+// (`serversRemove {key}`); "Sunucu ekle" (`serversAdd {server}`), its values typed in password
+// fields and dropped once sent. "MCP istemcileri" (HUB-31; v2's "Faustian: Connect An MCP Client" and "MCP
 // Clients"): `clients` (mcpClients.list's, never a token), "İstemci bağla" (`clientAdd {name,
 // grants}`), each client's grants (`clientGrants {client, grants}`) and "Kaldır", asked once more
 // (`clientRemove {client}`); the client just connected (`connected`) shows its settings to paste,
@@ -56,6 +61,27 @@
         appearance: 'Görünüm', fontSize: 'Yazı boyutu', fontSizeHelp: 'Düzen yazıyla birlikte büyür.',
         fontSizeNow: (px) => `${px} px · varsayılan 13`,
         closeFinishedHelp: 'Madde incelemeye ya da bitti durumuna geçince, son turu bitmiş ve senden bir şey beklemeyen sohbeti kapanır; konuşma saklanır. Senin kendi sohbetlerin hiç kapanmaz.',
+        servers: 'MCP sunucuları',
+        serversHelp: 'Ajanlara verilen sunucular; değişiklik sohbetin bir sonraki oturumunda geçerli olur.',
+        serversNever: 'Bir anahtarın değeri burada hiç gösterilmez: adreste ve komutta anahtara benzeyen kısım ••••, değişken ve başlıkların yalnız adı görünür.',
+        serverAdd: 'Sunucu ekle', everywhere: 'Her yerde', inProject: (n) => `${n} projesinde`,
+        kindCommand: 'Komut', kindAddress: 'Adres',
+        sources: { builtin: "Faustian'ın kendisi", faustian: "Faustian'da eklendi", mcpjson: "Projenin .mcp.json'u", claude: 'Claude ayarları', codex: 'Codex ayarları', gemini: 'Gemini ayarları' },
+        allAccounts: 'tüm hesaplar', someAccounts: (n, m) => `${n}/${m} hesap`, serverOff: 'kapalı', missing: 'komut bulunamadı',
+        giveTo: (n) => `${n} ajanlara verilsin`,
+        file: 'Dosya', where: 'Nerede', envNames: 'Ortam değişkenleri', headerNames: 'Başlıklar',
+        whoGets: 'Hangi hesaplar alır', readsItself: 'kendisi okuyor',
+        nativeNote: (names) => `${names} bunu kendisi okuyor; ona ayrıca verilmez.`,
+        showInFolder: 'Klasörde göster',
+        name: 'Ad', nameHelp: 'Harf, rakam, _, . ve -', reachedBy: 'Nasıl ulaşılır', command: 'Komut', address: 'Adres',
+        envAdd: 'Değişken ekle', headerAdd: 'Başlık ekle', pairName: 'Adı', pairValue: (n) => `${n || 'Değişkenin'} değeri`,
+        pairDrop: (n) => `${n || 'Bu'} satırını sil`,
+        valuesHelp: "Değerler bu bilgisayardaki mcp.json'a yazılır; kaydedince bu alanlar boşalır ve değer ekrana bir daha gelmez.",
+        save: 'Kaydet', saving: 'Kaydediliyor…',
+        serverAdded: (n) => `${n} eklendi.`, serverRemoved: (n) => `${n} kaldırıldı.`,
+        removeTitle: (n) => `${n} kaldırılsın mı?`,
+        removeText: "Faustian'da eklenmişti; seçimleriyle birlikte silinir. Açık sohbetler bir sonraki oturumlarına kadar kullanmaya devam eder.",
+        noServers: 'Henüz sunucu yok.',
         mcp: 'MCP istemcileri',
         mcpHelp: "Faustian'ın dışındaki MCP istemcileri (Claude Desktop, terminaldeki Claude Code, Codex, Cursor) buradan bağlanır; her biri yalnız ona verdiklerini yapar.",
         connect: 'İstemci bağla', connecting: 'Bağlanıyor…', go: 'Bağla', cancel: 'Vazgeç',
@@ -108,6 +134,27 @@
         appearance: 'Appearance', fontSize: 'Text size', fontSizeHelp: 'Layout grows with the text.',
         fontSizeNow: (px) => `${px} px · default 13`,
         closeFinishedHelp: 'When an item goes to review or done, its chat closes once its last turn has ended and nothing waits for you; the conversation is kept. Your own chats never close.',
+        servers: 'MCP servers',
+        serversHelp: "The servers given to the agents; a change applies from a chat's next session.",
+        serversNever: "A key's value is never shown here: what looks like a key in an address or command is ••••, and only the names of variables and headers show.",
+        serverAdd: 'Add a server', everywhere: 'Everywhere', inProject: (n) => `In ${n}`,
+        kindCommand: 'Command', kindAddress: 'Address',
+        sources: { builtin: "Faustian's own", faustian: 'Added in Faustian', mcpjson: "The project's .mcp.json", claude: 'Claude settings', codex: 'Codex settings', gemini: 'Gemini settings' },
+        allAccounts: 'all accounts', someAccounts: (n, m) => `${n} of ${m} accounts`, serverOff: 'off', missing: 'command not found',
+        giveTo: (n) => `Give ${n} to the agents`,
+        file: 'File', where: 'Where', envNames: 'Environment variables', headerNames: 'Headers',
+        whoGets: 'Which accounts get it', readsItself: 'reads it itself',
+        nativeNote: (names) => `${names} reads it itself; it is not given again.`,
+        showInFolder: 'Show in folder',
+        name: 'Name', nameHelp: 'Letters, digits, _, . and -', reachedBy: 'How it is reached', command: 'Command', address: 'Address',
+        envAdd: 'Add a variable', headerAdd: 'Add a header', pairName: 'Name', pairValue: (n) => `${n || 'The variable'} value`,
+        pairDrop: (n) => `Delete the ${n || 'empty'} row`,
+        valuesHelp: 'Values are written to mcp.json on this computer; once saved these fields empty and the value is never shown again.',
+        save: 'Save', saving: 'Saving…',
+        serverAdded: (n) => `${n} is added.`, serverRemoved: (n) => `${n} is removed.`,
+        removeTitle: (n) => `Remove ${n}?`,
+        removeText: 'It was added in Faustian; it goes with its choices. Open chats keep it until their next session.',
+        noServers: 'No servers yet.',
         mcp: 'MCP clients',
         mcpHelp: 'MCP clients outside Faustian (Claude Desktop, Claude Code in a terminal, Codex, Cursor) connect here; each does only what you give it.',
         connect: 'Connect a client', connecting: 'Connecting…', go: 'Connect', cancel: 'Cancel',
@@ -136,6 +183,12 @@
   const ICONS = {
     spark: [['path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }]],
     plug: [['path', { d: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' }]],
+    // Lucide's wrench (ISC), design/'s MCP sunucuları.
+    tool: [['path', { d: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z' }]],
+    folder: [['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }]],
+    plus: [['path', { d: 'M12 5v14M5 12h14' }]],
+    x: [['path', { d: 'M18 6 6 18M6 6l12 12' }]],
+    trash: [['path', { d: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6' }]],
     // Lucide's sliders-horizontal (ISC), design/'s Görünüm.
     sliders: [['path', { d: 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3' }]],
   };
@@ -320,6 +373,18 @@
   let draft = '';
   let ticked = null;
   let asking = null;
+  /** "MCP sunucuları"'s own: the row opened (its key); "Sunucu ekle" open, with what was typed
+   * (values too, until "Kaydet": then they are dropped); the server whose "Kaldır" card is open
+   * (its key) and the button the keyboard goes back to. */
+  let opened = null;
+  let addingServer = false;
+  let sdraft = null;
+  let removing = null;
+  /** The server's name just sent to be added (the form closes when it is), and the button the
+   * keyboard goes to once the section is drawn again (after "Kaldır": "Sunucu ekle"). */
+  let saving = null;
+  let refocus = null;
+  const blank = () => ({ name: '', type: 'stdio', command: '', url: '', pairs: [{ name: '', value: '' }], scope: '' });
   const GRANTS = ['read', 'message', 'autoChats', 'start', 'permissions', 'jobs', 'jobsAdmin'];
   /** v2's defaults for a new client: reading and messaging. */
   const fresh = () => Object.fromEntries(GRANTS.map((g) => [g, g === 'read' || g === 'message']));
@@ -551,6 +616,357 @@
     return inner;
   }
 
+  /** Whether an account gets a server: its tool reads it by itself, or it is given to it. */
+  const gets = (s, id) => (s.native || []).includes(id) || (s.allowed || []).includes(id);
+  /** A folder's last name ("~/Projeler/kumbara": kumbara). */
+  const base = (path) => String(path || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(path || '');
+  /** A command line as its words (quotes keep spaces in one): the command, then its args. */
+  const words = (line) => [...String(line || '').matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+
+  /** A server's account chips: each account that gets it is pressed; one whose tool reads it by
+   * itself (v2's native) stays pressed and is not a choice. A chip sends the accounts that get it
+   * then (`serversSet {key, accounts}`); all of them: back to the source's own
+   * (`sourceAccounts: true`, v2's `accounts: null`). */
+  function serverChips(s, accounts, busy, post) {
+    const box = el('div', 'fa-sx-chips');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', W.whoGets);
+    const native = s.native || [];
+    for (const a of accounts) {
+      const nat = native.includes(a.id);
+      const on = gets(s, a.id);
+      const c = el('button', `fa-sx-chip${on ? ' on' : ''}${nat ? ' nat' : ''}`, a.label || a.id);
+      c.type = 'button';
+      c.dataset.k = `chip:${s.key}:${a.id}`;
+      c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (nat) {
+        c.setAttribute('aria-disabled', 'true');
+        c.append(el('span', 'fa-sx-sr', `, ${W.readsItself}`));
+      } else {
+        c.disabled = !!busy;
+        c.addEventListener('click', () => {
+          const now = new Set(accounts.filter((x) => (s.allowed || []).includes(x.id)).map((x) => x.id));
+          if (now.has(a.id)) { now.delete(a.id); } else { now.add(a.id); }
+          const all = accounts.every((x) => now.has(x.id) || native.includes(x.id));
+          post(all ? { op: 'serversSet', key: s.key, sourceAccounts: true } : { op: 'serversSet', key: s.key, accounts: accounts.map((x) => x.id).filter((id) => now.has(id)) });
+        });
+      }
+      box.append(c);
+    }
+    return box;
+  }
+
+  /** "Kaldır" asked on the app's own card (FaustianStates.confirm: an alert dialog, focus on
+   * "Vazgeç", Escape says no); yes sends `serversRemove {key}`, no puts the keyboard back. */
+  async function askRemove(s, post) {
+    const S = window.FaustianStates;
+    if (!S) { return; }
+    const ok = await S.confirm({ title: W.removeTitle(s.name), text: W.removeText, yes: { text: W.remove, danger: true }, no: W.cancel });
+    if (ok) {
+      refocus = 'srv-add';
+      post({ op: 'serversRemove', key: s.key });
+      return;
+    }
+    const back = document.querySelector(`.fa-sx [data-k="${CSS.escape(`srv-remove:${s.key}`)}"]`);
+    if (back) { back.focus(); }
+  }
+
+  /** An opened server: its file, where it is given, the names of its variables or headers (never
+   * a value), which accounts get it, "Klasörde göster" (`serversShow {key}`: the file selected in
+   * the file manager, never opened) and, for one added here, "Kaldır". */
+  function serverDetail(s, id, accounts, busy, post) {
+    const det = el('div', 'fa-sx-sdet');
+    det.id = id;
+    const kv = el('div', 'fa-sx-kv');
+    const pair = (k, v, mono) => kv.append(el('span', null, k), el('span', mono ? 'mono' : null, v));
+    if (s.file) { pair(W.file, s.file, true); }
+    pair(W.where, s.scope ? W.inProject(base(s.scope)) : W.everywhere);
+    if (Array.isArray(s.envKeys) && s.envKeys.length) { pair(W.envNames, s.envKeys.join(', '), true); }
+    if (Array.isArray(s.headerKeys) && s.headerKeys.length) { pair(W.headerNames, s.headerKeys.join(', '), true); }
+    det.append(kv);
+    if (accounts.length) {
+      const who = el('div', 'fa-sx-who');
+      who.append(el('span', 'nm', W.whoGets), serverChips(s, accounts, busy, post));
+      const nat = accounts.filter((a) => (s.native || []).includes(a.id)).map((a) => a.label || a.id);
+      if (nat.length) { who.append(el('span', 'hl', W.nativeNote(nat.join(', ')))); }
+      det.append(who);
+    }
+    const acts = el('div', 'fa-sx-sacts');
+    if (s.file) {
+      const show = el('button', 'btn sm', null);
+      show.type = 'button';
+      show.dataset.k = `srv-show:${s.key}`;
+      show.append(icon('folder', 13), el('span', null, W.showInFolder));
+      show.addEventListener('click', () => post({ op: 'serversShow', key: s.key }));
+      acts.append(show);
+    }
+    if (s.source === 'faustian') {
+      const rm = el('button', 'btn sm danger', null);
+      rm.type = 'button';
+      rm.dataset.k = `srv-remove:${s.key}`;
+      rm.setAttribute('aria-haspopup', 'dialog');
+      rm.setAttribute('aria-label', `${W.remove}: ${s.name}`);
+      rm.disabled = !!busy;
+      rm.append(icon('trash', 13), el('span', null, W.remove));
+      rm.addEventListener('click', () => askRemove(s, post));
+      acts.append(rm);
+    }
+    if (acts.childElementCount) { det.append(acts); }
+    return det;
+  }
+
+  /** A server's row: on or off (the dot), its name and how it is reached, where it is from and
+   * which accounts get it, its target (what looks like a key in it is ••••); clicked, it opens;
+   * the switch gives it to the agents or not (`serversSet {key, enabled}`). */
+  function serverRow(s, n, accounts, busy, post) {
+    const li = el('li', `fa-sx-srv${s.enabled ? '' : ' off'}`);
+    li.dataset.server = s.key;
+    const open = opened === s.key;
+    const id = `fa-sx-sd-${n}`;
+    const dot = el('span', `fa-sx-dot${s.enabled ? ' on' : ''}`);
+    dot.setAttribute('aria-hidden', 'true');
+    const b = el('button', 'fa-sx-sopen');
+    b.type = 'button';
+    b.dataset.k = `srv-open:${s.key}`;
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { b.setAttribute('aria-controls', id); }
+    const l1 = el('span', 'l1');
+    l1.append(el('span', 'nm ell', s.name), el('span', 'fa-sx-tag', s.type === 'stdio' ? W.kindCommand : W.kindAddress));
+    const count = accounts.filter((a) => gets(s, a.id)).length;
+    const who = !s.enabled ? W.serverOff : (!accounts.length || count === accounts.length) ? W.allAccounts : W.someAccounts(count, accounts.length);
+    const meta = el('span', 'hl', `${W.sources[s.source] || s.source} · ${who}`);
+    if (s.missing) { meta.append(' · ', el('span', 'fa-sx-miss', W.missing)); }
+    b.append(l1, meta);
+    if (s.target) { b.append(el('span', 'fa-sx-tgt ell', s.target)); }
+    b.addEventListener('click', () => { opened = open ? null : s.key; FS.redraw(); });
+    const sw = el('button', `fa-sx-switch${s.enabled ? ' on' : ''}`);
+    sw.type = 'button';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', s.enabled ? 'true' : 'false');
+    sw.setAttribute('aria-label', W.giveTo(s.name));
+    sw.dataset.k = `srv-on:${s.key}`;
+    sw.disabled = !!busy;
+    sw.append(el('i'));
+    sw.addEventListener('click', () => post({ op: 'serversSet', key: s.key, enabled: !s.enabled }));
+    const row = el('div', 'fa-sx-srow');
+    row.append(dot, b, sw);
+    li.append(row);
+    if (open) { li.append(serverDetail(s, id, accounts, busy, post)); }
+    return li;
+  }
+
+  /** "Sunucu ekle": a name, a command or an address, its variables or headers (each a name and
+   * a value in a password field), where it is given. "Kaydet" sends it (`serversAdd {server}`)
+   * and drops the values at once, from the fields and from what the page keeps: they are never
+   * shown again. Escape or "Vazgeç" closes it. */
+  function serverForm(busy, folders, post) {
+    const d = sdraft || (sdraft = blank());
+    const going = !!(busy && busy.add);
+    const form = el('form', 'fa-sx-form fa-sx-sform');
+    form.setAttribute('aria-label', W.serverAdd);
+    form.autocomplete = 'off';
+    const field = (label, input, help) => {
+      const f = el('div', 'fa-sx-field');
+      const l = el('label', 'nm', label);
+      l.htmlFor = input.id;
+      f.append(l, input);
+      if (help) { f.append(el('span', 'hl', help)); }
+      return f;
+    };
+    const text = (id, k, value, mono, set) => {
+      const i = el('input', mono ? 'mono' : null);
+      i.type = 'text';
+      i.id = id;
+      i.dataset.k = k;
+      i.value = value;
+      i.disabled = going;
+      i.spellcheck = false;
+      i.autocomplete = 'off';
+      i.addEventListener('input', () => set(i.value));
+      return i;
+    };
+    const name = text('fa-sx-srv-name', 'srv-name', d.name, true, (v) => { d.name = v; });
+    name.maxLength = 200;
+    const how = el('div', 'fa-sx-field');
+    const howLabel = el('span', 'nm', W.reachedBy);
+    howLabel.id = 'fa-sx-srv-how';
+    const seg = el('div', 'fa-sx-seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-labelledby', howLabel.id);
+    for (const [type, word] of [['stdio', W.kindCommand], ['http', W.kindAddress]]) {
+      const b = el('button', d.type === type ? 'on' : null, word);
+      b.type = 'button';
+      b.dataset.k = `srv-type:${type}`;
+      b.setAttribute('aria-pressed', d.type === type ? 'true' : 'false');
+      b.disabled = going;
+      b.addEventListener('click', () => { if (d.type !== type) { d.type = type; FS.redraw(); } });
+      seg.append(b);
+    }
+    how.append(howLabel, seg);
+    const two = el('div', 'fa-sx-two');
+    two.append(field(W.name, name, W.nameHelp), how);
+    const stdio = d.type === 'stdio';
+    const target = stdio
+      ? field(W.command, text('fa-sx-srv-command', 'srv-command', d.command, true, (v) => { d.command = v; }))
+      : field(W.address, text('fa-sx-srv-url', 'srv-url', d.url, true, (v) => { d.url = v; }));
+    const pairs = el('div', 'fa-sx-field');
+    pairs.setAttribute('role', 'group');
+    pairs.setAttribute('aria-label', stdio ? W.envNames : W.headerNames);
+    pairs.append(el('span', 'nm', stdio ? W.envNames : W.headerNames));
+    d.pairs.forEach((p, i) => {
+      const line = el('div', 'fa-sx-pair2');
+      const k = text(`fa-sx-srv-pn-${i}`, `srv-pair-name:${i}`, p.name, true, (v) => { p.name = v; });
+      k.setAttribute('aria-label', W.pairName);
+      const v = el('input', 'mono');
+      v.type = 'password';
+      v.id = `fa-sx-srv-pv-${i}`;
+      v.dataset.k = `srv-pair-value:${i}`;
+      v.autocomplete = 'off';
+      v.value = p.value;
+      v.disabled = going;
+      v.setAttribute('aria-label', W.pairValue(p.name.trim()));
+      v.addEventListener('input', () => { p.value = v.value; });
+      k.addEventListener('change', () => v.setAttribute('aria-label', W.pairValue(p.name.trim())));
+      const x = el('button', 'btn sm ghost fa-sx-x');
+      x.type = 'button';
+      x.dataset.k = `srv-pair-drop:${i}`;
+      x.setAttribute('aria-label', W.pairDrop(p.name.trim()));
+      x.disabled = going;
+      x.append(icon('x', 13));
+      x.addEventListener('click', () => { d.pairs.splice(i, 1); FS.redraw(); });
+      line.append(k, v, x);
+      pairs.append(line);
+    });
+    const more = el('button', 'btn sm ghost fa-sx-more');
+    more.type = 'button';
+    more.dataset.k = 'srv-pair-add';
+    more.disabled = going;
+    more.append(icon('plus', 13), el('span', null, stdio ? W.envAdd : W.headerAdd));
+    more.addEventListener('click', () => { d.pairs.push({ name: '', value: '' }); FS.redraw(); });
+    pairs.append(more, el('span', 'hl', W.valuesHelp));
+    const where = el('select');
+    where.id = 'fa-sx-srv-where';
+    where.dataset.k = 'srv-where';
+    where.disabled = going;
+    for (const [value, word] of [['', W.everywhere], ...folders.map((f) => [f, W.inProject(base(f))])]) {
+      const o = el('option', null, word);
+      o.value = value;
+      o.selected = d.scope === value;
+      where.append(o);
+    }
+    where.addEventListener('change', () => { d.scope = where.value; });
+    const acts = el('div', 'fa-sx-acts');
+    const no = el('button', 'btn sm', W.cancel);
+    no.type = 'button';
+    no.dataset.k = 'srv-cancel';
+    no.disabled = going;
+    no.addEventListener('click', () => { addingServer = false; sdraft = null; FS.redraw(); });
+    const go = el('button', 'btn sm fa-sx-go', going ? W.saving : W.save);
+    go.type = 'submit';
+    go.dataset.k = 'srv-save';
+    go.disabled = going;
+    acts.append(no, go);
+    form.append(two, target, pairs, field(W.where, where), acts);
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !going) { e.preventDefault(); e.stopPropagation(); addingServer = false; sdraft = null; FS.redraw(); }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (going) { return; }
+      const listed = d.pairs.filter((p) => p.name.trim()).map((p) => ({ name: p.name.trim(), value: p.value }));
+      const server = { name: d.name.trim(), type: d.type };
+      if (stdio) {
+        const [command, ...args] = words(d.command);
+        Object.assign(server, { command: command || '', args, env: listed });
+      } else {
+        Object.assign(server, { url: d.url.trim(), headers: listed });
+      }
+      if (d.scope) { server.scope = d.scope; }
+      // The values go now: what the page keeps and the fields have.
+      for (const p of d.pairs) { p.value = ''; }
+      for (const i of form.querySelectorAll('input[type="password"]')) { i.value = ''; }
+      saving = server.name;
+      post({ op: 'serversAdd', server });
+    });
+    setTimeout(() => { if (addingServer && !name.disabled && name.isConnected && !form.contains(document.activeElement)) { name.focus(); } }, 0);
+    return form;
+  }
+
+  /** "MCP sunucuları" (98k3ly; v2's MCP panel): the servers given to the agents, everywhere
+   * first and then by project, each a row that opens; "Sunucu ekle"; what the last change said.
+   * A key's value is never in it: the hub gives names and masked targets only. */
+  function serversSection(v, post) {
+    const inner = el('div', 'fa-sx-in fa-sx-mcp fa-sx-servers');
+    const busy = v.serversBusy || null;
+    const note = v.serversNote || null;
+    const accounts = Array.isArray(v.serverAccounts) ? v.serverAccounts.filter((a) => a && a.id) : [];
+    const folders = Array.isArray(v.serverFolders) ? v.serverFolders.filter((f) => typeof f === 'string' && f) : [];
+    // Saved: the form closes. Refused: it stays, its values gone.
+    if (saving && !(busy && busy.add)) {
+      if (note && note.added === saving) { addingServer = false; sdraft = null; }
+      saving = null;
+    }
+    const head = el('div', 'fa-sx-h');
+    head.append(el('h2', null, W.servers), el('span', 'hl grow', W.serversHelp));
+    if (!addingServer) {
+      const add = el('button', 'btn sm fa-sx-go', null);
+      add.type = 'button';
+      add.dataset.k = 'srv-add';
+      add.disabled = !!busy;
+      add.append(icon('plus', 13), el('span', null, W.serverAdd));
+      add.addEventListener('click', () => { addingServer = true; sdraft = blank(); FS.redraw(); });
+      head.append(add);
+    }
+    inner.append(head);
+    if (addingServer) { inner.append(serverForm(busy, folders, post)); }
+    if (note && note.error) {
+      const p = el('p', 'fa-sx-err', W.notSaved(note.error));
+      p.setAttribute('role', 'alert');
+      inner.append(p);
+    }
+    if (note && (note.added || note.removed)) {
+      const p = el('p', 'fa-sx-said', note.added ? W.serverAdded(note.added) : W.serverRemoved(note.removed));
+      p.setAttribute('role', 'status');
+      inner.append(p);
+    }
+    if (v.serversError) {
+      const e = el('p', 'fa-sx-err', v.serversError);
+      e.setAttribute('role', 'alert');
+      inner.append(e);
+    } else if (!v.servers) {
+      inner.append(el('p', 'quiet', W.reading));
+    } else {
+      const list = Array.isArray(v.servers.servers) ? v.servers.servers.filter((s) => s && s.key) : [];
+      if (opened && !list.some((s) => s.key === opened)) { opened = null; }
+      if (!list.length) { inner.append(el('p', 'quiet fa-sx-none', W.noServers)); }
+      const groups = new Map([['', []]]);
+      for (const s of list) {
+        const g = s.scope || '';
+        if (!groups.has(g)) { groups.set(g, []); }
+        groups.get(g).push(s);
+      }
+      let n = 0;
+      for (const [scope, of] of groups) {
+        if (!of.length) { continue; }
+        const name = scope ? W.inProject(base(scope)) : W.everywhere;
+        const ul = el('ul', 'fa-sx-list fa-sx-srvs');
+        ul.setAttribute('aria-label', name);
+        for (const s of of) { ul.append(serverRow(s, n++, accounts, busy, post)); }
+        inner.append(el('h3', 'fa-sx-grp', name), ul);
+      }
+    }
+    inner.append(el('p', 'hl fa-sx-never', W.serversNever));
+    if (refocus) {
+      const to = refocus;
+      setTimeout(() => {
+        const b = inner.isConnected && inner.querySelector(`[data-k="${CSS.escape(to)}"]`);
+        if (b && !b.disabled) { refocus = null; b.focus(); }
+      }, 0);
+    }
+    return inner;
+  }
+
   /** Görünüm: "Yazı boyutu", design/'s slider from 12 to 18 px with its ticks and the size now
    *  ("13 px · varsayılan 13"); the size goes to the pane when the slider is let go (each step
    *  while dragging only says it), one change at a time; a refused change said under it. */
@@ -625,7 +1041,7 @@
     const nav = el('nav', 'fa-sx-nav');
     nav.setAttribute('aria-label', W.sections);
     let here = null;
-    for (const [id, ic, name] of [['appearance', 'sliders', W.appearance], ['agents', 'spark', W.agents], ['mcp', 'plug', W.mcp]]) {
+    for (const [id, ic, name] of [['appearance', 'sliders', W.appearance], ['agents', 'spark', W.agents], ['servers', 'tool', W.servers], ['mcp', 'plug', W.mcp]]) {
       const b = el('button', 'fa-sx-sect');
       b.type = 'button';
       b.dataset.k = `section:${id}`;
@@ -636,8 +1052,8 @@
     }
     const main = el('section', 'fa-sx-main');
     main.setAttribute('aria-label', W.content);
-    if (section === 'mcp' || section === 'appearance') {
-      main.append(section === 'mcp' ? clientsSection(v, post) : appearanceSection(v, post));
+    if (section === 'mcp' || section === 'appearance' || section === 'servers') {
+      main.append(section === 'mcp' ? clientsSection(v, post) : section === 'servers' ? serversSection(v, post) : appearanceSection(v, post));
       body.append(nav, main);
       root.append(bar, body);
       if (had) { setTimeout(() => { const back = root.querySelector(`[data-k="${CSS.escape(had)}"]`); const to = back && !back.disabled ? back : here; if (root.isConnected && to) { to.focus(); } }, 0); }
@@ -715,7 +1131,8 @@
   }
 
   /** What the page draws from besides the pane's view: it is drawn again when this changes. */
-  function key() { return JSON.stringify([sent, tr, section, adding, asking]); }
+  // The servers' state without what is typed (never a value): the form redraws itself.
+  function key() { return JSON.stringify([sent, tr, section, adding, asking, opened, addingServer, sdraft && sdraft.type, sdraft && sdraft.pairs.length]); }
 
   window.FaustianSettings = { screen, key };
 })();

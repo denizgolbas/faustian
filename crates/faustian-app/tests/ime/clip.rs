@@ -11,6 +11,7 @@
 //!
 //! Only on the runner's own X server, under the same guards as the input method cells.
 
+use super::Red;
 use super::driven::{self, Driven};
 use super::plan::Key;
 use super::xkeys::{self, Keyboard, Popup};
@@ -36,50 +37,8 @@ struct Cell {
     text: String,
 }
 
-/// A cell known to be red, and why. The test fails on a red cell that is not here, and on a
-/// cell here that turned green, so a fixed fault leaves the list with its fix.
-struct Red {
-    /// `dialog` or `composer`.
-    place: &'static str,
-    cell: &'static str,
-    /// The sentence's language, or `*` for every one.
-    lang: &'static str,
-    /// `app`: the app's own fault, to be fixed; `platform`: the engine allows no other.
-    kind: &'static str,
-    why: &'static str,
-    /// Who fixes it: an item's id or a later PR of y78ybh.
-    by: &'static str,
-}
-
-/// The red cells of this matrix on Linux (WebKitGTK under Xvfb, IBus).
-const EXPECTED_RED: &[Red] = &[
-    Red {
-        place: "dialog",
-        cell: "undo",
-        lang: "*",
-        kind: "app",
-        why: "Ctrl+Z reaches the page untaken, but WebKitGTK (GTK 3) binds no undo to it; the \
-              page's own undo command brings the cut back, so the page can bind it",
-        by: "v00xf5",
-    },
-    Red {
-        place: "composer",
-        cell: "undo",
-        lang: "*",
-        kind: "app",
-        why: "Ctrl+Z reaches the page untaken and does not bring the cut back, as in the dialog",
-        by: "v00xf5",
-    },
-    Red {
-        place: "composer",
-        cell: "image",
-        lang: "",
-        kind: "app",
-        why: "the clipboard offers image/png, but the paste reaches the page with no types and \
-              no files (WebKitGTK gives it no picture); the host can read the picture itself",
-        by: "36blqb",
-    },
-];
+/// The red cells of the clipboard matrix on Linux (WebKitGTK under Xvfb, IBus), as [`Red`].
+const EXPECTED_RED: &[Red] = &[];
 
 /// A sentence of each corpus: the first, which each set opens with.
 fn sentences() -> Vec<(&'static str, String)> {
@@ -249,6 +208,9 @@ const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menuEv = 
     return window.__clip.length;";
 
 /// The focused box emptied, as a cell's start (not one of the cells' keys).
+/// A chip over the chat's box for a file ready for the next message: its name.
+const CHIP: &str = ".fa-attach .fa-chip.ready .fa-chip-nm";
+
 const CLEAR: &str = "const box = document.activeElement; \
     if (!box || !('value' in box)) return false; \
     box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return true;";
@@ -295,6 +257,27 @@ impl<'a> Place<'a> {
         .map_err(|e| format!("no mark from the page: {e}"))?;
         self.eval(&format!("return window.__clip[{}];", self.seen - 1))
     }
+}
+
+/// What the host says to a clipboard read no paste key of the user's allowed.
+const NO_PASTE_KEY: &str = "clip_no_paste_key";
+
+/// The chat page's own `clip.readFiles` before any key is pressed in it (a page asking by
+/// itself, or after a menu's paste): what the host answered, its refusal's code, or `read`.
+fn read_without_key(d: &Driven) -> Result<Value, String> {
+    d.chat(
+        "window.__noKey = null; \
+         window.faustianBridge.request('clip.readFiles', {}, 20000).then( \
+           (r) => { window.__noKey = r.ok ? 'read' : (r.err && r.err.msg) || 'refused'; }, \
+           (e) => { window.__noKey = String(e); }); \
+         return true;",
+    )?;
+    d.call(
+        "island.wait_for",
+        json!({"island": "chat", "selector": "body", "timeout_ms": 30_000,
+            "until": "return window.__noKey;"}),
+    )?;
+    d.chat("return window.__noKey;")
 }
 
 /// The next menu shown within [`MENU_WAIT`], if any.
@@ -455,16 +438,28 @@ fn run(
             // What the clipboard offers for the picture, as GTK reads it back.
             let offered = g.ask(json!({"read": true}))?["targets"].clone();
             kb.press(Key::Ctrl('v'))?;
-            // The chat names a pasted picture in the box once the hub has kept it.
+            // A pasted picture is a chip over the box once the app has it, ready for the next
+            // message (WebKitGTK gives the page none: the host reads it off the clipboard).
             if let Some((d, island)) = p.island {
                 let _ = d.call(
                     "island.wait_for",
                     json!({"island": island, "selector": "body", "timeout_ms": 30_000,
-                        "until": "const b = document.activeElement; return b && b.value || null;"}),
+                        "until": format!("return document.querySelector({CHIP:?});")}),
                 );
             }
+            let chips = match p.island {
+                Some(_) => p.eval(&format!(
+                    "return Array.from(document.querySelectorAll({CHIP:?}), c => c.textContent);"
+                ))?,
+                None => Value::Null,
+            };
             let held = p.held(g, kb)?;
-            json!({"text": held["text"], "paste": held["paste"], "offered": offered})
+            // Taken off again (its ✕): the next cells' message goes without it.
+            if p.island.is_some() {
+                p.eval("document.querySelectorAll('.fa-attach .fa-chip-x').forEach(x => x.click()); return true;")?;
+            }
+            json!({"text": held["text"], "paste": held["paste"], "offered": offered,
+                "chips": chips})
         }
         "uris" => {
             p.clear(g)?;
@@ -567,9 +562,12 @@ fn verdict(c: &Cell, app: &Value, view: &Value) -> Vec<String> {
                 wrong.push(format!("the box held {} after the menu", app["text"]));
             }
         }
-        // No picture in GTK 3's text view: the chat naming it in the box is the measure.
-        "image" if app["text"].as_str().is_none_or(str::is_empty) => {
-            wrong.push("the pasted picture was not taken".into());
+        // No picture in GTK 3's text view: the chat's chip for it is the measure.
+        "image" if app["chips"] != json!(["image.png"]) => {
+            wrong.push(format!(
+                "the pasted picture was not taken (chips: {})",
+                app["chips"]
+            ));
         }
         "uris" if app["path_in_events"] == true => {
             wrong.push("the pasted file's path is in the app's events".into());
@@ -611,8 +609,9 @@ fn us_layout() -> Result<(), String> {
 /// Korean; Shift+Insert; the context menu from the keyboard is the web view's own, as on macOS
 /// and Windows, not v2's editor menu; the composer takes rich text as plain text, a picture as an
 /// attachment, a file without its path reaching the app's events, and text copied from the
-/// chat's log comes out as it was sent. Every cell is done before any
-/// verdict (written to `FAUSTIAN_CLIP_OUT` when set).
+/// chat's log comes out as it was sent; the chat page cannot have the clipboard read with no
+/// paste key of the user's. Every cell is done before any verdict (written to
+/// `FAUSTIAN_CLIP_OUT` when set).
 #[test]
 fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
@@ -647,6 +646,7 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     })()
     .unwrap_or_else(|e| panic!("the GTK view: {e}"));
     let mut done: Vec<(&'static str, Vec<Value>)> = Vec::new();
+    let mut no_key = Value::Null;
     driven::driven(|d| {
         super::to_the_dialog(d, &[g.xid])?;
         for (island, composer) in [("shell", false), ("chat", true)] {
@@ -661,6 +661,9 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 seen: 0,
             };
             p.seen = p.eval(MARK)?.as_u64().unwrap_or(0);
+            if composer {
+                no_key = read_without_key(d)?;
+            }
             // A cell that cannot finish is a red cell; the box's later cells are not run, as
             // its page may be anywhere, and the cells done so far are kept.
             let mut held = Vec::new();
@@ -719,6 +722,13 @@ fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
                 theirs.len() - held.len()
             ));
         }
+    }
+    // The page's own clip.readFiles, no paste key pressed in its island: refused, nothing read.
+    println!("{}", json!({"read_without_key": no_key}));
+    if no_key != json!(NO_PASTE_KEY) {
+        failed.push(format!(
+            "composer: a clipboard read with no paste key was answered {no_key}, not refused"
+        ));
     }
     if let Ok(out) = std::env::var("FAUSTIAN_CLIP_OUT") {
         std::fs::write(&out, serde_json::to_string_pretty(&table).unwrap())

@@ -72,24 +72,33 @@ pub const SHELL_START_JS: &[u8] = concat!(
 )
 .as_bytes();
 
+/// Undo and redo on Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y in a page's text boxes
+/// (`assets/edit-keys.js`), for WebKitGTK, which binds none (v00xf5): in both pages' start
+/// scripts on Linux, nothing elsewhere (macOS's and Windows' engines bind the keys themselves).
+pub const EDIT_KEYS_JS: &str = if cfg!(target_os = "linux") {
+    include_str!("../assets/edit-keys.js")
+} else {
+    ""
+};
+
 /// [`SHELL_START_JS`] as the shell page gets it: the page's language first (`<html lang>`,
 /// from [`crate::lang::shell`]), which every script of the app on that page reads its words
-/// by.
+/// by; [`EDIT_KEYS_JS`] last.
 pub fn shell_start_js() -> String {
     let rest = std::str::from_utf8(SHELL_START_JS).expect("the scripts are UTF-8");
     let rest = rest.strip_prefix("\"use strict\";").unwrap_or(rest);
     format!(
-        "\"use strict\";\ndocument.documentElement.lang = {};{rest}",
+        "\"use strict\";\ndocument.documentElement.lang = {};{rest}{EDIT_KEYS_JS}",
         json!(crate::lang::shell())
     )
 }
 
 /// The chat page's start script, served as a file after [`PAGE_JS`]: [`start_js`] with the
 /// composer (Escape stays the chat's key: it stops a running agent), then the page's screen
-/// reader script (`assets/chat/a11y.js`).
+/// reader script (`assets/chat/a11y.js`), then [`EDIT_KEYS_JS`].
 pub fn chat_start_js() -> String {
     format!(
-        "{}{}",
+        "{}{}{EDIT_KEYS_JS}",
         start_js(Some("#input"), false),
         include_str!("../assets/chat/a11y.js")
     )
@@ -1165,6 +1174,14 @@ mod tests {
         assert!(shell.contains("fa-live") && shell.matches("\"use strict\";").count() == 1);
         // The page's language first: the app's scripts on it read their words by it.
         assert!(shell.starts_with("\"use strict\";\ndocument.documentElement.lang = \"tr\";"));
+        // Ctrl+Z's undo in both pages on Linux, where WebKitGTK binds none; elsewhere the
+        // engine's own.
+        for page in [&shell, &chat] {
+            assert_eq!(
+                page.contains("queryCommandEnabled(what)"),
+                cfg!(target_os = "linux")
+            );
+        }
         assert!(shell.contains("escape: false"));
         for (part, _) in SHELL_PARTS {
             assert!(shell.contains(&format!("{part}: \"")), "{part}");

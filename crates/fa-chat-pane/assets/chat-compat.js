@@ -55,7 +55,11 @@
 // host for its file picker (attach.pick); the files picked come back by path (attach.added,
 // any size), chips ready at once. On macOS and Linux the host takes a file dropped on the island
 // itself (the page sees no `drop`): those come back by path too; on Windows the page reads them.
-// A paste that also has text pastes the text. A sent message's files are chips under it. A
+// A paste that also has text pastes the text. On Linux WebKitGTK gives a paste no file, a picture
+// neither: a paste with none asks the host (clip.readFiles, sys.init's platform "linux" only),
+// which reads the clipboard's picture after the user's Ctrl+V or Shift+Insert, once for each, and
+// keeps it for the next message: its chip comes back ready, as attach.added's (no picture: none).
+// A paste with text and a picture pastes the text and adds the picture, as on macOS and Windows. A sent message's files are chips under it. A
 // message the hub refused comes back to the box (chat.draft {text, prepend}), its `note` (why, in
 // the user's language) said in the tray's line. A message typed longer than chat.draftMax (the
 // host's chat.limits {draftMax}: when the page opens, and when a refusal names it) is said in that
@@ -94,6 +98,30 @@
     focus: () => document.getElementById("input"),
   });
 
+  // Linux (sys.init's platform): the host reads the picture a paste did not give the page.
+  let hostReadsPicture = false;
+  const B = window.faustianBridge;
+  // The name the host's pane gives a pasted picture, as WebKit names one it gives a page.
+  const PASTED = "image.png";
+  const readPasted = async () => {
+    let r;
+    try {
+      r = await B.request("clip.readFiles", {}, 30000);
+    } catch {
+      return;
+    }
+    if (r && r.ok === true) {
+      const files = (r.b && r.b.files) || [];
+      if (files.length) tray.added({ files });
+      return;
+    }
+    // Refused: no paste key of the user's (a menu's paste) says nothing; the limits say what
+    // they say for a picture the page hands over.
+    const code = r && r.err && r.err.msg;
+    const why = code === "attachment_too_large" ? T.words().large(PASTED) : T.refusal(code);
+    if (why) tray.note(why);
+  };
+
   // For the message going out (compat's "send"): the files ready, taken from the box.
   // `note(text)`: why a message came back (chat.draft {note}), said beside the box.
   // `added(b)`: files picked with "+" or dropped on the island (attach.added), by path. A drop
@@ -106,6 +134,10 @@
       added: (b) => {
         done();
         tray.added(b);
+      },
+      // sys.init's platform: on Linux the host reads a pasted picture.
+      platform: (name) => {
+        hostReadsPicture = name === "linux";
       },
     }),
   });
@@ -143,7 +175,10 @@
     "paste",
     (e) => {
       const dt = e.clipboardData;
-      if (!dt || !dt.files || !dt.files.length) return;
+      if (!dt || !dt.files || !dt.files.length) {
+        if (hostReadsPicture) readPasted();
+        return;
+      }
       e.stopImmediatePropagation();
       if (!dt.getData("text/plain")) e.preventDefault();
       tray.takeFiles(Array.from(dt.files));
@@ -893,6 +928,7 @@
   Promise.all([B.hello({ kind: "chat", page: "fa-chat-pane-0.1.0", caps: [] }), loaded]).then(
     ([init]) => {
       live = true;
+      if (window.faustianAttach) window.faustianAttach.platform(init && init.platform);
       const saved = init && init.state && init.state.draft;
       if (typeof saved === "string" && saved) {
         kept = saved;

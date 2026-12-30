@@ -1085,7 +1085,7 @@ pub struct ChatMeta {
     /// How much of the agent's context the session uses (ACP usage_update): used and size in tokens; absent until the agent says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<ChatMetaUsage>,
-    /// Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready.
+    /// Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, error, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
     /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
@@ -1375,6 +1375,14 @@ impl ReachChangedReach {
 pub struct McpServersChanged {
     /// The server's key, as mcpServers.list gives it: <source>:<scope>:<name>.
     pub key: String,
+}
+
+/// Event `chat.mcpChanged`.
+/// event chat.mcpChanged: one chat's own MCP choices changed (chat.mcpSet), so a window that shows its MCP panel reads chat.mcp again. What its session runs (its servers given at a start, one that did not start, a sign-in) comes in the chat's own deltas: its state, its MCP line and its sign-in cards. The chat's key only, never a server's setting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatMcpChanged {
+    /// The chat's key.
+    pub chat: String,
 }
 
 /// Event `term.list`.
@@ -2008,7 +2016,7 @@ pub struct ChatSummary {
     #[serde(rename = "lastActivity")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activity: Option<u64>,
-    /// Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet).
+    /// Where its work stands: working, waiting (a permission question), done, interrupted (its last turn was cut off: stopped, an error, the agent exited during it), error (its agent exited after its last turn had finished, or before any), limit (stopped by the account's usage limit; resetsAt when the agent said when it opens), not_started (its agent failed to start, so no turn ran; notStarted says why) or ready (no turn yet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
     /// With outcome limit: when the limit opens again (ms since 1970), as the agent said it; absent when it did not say.
@@ -2022,6 +2030,9 @@ pub struct ChatSummary {
     /// How many of its subagents run now (subagent items with state running); 0 when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagents: Option<u64>,
+    /// How full its context is, in whole percent of the context window (used * 100 / size, a half rounded up), as the chat's bar says it: the app's "Bağlam N%". Said only once its agent told the hub its usage (ACP usage_update) and the size is not 0. v2 had it in the shell's summary (extension.js shellSummary), not in its hub's chats.list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctx: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// chats.history rows only: the first user message, whole (trimmed), at most 2000 characters (ending in … when cut); absent before a message.
@@ -2515,6 +2526,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("accounts.changed", "AccountsChanged"),
     ("reach.changed", "ReachChanged"),
     ("mcpServers.changed", "McpServersChanged"),
+    ("chat.mcpChanged", "ChatMcpChanged"),
     ("term.list", "TermList"),
     ("term.output", "TermOutput"),
     ("term.gap", "TermGap"),

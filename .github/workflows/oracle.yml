@@ -143,9 +143,15 @@ jobs:
   # xbk5ff: v2's hub and window (at a commit with V2G-2, remote/owner.js; the oracle's pin is
   # older) meet v3's real hub in a scratch HOME, before a cutover and after one, and never stop it.
   v2-guard:
-    name: v2 never stops v3's hub (real faustiand)
-    runs-on: ubuntu-24.04
+    name: v2 never stops v3's hub (real faustiand) ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows (a named pipe whose name hashes the home, not a socket file) only off pull
+        # requests, as the node lane.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The commit is the test's (testing/v2-guard/pin.json, with the SHA-256 of each v2 file it runs).

@@ -194,6 +194,19 @@ impl Island {
         self.drops.as_ref().is_some_and(|d| crate::dragged(d, drop))
     }
 
+    /// TEST ONLY (WebView2): the page's script heap after a full garbage collection, as the
+    /// DevTools protocol says it (JSON with `usedSize`), or why there is none.
+    #[cfg(all(feature = "test-hooks", windows))]
+    pub fn heap_after_gc_for_test(
+        &self,
+        done: impl FnOnce(Result<String, String>) + Send + 'static,
+    ) {
+        match &*self.state.borrow() {
+            State::Live(web) => web.heap_after_gc_for_test(done),
+            State::Starting(_) | State::Failed => done(Err("the web view is not there".into())),
+        }
+    }
+
     /// The island as an element ([`Island::view`], cloned).
     pub fn element(&self) -> AnyElement {
         self.view.clone().into_any_element()
@@ -296,6 +309,20 @@ impl Island {
             State::Live(web) => web.snapshot(done),
             State::Starting(_) => done(Err("the web view is not there yet".into())),
             State::Failed => done(Err("the engine made no web view".into())),
+        }
+    }
+
+    /// The clipboard's picture as PNG bytes, for the page's `clip.readFiles` after the user's
+    /// paste key in this island (`linux::Web::pasted_image`), handed to `done` on the engine's
+    /// thread; an island with no web view has had no key pressed in it.
+    #[cfg(target_os = "linux")]
+    pub fn pasted_image(
+        &self,
+        done: impl FnOnce(Result<Option<Vec<u8>>, &'static str>) + Send + 'static,
+    ) {
+        match &*self.state.borrow() {
+            State::Live(web) => web.pasted_image(done),
+            State::Starting(_) | State::Failed => done(Err(crate::NO_PASTE_KEY)),
         }
     }
 

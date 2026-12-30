@@ -403,6 +403,38 @@ pub fn take(inbox: &Reports) -> Vec<Incoming> {
     inbox.take()
 }
 
+/// What a refused `clip.readFiles` says (its error's message): no paste key of the user's let the
+/// clipboard be read ([`PasteKey`]).
+pub const NO_PASTE_KEY: &str = "clip_no_paste_key";
+
+/// How long after the user's paste key the page may have the clipboard read: the page's paste
+/// event and its `clip.readFiles` come back through the bridge, a slow machine takes a while.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) const PASTE_LEAVE: Duration = Duration::from_secs(5);
+
+/// The user's last paste key (Ctrl+V, Shift+Insert) in one island: it lets the page have the
+/// clipboard's picture read once (`clip.readFiles`, plan/03 §4.6), and nothing else does. The
+/// first read uses it up, a second read with the same key is refused; so is one more than
+/// [`PASTE_LEAVE`] after it. Linux only: WebKitGTK gives the page no picture, the host reads it.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Default)]
+pub(crate) struct PasteKey(Option<Instant>);
+
+#[cfg(any(target_os = "linux", test))]
+impl PasteKey {
+    /// The key was pressed `at`.
+    pub(crate) fn pressed(&mut self, at: Instant) {
+        self.0 = Some(at);
+    }
+
+    /// Whether the clipboard may be read `now`; the key is used up either way.
+    pub(crate) fn take(&mut self, now: Instant) -> bool {
+        self.0
+            .take()
+            .is_some_and(|at| now.saturating_duration_since(at) <= PASTE_LEAVE)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use http::StatusCode;
@@ -518,6 +550,36 @@ mod tests {
             matches!(&got[3], Incoming::Message { from, raw, .. } if from == "from" && raw == "{}")
         );
         assert!(take(&inbox).is_empty(), "taken once");
+    }
+
+    /// The clipboard is read only after the user's paste key, once for each key, and not after
+    /// [`PASTE_LEAVE`]: a page's `clip.readFiles` with no key, or a second one with the same
+    /// key, is refused.
+    #[test]
+    fn the_clipboard_is_read_once_per_paste_key_and_never_without_one() {
+        let at = Instant::now();
+        let mut key = PasteKey::default();
+        assert!(!key.take(at), "no key pressed: refused");
+        key.pressed(at);
+        assert!(
+            key.take(at + Duration::from_secs(1)),
+            "pressed a second ago"
+        );
+        assert!(
+            !key.take(at + Duration::from_secs(1)),
+            "the same key, again: refused"
+        );
+        key.pressed(at);
+        assert!(key.take(at + PASTE_LEAVE), "at the end of its leave");
+        key.pressed(at);
+        assert!(
+            !key.take(at + PASTE_LEAVE + Duration::from_millis(1)),
+            "too late"
+        );
+        assert!(!key.take(at), "and used up by the late read");
+        // Read before the key's time (an earlier clock): still that key's one read.
+        key.pressed(at + Duration::from_secs(1));
+        assert!(key.take(at));
     }
 
     #[test]

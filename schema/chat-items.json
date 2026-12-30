@@ -917,7 +917,7 @@
         },
         "outcome": {
           "type": "string",
-          "description": "Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready."
+          "description": "Where its work stands, as ChatSummary outcome: working, waiting, done, interrupted, error, limit, not_started (its agent failed to start, so no turn ran; notStarted says why) or ready."
         },
         "resetsAt": {
           "type": "integer",
