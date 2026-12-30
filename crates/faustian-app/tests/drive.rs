@@ -19938,6 +19938,16 @@ fn the_pane_limit_is_ui_max_panes_and_lowering_it_closes_no_pane() {
 /// a frame on Linux' CI.
 #[test]
 fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
+    // The fixed work's time (see `speed` below) on CI's runner of each OS when the row's time
+    // was well within the bound (faustian-app's run 52706069836: the row in 7 to 28 ms on Linux,
+    // load 23): what a red's own time is read against. The shared Mac does it in 12 to 13 ms.
+    const USUAL_SPEED_MS: f64 = if cfg!(target_os = "macos") {
+        43.0
+    } else if cfg!(windows) {
+        54.0
+    } else {
+        94.0
+    };
     const N: usize = 50;
     let s = Scratch::new();
     s.sign_in("claude");
@@ -20040,6 +20050,8 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         // and a row in view that goes to the top moves every row below it (Windows' CI once
         // picked the list's last row, and the kept row moved one row, 74 px).
         let mut tries = Vec::new();
+        let mut speeds = Vec::new();
+        let mut loads = Vec::new();
         let mut picked: Vec<String> = Vec::new();
         for k in 0..3 {
             let pick = shell(&format!(
@@ -20142,6 +20154,19 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
                 "the row with the keyboard lost it: {st}"
             );
             tries.push(row - word);
+            // The runner's speed then, for a red to tell a slow runner from a slower page: the same
+            // fixed work in the same page (strings made, sorted and joined, and 1500 elements built
+            // off the page), timed right after the try, and the machine's load where it is known.
+            // Only said: the bound above does not look at it.
+            let speed = shell(
+                "const t = performance.now(); const a = []; \
+                 for (let i = 0; i < 100000; i++) { a.push('r' + ((i * 7919) % 100000)); } a.sort(); \
+                 const joined = a.join(',').length; const box = document.createElement('div'); \
+                 for (let i = 0; i < 1500; i++) { const e = document.createElement('div'); e.className = 'it'; e.textContent = a[i]; box.append(e); } \
+                 return { ms: performance.now() - t, size: joined + box.childElementCount };",
+            )?;
+            speeds.push((speed["ms"].as_f64().unwrap_or(f64::NAN) * 10.0).round() / 10.0);
+            loads.push(load_average());
             // Its turn stopped, and its row no longer at work, before the next one starts: one
             // row at work at a time, as the first try has it.
             rt.block_on(hub.call_raw("chat.stop", json!({"chat": chat})))
@@ -20163,14 +20188,32 @@ fn fifty_agents_scroll_in_the_rail_and_a_state_shows_in_its_row_at_once() {
         }
         let mut sorted = tries.clone();
         sorted.sort_by(f64::total_cmp);
+        let mut fast = speeds.clone();
+        fast.sort_by(f64::total_cmp);
+        let runner = format!(
+            "the runner's speed: the same work took {} ms (the median of {speeds:?}; {} ms on CI's usual {} runner), load {loads:?}",
+            fast[1],
+            USUAL_SPEED_MS,
+            std::env::consts::OS
+        );
+        eprintln!("{runner}");
         assert!(
             sorted[1] < 16.7,
-            "a row changed {} ms after the hub's word (the median of the three, {tries:?})",
+            "a row changed {} ms after the hub's word (the median of the three, {tries:?}); {runner}",
             sorted[1]
         );
         Ok(())
     })();
     r.end(steps, "quit");
+}
+
+/// The machine's load averages (1, 5 and 15 minutes) where the OS tells them (`/proc/loadavg`),
+/// else "unknown".
+fn load_average() -> String {
+    std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .map(|l| l.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+        .unwrap_or_else(|| "unknown".into())
 }
 
 /// A question a work item's agent asked (`ITEM: ask`, the item's `runtime.question`, as the hub
