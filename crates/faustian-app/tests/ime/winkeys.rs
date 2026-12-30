@@ -7,7 +7,7 @@
 //! method takes comes to it as `VK_PROCESSKEY`, so a Pause taken in a reading is still seen.
 
 use super::plan::{Input, Key};
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -281,6 +281,10 @@ fn modifier(scan: u32) -> bool {
 /// The control, for its window to hand the keyboard on to it.
 static EDIT: AtomicIsize = AtomicIsize::new(0);
 
+/// The control keeps its text at a Pause key (the clipboard cells: a copy's cell reads what the
+/// paste before it left), [`RichEdit::keep`].
+static KEEP: AtomicBool = AtomicBool::new(false);
+
 unsafe extern "system" fn top_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // The window brought to the front gets the keyboard itself: the control is given it, as a
     // dialog gives its last focused control.
@@ -416,8 +420,12 @@ impl RichEdit {
                         let _ = ImmReleaseContext(edit, himc);
                         open
                     };
-                    // SAFETY: the control is this thread's.
-                    let emptied = unsafe { SetWindowTextW(edit, w!("")) };
+                    let emptied = if KEEP.load(Ordering::Relaxed) {
+                        Ok(())
+                    } else {
+                        // SAFETY: the control is this thread's.
+                        unsafe { SetWindowTextW(edit, w!("")) }
+                    };
                     let _ = tell.send(
                         emptied
                             .map(|()| Held {
@@ -509,6 +517,18 @@ impl RichEdit {
             return Err("the reference window did not come to the front".into());
         }
         Ok(())
+    }
+
+    /// From now on a Pause key leaves the control's text as it is (the clipboard cells).
+    pub fn keep(&self) {
+        KEEP.store(true, Ordering::Relaxed);
+    }
+
+    /// The control emptied (and its undo with it), as a clipboard cell's start.
+    pub fn clear(&self) -> Result<(), String> {
+        // SAFETY: WM_SETTEXT sent to the control; its thread runs its messages.
+        unsafe { SetWindowTextW(HWND(EDIT.load(Ordering::Relaxed) as *mut _), w!("")) }
+            .map_err(|e| format!("the RichEdit control not emptied: {e}"))
     }
 
     /// What the control holds once `keys` keys have come since its last answer, no reading is
