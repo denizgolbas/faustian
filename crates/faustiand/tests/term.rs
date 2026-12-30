@@ -611,12 +611,12 @@ async fn next_list(events: &mut EventStream) -> Vec<(String, String, bool)> {
 /// from then on, with what the terminal runs still by the
 /// program's file name (`command`), and `term.rerun` keeps it; an empty name gives
 /// back the one it was opened with. A line break or another control character is refused, as an
-/// unknown terminal is. Every window of the app hears of each change (`term.list` on
-/// events.subscribe: opened, renamed, ended, started again, closed), and only of a change: the
-/// same name again, or an empty one on a tab with its starting name, sends none (the event that
-/// comes next is the next change's); a window that did not start the hub hears of them and
-/// reaches none (`proven_window_only`). A connection that is not the app's, subscribed to every
-/// event, hears of none.
+/// unknown terminal is. The proven window (the app's windows share its one connection) hears of
+/// each change (`term.list` on events.subscribe: opened, renamed, ended, started again, closed),
+/// and only of a change: the same name again, or an empty one on a tab with its starting name,
+/// sends none (the event that comes next is the next change's). A window that did not start the
+/// hub neither hears of them nor reaches them (`proven_window_only`, plan/19 3d), and a
+/// connection that is not the app's, subscribed to every event, hears of none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let dir = scratch();
@@ -628,14 +628,18 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
     let app = HubClient::connect(as_app(opts(&root, Role::Ui), &key))
         .await
         .unwrap();
-    // Another window of the app: it hears of the terminals, and reaches none (it did not start
-    // the hub).
+    // Another window of the app: it neither hears of the terminals nor reaches them (it did not
+    // start the hub).
     let window = HubClient::connect(opts(&root, Role::Ui)).await.unwrap();
     let outsider = HubClient::connect(opts(&root, Role::Client)).await.unwrap();
     let mut only = Map::new();
     only.insert("kinds".into(), json!(["term.list"]));
-    let (_, mut lists) = window.subscribe(Subscription::events(only)).await.unwrap();
+    let (_, mut lists) = app.subscribe(Subscription::events(only)).await.unwrap();
     let (_, mut all) = outsider
+        .subscribe(Subscription::events(Map::new()))
+        .await
+        .unwrap();
+    let (_, mut second) = window
         .subscribe(Subscription::events(Map::new()))
         .await
         .unwrap();
@@ -750,19 +754,24 @@ async fn a_renamed_tab_keeps_its_name_and_every_window_hears_of_it() {
         "closed, the starting name again having sent nothing"
     );
 
-    // The outsider heard of none of it: every event went to every subscriber at once, the
-    // window has had its last, so the outsider's would have come by now.
-    let heard = tokio::time::timeout(Duration::from_millis(500), async {
-        loop {
-            match all.next().await {
-                Some(StreamItem::Event(ev)) if ev.event.starts_with("term.") => return ev,
-                Some(_) => {}
-                None => std::future::pending::<()>().await,
+    // The outsider and the other window heard of none of it: every event went to every
+    // subscriber at once, the proven window has had its last, so theirs would have come by now.
+    for (who, events) in [("the outsider", &mut all), ("another window", &mut second)] {
+        let heard = tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                match events.next().await {
+                    Some(StreamItem::Event(ev)) if ev.event.starts_with("term.") => return ev,
+                    Some(_) => {}
+                    None => std::future::pending::<()>().await,
+                }
             }
-        }
-    })
-    .await;
-    assert!(heard.is_err(), "not the app's, yet told: {heard:?}");
+        })
+        .await;
+        assert!(
+            heard.is_err(),
+            "{who}, not the proven window, yet told: {heard:?}"
+        );
+    }
     outsider.close().await;
     window.close().await;
     stop(app, &root).await;

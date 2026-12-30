@@ -3396,7 +3396,7 @@ const FIELD_JS: &str = "const f = document.querySelector('.dr-name'); \
 /// in its menu (a right click) puts a field with its name in its place; Enter names it (without
 /// the spaces around), Escape leaves it as it was, an empty name gives back its first one. The
 /// name is the hub's: the app opened again shows it. Another window, one that did not start the
-/// hub, may not rename it (`proven_window_only`, plan/19 3d).
+/// hub, may neither read nor rename it (`proven_window_only`, plan/19 3d).
 #[test]
 fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
     let s = Scratch::new();
@@ -3468,10 +3468,10 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         name_tab(d, "", "Enter")?;
         tab_names(d, json!([[SHELL_NAME, true]]))?;
 
-        // Another window of the app (a `ui` connection that did not start the hub) may not
-        // rename it: only the window that started the hub reaches its terminals
-        // (plan/19-pencere-kaniti-tr.md §3, 3d). It is refused `proven_window_only`, and this
-        // drawer's tab keeps its name.
+        // Another window of the app (a `ui` connection that did not start the hub) may neither
+        // read the tabs nor rename one: only the window that started the hub reaches its
+        // terminals (plan/19-pencere-kaniti-tr.md §3, 3d). It is refused `proven_window_only`,
+        // and this drawer's tab keeps its name.
         let t = in_term(d, "return window.faustianTerm.ids()[0];")?;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut o = faustian_hub_client::HubOpts::new(
@@ -3482,15 +3482,18 @@ fn a_tab_is_renamed_and_keeps_its_name_when_the_app_opens_again() {
         let other = rt
             .block_on(faustian_hub_client::HubClient::connect(o))
             .map_err(|e| e.to_string())?;
-        let renamed = rt
-            .block_on(other.call_raw("term.rename", json!({"term": t, "title": "öteki pencere"})));
-        rt.block_on(other.close());
-        match &renamed {
-            Err(faustian_link::LinkError::Hub { detail, .. })
-                if detail.as_ref().and_then(|d| d.get("code"))
-                    == Some(&json!("proven_window_only")) => {}
-            other => return Err(format!("another window's rename: {other:?}")),
+        for (op, args) in [
+            ("term.list", json!({})),
+            ("term.rename", json!({"term": t, "title": "öteki pencere"})),
+        ] {
+            match rt.block_on(other.call_raw(op, args)) {
+                Err(faustian_link::LinkError::Hub {
+                    detail: Some(d), ..
+                }) if d.get("code") == Some(&json!("proven_window_only")) => {}
+                said => return Err(format!("{op} by another window: {said:?}")),
+            }
         }
+        rt.block_on(other.close());
         tab_names(d, json!([[SHELL_NAME, true]]))?;
 
         // Named again, for the next app.

@@ -1,7 +1,7 @@
 //! Every op the hub's op table gives to the app alone (`grant: "ui"`, `faustian_proto::OPS`) goes
-//! through the hub's proven-window gate (plan/19-pencere-kaniti-tr.md §3): the CLI and a `ui`
-//! connection that did not start the hub are refused `proven_window_only`, whatever the op, and
-//! the proven window, making the same call, is not. An op added to the table with that grant and
+//! through the hub's proven-window gate (plan/19-pencere-kaniti-tr.md §3): the CLI, an outside
+//! client and a `ui` connection that did not start the hub are refused `proven_window_only`
+//! naming the op, whatever the op, and the proven window, making the same call, is not. An op added to the table with that grant and
 //! no gate fails here by name. An item's decisions (vcr45a) are the owner's too, but their grant
 //! is `projects`/`items`, so the scan does not find them: they are counted here one by one.
 
@@ -47,12 +47,13 @@ fn ui_ops() -> Vec<&'static str> {
         .collect()
 }
 
-/// Whether the call was refused by the gate: `proven_window_only`.
-fn gated(r: &Result<Value, LinkError>) -> bool {
+/// Whether the call was refused by the gate: `proven_window_only`, naming `op`.
+fn gated(r: &Result<Value, LinkError>, op: &str) -> bool {
     matches!(
         r,
         Err(LinkError::Hub { code: Some(ErrorCode::Refused), detail: Some(d), .. })
             if d.get("code") == Some(&json!("proven_window_only"))
+                && d.get("args").and_then(|a| a.get("op")) == Some(&json!(op))
     )
 }
 
@@ -95,6 +96,7 @@ async fn every_op_of_the_app_alone_is_the_proven_windows_only() {
     let mut first = opts(&root, Role::Cli);
     let key = window::key_for(&mut first);
     let cli = HubClient::connect(first).await.unwrap();
+    let client = HubClient::connect(opts(&root, Role::Client)).await.unwrap();
     let app = HubClient::connect(window::window(opts(&root, Role::Ui), &key))
         .await
         .unwrap();
@@ -105,12 +107,16 @@ async fn every_op_of_the_app_alone_is_the_proven_windows_only() {
     // proven one through (to the op's own answer, or its own refusal of empty arguments), so a
     // gate that refused everyone would fail here too.
     for op in &ops {
-        for (who, c) in [("cli", &cli), ("unproven ui", &other)] {
+        for (who, c) in [
+            ("cli", &cli),
+            ("outside client", &client),
+            ("unproven ui", &other),
+        ] {
             let r = c.call_raw(op, json!({})).await;
-            assert!(gated(&r), "{op} from the {who}: {r:?}");
+            assert!(gated(&r, op), "{op} from the {who}: {r:?}");
         }
         let r = app.call_raw(op, json!({})).await;
-        assert!(!gated(&r), "{op} from the proven window: {r:?}");
+        assert!(!gated(&r, op), "{op} from the proven window: {r:?}");
     }
     // The editor's claims are not answered yet; the gate is there before them, and the proven
     // window passes it.
@@ -151,20 +157,28 @@ async fn every_op_of_the_app_alone_is_the_proven_windows_only() {
     ];
     for (op, args) in &decisions {
         assert!(!ops.contains(op), "{op} is in the scan now: count it there");
-        for (who, c) in [("cli", &cli), ("unproven ui", &other)] {
+        for (who, c) in [
+            ("cli", &cli),
+            ("outside client", &client),
+            ("unproven ui", &other),
+        ] {
             let r = c.call_raw(op, args.clone()).await;
-            assert!(gated(&r), "{op} {args} from the {who}: {r:?}");
+            assert!(gated(&r, op), "{op} {args} from the {who}: {r:?}");
         }
         let r = app.call_raw(op, args.clone()).await;
-        assert!(!gated(&r), "{op} {args} from the proven window: {r:?}");
+        assert!(!gated(&r, op), "{op} {args} from the proven window: {r:?}");
     }
     // A status that is not a decision stays open to the terminal.
     let r = cli
         .call_raw("item.setStatus", item(json!({"status": "done"})))
         .await;
-    assert!(!gated(&r), "item.setStatus done from the cli: {r:?}");
+    assert!(
+        !gated(&r, "item.setStatus"),
+        "item.setStatus done from the cli: {r:?}"
+    );
 
     other.close().await;
+    client.close().await;
     app.close().await;
     stop(cli, &root).await;
 }
