@@ -758,6 +758,26 @@ fn events_subscribe_chat_rename_and_forget_are_typed_and_checked() {
         typed.usage.and_then(|u| u.model).as_deref(),
         Some("claude-opus-5-5")
     );
+    // How full its context is, in its row too (nxo1ms, the app's "Bağlam N%"): the bar's whole
+    // percent; none in a row whose agent said no usage; never below 0.
+    let full =
+        serde_json::json!({"key": "hub:3", "nickname": "Sohbet 3", "state": "idle", "ctx": 26});
+    same::<ChatSummary>(&full, "a row with how full its context is");
+    let typed: ChatSummary = serde_json::from_value(full.clone()).unwrap();
+    assert_eq!(typed.ctx, Some(26));
+    assert_eq!(
+        check_data("chats.list", Some(&serde_json::json!([full]))),
+        ""
+    );
+    let none: ChatSummary = serde_json::from_value(rows[0].clone()).unwrap();
+    assert_eq!(none.ctx, None);
+    let below =
+        serde_json::json!([{"key": "hub:3", "nickname": "Sohbet 3", "state": "idle", "ctx": -1}]);
+    assert_ne!(
+        check_data("chats.list", Some(&below)),
+        "",
+        "a ctx below 0 is no row"
+    );
     let typed: ChatSummary = serde_json::from_value(project).unwrap();
     assert_eq!(
         (typed.project_path.as_deref(), typed.branch.as_deref()),
