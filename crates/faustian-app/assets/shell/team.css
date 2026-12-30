@@ -15,6 +15,10 @@
    shorter (…), then team.js folds them into "+N"; the name is not cut. */
 .ajanlar.ajan .chead .fa-hchips { display: flex; align-items: center; gap: 6px; flex: 0 0.001 auto; min-width: 0; }
 .ajanlar.ajan .chead .fa-hchips > .chip { display: block; flex: 0 1 auto; min-width: 52px; height: 22px; line-height: 20px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; }
+/* A chip whose words are short and all needed (`fa-hc-whole`: "Bağlam N%") is not made shorter;
+   the others are, then team.js folds them all into "+N" when even so they do not fit. Another
+   such chip takes the class too. */
+.ajanlar.ajan .chead .fa-hchips > .chip.fa-hc-whole { flex: none; }
 .ajanlar.ajan .chead .fa-hchips > .fa-team-note { flex: 0 1 auto; min-width: 52px; overflow: hidden; text-overflow: ellipsis; }
 .ajanlar.ajan .chead .fa-hchips > .fa-hc-more { flex: none; min-width: 0; font-variant-numeric: tabular-nums; }
 .ajanlar.ajan .chead .fa-hchips > [hidden] { display: none; }

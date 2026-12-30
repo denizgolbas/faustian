@@ -41,26 +41,7 @@ struct Cell {
 }
 
 /// The red cells of the clipboard matrix on Linux (WebKitGTK under Xvfb, IBus), as [`Red`].
-const EXPECTED_RED: &[Red] = &[
-    Red {
-        place: "dialog",
-        cell: "menu",
-        lang: "tr",
-        kind: "app",
-        why: "Shift+F10 opens WebKitGTK's own menu: the dialog's page leaves the contextmenu \
-              event to the browser",
-        by: "k5twq1",
-    },
-    Red {
-        place: "composer",
-        cell: "menu",
-        lang: "tr",
-        kind: "app",
-        why: "Shift+F10 opens a menu window, but no contextmenu event reaches the page; which \
-              menu it is is not known",
-        by: "k5twq1",
-    },
-];
+const EXPECTED_RED: &[Red] = &[];
 
 /// A sentence of each corpus: the first, which each set opens with.
 fn sentences() -> Vec<(&'static str, String)> {
@@ -223,12 +204,21 @@ struct Place<'a> {
 
 /// The island's page notes at each Pause key what its focused box holds (and leaves it), whether
 /// the dialog is open, and what reached the window since the last one, after the page's own
-/// handlers: the last context menu event (whether a handler kept the browser's menu from
-/// opening), the last key (whether a handler took it), the last paste (its types and files).
-const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menu = null; \
-    window.__key = null; window.__paste = null; \
-    window.addEventListener('contextmenu', (e) => { \
-      window.__menu = { prevented: e.defaultPrevented, on: e.target && e.target.tagName }; }); \
+/// handlers: the last context menu event (whether a handler kept the web view's menu from
+/// opening, and whether v2's chat-clip.js asked for its editor's menu), the last key (whether a
+/// handler took it), the last paste (its types and files). The context menu event is seen as it
+/// starts, at the window: the chat's page stops it there (chat-compat.js, g3y7t7), so a listener
+/// after it would never hear of it; whether a handler kept the menu back is read once it is done.
+/// v2's menu is asked for with a `faustianClip` message of `op: "menu"` to the page's parent,
+/// which is the page itself in an island.
+const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menuEv = null; \
+    window.__v2menu = false; window.__key = null; window.__paste = null; \
+    window.addEventListener('contextmenu', (e) => { window.__menuEv = e; }, true); \
+    window.addEventListener('message', (e) => { const c = e.data && e.data.faustianClip; \
+      if (c && c.op === 'menu') window.__v2menu = true; }); \
+    window.__menuNow = () => { const e = window.__menuEv; return e ? { \
+      prevented: e.defaultPrevented, on: e.target && e.target.tagName, \
+      v2menu: window.__v2menu } : null; }; \
     window.addEventListener('keydown', (e) => { if (e.key === 'Pause') return; \
       window.__key = { key: e.key, ctrl: e.ctrlKey, prevented: e.defaultPrevented }; }); \
     window.addEventListener('paste', (e) => { const d = e.clipboardData; \
@@ -236,9 +226,11 @@ const MARK: &str = "if (!window.__clip) { window.__clip = []; window.__menu = nu
         prevented: e.defaultPrevented }; }); \
     document.addEventListener('keydown', (e) => { if (e.key !== 'Pause') return; \
       const box = document.activeElement; \
-      window.__clip.push({ text: box && 'value' in box ? box.value : null, menu: window.__menu, \
-        key: window.__key, paste: window.__paste, dialog: !!document.querySelector('.na-modal') }); \
-      window.__menu = null; window.__key = null; window.__paste = null; }, true); } \
+      window.__clip.push({ text: box && 'value' in box ? box.value : null, \
+        menu: window.__menuNow(), key: window.__key, paste: window.__paste, \
+        dialog: !!document.querySelector('.na-modal') }); \
+      window.__menuEv = null; window.__v2menu = false; window.__key = null; \
+      window.__paste = null; }, true); } \
     return window.__clip.length;";
 
 /// The focused box emptied, as a cell's start (not one of the cells' keys).
@@ -425,20 +417,24 @@ fn run(
                 None => 0,
             };
             kb.press(Key::ShiftF10)?;
+            // The event at the page, then the menu window; what the page did with the event is
+            // read after both, so a message v2's chat-clip.js posted has been delivered.
+            if let Some((d, island)) = p.island {
+                // No event within MENU_WAIT is the cell's answer (the page reads null below).
+                let _ = d.call(
+                    "island.wait_for",
+                    json!({"island": island, "selector": "body",
+                        "timeout_ms": MENU_WAIT.as_millis() as u64,
+                        "until": "return window.__menuEv ? true : null;"}),
+                );
+            }
+            let menu = shown(pops);
             let page = match p.island {
-                Some((d, island)) => d
-                    .call(
-                        "island.wait_for",
-                        json!({"island": island, "selector": "body",
-                            "timeout_ms": MENU_WAIT.as_millis() as u64,
-                            "until": "return window.__menu || null;"}),
-                    )
-                    .map(|_| p.eval("return window.__menu;"))
-                    .unwrap_or(Ok(Value::Null))?,
+                Some(_) => p.eval("return window.__menuNow();")?,
                 None => Value::Null,
             };
-            let menu = shown(pops);
-            // Which menu: its window's class and type, and what the app said meanwhile.
+            // Which menu: its window's class and type, what it offers (a picture of the screen
+            // next to the run's clip.json, below), and what the app said meanwhile.
             let window = menu.map(|w| kb.describe(w));
             let said: Vec<Value> = match p.island {
                 Some((d, _)) => d
@@ -451,13 +447,26 @@ fn run(
                     .collect(),
                 None => Vec::new(),
             };
+            // After the app's events were read: the menu has been drawn by then.
+            let picture = match (menu, std::env::var("FAUSTIAN_CLIP_OUT")) {
+                (Some(w), Ok(out)) => {
+                    let to = std::path::Path::new(&out)
+                        .with_file_name(format!("clip-menu-{}.png", p.name()));
+                    Some(kb.picture(w, &to).map_or_else(
+                        |e| format!("no picture: {e}"),
+                        |at| format!("{}, menu at {at}", to.display()),
+                    ))
+                }
+                _ => None,
+            };
             if let Some(w) = menu {
                 kb.press(Key::Escape)?;
                 gone(pops, w)?;
             }
             let held = p.held(g, kb)?;
             json!({"text": held["text"], "menu_shown": menu.is_some(), "page": page,
-                "window": window, "app_said": said, "dialog": held["dialog"]})
+                "window": window, "picture": picture, "app_said": said,
+                "dialog": held["dialog"]})
         }
         "image" => {
             p.clear(g, kb)?;
@@ -579,16 +588,21 @@ fn verdict(place: &str, c: &Cell, app: &Value, view: &Value) -> Vec<String> {
             if view["menu_shown"] != true {
                 wrong.push("the GTK view showed no menu (the reference failed)".into());
             }
-            match (&app["page"], app["menu_shown"] == true) {
-                (Value::Null, _) => wrong.push("no context menu event reached the page".into()),
-                (page, true) if page["prevented"] != true => {
-                    wrong.push("WebKitGTK's own menu opened, not the app's".into())
-                }
-                (page, false) if page["prevented"] == true => {
-                    wrong.push("the page kept the browser's menu back and opened none".into())
-                }
-                (_, false) => wrong.push("no menu opened".into()),
-                _ => {}
+            // The web view's own menu, as on macOS and Windows (k5twq1): the event reaches the
+            // page, no handler keeps the menu back, v2's editor menu (which nothing in v3
+            // draws) is not asked for, and a menu window opens.
+            let page = &app["page"];
+            if page.is_null() {
+                wrong.push("no context menu event reached the page".into());
+            }
+            if page["v2menu"] == true {
+                wrong.push("v2's chat-clip.js asked for its editor's menu (op: menu)".into());
+            }
+            if page["prevented"] == true {
+                wrong.push("a handler kept the web view's own menu back".into());
+            }
+            if app["menu_shown"] != true {
+                wrong.push("no menu opened".into());
             }
             if app["text"] != json!(c.text) {
                 wrong.push(format!("the box held {} after the menu", app["text"]));
@@ -640,13 +654,14 @@ fn us_layout() -> Result<(), String> {
 
 /// Text moves between the clipboard and both islands' boxes as in a GTK text view (y78ybh,
 /// UI-S1.8, Linux X11): pasted, copied, cut and the cut undone, in Turkish, Japanese, Chinese and
-/// Korean; Shift+Insert and the context menu from the keyboard; the composer takes rich text as
-/// plain text, a picture as an attachment, a file without its path reaching the app's events,
-/// and text copied from the chat's log comes out as it was sent; the chat page cannot have the
-/// clipboard read with no paste key of the user's. GPUI's own text field then does what it has
-/// of these (y78ybh D): copy, cut and paste in the four languages, Shift+Insert, rich text as
-/// plain text, a picture and a file as the GTK view takes them. Every cell is done before any
-/// verdict (written to `FAUSTIAN_CLIP_OUT` when set).
+/// Korean; Shift+Insert; the context menu from the keyboard is the web view's own, as on macOS
+/// and Windows, not v2's editor menu; the composer takes rich text as plain text, a picture as an
+/// attachment, a file without its path reaching the app's events, and text copied from the
+/// chat's log comes out as it was sent; the chat page cannot have the clipboard read with no
+/// paste key of the user's. GPUI's own text field then does what it has of these (y78ybh D):
+/// copy, cut and paste in the four languages, Shift+Insert, rich text as plain text, a picture
+/// and a file as the GTK view takes them. Every cell is done before any verdict (written to
+/// `FAUSTIAN_CLIP_OUT` when set).
 #[test]
 fn the_clipboard_moves_text_in_and_out_of_both_islands_as_of_a_gtk_text_view() {
     let ci = std::env::var("CI").is_ok_and(|v| v == "true");
