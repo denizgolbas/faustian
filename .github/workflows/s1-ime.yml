@@ -72,7 +72,9 @@ jobs:
       - name: build the test, and GPUI's text field alone in a window (the "gpui" place)
         run: |
           cargo test --locked -p faustian-app --all-features --test ime --no-run
-          cargo build --locked -p s11-ime --bin faustian-ime-field
+          # gpui/test-support: s11-ime's library has the harness's FieldSink (a VisualTestContext),
+          # built with the dev-dependencies only; a plain `cargo build` of the bin leaves it out.
+          cargo build --locked -p s11-ime --features gpui/test-support --bin faustian-ime-field
       - name: the key plans
         run: cargo test --locked -p faustian-app --all-features --test ime
       - name: the matrix (IBus, a GTK text view, the app's islands)
