@@ -422,14 +422,14 @@ fn reference(cells: &[Cell]) -> Result<Vec<Result<String, String>>, String> {
 /// for the cell's keys (key downs, composition, input), as the report's account of them.
 #[cfg(any(target_os = "linux", windows))]
 const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = null; window.__got = []; window.__took = 0; \
-    window.__downs = 0; window.__composing = false; \
+    window.__downs = 0; window.__composing = false; window.__ended = 0; \
     const got = (s) => { if (window.__got.length < 200) window.__got.push(s); }; \
     const pause = (e) => e.key === 'Pause' || e.code === 'Pause'; \
     document.addEventListener('keydown', (e) => { if (pause(e)) return; if (e.keyCode === 229) window.__took++; \
       if (!/^(Shift|Control|Alt|Meta)/.test(e.code)) window.__downs++; \
       got(`down ${e.key} ${e.code} ${e.keyCode}${e.isComposing ? ' composing' : ''}`); }, true); \
     document.addEventListener('compositionstart', () => { window.__composing = true; }, true); \
-    document.addEventListener('compositionend', () => { window.__composing = false; }, true); \
+    document.addEventListener('compositionend', () => { window.__composing = false; window.__ended++; }, true); \
     for (const t of ['compositionstart', 'compositionupdate', 'compositionend']) \
       document.addEventListener(t, (e) => got(`${t.slice(11)} ${JSON.stringify(e.data)}`), true); \
     document.addEventListener('input', (e) => { if (e.isTrusted) got(`input ${e.inputType} ${JSON.stringify(e.data)}`); }, true); \
@@ -442,7 +442,7 @@ const MARK: &str = "if (!window.__ime) { window.__ime = []; window.__enter = nul
       window.__ime.push({ text: box && 'value' in box ? box.value : null, \
         log: log ? log.children.length : null, enter: window.__enter, got: window.__got, \
         dialog: !!document.querySelector('.na-modal'), eaten, took: window.__took }); \
-      window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; \
+      window.__enter = null; window.__got = []; window.__took = 0; window.__downs = 0; window.__ended = 0; \
       if (box && 'value' in box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); } \
     }; \
     document.addEventListener('keydown', (e) => { if (pause(e)) window.__take(e.key !== 'Pause'); }, true); \
@@ -470,12 +470,14 @@ fn typed_into(
         )
         .map(drop)
     };
-    // A cell that ends on its text (`Cell::ends`): its mark taken once every key of it has come,
-    // no reading is open and the box's text ends so.
+    // A cell that ends on its text (`Cell::ends`): its mark taken once no reading is open and
+    // the box's text ends so; an empty end (a cancelled reading), once a reading has closed. The
+    // page's key downs are not counted: WebView2 was seen to give one key of Pinyin's no
+    // keydown, its text all there.
     let on_text = |keys: usize, ends: &str| -> Result<(), String> {
         let until = format!(
-            "const b = document.activeElement; return (window.__downs >= {keys} && \
-             !window.__composing && b && 'value' in b && b.value.endsWith({})) || null;",
+            "const b = document.activeElement, end = {}; return (!window.__composing && b && \
+             'value' in b && b.value.endsWith(end) && (end !== '' || window.__ended > 0)) || null;",
             serde_json::to_string(ends).map_err(|e| e.to_string())?
         );
         d.call(
@@ -486,9 +488,12 @@ fn typed_into(
         .map_err(|e| {
             let now = eval(
                 "const b = document.activeElement; return [window.__downs, window.__composing, \
-                 b && 'value' in b ? b.value : null];",
+                 b && 'value' in b ? b.value : null, window.__got];",
             );
-            format!("{e} (key downs, a reading open, the box: {now:?}; it waited for {keys} and {ends:?})")
+            format!(
+                "{e} (key downs, a reading open, the box, the events: {now:?}; it typed {keys} \
+                 keys, to end with {ends:?})"
+            )
         })?;
         eval("window.__take(false); return window.__ime.length;").map(drop)
     };
@@ -851,7 +856,7 @@ fn matrix() {
             });
             let row = json!({"place": place, "input": c.input.name(), "cell": c.what,
                 "held": h["text"], "sent": h["enter"], "dialog_open": h["dialog"],
-                "got": if c.corpus.is_none() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
+                "got": if c.corpus.is_none() || c.ends.is_some() { h["got"].clone() } else { Value::Null }, "entry": e.as_ref().ok(), "corpus": c.corpus,
                 "candidate_differs": c.corpus.as_deref().zip(e.as_ref().ok()).is_some_and(|(t, e)| t != e),
                 "pause_taken_by_the_input_method": h["eaten"], "error": h["error"],
                 "pass": wrong.is_empty(), "wrong": wrong,
