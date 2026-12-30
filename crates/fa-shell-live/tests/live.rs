@@ -4,7 +4,7 @@
 //! dialog, starts an agent with a first message, and reads the `shell.state`s the island would
 //! get: the chat shows up in the list, shown, and its turn ends there. Then the list's calls on
 //! it: renamed and starred (each several times one right after another: the hub keeps the last),
-//! closed at work (refused, then with stop), found in the history, opened again, deleted. Then the settings, which follow the hub's reach setting.
+//! closed at work (refused, then with stop), found in the history, opened again, deleted. Then the settings, which follow the hub's reach setting and its MCP servers.
 //!
 //! One binary, three parts (no harness): run by cargo it is the test; with
 //! `FA_SHELL_LIVE_ROLE=hub` (the hub client starts it so) it is the hub, `faustiand::daemon`;
@@ -551,10 +551,38 @@ fn a_new_agent_from_the_dialog_shows_up_in_the_list_and_is_shown() {
             .call_raw("reach.set", json!({"reach": to}))
             .await
             .unwrap();
-        state_until(&mut out_rx, &mut seen, |s| {
+        let v = state_until(&mut out_rx, &mut seen, |s| {
             s["areaData"]["settings"]["reach"]["reach"] == to
         })
         .await;
+        // "MCP sunucuları" too: a server added by the window, not through the pane
+        // (`mcpServers.changed`), is in the list read again; its header's name, never its value.
+        let has = |s: &Value, name: &str| {
+            s["areaData"]["settings"]["servers"]["servers"]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|r| r["name"] == name))
+        };
+        // Read as the settings opened: in that state already, or in one to come.
+        let v = if has(&v, "faustian") {
+            v
+        } else {
+            state_until(&mut out_rx, &mut seen, |s| has(s, "faustian")).await
+        };
+        assert!(!has(&v, "takvim"), "{v}");
+        app.hub()
+            .call_raw(
+                "mcpServers.add",
+                json!({"name": "takvim", "type": "http", "url": "https://takvim.example/mcp",
+                    "headers": [{"name": "Authorization", "value": "value-of-the-live-test"}]}),
+            )
+            .await
+            .unwrap();
+        let v = state_until(&mut out_rx, &mut seen, |s| has(s, "takvim")).await;
+        let servers = v["areaData"]["settings"]["servers"].to_string();
+        assert!(
+            servers.contains("Authorization") && !servers.contains("value-of-the-live-test"),
+            "{servers}"
+        );
 
         drop(to_shell);
         let _ = timeout(Duration::from_secs(10), pane).await;

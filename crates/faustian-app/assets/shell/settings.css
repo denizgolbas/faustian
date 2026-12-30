@@ -99,3 +99,55 @@ body .ajanlar.ajan.fa-sxpage { grid-template-columns: 296px minmax(0, 1fr); }
 .fa-sx-range input[type="range"]:disabled { cursor: default; opacity: 0.6; }
 .fa-sx-ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--tx2); }
 .fa-sx-font .fa-sx-row { gap: 16px; }
+
+/* "MCP sunucuları" (settings.js, 98k3ly; design/'s `.ms-*`): rows by where they are given, a row
+   opened under itself, "Sunucu ekle"'s form. */
+.fa-sx .mono { font-family: var(--mono); }
+.fa-sx-servers .fa-sx-h { align-items: center; flex-wrap: wrap; }
+.fa-sx-servers .fa-sx-h .grow { flex: 1; min-width: 200px; }
+.fa-sx-servers .btn { display: inline-flex; align-items: center; gap: 6px; }
+.fa-sx-servers .btn.ghost { border-color: transparent; background: transparent; }
+.fa-sx-grp { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--tx2); }
+.fa-sx-srv + .fa-sx-srv { border-top: 1px solid var(--line); }
+.fa-sx-srow { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 12px; }
+.fa-sx-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tx3); }
+.fa-sx-dot.on { background: var(--ok); }
+.fa-sx-sopen { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; border-radius: 6px; }
+.fa-sx-sopen:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-sx-sopen .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fa-sx-srv.off .nm { color: var(--tx2); font-weight: 400; }
+.fa-sx-tag { flex: none; font-size: 11px; font-weight: 500; color: var(--tx2); background: var(--bg3); border-radius: 5px; padding: 1px 6px; }
+.fa-sx-tgt { font: 12px var(--mono); color: var(--tx2); }
+.fa-sx-miss { color: var(--err); }
+.fa-sx-sdet { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px 30px; }
+.fa-sx-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 12px; color: var(--tx); }
+.fa-sx-kv > span { overflow-wrap: anywhere; }
+.fa-sx-kv > span:nth-child(odd) { color: var(--tx2); }
+.fa-sx-who { display: flex; flex-direction: column; gap: 6px; }
+.fa-sx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fa-sx-chip { all: unset; box-sizing: border-box; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line2); background: var(--bg2); color: var(--tx2); font: 500 12px var(--sans); display: inline-flex; align-items: center; cursor: pointer; }
+.fa-sx-chip.on { border-color: var(--ember); color: var(--tx); background: var(--bg3); }
+.fa-sx-chip.nat { border-style: dashed; cursor: default; }
+.fa-sx-chip:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.fa-sx-chip:disabled { opacity: .5; }
+.fa-sx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fa-sx-sacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fa-sx-sform { gap: 10px; }
+.fa-sx-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fa-sx-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.fa-sx-sform input[type="text"], .fa-sx-sform input[type="password"], .fa-sx-sform select { box-sizing: border-box; width: 100%; max-width: none; height: 28px; border-radius: 7px; border: 1px solid var(--line2); background: var(--bg1); color: var(--tx); font-size: 13px; padding: 0 8px; }
+.fa-sx-sform input:not(.mono), .fa-sx-sform select { font-family: var(--sans); }
+.fa-sx-sform input:focus-visible, .fa-sx-sform select:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.fa-sx-sform input:disabled, .fa-sx-sform select:disabled { opacity: .6; }
+.fa-sx-seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line2); border-radius: 8px; background: var(--bg1); align-self: flex-start; }
+.fa-sx-seg button { all: unset; box-sizing: border-box; height: 22px; padding: 0 10px; border-radius: 6px; font: 500 12px var(--sans); color: var(--tx2); cursor: pointer; }
+.fa-sx-seg button.on { background: var(--bg3); color: var(--tx); }
+.fa-sx-seg button:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.fa-sx-pair2 { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.fa-sx-more { align-self: flex-start; }
+.fa-sx-servers .fa-sx-never { margin: 10px 0 0; }
+@media (max-width: 760px) {
+  .fa-sx-two { grid-template-columns: minmax(0, 1fr); }
+  .fa-sx-pair2 { grid-template-columns: minmax(0, 1fr) auto; }
+  .fa-sx-pair2 > :first-child { grid-column: 1 / 3; }
+}

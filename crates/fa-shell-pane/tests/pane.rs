@@ -551,7 +551,8 @@ fn it_follows_the_chat_list_and_the_accounts_and_draws_a_ready_page() {
             "chat.gone",
             "projects.changed",
             "reach.changed",
-            "projects.created"
+            "projects.created",
+            "mcpServers.changed"
         ])
     );
     assert_eq!(c[0].tag, None, "a stream, not a reply");
@@ -1419,7 +1420,9 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
         s["areaData"]["settings"],
         json!({"reach": null, "error": null, "busy": null, "note": null, "accounts": [],
             "clients": null, "clientsError": null, "clientsBusy": null, "clientsNote": null,
-            "connected": null, "closeFinished": null, "closeError": null, "fontSize": null})
+            "connected": null, "closeFinished": null, "closeError": null, "fontSize": null,
+            "servers": null, "serversError": null, "serversBusy": null, "serversNote": null,
+            "serverFolders": [], "serverAccounts": []})
     );
     let c = calls(&out);
     assert_eq!(
@@ -1429,10 +1432,11 @@ fn the_settings_read_the_reach_setting_and_change_it_one_step_at_a_time() {
             "limits.list",
             "limits.list",
             "accounts.list",
-            "mcpClients.list"
+            "mcpClients.list",
+            "mcpServers.list"
         ],
         "the setting, closing a finished item's chat, the text size, the accounts for their \
-         models, and the MCP clients: {out:?}"
+         models, the MCP clients and the MCP servers: {out:?}"
     );
     let read = c[0].tag.unwrap();
     // One read at a time: a change meanwhile waits for its answer.
@@ -7920,6 +7924,279 @@ fn the_settings_connect_change_and_remove_an_mcp_client() {
         state_of(&out)["areaData"]["settings"]["clientsNote"]["error"],
         "no such client"
     );
+}
+
+/// The settings' "MCP sunucuları" (98k3ly): the servers are read when the settings open, with
+/// the projects' folders, and again on `mcpServers.changed`; a server turned on or off, its
+/// accounts chosen (all of them: back to its source's), one added (`mcpServers.add`, what it was
+/// typed with going to the hub alone: never into the view nor a debug print) and one removed,
+/// one change at a time, each saying what it did or why not, in the page's language.
+/// "Klasörde göster" asks the window for a listed server's file only.
+#[test]
+fn the_settings_turn_add_and_remove_mcp_servers_and_no_value_is_kept() {
+    use fa_shell_pane::state::{Lang, Typed, servers_refusal_in};
+    for (m, want) in [
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "enabled": false}),
+            Ask::ServersSet(json!({"key": "faustian::a", "enabled": false})),
+        ),
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "sourceAccounts": true}),
+            Ask::ServersSet(json!({"key": "faustian::a", "sourceAccounts": true})),
+        ),
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "accounts": ["c1"]}),
+            Ask::ServersSet(json!({"key": "faustian::a", "accounts": ["c1"]})),
+        ),
+        (
+            json!({"op": "serversSet", "key": "faustian::a"}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversSet", "key": " ", "enabled": true}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "accounts": [1]}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversSet", "key": "faustian::a", "sourceAccounts": false}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversAdd", "server": {"name": " ", "type": "stdio", "command": "x"}}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversAdd", "server": {"name": "a", "type": "ws", "url": "x"}}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversAdd", "server": {"name": "a", "env": {"K": "v"}}}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversAdd", "server": {"name": "a", "env": [{"name": "K"}]}}),
+            Ask::Nothing,
+        ),
+        (
+            json!({"op": "serversAdd", "server": {"name": " notlar ", "type": "stdio", "command": "run",
+            "args": ["-v"], "env": [{"name": " K ", "value": "v1"}, {"name": "", "value": "dropped"}],
+            "url": "ignored", "scope": "/p"}}),
+            Ask::ServersAdd(Typed(
+                json!({"name": "notlar", "type": "stdio", "command": "run",
+                "args": ["-v"], "env": [{"name": "K", "value": "v1"}], "scope": "/p"}),
+            )),
+        ),
+        (
+            json!({"op": "serversAdd", "server": {"name": "web", "type": "http", "url": "https://x",
+            "headers": [{"name": "H", "value": "v2"}]}}),
+            Ask::ServersAdd(Typed(
+                json!({"name": "web", "type": "http", "url": "https://x",
+                "headers": [{"name": "H", "value": "v2"}]}),
+            )),
+        ),
+        (
+            json!({"op": "serversRemove", "key": "faustian::a"}),
+            Ask::ServersRemove("faustian::a".into()),
+        ),
+        (json!({"op": "serversRemove", "key": ""}), Ask::Nothing),
+        (
+            json!({"op": "serversShow", "key": "claude::b"}),
+            Ask::ServersShow("claude::b".into()),
+        ),
+    ] {
+        assert_eq!(ask(&area_msg(m.clone())), want, "{m}");
+    }
+    let typed = ask(&area_msg(
+        json!({"op": "serversAdd", "server": {"name": "n", "command": "c",
+        "env": [{"name": "K", "value": "value-in-a-debug-print"}]}}),
+    ));
+    assert!(
+        !format!("{typed:?}").contains("value-in-a-debug-print"),
+        "{typed:?}"
+    );
+
+    let mut pane = ShellPane::new("/w", "/v2/tools/");
+    pane.on_page_ready();
+    let open =
+        |pane: &mut ShellPane| pane.on_page(&area(json!({"op": "route", "route": "settings"})));
+    let out = open(&mut pane);
+    let list = calls(&out)
+        .into_iter()
+        .find(|c| c.op == "mcpServers.list")
+        .expect("the servers are read");
+    assert!(list.args["folders"].is_array(), "{}", list.args);
+    let rows = json!({"servers": [
+        {"key": "faustian::takvim", "name": "takvim", "source": "faustian", "scope": null,
+         "type": "http", "target": "https://takvim.example/mcp?key=••••", "envKeys": [],
+         "headerKeys": ["Authorization"], "enabled": true, "accounts": null, "allowed": [],
+         "native": [], "missing": false, "file": "~/.faustian/mcp.json"},
+        {"key": "builtin::faustian", "name": "faustian", "source": "builtin", "scope": null,
+         "type": "stdio", "target": "", "envKeys": [], "headerKeys": [], "enabled": true,
+         "accounts": null, "allowed": [], "native": [], "missing": false, "file": ""}]});
+    let out = pane.on_hub(HubIn::Reply {
+        tag: list.tag.unwrap(),
+        result: Ok(rows.clone()),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["servers"], rows);
+    assert!(
+        v["serverAccounts"].is_array() && v["serverFolders"].is_array(),
+        "{v}"
+    );
+
+    // On, off: one change at a time, read again after.
+    let out = pane.on_page(&area(
+        json!({"op": "serversSet", "key": "faustian::takvim", "enabled": false}),
+    ));
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["serversBusy"],
+        json!({"key": "faustian::takvim"})
+    );
+    let c = calls(&out);
+    assert_eq!((c.len(), c[0].op), (1, "mcpServers.set"));
+    assert_eq!(
+        c[0].args,
+        json!({"key": "faustian::takvim", "enabled": false})
+    );
+    assert!(
+        pane.on_page(&area(
+            json!({"op": "serversRemove", "key": "faustian::takvim"})
+        ))
+        .is_empty(),
+        "one at a time"
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"key": "faustian::takvim"})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["serversBusy"],
+        Value::Null
+    );
+    let again = calls(&out);
+    assert_eq!(
+        again.iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["mcpServers.list"]
+    );
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(rows.clone()),
+    });
+
+    // Added: what it was typed with goes to the hub, and nowhere else.
+    let secret = "a-value-typed-in-the-settings";
+    let out = pane.on_page(&area(json!({"op": "serversAdd", "server": {"name": "notlar",
+        "type": "stdio", "command": "notlar-mcp", "args": [], "env": [{"name": "NOTLAR_KEY", "value": secret}]}})));
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["serversBusy"], json!({"add": "notlar"}));
+    assert!(!v.to_string().contains(secret), "{v}");
+    let c = calls(&out);
+    assert_eq!(c[0].op, "mcpServers.add");
+    assert_eq!(
+        c[0].args["env"],
+        json!([{"name": "NOTLAR_KEY", "value": secret}])
+    );
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"key": "faustian::notlar"})),
+    });
+    let v = state_of(&out)["areaData"]["settings"].clone();
+    assert_eq!(v["serversNote"], json!({"added": "notlar"}));
+    assert!(!v.to_string().contains(secret), "{v}");
+    let again = calls(&out);
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(rows.clone()),
+    });
+
+    // Refused: why, in the page's words (an English page has the hub's).
+    let out = pane.on_page(&area(json!({"op": "serversAdd", "server": {"name": "a b",
+        "command": "x"}})));
+    let out = pane.on_hub(HubIn::Refused {
+        tag: calls(&out)[0].tag.unwrap(),
+        text: "A server's name is letters, digits, _, . and - only.".into(),
+        detail: json!({"code": "mcp_bad_name", "args": {}}),
+    });
+    let note = state_of(&out)["areaData"]["settings"]["serversNote"].clone();
+    assert_eq!(note["add"], true, "{note}");
+    let tr = fa_shell_pane::state::language() == Lang::Tr;
+    assert_eq!(
+        note["error"],
+        if tr {
+            "Sunucunun adında yalnız harf, rakam, _, . ve - olabilir."
+        } else {
+            "A server's name is letters, digits, _, . and - only."
+        }
+    );
+    assert_eq!(
+        servers_refusal_in(Lang::Tr, &json!({"code": "mcp_not_own"})).as_deref(),
+        Some(
+            "Burada yalnız Faustian'da eklenen sunucu kaldırılır; bunu kapat ya da kendi dosyasından çıkar."
+        )
+    );
+    assert_eq!(
+        servers_refusal_in(Lang::En, &json!({"code": "mcp_not_own"})),
+        None
+    );
+    assert_eq!(
+        servers_refusal_in(Lang::Tr, &json!({"code": "other"})),
+        None
+    );
+
+    // Removed: said by its name.
+    let out = pane.on_page(&area(
+        json!({"op": "serversRemove", "key": "faustian::takvim"}),
+    ));
+    let c = calls(&out);
+    assert_eq!(c[0].args, json!({"key": "faustian::takvim"}));
+    let out = pane.on_hub(HubIn::Reply {
+        tag: c[0].tag.unwrap(),
+        result: Ok(json!({"key": "faustian::takvim"})),
+    });
+    assert_eq!(
+        state_of(&out)["areaData"]["settings"]["serversNote"],
+        json!({"removed": "takvim"})
+    );
+    let again = calls(&out);
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(rows.clone()),
+    });
+
+    // "Klasörde göster": a listed server's file only.
+    let shown = |pane: &mut ShellPane, key: &str| {
+        let out = pane.on_page(&area(json!({"op": "serversShow", "key": key})));
+        apps(&out)
+            .into_iter()
+            .filter_map(|a| match a {
+                App::ShowInFolder(f) => Some(f.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shown(&mut pane, "faustian::takvim"),
+        ["~/.faustian/mcp.json"]
+    );
+    assert!(shown(&mut pane, "builtin::faustian").is_empty(), "no file");
+    assert!(shown(&mut pane, "claude::unknown").is_empty(), "not listed");
+
+    // Another window's change: read again while the settings show them, not elsewhere.
+    let out = pane.on_hub(HubIn::ServersChanged);
+    let again = calls(&out);
+    assert_eq!(
+        again.iter().map(|c| c.op).collect::<Vec<_>>(),
+        ["mcpServers.list"]
+    );
+    pane.on_hub(HubIn::Reply {
+        tag: again[0].tag.unwrap(),
+        result: Ok(rows),
+    });
+    pane.on_page(&area(json!({"op": "route", "route": "chat"})));
+    assert!(calls(&pane.on_hub(HubIn::ServersChanged)).is_empty());
 }
 
 /// Görünüm's "Yazı boyutu": the limit registry's `ui.fontSize`, read at the start (the window
